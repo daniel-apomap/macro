@@ -23,33 +23,49 @@ fn every_step_that_reuses_wasm_packages_reads_only_its_volume() {
 #[test]
 fn test_jobs_read_no_cache_a_pull_request_writes_and_no_secret() {
     let yaml = web_app_tests().to_string().expect("workflow yaml");
-    let tag = format!(
+    let web_tag = format!(
         "cache-tag={}",
         vars::on_main_or(vars::MAIN_TESTS_WEB_CACHE_TAG, vars::WEB_CI_CACHE_TAG)
     );
+    let e2e_tag = "cache-tag=${{ inputs.main_caches == 'true' && (inputs.e2e_only && 'train-e2e' || 'main-tests-web') || 'web-ci' }}";
     let sccache = format!(
         "NAMESPACE_SCCACHE_NAME: {}",
         vars::on_main_or(vars::MAIN_TESTS_WEB_CACHE_TAG, vars::WEB_SCCACHE_NAME)
     );
     let browser = &yaml[yaml.find("\n  browser:\n").expect("browser job")..];
     assert!(!browser.contains("seed-cache"), "{browser}");
-    assert!(browser.contains(&tag), "{browser}");
+    assert!(browser.contains(e2e_tag), "{browser}");
     assert!(browser.contains(&sccache), "{browser}");
     assert!(!yaml.contains("--cache_name web-ci"), "{yaml}");
     assert!(
         !yaml.contains(&format!("cache-tag={}", vars::WEB_CI_CACHE_TAG)),
         "no job uses the PR checks' volume: {yaml}"
     );
-    for (id, next) in [("test", "functional"), ("functional", "browser")] {
+    for (id, next, expected_tag) in [
+        ("test", "functional", web_tag.as_str()),
+        ("functional", "browser", e2e_tag),
+    ] {
         let job = job(&yaml, id, next);
         assert!(!job.contains("seed-cache"), "{id}: {job}");
-        assert!(job.contains(&tag), "{id} keeps its own volume: {job}");
+        assert!(
+            job.contains(expected_tag),
+            "{id} keeps its own volume: {job}"
+        );
         assert!(job.contains(&sccache), "{id} keeps its own sccache: {job}");
         assert!(
             job.contains("needs.path-check.outputs.should_run == 'true'"),
             "{id} runs when the suites' inputs changed: {job}"
         );
     }
+    let functional = job(&yaml, "functional", "browser");
+    assert!(
+        functional.contains("fail-fast: false") && functional.contains("SHARDS: '2'"),
+        "functional suite should be sharded 2 ways with fail-fast: false: {functional}"
+    );
+    assert!(
+        functional.contains("name: main-tests-report-functional-${{ matrix.shard }}"),
+        "functional suite should upload per-shard JUnit reports: {functional}"
+    );
     assert!(
         !yaml.contains("${{ secrets."),
         "the suites read no secret: {yaml}"
@@ -66,6 +82,8 @@ fn suites_run_over_the_changes_since_the_last_pass() {
         "should_run",
         "i18n_changed",
         "database_grid_changed",
+        "comments_changed",
+        "local_runtime_changed",
         "pptx_changed",
     ] {
         let expected = format!(
@@ -148,7 +166,7 @@ fn browser_step(yaml: &str, name: &str) -> serde_yaml::Value {
 
 fn functional_job(yaml: &str) -> &str {
     let start = yaml
-        .find("name: Functional Tests\n")
+        .find("name: Functional Tests (${{ matrix.shard }}/2)\n")
         .expect("Functional Tests job");
     let end = yaml[start..]
         .find("name: Browser Tests\n")
@@ -185,7 +203,7 @@ fn browser_suites_build_the_wasm_they_load_first() {
     let functional = functional_job(&yaml);
     let wasm = functional.find("just build-wasm").expect("wasm packages");
     let suite = functional
-        .find("bun run test:functional")
+        .find(r#"just test-functional --shard="${SHARD}/${SHARDS}""#)
         .expect("functional suite");
     assert!(
         wasm < suite,
@@ -204,6 +222,8 @@ fn browser_suites_build_the_wasm_they_load_first() {
         "just test-signup-browser",
         "just test-i18n-browser",
         "just test-database-browser",
+        "just test-comments-browser",
+        "just test-local-runtime-browser",
     ] {
         let at = browser
             .find(suite)
@@ -229,6 +249,7 @@ fn a_failing_browser_suite_does_not_skip_the_rest() {
     for name in [
         "Interface Language Browser Tests",
         "Database Grid Browser Tests",
+        "Local Runtime Setup Browser Tests",
     ] {
         let step = browser_step(&yaml, name);
         let condition = step["if"].as_str().expect("condition");
@@ -304,15 +325,20 @@ fn pptx_browser_tests_build_their_packages_and_run_when_their_inputs_change() {
     }
     let job = &yaml[yaml.find("\n  pptx-browser:\n").expect("pptx-browser job")..];
     assert!(
-        job.contains("if: needs.path-check.outputs.pptx_changed == 'true'"),
+        job.contains("if: needs.path-check.outputs.pptx_changed == 'true' && !inputs.units_only"),
         "{job}"
     );
     assert!(
-        job.contains(&format!(
-            "cache-tag={}",
-            vars::on_main_or(vars::MAIN_TESTS_WEB_CACHE_TAG, vars::WEB_CI_CACHE_TAG)
-        )),
+        job.contains("cache-tag=${{ inputs.main_caches == 'true' && (inputs.e2e_only && 'train-e2e' || 'main-tests-web') || 'web-ci' }}"),
         "{job}"
+    );
+    assert!(
+        job.contains("fail-fast: false") && job.contains("SHARDS: '4'"),
+        "pptx suite should be sharded 4 ways with fail-fast: false: {job}"
+    );
+    assert!(
+        job.contains("name: main-tests-report-pptx-${{ matrix.shard }}"),
+        "pptx suite should upload JUnit reports: {job}"
     );
     assert!(
         job.contains(&format!("WASM_PKG_CACHE_DIR: {}", vars::WASM_PKG_CACHE_DIR)),

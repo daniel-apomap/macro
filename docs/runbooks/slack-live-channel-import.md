@@ -126,7 +126,7 @@ that production handling is implemented by this documentation-only task.
    process environment. Disable shell tracing; never print or persist secrets,
    authorization headers, account credentials, or raw user data.
 2. Match `PipedreamClient::access_token` in
-   `crates/integrations/connectors/outbound/src/pipedream/api.rs`: POST form-encoded
+   `crates/integrations/integrations/outbound/src/pipedream/api.rs`: POST form-encoded
    `grant_type=client_credentials`, `client_id`, and `client_secret` to
    `https://api.pipedream.com/v1/oauth/token`. Keep the bearer only in memory.
 3. GET `/v1/connect/apps/slack` and `/v1/connect/apps/slack_v2` with that bearer;
@@ -174,11 +174,11 @@ from `tooling/just/database.just` via `DATABASE_URL`.
 
 | Check | Result |
 | --- | --- |
-| `cargo test -p import_core -p import_inbound -p import_outbound -p mcp_select -p onboarding_core -p onboarding_inbound -p onboarding_outbound -p agent_tools -p channels_core -p channels_inbound -p channels_outbound -p pipedream_mcp` | Passed: 455 tests (114 import, 5 mcp_select, 6 onboarding, 47 agent_tools, 267 channels, 16 pipedream_mcp). Initial attempt lacked `DATABASE_URL`; rerun against local Postgres passed. |
-| `cargo test -p slack_integration_core -p slack_integration_inbound -p slack_integration_outbound --features ledger` | Passed: 100 tests, including the archive adapter's new fail-closed error-mapping regression. |
+| `just rust-test -p import_core -p import_inbound -p import_outbound -p mcp_select -p onboarding_core -p onboarding_inbound -p onboarding_outbound -p agent_tools -p channels_core -p channels_inbound -p channels_outbound -p pipedream_mcp` | Passed: 455 tests (114 import, 5 mcp_select, 6 onboarding, 47 agent_tools, 267 channels, 16 pipedream_mcp). Initial attempt lacked `DATABASE_URL`; rerun against local Postgres passed. |
+| `just rust-test -p slack_integration_core -p slack_integration_inbound -p slack_integration_outbound --features ledger` | Passed: 100 tests, including the archive adapter's new fail-closed error-mapping regression. |
 | `just rust-check` | Passed after fixing the archive ledger's exhaustive match for the new `UnsupportedDiscovery` error. Archive import policy is unchanged. |
 | `just check full` / `just check` | Wrapper cannot discover changes in this non-colocated jj workspace: its Git commands fail and it exits 0 having checked nothing. Not counted as a pass. Component checks below were run directly. |
-| `cargo fmt --check`; `just clippy` | Passed; Clippy covers the workspace and the separate sync-service invocation. |
+| `just format --check`; `just clippy` | Passed; Clippy covers the workspace and the separate sync-service invocation. |
 | Biome CI, oxlint, ast-grep on files changed since the task base, selected with `jj diff` | Passed (exit 0). Warnings: picker metadata-parser complexity; pre-existing domain-to-inbound toolset import in `import/src/domain/service.rs`. Neither was expanded by the integration fix. |
 | `bun run check` in `apps/web` | Passed with `NODE_OPTIONS=--max-old-space-size=12288`; the default 4 GB Node heap exhausted memory. Includes schema checks, TypeScript, and Biome. |
 | `bun run test` in `apps/web` | Passed with `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 TZ=UTC`: 1,408 files, 12,539 tests, 1 todo, 168.53 s. Initial host-locale run had 32 failures in reminder/date/calendar tests; locale/timezone normalization required no code changes. |
@@ -209,7 +209,7 @@ gates, not successful observations:
 
 1. Connect Slack through Pipedream development; verify the live slug, tool
    schemas, email availability, and pagination using the procedure above.
-2. Settings → Connections → Slack → Import channels → Find channels: compare
+2. Settings → Integrations → Slack → Import channels → Find channels: compare
    displayed match counts with the team roster, select two channels, import,
    then open both links and verify names, Team kind, and matched participants.
 3. Find channels again: verify no duplicate rows, refreshed counts on staged

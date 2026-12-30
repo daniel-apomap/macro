@@ -16,6 +16,7 @@ import {
   readCalendarRange,
   recordCalendarSyncStatus,
   toCalendarRangeArgs,
+  UncachedCalendarPageError,
 } from '../range';
 import { calendarCacheAnswered } from '../readiness';
 import { graphqlOccurrence } from './fixtures';
@@ -340,6 +341,118 @@ describe('readCalendarRange', () => {
     expect(host.calendarCommit).toHaveBeenCalledTimes(1);
   });
 
+  it('retries a refetch whose page the cache did not take', async () => {
+    const key = 'GraphqlCalendarOccurrence:event-1:a';
+    const host = fakeHost([
+      range({ occurrenceKeys: [key] }),
+      range({ occurrenceKeys: [key] }),
+    ]);
+    host.readRecordsByKeys.mockResolvedValueOnce({
+      revision: '2' as never,
+      records: [],
+    });
+    const fetchPage = vi
+      .fn()
+      .mockRejectedValueOnce(new UncachedCalendarPageError(page()))
+      .mockResolvedValueOnce(page());
+
+    expect((await readData(host, week, { fetchPage })).items).toHaveLength(1);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(host.calendarCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers with the occurrences a refetch fetched when the cache never takes them, and caches them on a later read', async () => {
+    const fetchedKey = 'GraphqlCalendarOccurrence:event-1:a';
+    const readableKey = 'GraphqlCalendarOccurrence:event-2:b';
+    const host = fakeHost([
+      range({ occurrenceKeys: [fetchedKey, readableKey] }),
+      range({ occurrenceKeys: [fetchedKey, readableKey] }),
+      range({ occurrenceKeys: [fetchedKey, readableKey] }),
+    ]);
+    const readable = {
+      revision: '2' as never,
+      records: [
+        {
+          recordKey: readableKey,
+          record: graphqlOccurrence({
+            id: 'event-2:b',
+            eventId: 'event-2',
+            occurrenceKey: 'b',
+          }),
+        },
+      ],
+    };
+    host.readRecordsByKeys
+      .mockResolvedValueOnce(readable)
+      .mockResolvedValueOnce(readable);
+    // The server's answer for the occurrence the cache could read stays out.
+    const answered = page({
+      nodes: [
+        graphqlOccurrence({
+          id: 'event-1:a',
+          eventId: 'event-1',
+          occurrenceKey: 'a',
+        }),
+        graphqlOccurrence({
+          id: 'event-2:b',
+          eventId: 'event-2',
+          occurrenceKey: 'b',
+          overrideTitle: 'Server copy',
+        }),
+      ],
+    });
+    const fetchPage = vi
+      .fn()
+      .mockRejectedValueOnce(new UncachedCalendarPageError(answered))
+      .mockRejectedValueOnce(new UncachedCalendarPageError(answered))
+      .mockRejectedValueOnce(new UncachedCalendarPageError(answered))
+      .mockResolvedValueOnce(answered);
+
+    const first = await readData(host, week, { fetchPage });
+    expect(
+      first.items.map(({ occurrence }) => occurrence.eventId).sort()
+    ).toEqual(['event-1', 'event-2']);
+    expect(
+      first.items.find(({ occurrence }) => occurrence.eventId === 'event-2')
+        ?.event.title
+    ).not.toBe('Server copy');
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(host.calendarCommit).not.toHaveBeenCalled();
+
+    expect((await readData(host, week, { fetchPage })).items).toHaveLength(2);
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+    expect(host.calendarCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops retrying a refetch once nothing waits for it, and refetches on a later read', async () => {
+    const key = 'GraphqlCalendarOccurrence:event-1:a';
+    const host = fakeHost([
+      range({ occurrenceKeys: [key] }),
+      range({ occurrenceKeys: [key] }),
+      range({ occurrenceKeys: [key] }),
+    ]);
+    host.readRecordsByKeys
+      .mockResolvedValueOnce({ revision: '2' as never, records: [] })
+      .mockResolvedValueOnce({ revision: '2' as never, records: [] });
+    const controller = new AbortController();
+    const fetchPage = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        setTimeout(() => controller.abort(), 0);
+        throw new UncachedCalendarPageError(page());
+      })
+      .mockResolvedValueOnce(page());
+
+    await expect(
+      readCalendarRange(host, week, { fetchPage, signal: controller.signal })
+    ).rejects.toThrow();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+
+    expect((await readData(host, week, { fetchPage })).items).toHaveLength(1);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(host.calendarCommit).toHaveBeenCalledTimes(1);
+  });
+
   it('reports an unsupported host so the caller reads from REST', async () => {
     const host = fakeHost([{ kind: 'unsupported' }]);
     await expect(readCalendarRange(host, week)).resolves.toEqual({
@@ -434,6 +547,71 @@ describe('readCalendarRange', () => {
       })
     );
     expect(calendarCacheAnswered(host)).toBe(false);
+  });
+
+  it('answers not-ready at once, asking nothing, while a phone host is still opening', async () => {
+    let opened = false;
+    let resolveOpen!: () => void;
+    const whenReady = new Promise<void>((resolve) => {
+      resolveOpen = resolve;
+    });
+    const host = {
+      ...fakeHost([
+        range({ occurrenceKeys: ['GraphqlCalendarOccurrence:event-1:a'] }),
+      ]),
+      isReady: () => opened,
+      whenReady: () => whenReady,
+    };
+
+    const initial = await readCalendarRange(host, week, {
+      skipUnopened: true,
+    });
+    expect(initial).toEqual(NOT_READY);
+    expect(host.calendarRange).not.toHaveBeenCalled();
+    expect(calendarCacheAnswered(host)).toBe(false);
+
+    if (initial.kind !== 'not-ready') throw new Error('expected not-ready');
+    const latePromise = initial.later();
+    expect(host.calendarRange).not.toHaveBeenCalled();
+
+    opened = true;
+    resolveOpen();
+    const late = await latePromise;
+    expect(late.kind).toBe('range');
+    expect(host.calendarRange).toHaveBeenCalledExactlyOnceWith(
+      toCalendarRangeArgs(week)
+    );
+    expect(calendarCacheAnswered(host)).toBe(true);
+  });
+
+  it('rejects the late read when a phone host settles without opening', async () => {
+    const host = {
+      ...fakeHost([]),
+      isReady: () => false,
+      whenReady: async () => {},
+    };
+    const initial = await readCalendarRange(host, week, {
+      skipUnopened: true,
+    });
+    expect(initial).toEqual(NOT_READY);
+    if (initial.kind !== 'not-ready') throw new Error('expected not-ready');
+    await expect(initial.later()).rejects.toThrow('Cache host did not open');
+    expect(host.calendarRange).not.toHaveBeenCalled();
+  });
+
+  it('still asks a desktop host that is opening, so it answers as it opens', async () => {
+    const host = {
+      ...fakeHost([
+        range({ occurrenceKeys: ['GraphqlCalendarOccurrence:event-1:a'] }),
+      ]),
+      isReady: () => false,
+      whenReady: () => new Promise<void>(() => {}),
+    };
+
+    const result = await readCalendarRange(host, week);
+
+    expect(result.kind).toBe('range');
+    expect(host.calendarRange).toHaveBeenCalledOnce();
   });
 });
 

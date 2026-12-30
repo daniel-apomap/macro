@@ -7,8 +7,8 @@ version = "0.1.0"
 
 [features]
 default = ["processing", "service", "pdf"]
-processing = ["dep:macro_event_broker_inbound", "dep:macro_tower_layers", "dep:reqwest", "dep:aws-sdk-cloudwatch", "dep:call_core", "dep:channels_core", "dep:ai_chat_core", "dep:documents_core", "dep:email_core", "dep:kafka_util", "dep:macro_event_broker_core", "dep:macro_event_broker_outbound", "dep:macro_event_topics", "dep:properties_types", "dep:opentelemetry", "dep:folder_core", "dep:properties_core", "dep:properties_outbound", "dep:rand", "dep:rdkafka", "dep:rootcause", "dep:tokio-retry", "dep:tracing-opentelemetry"]
-service = ["dep:macro_tower_layers", "dep:reqwest", "dep:documents_core", "dep:macro_event_broker_core", "dep:macro_event_broker_outbound", "macro_db_client", "dep:properties_types", "dep:properties_core", "dep:properties_outbound"]
+processing = ["dep:macro_event_broker_inbound", "dep:macro_tower_layers", "dep:reqwest", "dep:aws-sdk-cloudwatch", "dep:call_core", "dep:ai_chat_core", "dep:documents_core", "dep:email_core", "dep:kafka_util", "dep:macro_event_broker_core", "dep:macro_event_broker_outbound", "dep:macro_event_topics", "dep:properties_types", "dep:opentelemetry", "dep:folder_core", "dep:properties_core", "dep:properties_outbound", "dep:rand", "dep:rdkafka", "dep:rootcause", "dep:tokio-retry", "dep:tracing-opentelemetry"]
+service = ["dep:macro_rpc", "dep:search_processing_rpc", "dep:macro_tower_layers", "dep:reqwest", "dep:documents_core", "dep:macro_event_broker_core", "dep:macro_event_broker_outbound", "macro_db_client", "dep:properties_types", "dep:properties_core", "dep:properties_outbound"]
 pdf = ["dep:pdfium-render"]
 # Local stacks skip pdfium: its bundled library is amd64-only and isn't in their
 # runtime image. Additive, unlike dropping the default `pdf` feature, so this
@@ -33,8 +33,10 @@ aws-sdk-s3 = { workspace = true }
 aws-sdk-sqs = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
-comms_db_client = { workspace = true }
-email_db_client = { workspace = true }
+channels_outbound = { workspace = true }
+email_messages_core = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_threads_outbound = { workspace = true }
 encoding_rs = { workspace = true }
 futures = { workspace = true }
 http-body-util = { workspace = true }
@@ -50,6 +52,8 @@ macro_env = { workspace = true }
 macro_env_var = { workspace = true }
 macro_event_topics = { workspace = true, optional = true }
 macro_queues = { workspace = true }
+macro_rpc = { workspace = true, optional = true }
+search_processing_rpc = { workspace = true, optional = true }
 macro_middleware = { workspace = true }
 macro_user_id = { workspace = true }
 mention_utils = { workspace = true }
@@ -100,8 +104,9 @@ workspace-hack = { version = "0.1", path = "../../crates/workspace_hack" }
 bots_outbound = {workspace = true,  default-features = false}
 entity_registry_core = {workspace = true, default-features = false}
 call_core = {workspace = true, default-features = false, optional = true}
-channels_core = {workspace = true, default-features = false, optional = true}
+channels_core = {workspace = true, default-features = false}
 messages_core = {workspace = true, features = ["broker"], default-features = false}
+messages_outbound = { workspace = true }
 ai_chat_core = {workspace = true, default-features = false, optional = true}
 email_core = {workspace = true, default-features = false, optional = true}
 macro_authorization_core = {workspace = true, default-features = false}
@@ -121,6 +126,7 @@ documents_core = {workspace = true, default-features = false, optional = true}
 service_urls = {workspace = true}
 
 [dev-dependencies]
+macro_db_migrator = { workspace = true }
 opentelemetry = { workspace = true, features = ["trace"] }
 opentelemetry_sdk = { workspace = true, features = ["metrics", "trace", "testing"] }
 tracing-opentelemetry = { workspace = true }

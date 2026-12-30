@@ -1,5 +1,5 @@
 import { cn, Layer } from '@ui';
-import { createMemo, type JSX, Show, splitProps } from 'solid-js';
+import { children, createMemo, type JSX, Show, splitProps } from 'solid-js';
 import type { GanttCreation } from './create-gantt-creation';
 import { createGanttReschedule } from './create-gantt-reschedule';
 import { useGantt } from './gantt-context';
@@ -44,6 +44,7 @@ export function GanttUndatedChip(
     'children',
     'class',
   ]);
+  const trailing = children(() => local.trailing);
   const timed = () => gantt.hours() && gantt.scale() === 'hour';
   const drawerInset = () =>
     gantt.labelWidth() === 0 && gantt.sidebar.open()
@@ -79,9 +80,10 @@ export function GanttUndatedChip(
       ? ganttBarGeometry(range, gantt.range(), gantt.pixelsPerDay())
       : ganttTimedBarGeometry(range, gantt.range(), gantt.pixelsPerDay());
     if (!('left' in geometry)) return undefined;
+    const locale = gantt.locale();
     const caption = range.allDay
-      ? `${formatGanttDay(geometry.start)} → ${formatGanttDay(geometry.end ?? geometry.start)}`
-      : `${formatGanttInstant(range.start)} → ${formatGanttInstant(range.end)}`;
+      ? `${formatGanttDay(geometry.start, true, locale)} → ${formatGanttDay(geometry.end ?? geometry.start, true, locale)}`
+      : `${formatGanttInstant(range.start, false, locale, gantt.clock())} → ${formatGanttInstant(range.end, false, locale, gantt.clock())}`;
     return { left: geometry.left, width: geometry.width, caption };
   });
   const left = () =>
@@ -129,10 +131,8 @@ export function GanttUndatedChip(
           >
             {local.children}
           </button>
-          <Show when={local.trailing && !dropped()}>
-            <span class="flex shrink-0 items-center pr-1">
-              {local.trailing}
-            </span>
+          <Show when={trailing() && !dropped()}>
+            <span class="flex shrink-0 items-center pr-1">{trailing()}</span>
           </Show>
         </div>
       </Layer>

@@ -5,7 +5,6 @@ import { ConnectorIcon } from '@core/connectors/ConnectorIcon';
 import { createConnectAction } from '@core/connectors/connect-action';
 import { ENABLE_EMAIL } from '@core/constant/featureFlags';
 import { useEmailLinks } from '@core/email-link';
-import { BetaBadge } from '@core/email-link/BetaBadge';
 import { workspaceManagedConnections } from '@core/email-link/workspace-managed';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { openExternalUrl } from '@core/util/url';
@@ -38,9 +37,17 @@ import { GITHUB_APP_INSTALL_URL, useGithubAccountLink } from '../GitHub';
 import { ConnectAction } from '../integration-ui';
 import { useTeamViewer } from '../Team';
 import { ConnectionRowActions } from './connection-more';
+import { confirmThirdPartyConnect } from './connection-source';
+import { useFeaturedOffer } from './featured-offer';
 import { ImportAction } from './import-action';
-import type { IntegrationItem, IntegrationStatus } from './integrations-list';
 import {
+  type IntegrationItem,
+  type IntegrationKind,
+  type IntegrationStatus,
+  surfaceKinds,
+} from './integrations-list';
+import {
+  type Capability,
   type CapabilityStatus,
   type ConnectionsModel,
   CURATED_AI,
@@ -48,6 +55,7 @@ import {
   capabilityFor,
 } from './model';
 import { providerIcon } from './provider-meta';
+import { RowNotices } from './row-notices';
 import { useConnectionsView } from './view-state';
 
 export type IntegrationItemHosts = {
@@ -75,11 +83,13 @@ function agentToolStatus(
   );
 }
 
-const CONNECT_LABELS = {
-  GMAIL: 'settingsIntegrations.connectGoogle',
-  OUTLOOK: 'settingsIntegrations.connectOutlook',
-  IMAP: 'settingsIntegrations.connectImap',
-} as const satisfies Record<EmailLink['provider'], string>;
+function connectLabel(provider: EmailLink['provider']): string {
+  return match(provider)
+    .with('GMAIL', () => t('settingsIntegrations.connectGmailNamed'))
+    .with('OUTLOOK', () => t('settingsIntegrations.connectOutlookNamed'))
+    .with('IMAP', () => t('settingsIntegrations.connectImapNamed'))
+    .exhaustive();
+}
 
 function emailItem(
   provider: EmailLink['provider'],
@@ -91,35 +101,34 @@ function emailItem(
       id: 'gmail',
       name: 'Gmail',
       icon: <GmailIcon />,
-      descriptionKey: 'settingsIntegrations.gmailSync' as const,
+      description: () => t('settingsIntegrations.gmailDescription'),
     },
     OUTLOOK: {
       id: 'outlook',
       name: 'Outlook',
       icon: <OutlookIcon />,
-      descriptionKey: 'settingsIntegrations.outlookSync' as const,
+      description: () => t('settingsIntegrations.outlookDescription'),
     },
     IMAP: {
       id: 'imap',
       name: 'IMAP / SMTP',
       icon: <EnvelopeIcon />,
-      descriptionKey: 'settingsIntegrations.imapSync' as const,
+      description: () => t('settingsIntegrations.imapDescription'),
     },
   }[provider];
   return {
     id: details.id,
     name: details.name,
-    badge: provider === 'GMAIL' ? undefined : <BetaBadge />,
-    kind: 'native',
+    // Macro syncs mail itself.
+    source: 'macro',
     icon: details.icon,
     get description() {
       if (links().length > 0)
         return links()
           .map((link) => link.email_address)
           .join(', ');
-      return t(details.descriptionKey);
+      return details.description();
     },
-    categories: provider === 'IMAP' ? ['Email'] : ['Email', 'Calendar'],
     get status() {
       if (
         links().some(
@@ -132,7 +141,10 @@ function emailItem(
       return links().length > 0 ? 'connected' : 'available';
     },
     get statusLabel() {
-      return links().length > 1 ? `${links().length} accounts` : undefined;
+      const count = links().length;
+      return count > 1
+        ? t('settingsIntegrations.accountCount', { count })
+        : undefined;
     },
     Actions: actions,
   };
@@ -169,7 +181,7 @@ export function useEmailItems(
               ? t('settingsIntegrations.addAccount')
               : t('settingsIntegrations.connect')
           }
-          ariaLabel={t(CONNECT_LABELS[provider])}
+          ariaLabel={connectLabel(provider)}
           onClick={() => connectInbox(provider)}
         />
       </Show>
@@ -216,6 +228,10 @@ export function useGithubItem(
   const remove = useRemoveConnectorMutation();
   const capability = () => capabilityFor(model(), 'github');
   const status = () => agentToolStatus(model, 'github');
+  const offer = useFeaturedOffer('github');
+  // Before connecting, the catalog decides whether GitHub can be connected.
+  const notHeld = () => status() === 'available';
+  const connectable = () => !notHeld() || offer().connectable;
   const { connect, busy } = createConnectAction({
     key: () => GITHUB_CONNECTOR_KEY,
     name: () => 'GitHub',
@@ -226,7 +242,7 @@ export function useGithubItem(
       { key: GITHUB_CONNECTOR_KEY },
       {
         onError: () =>
-          toast.failure(t('settingsIntegrations.githubDisconnectFailed')),
+          toast.failure(t('settingsIntegrations.disconnectGithubFailed')),
       }
     );
 
@@ -234,11 +250,24 @@ export function useGithubItem(
     return (
       <Switch
         fallback={
-          <ConnectAction
-            label={t('settingsIntegrations.connect')}
-            ariaLabel={t('settingsIntegrations.githubConnect')}
-            onClick={startConnect}
-            loading={busy()}
+          <ConnectionRowActions
+            primary={
+              <Show when={connectable()}>
+                <ConnectAction
+                  label="Connect"
+                  ariaLabel="Connect GitHub"
+                  onClick={startConnect}
+                  loading={busy()}
+                />
+              </Show>
+            }
+            items={[
+              {
+                label: 'Settings',
+                icon: 'settings',
+                onSelect: () => view.openProvider('github'),
+              },
+            ]}
           />
         }
       >
@@ -249,6 +278,14 @@ export function useGithubItem(
           }
         >
           <ConnectionRowActions
+            primary={
+              <ConnectAction
+                label="Manage"
+                variant="neutral"
+                ariaLabel="Manage GitHub"
+                onClick={() => view.openProvider('github')}
+              />
+            }
             items={[
               ...(link.linked()
                 ? [
@@ -260,12 +297,7 @@ export function useGithubItem(
                   ]
                 : []),
               {
-                label: t('settingsIntegrations.categoryTools'),
-                icon: 'settings',
-                onSelect: () => view.openProvider('github'),
-              },
-              {
-                label: t('settingsIntegrations.disconnect'),
+                label: 'Disconnect',
                 icon: 'disconnect',
                 danger: true,
                 disabled: remove.isPending,
@@ -288,7 +320,12 @@ export function useGithubItem(
             }
             items={[
               {
-                label: t('settingsIntegrations.disconnect'),
+                label: 'Settings',
+                icon: 'settings',
+                onSelect: () => view.openProvider('github'),
+              },
+              {
+                label: 'Disconnect',
                 icon: 'disconnect',
                 danger: true,
                 disabled: remove.isPending,
@@ -304,22 +341,35 @@ export function useGithubItem(
   return {
     id: 'github',
     name: 'GitHub',
-    kind: 'native',
+    // The held connection's source, else the catalog's; the account link
+    // is Macro's own where the catalog has no word on it.
+    get source() {
+      return capability()?.source ?? offer().source ?? 'macro';
+    },
     icon: providerIcon('github'),
     get description() {
-      const summary = t('settingsIntegrations.githubSummary');
+      const summary = t('settingsIntegrations.githubDescription');
       const username = link.username();
       return username ? `@${username} · ${summary}` : summary;
     },
-    categories: ['Code', 'Agent tools'],
     get status() {
       return status();
     },
     get statusLabel() {
+      if (notHeld()) return offer().statusLabel;
       return capability()?.status === 'action-required'
-        ? t('settingsIntegrations.reconnectRequired')
+        ? t('settingsIntegrations.statusReconnectRequired')
         : undefined;
     },
+    get muted() {
+      return !connectable();
+    },
+    notices: (
+      <RowNotices
+        notices={notHeld() ? offer().notices : (capability()?.notices ?? [])}
+        app="GitHub"
+      />
+    ),
     Actions,
   };
 }
@@ -376,21 +426,41 @@ function TeamSlackImport(props: { team: TeamSummary; offered: boolean }) {
   );
 }
 
-const AGENT_PROVIDER_CATEGORIES: Record<CuratedAiProvider, string[]> = {
-  github: ['Code', 'Agent tools'],
-  linear: ['Tasks', 'Agent tools'],
-  notion: ['Docs', 'Agent tools'],
-  slack: ['Chat', 'Agent tools'],
-};
-
 /** Slack, Linear and Notion: agent tools with Macro's importer beside them. */
+/**
+ * A featured app's row name and badges. A held connection is that
+ * provider's own: its name (a provider such as "Notion API" is not the
+ * "Notion" Macro features) and what it offers. Otherwise Macro's featured
+ * row.
+ */
+export function agentProviderDisplay(
+  provider: Exclude<CuratedAiProvider, 'github'>,
+  held: Capability | undefined
+): { name: string; kind: IntegrationKind[] } {
+  const featured: { name: string; kind: IntegrationKind[] } = {
+    name: CURATED_AI[provider].title,
+    kind: ['mcp'],
+  };
+  if (!held) return featured;
+  return {
+    name: held.account || featured.name,
+    kind: surfaceKinds(held.surfaces),
+  };
+}
+
 export function useAgentProviderItem(
   model: Accessor<ConnectionsModel>,
   provider: Exclude<CuratedAiProvider, 'github'>
 ): IntegrationItem {
   const view = useConnectionsView();
-  const name = CURATED_AI[provider].title;
+  const display = () =>
+    agentProviderDisplay(provider, capabilityFor(model(), provider));
+  const name = () => display().name;
   const status = () => agentToolStatus(model, provider);
+  const offer = useFeaturedOffer(provider);
+  // Before connecting, the catalog decides whether the app can be connected.
+  const notHeld = () => status() === 'available';
+  const connectable = () => !notHeld() || offer().connectable;
   // Before connecting, Import connects first; after, the connection must
   // provide what the import reads.
   const importOffered = () =>
@@ -399,12 +469,12 @@ export function useAgentProviderItem(
 
   function Actions() {
     return (
-      <>
+      <Show when={connectable()}>
         <Show
           when={provider === 'slack'}
           fallback={
             <Show when={importOffered()}>
-              <ImportAction appSlug={provider} name={name} />
+              <ImportAction appSlug={provider} name={name()} />
             </Show>
           }
         >
@@ -417,28 +487,48 @@ export function useAgentProviderItem(
               : t('settingsIntegrations.manage')
           }
           variant={status() === 'available' ? 'connect' : 'neutral'}
-          ariaLabel={
-            status() === 'available'
-              ? t('settingsIntegrations.connectNamed', { app: name })
-              : t('settingsIntegrations.manageNamed', { app: name })
-          }
+          ariaLabel={`${status() === 'available' ? 'Connect' : 'Manage'} ${name()}`}
           onClick={() => view.openProvider(provider)}
         />
-      </>
+      </Show>
     );
   }
 
   return {
     id: provider,
-    name,
-    kind: 'mcp',
+    get name() {
+      return name();
+    },
+    get kind() {
+      return display().kind;
+    },
     icon: providerIcon(provider),
     get description() {
       return CURATED_AI[provider].outcome;
     },
-    categories: AGENT_PROVIDER_CATEGORIES[provider],
     get status() {
       return status();
+    },
+    get statusLabel() {
+      return notHeld() ? offer().statusLabel : undefined;
+    },
+    get muted() {
+      return !connectable();
+    },
+    notices: (
+      <RowNotices
+        notices={
+          notHeld()
+            ? offer().notices
+            : (capabilityFor(model(), provider)?.notices ?? [])
+        }
+        app={name()}
+      />
+    ),
+    // The held connection's source; before connecting, the catalog's word
+    // on who connecting it would go through.
+    get source() {
+      return capabilityFor(model(), provider)?.source ?? offer().source;
     },
     Actions,
   };
@@ -446,6 +536,15 @@ export function useAgentProviderItem(
 
 export function useGranolaItem(): IntegrationItem {
   const granola = createGranolaConnection();
+  const offer = useFeaturedOffer(GRANOLA_APP_SLUG);
+  const source = () => granola.source() ?? offer().source;
+  // Before connecting, the catalog decides whether Granola can be connected.
+  const notHeld = () => granola.status() === 'available';
+  const connectable = () => !notHeld() || offer().connectable;
+  async function connectAfterNotice() {
+    const goOn = await confirmThirdPartyConnect(source(), { app: 'Granola' });
+    if (goOn) await granola.connect();
+  }
 
   function Actions() {
     return (
@@ -469,14 +568,21 @@ export function useGranolaItem(): IntegrationItem {
         </Match>
         <Match
           when={
-            granola.status() === 'available' ||
+            (granola.status() === 'available' && connectable()) ||
             granola.status() === 'needs-reauth'
           }
         >
           <ConnectAction
             label={t('settingsIntegrations.connect')}
             ariaLabel={t('settingsIntegrations.granolaConnect')}
-            onClick={() => fireAndForget(granola.connect(), 'granola-settings')}
+            onClick={() =>
+              fireAndForget(
+                granola.status() === 'available'
+                  ? connectAfterNotice()
+                  : granola.connect(),
+                'granola-settings'
+              )
+            }
             loading={granola.connecting()}
           />
         </Match>
@@ -487,7 +593,6 @@ export function useGranolaItem(): IntegrationItem {
   return {
     id: 'granola',
     name: 'Granola',
-    kind: 'native',
     icon: (
       <ConnectorIcon
         appSlug={GRANOLA_APP_SLUG}
@@ -498,7 +603,9 @@ export function useGranolaItem(): IntegrationItem {
     get description() {
       return t('settingsIntegrations.granolaDescription');
     },
-    categories: ['Meetings'],
+    get source() {
+      return source();
+    },
     get status(): IntegrationStatus {
       const status = granola.status();
       if (status === 'connected') return 'connected';
@@ -506,12 +613,23 @@ export function useGranolaItem(): IntegrationItem {
       if (status === 'needs-reauth') return 'attention';
       return 'available';
     },
+    get muted() {
+      return !connectable();
+    },
+    notices: (
+      <RowNotices notices={notHeld() ? offer().notices : []} app="Granola" />
+    ),
     get statusLabel() {
       return match(granola.status())
-        .with('disabled', () => t('settingsIntegrations.paused'))
-        .with('needs-reauth', () => t('settingsIntegrations.reconnectRequired'))
+        .with('available', () => offer().statusLabel)
+        .with('disabled', () => t('settingsIntegrations.statusPaused'))
+        .with('needs-reauth', () =>
+          t('settingsIntegrations.statusReconnectRequired')
+        )
         .with('connected', () =>
-          granola.syncs() ? undefined : t('settingsIntegrations.granolaNoSync')
+          granola.syncs()
+            ? undefined
+            : t('settingsIntegrations.statusMeetingsDontSync')
         )
         .otherwise(() => undefined);
     },
@@ -525,21 +643,21 @@ export function aiAppItems(hosts: IntegrationItemHosts): IntegrationItem[] {
     {
       id: 'macro-mcp',
       get name() {
-        return t('settingsIntegrations.aiAppList');
+        return t('settingsIntegrations.macroMcpName');
       },
-      target: 'Claude Code, Codex, and ChatGPT',
       kind: 'mcp',
+      // Macro's own MCP server.
+      source: 'macro',
       icon: <ClaudeIcon />,
       get description() {
-        return t('settingsIntegrations.aiAppDescription');
+        return t('settingsIntegrations.macroMcpDescription');
       },
-      categories: ['AI apps'],
       status: 'available',
       Actions: () => (
         <ConnectAction
           label={t('settingsIntegrations.setUp')}
           variant="neutral"
-          ariaLabel={t('settingsIntegrations.setUpAi')}
+          ariaLabel={t('settingsIntegrations.macroMcpSetUpNamed')}
           onClick={hosts.onOpenMacroMcp}
         />
       ),
@@ -550,21 +668,20 @@ export function aiAppItems(hosts: IntegrationItemHosts): IntegrationItem[] {
     items.push({
       id: 'local-agents',
       get name() {
-        return t('settingsIntegrations.localAgents');
+        return t('settingsIntegrations.localAgentsName');
       },
-      target: 'Coding agents on your computer',
-      kind: 'native',
+      // Paired with Macro itself.
+      source: 'macro',
       icon: <DesktopIcon />,
       get description() {
         return t('settingsIntegrations.localAgentsDescription');
       },
-      categories: ['AI apps'],
       status: 'available',
       Actions: () => (
         <ConnectAction
           label={t('settingsIntegrations.setUp')}
           variant="neutral"
-          ariaLabel={t('settingsIntegrations.setUpLocal')}
+          ariaLabel={t('settingsIntegrations.localAgentsSetUpNamed')}
           onClick={openLocal}
         />
       ),

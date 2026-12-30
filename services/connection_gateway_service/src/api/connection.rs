@@ -10,6 +10,7 @@ use crate::{
     service::{entity_grants::EntityGrants, workspace_sessions::WorkspaceSession},
 };
 use anyhow::Result;
+use axum::http::HeaderMap;
 use axum::{
     Router,
     extract::{
@@ -34,10 +35,17 @@ use tracing::Instrument as _;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 use {
     macro_authorization_inbound::MacroAuthorizationExtractor,
+    macro_authorization_inbound::MacroAuthorizationState,
     macro_authorization_inbound::UserOrInternal,
 };
 
 mod messages;
+#[cfg(test)]
+mod revocation_test;
+
+/// How often a socket opened with an account manager's key re-runs that key,
+/// so revoking the grant closes the socket within this long.
+const MANAGER_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/", get(ws_handler))
@@ -45,12 +53,14 @@ pub fn router() -> Router<AppState> {
 
 /// Handle upgrading the https connection to a websocket connection
 #[tracing::instrument(
-    skip(ws, authorization, ctx, config, request),
+    skip(ws, authorization, headers, authorization_state, ctx, config, request),
     fields(actor = %authorization.acting_entity())
 )]
 pub async fn ws_handler(
     ws: WebSocketUpgrade,
     authorization: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
+    headers: HeaderMap,
+    State(authorization_state): State<MacroAuthorizationState<AuthorizationService>>,
     State(ctx): State<ApiContext>,
     State(config): State<Arc<Config>>,
     request: Request,
@@ -60,6 +70,19 @@ pub async fn ws_handler(
     // Only the person's own client counts as them being around, not an API
     // token, an agent or an internal service connecting for them.
     let seen = authorization.authorization.user.is_human_session();
+    // A manager's socket must not outlast its grant: it re-runs the key on
+    // an interval and closes once the key no longer authenticates as this
+    // account. Other credentials stay as they were.
+    let revocation: Option<RecheckCredential> = authorization
+        .authorization
+        .user
+        .account_manager()
+        .is_some()
+        .then(|| RecheckCredential {
+            headers,
+            user: macro_user_id.as_ref().to_owned(),
+            authorization_state,
+        });
 
     let session = match &ctx.workspace_sessions {
         Some(verifier) => {
@@ -82,11 +105,60 @@ pub async fn ws_handler(
             user_context,
             seen,
             session,
+            revocation,
         )
         .await;
         drop(guard);
     })
     .into_response()
+}
+
+/// Re-runs a socket's credential on the headers it opened with.
+struct RecheckCredential {
+    headers: HeaderMap,
+    user: String,
+    authorization_state: MacroAuthorizationState<AuthorizationService>,
+}
+
+impl RecheckCredential {
+    /// `Some(false)` once the credential is refused or acts as someone else,
+    /// `None` when the check itself failed (the socket stays open).
+    async fn still_valid(&self) -> Option<bool> {
+        use axum::extract::FromRequestParts as _;
+        let mut request = axum::http::Request::new(());
+        *request.headers_mut() = self.headers.clone();
+        let (mut parts, ()) = request.into_parts();
+        match MacroAuthorizationExtractor::<AuthorizationService, UserOrInternal>::from_request_parts(
+            &mut parts,
+            &self.authorization_state,
+        )
+        .await
+        {
+            Ok(authorized) => Some(authorized.authorization.user.macro_user_id.as_ref() == self.user),
+            Err(rejection) if rejection.status.is_server_error() => None,
+            Err(_) => Some(false),
+        }
+    }
+}
+
+/// Resolves once `still_valid` answers `Some(false)`, checking every
+/// `interval`; a check that fails (`None`) keeps waiting.
+async fn until_revoked<F, Fut>(mut still_valid: F, interval: std::time::Duration)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<bool>>,
+{
+    let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    loop {
+        ticks.tick().await;
+        match still_valid().await {
+            Some(false) => return,
+            Some(true) => {}
+            None => {
+                tracing::warn!("re-checking a manager's socket credential failed; keeping it open")
+            }
+        }
+    }
 }
 
 /// Handles a new websocket connection
@@ -102,6 +174,7 @@ async fn handle_websocket_connection(
     user_context: UserContext,
     seen: bool,
     session: Option<WorkspaceSession>,
+    revocation: Option<RecheckCredential>,
 ) {
     let (sink, stream) = socket.split();
     let (sender, receiver) = tokio::sync::mpsc::channel::<OutgoingMessage>(100);
@@ -161,6 +234,15 @@ async fn handle_websocket_connection(
         }
     };
 
+    let revoked = async {
+        match &revocation {
+            Some(credential) => {
+                until_revoked(|| credential.still_valid(), MANAGER_RECHECK_INTERVAL).await;
+            }
+            None => std::future::pending::<()>().await,
+        }
+    };
+
     tokio::select! {
         biased;
         status = session_closed => {
@@ -179,6 +261,9 @@ async fn handle_websocket_connection(
                 }).ok();
         }
         () = mark_seen => {}
+        () = revoked => {
+            tracing::info!("closing the socket: its account manager grant was revoked");
+        }
         // The instance is stopping: clean up below as on a client close, so
         // the deploy leaves no entries behind.
         () = ctx.connection_manager.draining() => {

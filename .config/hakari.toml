@@ -28,8 +28,10 @@ platforms = [
     "aarch64-apple-darwin",
 ]
 
-# Write out exact versions rather than a semver range. (Defaults to false.)
-# exact-versions = true
+# Write out full major.minor.patch versions (rather than truncated semver
+# prefixes like "0.32") so Dependabot's manifest SBOM matches Cargo.lock
+# instead of flagging patched crates on their lower bound.
+exact-versions = true
 
 # The xtask is a dev-only automation tool (it *runs* hakari); folding its
 # dependencies (guppy, hakari, ...) into workspace-hack would drag them into
@@ -65,6 +67,7 @@ workspace-members = [
     "xtask_local",
     "xtask_ports",
     "xtask_local_telemetry",
+    "local_telemetry_config",
     "macro_sync_service_jwt",
     "sync_service",
     "sync_service_bebop_schema",
@@ -163,6 +166,22 @@ workspace-members = [
     # font_db: the font code the document engines share, compiled into their
     # wasm modules, so it must stay wasm-safe.
     "font_db",
+    # opc_core: pure-Rust, zero-I/O OOXML/OPC foundation shared by browser wasm
+    # Office engines and backend services, so it must stay wasm-safe.
+    "opc_core",
+    # office_conformance: dev-only pure-Rust conformance harness for Office engines.
+    "office_conformance",
+    # office_assets_core: pure-Rust, zero-I/O Office asset orchestration and ports.
+    "office_assets_core",
+    # sheets_core: pure-Rust, zero-I/O SpreadsheetML engine shared by browser wasm
+    # and backend services, so it must stay wasm-safe.
+    "sheets_core",
+    # slides_core: pure-Rust, zero-I/O PresentationML engine shared by browser wasm
+    # and backend services, so it must stay wasm-safe.
+    "slides_core",
+    # word_core: pure-Rust, zero-I/O WordprocessingML + Lexical engine shared by
+    # browser wasm and backend services, so it must stay wasm-safe.
+    "word_core",
     # psd_engine and illustrator_engine: the Photoshop and Illustrator engines run in
     # the browser too (wasm32 modules in their editors' workers), on top of
     # fig_engine, so they must stay wasm-safe as well.

@@ -5,6 +5,8 @@ use macro_env_var::{env_vars, maybe_env_vars};
 use secretsmanager_client::LocalOrRemoteSecret;
 
 env_vars! {
+    /// PostHog project key this service's feature flags are read with.
+    pub struct PosthogApiKey;
     pub struct EmailServiceCloudfrontSignerPrivateKey;
     pub struct KafkaBrokers;
     pub struct MacroDbUrl;
@@ -13,7 +15,6 @@ env_vars! {
     #[derive(Debug)]
     pub struct AttachmentBucket;
     pub struct NotificationsEnabled;
-    pub struct AuthenticationServiceSecretKey;
     pub struct EmailServiceCloudfrontDistributionUrl;
     pub struct EmailServiceCloudfrontSignerPublicKeyId;
     /// deadsimple.email key for agent teammates' mailboxes. Local stacks get
@@ -29,11 +30,6 @@ env_vars! {
 }
 
 maybe_env_vars! {
-    /// PostHog project key the Outlook sync's and the contacts list writes'
-    /// feature flags are read with.
-    pub struct PosthogApiKey;
-    /// PostHog host; defaults to the project's US region.
-    pub struct PosthogHost;
     /// Local-only map from a mail server's host:port to a lab container.
     pub struct ImapTestEndpointMap;
     /// Local-only PEM trust root for the lab's TLS certificates.
@@ -214,9 +210,6 @@ pub struct Config {
     #[macro_config_default(Environment::new_or_prod())]
     pub environment: Environment,
 
-    /// Auth service secret key, used for internal access
-    pub authentication_service_secret_key: LocalOrRemoteSecret<AuthenticationServiceSecretKey>,
-
     // The URL for cloudfront
     pub email_service_cloudfront_distribution_url: EmailServiceCloudfrontDistributionUrl,
 
@@ -234,12 +227,15 @@ pub struct Config {
     /// The internal api key
     pub internal_api_key: InternalApiKey,
 
-    /// PostHog project key (optional). Without one, the Outlook sync's and
-    /// the contacts list writes' feature flags read off.
+    /// PostHog project key this service's feature flags are read with.
     pub posthog_api_key: PosthogApiKey,
-
-    /// PostHog host (optional).
-    pub posthog_host: PosthogHost,
+    /// Where feature flags come from (`FEATURE_FLAGS_SOURCE`): `posthog`
+    /// (unset, every deployed config) or `flagpig` (local stacks only).
+    #[macro_config_default(feature_flags_outbound::FlagsSource::PostHog)]
+    pub feature_flags_source: feature_flags_outbound::FlagsSource,
+    /// Seconds between re-reads of polled and cached flags
+    /// (`FEATURE_FLAGS_REFRESH_SECS`); unset keeps each reader's own interval.
+    pub feature_flags_refresh_secs: Option<std::num::NonZeroU64>,
 
     /// deadsimple.email key (see [`DeadsimpleApiKey`]).
     pub deadsimple_api_key: DeadsimpleApiKey,
@@ -307,13 +303,5 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         macro_config::ConfigLoader::load::<Config>().context("failed to load config")
-    }
-
-    /// The PostHog project key, when one is configured. A blank value counts
-    /// as none.
-    pub fn posthog_api_key(&self) -> Option<&str> {
-        self.posthog_api_key
-            .value()
-            .filter(|value| !value.trim().is_empty())
     }
 }

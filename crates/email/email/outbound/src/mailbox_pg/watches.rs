@@ -20,12 +20,12 @@ impl PgMailboxSync {
     /// Queues the message a notification names as live work, as a live folder
     /// page would (`is_import` false, the notification's time and trace), and
     /// answers whether it did. A row already queued for it takes the newer
-    /// revision, so every change to one message is one row. Nothing is queued
-    /// while a folder of the mailbox is still in its import round, where its
-    /// folder pages queue import work, or while the mailbox has `queued_ahead`
-    /// live messages due: its folders' pages list the rest. The checks read
-    /// `email_sync_streams_link_import_rounds` and
-    /// `email_message_reconciliation_live_queued`, whose predicates they repeat.
+    /// revision, so every change to one message is one row. A mailbox still
+    /// importing queues it too: the read stores a message its folder's import
+    /// round lists as import work (`round_import`). Nothing is queued while the
+    /// mailbox has `queued_ahead` live messages due: its folders' pages list
+    /// the rest. The check reads `email_message_reconciliation_live_queued`,
+    /// whose predicate it repeats.
     async fn queue_notified_message(
         tx: &mut sqlx::PgConnection,
         link_id: Uuid,
@@ -37,10 +37,7 @@ impl PgMailboxSync {
             r#"
             INSERT INTO email_message_reconciliation (link_id,generation,provider_id,is_import,notified_at,notified_traceparent,from_notification)
             SELECT $1,$2,$3,false,clock_timestamp(),$4,true
-            WHERE NOT EXISTS (
-                SELECT 1 FROM email_sync_streams s
-                WHERE s.link_id = $1 AND s.generation = $2 AND s.kind = 'mail_folder' AND NOT s.initial_complete
-            ) AND (
+            WHERE (
                 SELECT count(*) FROM (
                     SELECT 1 FROM email_message_reconciliation q
                     WHERE q.link_id = $1 AND q.generation = $2 AND NOT q.is_import AND q.available_at <> 'infinity'
@@ -191,32 +188,6 @@ impl MailboxWatchRepository for PgMailboxSync {
             .fetch_optional(&mut *tx).await.map_err(db_error)? else {return Ok(None);};
         sqlx::query!("UPDATE email_provider_subscriptions SET provider_id=$2 WHERE id=$1 AND provider_id IS NULL",id,subscription)
             .execute(&mut *tx).await.map_err(db_error)?;
-        // The webhook's trace context rides with the wakeup, so the sync work
-        // it makes due joins the webhook's trace. A live pass is woken too:
-        // it is what stores new mail while its folder imports. A stream already
-        // due keeps its place: claims take the longest-due first, so moving it
-        // to now would put it behind every stream that came due since, and a
-        // mailbox notified more often than that line moves would never be read.
-        sqlx::query!(
-            r#"
-            UPDATE
-                email_sync_streams
-            SET
-                notified_at=clock_timestamp(),
-                notified_traceparent=$3,
-                next_run_at=GREATEST(LEAST(next_run_at,now()),provider_retry_at)
-            WHERE
-                link_id=$1 AND generation=$2 AND kind IN ('folder_catalog','mail_folder','mail_folder_live')
-            "#,
-            binding.link_id,
-            binding.sync_generation,
-            email_core::trace_context::current(),
-        )
-            .execute(&mut *tx).await.map_err(db_error)?;
-        if matches!(hint, WatchHint::Removed | WatchHint::Reauthorize) {
-            sqlx::query!("UPDATE email_mailbox_watch_work SET next_run_at=now(),revision=revision+1,failures=0 WHERE link_id=$1",binding.link_id)
-                .execute(&mut *tx).await.map_err(db_error)?;
-        }
         let message_queued = match message {
             Some(message) => {
                 Self::queue_notified_message(
@@ -230,6 +201,39 @@ impl MailboxWatchRepository for PgMailboxSync {
             }
             None => false,
         };
+        // A notification whose message is queued wakes no folder: the read
+        // stores the change it names, and a read that finds the message in a
+        // folder the catalog lacks wakes the catalog (`wake_catalog`). Only a
+        // notification without one, a lifecycle event or a message past the
+        // live work cap, wakes the mailbox's streams.
+        // The webhook's trace context rides with the wakeup, so the sync work
+        // it makes due joins the webhook's trace. A live pass is woken too:
+        // it is what stores new mail while its folder imports. A stream already
+        // due keeps its place: claims take the longest-due first, so moving it
+        // to now would put it behind every stream that came due since, and a
+        // mailbox notified more often than that line moves would never be read.
+        if !message_queued {
+            sqlx::query!(
+                r#"
+            UPDATE
+                email_sync_streams
+            SET
+                notified_at=clock_timestamp(),
+                notified_traceparent=$3,
+                next_run_at=GREATEST(LEAST(next_run_at,now()),provider_retry_at)
+            WHERE
+                link_id=$1 AND generation=$2 AND kind IN ('folder_catalog','mail_folder','mail_folder_live')
+            "#,
+                binding.link_id,
+                binding.sync_generation,
+                email_core::trace_context::current(),
+            )
+                .execute(&mut *tx).await.map_err(db_error)?;
+        }
+        if matches!(hint, WatchHint::Removed | WatchHint::Reauthorize) {
+            sqlx::query!("UPDATE email_mailbox_watch_work SET next_run_at=now(),revision=revision+1,failures=0 WHERE link_id=$1",binding.link_id)
+                .execute(&mut *tx).await.map_err(db_error)?;
+        }
         tx.commit().await.map_err(db_error)?;
         Ok(Some(NotificationAccepted {
             link_id: binding.link_id,

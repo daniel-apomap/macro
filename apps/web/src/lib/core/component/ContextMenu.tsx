@@ -12,6 +12,7 @@ import {
 } from '@ui';
 import { Hotkey } from '@ui/components/Hotkey';
 import { copyFromMenu } from '@ui/utils/announce-copied';
+import { MENU_ITEM_DIM } from '@ui/utils/menu-item-dim';
 import { createMenuStack, MenuStackProvider } from '@ui/utils/menuStack';
 import {
   type Component,
@@ -26,6 +27,7 @@ import {
   splitProps,
 } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
+import { MenuScrollArea } from './ScrollArea';
 
 /*
  * ContextMenu-only abstractions. The DropdownMenu equivalents that used to
@@ -140,7 +142,7 @@ type MenuItemProps =
   | CheckboxMenuItemProps
   | RadioMenuItemProps;
 
-export const MENU_ITEM_CLASS = `group menu-row-icon rounded-lg w-full flex items-center gap-2 text-left text-ink font-normal cursor-default outline-none data-[highlighted]:bg-ink/5 data-disabled:opacity-50 data-disabled:cursor-not-allowed ${isMobile() ? 'py-2 px-1.5 text-base' : 'p-1.5 px-2 text-sm'}`;
+export const MENU_ITEM_CLASS = `group menu-row-icon ${MENU_ITEM_DIM} rounded-lg w-full flex items-center gap-2 text-left font-normal cursor-default outline-none data-[highlighted]:bg-ink/5 data-disabled:opacity-50 data-disabled:cursor-not-allowed ${isMobile() ? 'py-2 px-1.5 text-base' : 'p-1.5 px-2 text-sm'}`;
 
 function MenuItemIcon(props: Pick<BaseMenuItemProps, 'icon' | 'iconClass'>) {
   return (
@@ -363,9 +365,30 @@ function MobileConditionalOverlay(
   );
 }
 
-export const MENU_CONTENT_CLASS = `menu-surface flex flex-col justify-start items-start p-1.5 cursor-default select-none max-w-full max-h-[calc(100dvh-10rem)] overflow-y-auto z-modal menu-open-animation`;
+/**
+ * The rows of a styled menu, which scroll with a bar shown when they overflow.
+ * The padding sits inside the scroller so a separator's bleed into it is
+ * neither clipped nor scrollable.
+ */
+function MenuContentList(props: ParentProps<{ flush?: boolean }>) {
+  return (
+    <MenuScrollArea
+      class={cn('flex flex-col items-start', !props.flush && 'p-1.5')}
+    >
+      {props.children}
+    </MenuScrollArea>
+  );
+}
+
+/**
+ * The menu's surface: a flex column whose list scrolls once the menu reaches
+ * its height cap, 20rem or the room the popper has when that is less. A
+ * caller's `max-h-*` in `class` replaces the cap.
+ */
+export const MENU_CONTENT_CLASS = `menu-surface flex flex-col justify-start items-start cursor-default select-none max-w-full max-h-[min(20rem,var(--kb-popper-content-available-height,100dvh))] overflow-clip z-modal menu-open-animation`;
 
 type MenuContentProps = ParentProps<{
+  /** Merged over the surface's classes: a `max-h-*` here replaces the 20rem cap. */
   class?: string;
   /** Reuse the surface with click-menu dismissal and focus behavior. */
   contentComponent?: typeof ContextMenu.Content;
@@ -374,6 +397,8 @@ type MenuContentProps = ParentProps<{
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   overrideStyling?: boolean;
+  /** Drop the padding around the rows, for content that sets its own. */
+  flush?: boolean;
 
   // The following props can be used to create a mobile-friendly full-screen context menu. See Message.tsx for an example.
   mobileFullScreen?: boolean;
@@ -494,7 +519,11 @@ export function ContextMenuContent(props: ParentProps<MenuContentProps>) {
                 ref={setContentRef}
                 onCloseAutoFocus={props.onCloseAutoFocus}
               >
-                {props.children}
+                <Show when={!props.overrideStyling} fallback={props.children}>
+                  <MenuContentList flush={props.flush}>
+                    {props.children}
+                  </MenuContentList>
+                </Show>
               </Dynamic>
             </MenuLayer>
           }
@@ -505,7 +534,9 @@ export function ContextMenuContent(props: ParentProps<MenuContentProps>) {
                 class={cn(MENU_CONTENT_CLASS, props.class)}
                 ref={setContentRef}
               >
-                {props.children}
+                <MenuContentList flush={props.flush}>
+                  {props.children}
+                </MenuContentList>
               </ContextMenu.SubContent>
             </MenuLayer>
           </ContextMenu.Portal>

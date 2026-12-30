@@ -1,8 +1,14 @@
-import type { PropertyInput } from '../../../generated/storage/types.gen';
+import type {
+  DocumentPreviewData,
+  PropertyInput,
+  SetPropertyValue,
+} from '../../../generated/storage/types.gen';
 import { documentCard, type MentionPart, wrapXml } from '../../mentions';
 import { MacroError, unwrap } from '../../utils';
 import type { MacroClient } from '../../utils/client';
 import { rejectUnknownOptions } from '../../utils/options';
+import { Company } from '../crm/company';
+import { Contact } from '../crm/contact';
 import { Document, searchHitDetail } from '../documents/document';
 import type { Initiative } from '../initiatives/initiative';
 import type { Project } from '../projects/project';
@@ -29,12 +35,17 @@ import {
 import type { TimeEntry } from '../time/time-entry';
 import { User } from '../users/user';
 
+/** The most ids one document preview request may name; the server refuses more. */
+const PREVIEW_BATCH_SIZE = 100;
+
 /**
  * System task property definitions and Status options. Values mirror
  * `SystemPropertyKey` and `StatusOption` in the backend's `system_properties`
  * crate.
  */
 const ASSIGNEES_PROPERTY_ID = '00000001-0000-0000-0000-000000000001';
+const COMPANIES_PROPERTY_ID = '00000001-0000-0000-0000-00000000000c';
+const CONTACTS_PROPERTY_ID = '00000001-0000-0000-0000-000000000013';
 const DEPENDS_ON_PROPERTY_ID = '00000001-0000-0000-0000-000000000007';
 const BLOCKING_PROPERTY_ID = '00000001-0000-0000-0000-000000000017';
 const STATUS_PROPERTY_ID = '00000001-0000-0000-0000-000000000002';
@@ -45,11 +56,13 @@ const START_DATE_PROPERTY_ID = '00000001-0000-0000-0000-000000000015';
 const NOT_STARTED_STATUS_OPTION_ID = '00000001-0000-0000-0002-000000000001';
 const COMPLETED_STATUS_OPTION_ID = '00000001-0000-0000-0002-000000000004';
 const STATUS_OPTION_IDS = {
+  backlog: '00000001-0000-0000-0002-000000000006',
   not_started: NOT_STARTED_STATUS_OPTION_ID,
   in_progress: '00000001-0000-0000-0002-000000000002',
   in_review: '00000001-0000-0000-0002-000000000003',
   completed: COMPLETED_STATUS_OPTION_ID,
   canceled: '00000001-0000-0000-0002-000000000005',
+  duplicate: '00000001-0000-0000-0002-000000000007',
 } as const;
 
 const TASK_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
@@ -111,8 +124,8 @@ export class Task extends Document {
   }
 
   /**
-   * Create a task, with its initiative, assignees, start and due dates in the
-   * same request. The task starts Not started.
+   * Create a task, with its initiative, assignees, start and due dates and
+   * CRM customer in the same request. The task starts Not started.
    */
   static async create(
     client: MacroClient,
@@ -147,6 +160,12 @@ export class Task extends Document {
        * Date with that zone's UTC offset on that date.
        */
       withTimes?: boolean;
+      /**
+       * The CRM company or contact the task is for, listed on that record's
+       * Tasks tab; a contact also sets its company. Link a task to a CRM
+       * record this way, never through a property you create.
+       */
+      customer?: Company | Contact;
       /** Scopes the team task number; may be omitted when the creator belongs to exactly one team. */
       team?: Team;
       /** Defaults to team sharing, or private when the session cannot share. */
@@ -166,11 +185,16 @@ export class Task extends Document {
       dueDate: true,
       startDate: true,
       withTimes: true,
+      customer: true,
       team: true,
       shareWithTeam: true,
     });
     if (typeof opts.name !== 'string' || !opts.name.trim())
       throw new MacroError('tasks.create needs `name`, the task title.');
+    if (Object.hasOwn(opts, 'customer') && opts.customer == null)
+      throw new MacroError(
+        `tasks.create got no \`customer\`: ${NO_CRM_RECORD}, or leave \`customer\` out.`,
+      );
     const { documentId } = unwrap(
       await client.storage.createTaskHandler({
         body: {
@@ -187,24 +211,25 @@ export class Task extends Document {
   }
 
   /**
-   * Names and state of many tasks in one request, in the order given. Tasks
-   * that no longer exist are left out.
+   * Names and state of many tasks, one request per 100 tasks (the most one
+   * preview request may name), in the order given. Tasks that no longer exist
+   * or that the caller may not read are left out.
    */
   static async summaries(
     client: MacroClient,
     tasks: Task[],
   ): Promise<TaskSummary[]> {
-    if (tasks.length === 0) return [];
-    const { previews } = unwrap(
-      await client.storage.getBatchPreviewHandler({
-        body: { document_ids: tasks.map((task) => task.id) },
-      }),
-    );
-    const found = new Map(
-      previews.flatMap((preview) =>
-        preview.type === 'access' ? [[preview.document_id, preview]] : [],
-      ),
-    );
+    const found = new Map<string, DocumentPreviewData>();
+    for (let start = 0; start < tasks.length; start += PREVIEW_BATCH_SIZE) {
+      const batch = tasks.slice(start, start + PREVIEW_BATCH_SIZE);
+      const { previews } = unwrap(
+        await client.storage.getBatchPreviewHandler({
+          body: { document_ids: batch.map((task) => task.id) },
+        }),
+      );
+      for (const preview of previews)
+        if (preview.type === 'access') found.set(preview.document_id, preview);
+    }
     return tasks.flatMap((task) => {
       const preview = found.get(task.id);
       if (!preview) return [];
@@ -273,7 +298,7 @@ export class Task extends Document {
   }
 
   /**
-   * Whether the task is completed (its Status property is "Completed");
+   * Whether the task is completed (its Status is in the completed category);
    * `undefined` if the document is not a task.
    *
    * @readonly
@@ -282,18 +307,20 @@ export class Task extends Document {
     const { subType } = await this.detail.get();
     if (subType !== 'task') return undefined;
     const properties = await this.properties();
-    const value = properties.find(
+    const status = properties.find(
       (p) => p.definition.id === STATUS_PROPERTY_ID,
-    )?.value;
-    return (
-      value?.type === 'SelectOption' &&
-      value.value.includes(COMPLETED_STATUS_OPTION_ID)
+    );
+    const value = status?.value;
+    if (value?.type !== 'SelectOption') return false;
+    return (status?.options ?? []).some(
+      (option) =>
+        value.value.includes(option.id) && option.group === 'completed',
     );
   }
 
   /**
-   * Sets the task's Status: `not_started`, `in_progress`, `in_review`,
-   * `completed` or `canceled`.
+   * Sets the task's Status: `backlog`, `not_started`, `in_progress`,
+   * `in_review`, `completed`, `canceled` or `duplicate`.
    *
    * @write
    * @idempotent
@@ -302,6 +329,30 @@ export class Task extends Document {
     await this.setProperty(
       PropertyDefinition.byId(this.client, STATUS_PROPERTY_ID),
       { type: 'select_option', option_id: STATUS_OPTION_IDS[status] },
+    );
+  }
+
+  /**
+   * Links the task to the CRM company or contact it is for, replacing every company and contact it had; a contact also sets its company, and `null` unlinks both.
+   * The task is listed on that record's Tasks tab. Link a task to a CRM
+   * record this way, never through a property you create.
+   *
+   * @write
+   * @idempotent
+   */
+  async setCustomer(customer: Company | Contact | null): Promise<void> {
+    if (customer === undefined)
+      throw new MacroError(
+        `task.setCustomer got no CRM record: ${NO_CRM_RECORD}, or pass null to unlink.`,
+      );
+    const values = await customerValues('task.setCustomer', customer);
+    await this.setProperty(
+      PropertyDefinition.byId(this.client, COMPANIES_PROPERTY_ID),
+      values.companies,
+    );
+    await this.setProperty(
+      PropertyDefinition.byId(this.client, CONTACTS_PROPERTY_ID),
+      values.contacts,
     );
   }
 
@@ -423,6 +474,7 @@ export class Task extends Document {
    * @example
    * await task.logTime({ minutes: 90, date: '2026-11-20', note: 'Review' });
    *
+   * @experimental enable-time-tracking
    * @write
    */
   logTime(opts: LogTimeOptions): Promise<TimeEntry> {
@@ -457,6 +509,7 @@ export class Task extends Document {
    * work from one of your planned sessions, start it from the session
    * (`plannedSession.startTimer()`), so the entry replaces it.
    *
+   * @experimental enable-time-tracking
    * @write
    */
   startTimer(opts?: StartTimerOptions): Promise<TimerStart> {
@@ -477,6 +530,7 @@ export class Task extends Document {
    *   end: new Date('2026-12-04T16:00:00-05:00'),
    * });
    *
+   * @experimental enable-time-tracking
    * @write
    */
   planTime(opts: PlanTimeOptions): Promise<PlannedSession> {
@@ -594,8 +648,17 @@ async function initialProperties(
   client: MacroClient,
   opts: Parameters<typeof Task.create>[1],
 ): Promise<PropertyInput[] | null> {
-  if (!opts.initiative && !opts.assignees && !opts.dueDate && !opts.startDate)
+  if (
+    !opts.initiative &&
+    !opts.assignees &&
+    !opts.dueDate &&
+    !opts.startDate &&
+    !opts.customer
+  )
     return null;
+  const customer = opts.customer
+    ? await customerValues('tasks.create', opts.customer)
+    : {};
   const assignees = opts.assignees ?? (await defaultAssignees(client));
   const values: PropertyInput[] = [
     {
@@ -636,5 +699,49 @@ async function initialProperties(
       value: dateValue(opts.startDate, opts.withTimes),
     });
   }
+  if (customer.companies) {
+    values.push({
+      propertyId: COMPANIES_PROPERTY_ID,
+      value: customer.companies,
+    });
+  }
+  if (customer.contacts) {
+    values.push({ propertyId: CONTACTS_PROPERTY_ID, value: customer.contacts });
+  }
   return values;
+}
+
+/** Why a CRM lookup handed a customer method nothing, and what to do instead. */
+const NO_CRM_RECORD =
+  'crm.contactByEmail and crm.companyByDomain return undefined when nothing matches; create the record with crm.createContact or crm.createCompany first';
+
+/**
+ * A task's Companies and Contacts values for its customer, as the task
+ * composer's Customer / Contact pick sets them: a company leaves Contacts
+ * empty, and a contact also sets the company it belongs to.
+ */
+async function customerValues(
+  method: string,
+  customer: Company | Contact | null,
+): Promise<{ companies?: SetPropertyValue; contacts?: SetPropertyValue }> {
+  if (customer === null) return {};
+  if (customer instanceof Company)
+    return { companies: recordReferences([customer]) };
+  if (customer instanceof Contact) {
+    const company = await customer.company();
+    return {
+      companies: company ? recordReferences([company]) : undefined,
+      contacts: recordReferences([customer]),
+    };
+  }
+  throw new MacroError(
+    `${method} takes a CRM company or contact, such as one from crm.companyByDomain, crm.searchCompanies, crm.contactByEmail or crm.searchContacts.`,
+  );
+}
+
+function recordReferences(records: (Company | Contact)[]): SetPropertyValue {
+  return {
+    type: 'multi_entity_reference',
+    references: records.map((record) => record.propertyReference()),
+  };
 }

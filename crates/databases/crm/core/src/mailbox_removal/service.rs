@@ -1,7 +1,7 @@
-//! The removal and Trash use cases shared by the HTTP routes, GraphQL and the
-//! SDK.
+//! The removal, deletion and Trash use cases shared by the HTTP routes,
+//! GraphQL and the SDK.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use entity_access_core::models::MemberTeamRole;
 use tracing::Instrument as _;
@@ -11,10 +11,15 @@ use super::{
     QualifiedRecords, RecordRemoval, RecordRemovalDetail, RemovalCommand, RemovalCommitted,
     RemovalError, RemovalOutcome, RemovalPreview, RemovalScope, RemovedRecord, RestoreOutcome,
     SharedMailbox, TrashedCounts,
+    deletion::{
+        DeletedCompanyPeople, DeletionCommand, DeletionCommitted, DeletionOutcome, DeletionPreview,
+        DeletionSet, MAX_DELETE_RECORDS,
+    },
 };
 use crate::{
     auth::{CrmMemberAccess, CrmTeamReceipt},
     model::CrmError,
+    record_changes::{ChangedRecord, RecordChanges, RecordViewers, seen_by_owners},
 };
 
 /// Storage for removals and the Trash.
@@ -81,29 +86,46 @@ pub trait MailboxRemovalRepository: CrmMemberAccess + Clone + Send + Sync + 'sta
         command: &RemovalCommand,
     ) -> impl Future<Output = Result<Option<RemovalCommitted>, RemovalError>> + Send;
 
-    /// The team's removals still in the Trash, newest first, optionally only
-    /// those `removed_by` made.
+    /// The team's removals still in the Trash that the caller sees
+    /// (`RemovalScope::removed_by_filter`), newest first. A private copy
+    /// counts only for its owner and whoever made the removal, and a removal
+    /// holding nothing else the caller may see is left out.
     fn removals(
         &self,
-        team_id: Uuid,
-        removed_by: Option<&str>,
+        scope: &RemovalScope,
     ) -> impl Future<Output = Result<Vec<RecordRemoval>, RemovalError>> + Send;
 
-    /// One removal with its records.
+    /// One removal with the records the caller may see, as `removals` decides.
     fn removal(
         &self,
-        team_id: Uuid,
+        scope: &RemovalScope,
         removal_id: Uuid,
-        removed_by: Option<&str>,
     ) -> impl Future<Output = Result<Option<RecordRemovalDetail>, RemovalError>> + Send;
 
-    /// Put records of a removal back, every one when `records` is `None`.
+    /// Put records of a removal back, every one when `records` is `None`. A
+    /// named record the caller may not see (`removals`) is not in the
+    /// removal, and the outcome neither names nor counts one.
     fn restore(
         &self,
         scope: &RemovalScope,
         removal_id: Uuid,
         records: Option<&[RemovedRecord]>,
     ) -> impl Future<Output = Result<RestoreOutcome, RemovalError>> + Send;
+
+    /// What deleting `records` would take, when the actor may delete them.
+    fn deletion_set(
+        &self,
+        scope: &RemovalScope,
+        records: &[RemovedRecord],
+    ) -> impl Future<Output = Result<DeletionSet, RemovalError>> + Send;
+
+    /// Delete the command's records, if they still match its revision, and
+    /// keep a copy in the Trash.
+    fn delete_records(
+        &self,
+        scope: &RemovalScope,
+        command: &DeletionCommand,
+    ) -> impl Future<Output = Result<DeletionCommitted, RemovalError>> + Send;
 }
 
 /// Tells a member an admin stopped their mailbox sharing. Best effort: a
@@ -159,6 +181,20 @@ pub trait MailboxRemovals: Send + Sync + 'static {
         removal_id: Uuid,
         records: Option<&[RemovedRecord]>,
     ) -> impl Future<Output = Result<RestoreOutcome, RemovalError>> + Send;
+
+    /// What deleting records would take.
+    fn preview_deletion(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        records: &[RemovedRecord],
+    ) -> impl Future<Output = Result<DeletionPreview, RemovalError>> + Send;
+
+    /// Delete previewed records into the Trash.
+    fn delete(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        command: &DeletionCommand,
+    ) -> impl Future<Output = Result<DeletionOutcome, RemovalError>> + Send;
 }
 
 /// Removals for a mailbox's owner, and for admins and owners on any mailbox
@@ -166,6 +202,7 @@ pub trait MailboxRemovals: Send + Sync + 'static {
 pub struct MailboxRemovalService<R> {
     repository: R,
     notices: Option<Arc<dyn RemovalNotices>>,
+    record_changes: Option<Arc<dyn RecordChanges>>,
 }
 
 impl<R: MailboxRemovalRepository> MailboxRemovalService<R> {
@@ -174,12 +211,19 @@ impl<R: MailboxRemovalRepository> MailboxRemovalService<R> {
         Self {
             repository,
             notices: None,
+            record_changes: None,
         }
     }
 
     /// Attach the notices to members whose sharing an admin stops.
     pub fn with_notices(mut self, notices: Arc<dyn RemovalNotices>) -> Self {
         self.notices = Some(notices);
+        self
+    }
+
+    /// Tell the viewers of deleted records to drop them.
+    pub fn with_record_changes(mut self, changes: Arc<dyn RecordChanges>) -> Self {
+        self.record_changes = Some(changes);
         self
     }
 
@@ -223,13 +267,26 @@ impl<R: MailboxRemovalRepository> MailboxRemovalService<R> {
         else {
             return Ok(None);
         };
-        if scope.admin || mailbox.user_id.eq_ignore_ascii_case(&scope.actor) {
+        let own = !mailbox.is_shared_inbox && mailbox.user_id.eq_ignore_ascii_case(&scope.actor);
+        if scope.admin || own {
             Ok(Some(mailbox))
         } else {
-            // A member learns nothing about a teammate's mailbox.
+            // A member learns nothing about a teammate's or shared mailbox.
             Err(RemovalError::MailboxUnavailable)
         }
     }
+}
+
+fn check_deletion_records(records: &[RemovedRecord]) -> Result<(), RemovalError> {
+    if records.is_empty() {
+        return Err(RemovalError::Invalid("name at least one record".into()));
+    }
+    if records.len() > MAX_DELETE_RECORDS {
+        return Err(RemovalError::Invalid(format!(
+            "delete at most {MAX_DELETE_RECORDS} records at a time"
+        )));
+    }
+    Ok(())
 }
 
 /// The answer to a request whose removal already committed.
@@ -321,7 +378,7 @@ impl<R: MailboxRemovalRepository> MailboxRemovals for MailboxRemovalService<R> {
                 .ok_or(RemovalError::MailboxUnavailable)?;
             return Ok(replayed(&span, committed));
         };
-        let own = mailbox.user_id.eq_ignore_ascii_case(&scope.actor);
+        let own = !mailbox.is_shared_inbox && mailbox.user_id.eq_ignore_ascii_case(&scope.actor);
         if mailbox.sharing {
             // The mailbox may have shared again since this request's removal
             // committed: its retry gets that removal and stops nothing.
@@ -333,7 +390,11 @@ impl<R: MailboxRemovalRepository> MailboxRemovals for MailboxRemovalService<R> {
             }
         }
         let repository = self.repository.clone();
-        let notices = self.notices.clone().filter(|_| !own);
+        // Promoted shared inboxes have no single member owner to notify.
+        let notices = self
+            .notices
+            .clone()
+            .filter(|_| !own && !mailbox.is_shared_inbox);
         let command = command.clone();
         // From the stop on, the work runs to its end even when the request is
         // dropped, so an owner whose sharing stopped always hears of it.
@@ -421,10 +482,7 @@ impl<R: MailboxRemovalRepository> MailboxRemovals for MailboxRemovalService<R> {
         access: &CrmTeamReceipt<MemberTeamRole>,
     ) -> Result<Vec<RecordRemoval>, RemovalError> {
         let scope = self.scope(access).await?;
-        let removals = self
-            .repository
-            .removals(scope.team_id, scope.removed_by_filter())
-            .await?;
+        let removals = self.repository.removals(&scope).await?;
         tracing::Span::current().record("removals", removals.len());
         Ok(removals)
     }
@@ -437,7 +495,7 @@ impl<R: MailboxRemovalRepository> MailboxRemovals for MailboxRemovalService<R> {
     ) -> Result<RecordRemovalDetail, RemovalError> {
         let scope = self.scope(access).await?;
         self.repository
-            .removal(scope.team_id, removal_id, scope.removed_by_filter())
+            .removal(&scope, removal_id)
             .await?
             .ok_or(RemovalError::RemovalUnavailable)
     }
@@ -483,4 +541,144 @@ impl<R: MailboxRemovalRepository> MailboxRemovals for MailboxRemovalService<R> {
         );
         Ok(outcome)
     }
+    #[tracing::instrument(
+        name = "crm.record_deletion.preview",
+        skip_all,
+        fields(
+            team_id = %access.team_id(),
+            requested = records.len(),
+            companies = tracing::field::Empty,
+            contacts = tracing::field::Empty,
+            pipelines = tracing::field::Empty,
+            discussions = tracing::field::Empty,
+        ),
+        err
+    )]
+    async fn preview_deletion(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        records: &[RemovedRecord],
+    ) -> Result<DeletionPreview, RemovalError> {
+        check_deletion_records(records)?;
+        let scope = self.scope(access).await?;
+        let set = self.repository.deletion_set(&scope, records).await?;
+        let span = tracing::Span::current();
+        span.record("companies", set.companies.len());
+        span.record("contacts", set.contacts.len());
+        span.record("pipelines", set.pipelines);
+        span.record("discussions", set.discussions);
+        Ok(DeletionPreview::from(&set))
+    }
+
+    #[tracing::instrument(
+        name = "crm.record_deletion.delete",
+        skip_all,
+        fields(
+            team_id = %access.team_id(),
+            requested = command.records.len(),
+            block_domains = command.block_domains,
+            removal_id = tracing::field::Empty,
+            companies = tracing::field::Empty,
+            contacts = tracing::field::Empty,
+            blocked_domains = tracing::field::Empty,
+            replayed = tracing::field::Empty,
+        ),
+        err
+    )]
+    async fn delete(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        command: &DeletionCommand,
+    ) -> Result<DeletionOutcome, RemovalError> {
+        check_deletion_records(&command.records)?;
+        let scope = self.scope(access).await?;
+        let (companies, contacts) = DeletionCommand::split(&command.records);
+        let named: Vec<ChangedRecord> = companies
+            .iter()
+            .copied()
+            .map(ChangedRecord::Company)
+            .chain(contacts.iter().copied().map(ChangedRecord::Contact))
+            .collect();
+        let viewers_before = match &self.record_changes {
+            Some(changes) => changes.viewers(&named).await,
+            None => Vec::new(),
+        };
+        let DeletionCommitted {
+            outcome,
+            detached,
+            company_people,
+            replayed,
+        } = self.repository.delete_records(&scope, command).await?;
+        let span = tracing::Span::current();
+        span.record("removal_id", tracing::field::display(outcome.removal_id));
+        span.record("companies", outcome.companies.len());
+        span.record("contacts", outcome.contacts.len());
+        span.record("blocked_domains", outcome.blocked_domains.len());
+        span.record("replayed", replayed);
+        if !replayed && let Some(changes) = &self.record_changes {
+            tell_deletion(
+                changes.as_ref(),
+                &scope.actor,
+                (companies, contacts),
+                viewers_before,
+                company_people,
+                detached,
+            );
+        }
+        Ok(outcome)
+    }
+}
+
+/// Tell the viewers of a committed deletion of the `named` companies and
+/// people. Each company goes with its Team people, whose viewers its own
+/// stand for, as in a visibility change; the named people and the actor's
+/// own go as themselves; and the people it left behind are told they changed.
+fn tell_deletion(
+    changes: &dyn RecordChanges,
+    actor: &str,
+    (companies, contacts): (Vec<Uuid>, Vec<Uuid>),
+    viewers_before: Vec<RecordViewers>,
+    company_people: Vec<DeletedCompanyPeople>,
+    detached: Vec<Uuid>,
+) {
+    let named_people: HashSet<Uuid> = contacts.iter().copied().collect();
+    let (company_viewers, mut people_viewers): (Vec<_>, Vec<_>) = viewers_before
+        .into_iter()
+        .partition(|viewers| matches!(viewers.record, ChangedRecord::Company(_)));
+    let mut people: Vec<ChangedRecord> = contacts.into_iter().map(ChangedRecord::Contact).collect();
+    for company in companies {
+        let viewers = company_viewers
+            .iter()
+            .find(|viewers| viewers.record == ChangedRecord::Company(company))
+            .map(|viewers| viewers.users.clone())
+            .unwrap_or_default();
+        let deleted = company_people
+            .iter()
+            .find(|deleted| deleted.company == company);
+        let unnamed = |ids: &[Uuid]| -> Vec<Uuid> {
+            ids.iter()
+                .copied()
+                .filter(|person| !named_people.contains(person))
+                .collect()
+        };
+        let team = deleted
+            .map(|deleted| unnamed(&deleted.team))
+            .unwrap_or_default();
+        changes.company_visibility_changed(company, team, viewers);
+        let own: Vec<(Uuid, String)> = deleted
+            .map(|deleted| unnamed(&deleted.own))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|person| (person, actor.to_owned()))
+            .collect();
+        people.extend(
+            own.iter()
+                .map(|(person, _)| ChangedRecord::Contact(*person)),
+        );
+        people_viewers.extend(seen_by_owners(&own));
+    }
+    if !people.is_empty() {
+        changes.visibility_changed(people, people_viewers);
+    }
+    changes.records_changed(detached.into_iter().map(ChangedRecord::Contact).collect());
 }

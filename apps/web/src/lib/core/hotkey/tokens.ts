@@ -107,6 +107,7 @@ export const TOKENS = {
   tabs: {
     new: 'tabs.new',
     close: 'tabs.close',
+    reopenClosed: 'tabs.reopenClosed',
     next: 'tabs.next',
     previous: 'tabs.previous',
     goTo: {
@@ -139,6 +140,7 @@ export const TOKENS = {
       documents: 'sidebar.goTo.documents',
       markdownDocuments: 'sidebar.goTo.markdownDocuments',
       tasks: 'sidebar.goTo.tasks',
+      projects: 'sidebar.goTo.projects',
       reminders: 'sidebar.goTo.reminders',
       channels: 'sidebar.goTo.channels',
       calls: 'sidebar.goTo.calls',

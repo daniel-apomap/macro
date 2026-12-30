@@ -116,6 +116,8 @@ fn column(table: TableId, name: &str, data_type: DataType) -> ColumnDetail {
         },
         writable: true,
         shared_outside_database: false,
+        entity_property_status: None,
+        entity_property_target_name: None,
     }
 }
 
@@ -150,6 +152,7 @@ async fn one_read_per_record_type_answers_every_record_without_its_own_column() 
     let row = RowId::generate();
     let pipeline = Pipeline {
         commercial_fields: Default::default(),
+        default_currency: "USD".into(),
         id: Uuid::now_v7(),
         team_id: Uuid::now_v7(),
         name: "Deals".into(),
@@ -219,4 +222,159 @@ async fn one_read_per_record_type_answers_every_record_without_its_own_column() 
     requested.sort();
     assert_eq!(companies, requested);
     assert_eq!(calls[1], (PipelineRecordType::Contact, vec![contact]));
+}
+
+#[test]
+fn write_error_maps_archived_company_to_conflict() {
+    use crate::mutations::write_error;
+    use async_graphql::Value;
+    use crm_core::model::CrmError;
+
+    let hidden = write_error(CrmError::CompanyHidden);
+    // A member can't restore their own archived private company and no other
+    // admin sees it, so the refusal promises no restore.
+    assert!(
+        !hidden.message.to_lowercase().contains("restore"),
+        "{}",
+        hidden.message
+    );
+    assert_eq!(
+        hidden.extensions.as_ref().and_then(|ext| ext.get("code")),
+        Some(&Value::from("CONFLICT"))
+    );
+    assert_eq!(
+        hidden
+            .extensions
+            .as_ref()
+            .and_then(|ext| ext.get("companyArchived")),
+        Some(&Value::from(true))
+    );
+}
+
+#[test]
+fn a_read_a_pipeline_keeps_moving_answers_a_conflict() {
+    use crate::graphql_error;
+    use async_graphql::Value;
+    use crm_core::pipelines::PipelineError;
+    use databases_core::models::DatabaseError;
+
+    let conflict = graphql_error(PipelineError::Database(DatabaseError::VersionConflict));
+    assert_eq!(
+        conflict.extensions.as_ref().and_then(|ext| ext.get("code")),
+        Some(&Value::from("CONFLICT"))
+    );
+}
+
+#[tokio::test]
+async fn system_default_reflects_pipeline_team_default_currency() {
+    use crm_core::pipeline_commercial::{CommercialFields, MoneyColumn};
+
+    let table = TableId::generate();
+    let primary = column(table, "Company", DataType::Entity);
+    let outcome = column(table, "Outcome", DataType::SelectString);
+    let revenue = column(table, "Revenue", DataType::Number);
+    let currency = column(table, "Revenue currency", DataType::SelectString);
+    let pipeline = Pipeline {
+        commercial_fields: CommercialFields {
+            outcome: Some(outcome.column.id),
+            money: vec![MoneyColumn {
+                amount: revenue.column.id,
+                currency: currency.column.id,
+            }],
+        },
+        default_currency: "CAD".into(),
+        id: Uuid::now_v7(),
+        team_id: Uuid::now_v7(),
+        name: "Sales".into(),
+        user_id: "macro|owner@example.com".into(),
+        record_type: Some(PipelineRecordType::Company),
+        last_activity_column_id: None,
+        database_id: DatabaseId::generate(),
+        table_id: table,
+        primary_column_id: primary.column.id,
+        sharing: PipelineSharing::Team,
+        created_at: Utc::now(),
+        trashed_at: None,
+    };
+    let fake = Arc::new(FakePipelines {
+        entry: PipelineEntry {
+            row_id: RowId::generate(),
+            record_id: Uuid::nil(),
+            pipeline: Arc::new(AccessiblePipeline {
+                pipeline,
+                grant: AccessLevel::Edit,
+            }),
+            columns: vec![primary, outcome, revenue, currency].into(),
+            cells: Default::default(),
+        },
+        calls: Mutex::default(),
+    });
+    let viewer = MacroUserIdStr::parse_from_str("macro|viewer@example.com")
+        .unwrap()
+        .into_owned();
+    let schema = Schema::build(Query, EmptyMutation, EmptySubscription).finish();
+    let company_id = Uuid::now_v7();
+    let response = schema
+        .execute(
+            Request::new(format!(
+                r#"{{ company(id: "{company_id}") {{ cells {{ column {{ name systemDefault }} }} }} }}"#
+            ))
+            .data(pipeline_entries_loader(CrmGraphqlContext(fake), viewer)),
+        )
+        .await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(
+        response.data.into_json().unwrap()["company"][0]["cells"],
+        json!([
+            { "column": { "name": "Outcome", "systemDefault": "Open" } },
+            { "column": { "name": "Revenue", "systemDefault": null } },
+            { "column": { "name": "Revenue currency", "systemDefault": "CAD" } },
+        ])
+    );
+}
+
+#[test]
+fn write_error_codes_private_record_and_phone_refusals() {
+    use crate::mutations::write_error;
+    use async_graphql::Value;
+    use crm_core::model::CrmError;
+    use crm_core::record_visibility::PrivateRecordEligibility;
+
+    let extension = |error: CrmError, key: &str| {
+        write_error(error)
+            .extensions
+            .and_then(|extensions| extensions.get(key).cloned())
+    };
+    for (error, code) in [
+        (
+            CrmError::PrivateRecordsUnavailable,
+            "PRIVATE_RECORDS_UNAVAILABLE",
+        ),
+        (
+            CrmError::PrivateRecordsAvailabilityUnknown,
+            "PRIVATE_RECORDS_AVAILABILITY_UNKNOWN",
+        ),
+        (
+            CrmError::ContactPhonesUnavailable,
+            "CONTACT_PHONES_UNAVAILABLE",
+        ),
+        (
+            CrmError::ContactPhonesAvailabilityUnknown,
+            "CONTACT_PHONES_AVAILABILITY_UNKNOWN",
+        ),
+    ] {
+        assert_eq!(extension(error, "code"), Some(Value::from(code)));
+    }
+    let refused = CrmError::PrivateRecordRefused(PrivateRecordEligibility::SharedWithOthers);
+    assert_eq!(
+        extension(refused, "code"),
+        Some(Value::from("PRIVATE_RECORD_REFUSED"))
+    );
+    assert_eq!(
+        extension(
+            CrmError::PrivateRecordRefused(PrivateRecordEligibility::SharedWithOthers),
+            "refusal"
+        ),
+        Some(Value::from("shared_with_others"))
+    );
 }

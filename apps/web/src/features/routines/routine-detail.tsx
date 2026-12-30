@@ -1,5 +1,8 @@
 import { openAgentsPage } from '@app/features/agents-view/primitives/open-page';
-import { openChatWithInput } from '@app/features/chat/ChatWithAgentButton';
+import {
+  openChatWithAgent,
+  openChatWithInput,
+} from '@app/features/chat/ChatWithAgentButton';
 import { openBulkEditModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import { EntityAppearanceMenu } from '@app/features/entity-appearance/appearance-menu';
 import { supportsAppearanceEditing } from '@app/features/entity-appearance/core/appearance';
@@ -10,10 +13,7 @@ import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { useBlockId } from '@core/block';
 import { chatAttachmentMentionToMarkdown } from '@core/component/AI/util/chatAttachmentMention';
 import { toast } from '@core/component/Toast/Toast';
-import {
-  enableEntityAppearance,
-  enableRoutineSharing,
-} from '@core/constant/featureFlags';
+import { enableEntityAppearance } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { writeClipboardData } from '@core/util/dataTransfer';
@@ -74,7 +74,6 @@ export function RoutineDetail(props: {
   const panel = useSplitPanelOrThrow();
   const userId = useUserId();
   const defaultModel = useDefaultAgentModel();
-  const sharing = useFeatureFlag(enableRoutineSharing);
   const appearanceFlag = useFeatureFlag(enableEntityAppearance);
   const changeSubRoutineIcon = useChangeSubRoutineIcon();
   const back = () => {
@@ -151,6 +150,19 @@ export function RoutineDetail(props: {
     ].filter(Boolean);
     fireAndForget(openChatWithInput(`${mentions.join(' ')} `), 'routines');
   };
+  /** Ask Macro, as on other blocks: a new conversation with the routine attached. */
+  const askMacro = () => {
+    const routine = source.routine();
+    if (!routine) return;
+    fireAndForget(
+      openChatWithAgent({
+        type: 'routine',
+        id: routine.id,
+        name: routine.name,
+      }),
+      'routines'
+    );
+  };
   // Routines run as their owner, so everyone else gets the shared template
   // as a new routine of their own to review and create.
   // The server reads a routine only to its owner, so for anyone else the
@@ -222,9 +234,10 @@ export function RoutineDetail(props: {
           if (!copied) toast.alert('Could not copy prompt');
           return copied;
         }}
-        onShare={sharing().enabled ? share : undefined}
+        onShare={share}
         onCompose={compose}
-        onOpenTemplate={sharing().enabled ? open : undefined}
+        onAskMacro={askMacro}
+        onOpenTemplate={open}
         onOpenRoutine={open}
         slots={{
           PromptEditor: RoutinePromptEditor,

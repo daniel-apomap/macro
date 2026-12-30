@@ -6,9 +6,9 @@ model selector. Transcripts and runtime live in `features/block-agent`.
 ## Start here
 
 - `views/AgentsView.tsx`: query, selection, draft, and navigation ownership.
-- `views/agents-sidebar/`: desktop sidebar and the viewer's owned agent
-  teammates (`/agents/dm/<channelId>`); `phone-list.tsx` + `phone-sidebar.tsx`
-  on phones.
+- `views/agents-sidebar/`: desktop sidebar (agent teammates live in Chat's
+  Macro mates section; `/agents/dm/<channelId>` still opens a DM beside it);
+  `phone-list.tsx` + `phone-sidebar.tsx` on phones.
 - `core/model-selection.ts` + `model-selector.tsx`: the one model selector,
   shared by Home, new chats, sessions, universal input, and routines.
 
@@ -36,8 +36,8 @@ model selector. Transcripts and runtime live in `features/block-agent`.
 - The phone composer keeps file inputs and overlay owners mounted while
   collapsed. Item drops follow the
   [AI composer guide](../../lib/core/component/AI/AGENTS.md).
-- Suppress the mobile dock only in active session hosts, via an empty
-  `FloatRegion`; mark drawer destinations `referredFrom: 'agents'`.
+- Hide the mobile dock (empty `FloatRegion`) only in full-pane session hosts,
+  never beside a wide touch list; mark drawer destinations `referredFrom: 'agents'`.
 - Omit `SplitHeaderScope.TopBar.leading` when a mobile Routines header owns
   navigation: a hidden placeholder still renders an empty island.
 
@@ -45,6 +45,6 @@ model selector. Transcripts and runtime live in `features/block-agent`.
 
 From `apps/web`:
 
-- `bun run test --project app src/features/agents-view`
+- `just test --project app src/features/agents-view`
 
 Docs: [AI chat walkthrough](../../../../../docs/agent-guide/ai-chat.md).

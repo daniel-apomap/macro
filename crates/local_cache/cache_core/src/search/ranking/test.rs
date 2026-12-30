@@ -53,6 +53,7 @@ fn bounded_heap_matches_full_sort_for_text_browse_unicode_ties_and_dm_boost() {
                     cursor: None,
                     limit,
                     now_ms: 2_000,
+                    token_match: Default::default(),
                 };
                 let mut full: Vec<_> = corpus
                     .iter()
@@ -60,7 +61,11 @@ fn bounded_heap_matches_full_sort_for_text_browse_unicode_ties_and_dm_boost() {
                         let score = if query.trim().is_empty() {
                             Some(0.0)
                         } else {
-                            fuzzy_freshness_score(document, query, request.now_ms)
+                            fuzzy_freshness_score(
+                                document,
+                                &SearchQuery::new(query),
+                                request.now_ms,
+                            )
                         }?;
                         Some((document, score))
                     })
@@ -82,7 +87,7 @@ fn bounded_heap_matches_full_sort_for_text_browse_unicode_ties_and_dm_boost() {
                     ranker.push(document.as_borrowed());
                     assert!(ranker.best.len() <= limit + 1);
                 }
-                let actual = ranker.finish();
+                let actual = ranker.finish(0);
                 assert_eq!(
                     actual.documents, expected,
                     "query={query:?}, limit={limit}, backwards={backwards}"

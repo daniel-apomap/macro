@@ -22,9 +22,7 @@ pub(in crate::api) mod get_document_views;
 pub(in crate::api) mod get_documents_metadata;
 pub(in crate::api) mod get_full_pdf_modification_data;
 pub(in crate::api) mod get_live_word_blocks;
-pub(in crate::api) mod get_starter_docs;
 pub(in crate::api) mod get_user_documents;
-pub(in crate::api) mod initialize_starter_docs;
 pub(in crate::api) mod initialize_user_documents;
 pub(in crate::api) mod job_processing_result;
 pub(in crate::api) mod list_documents_with_access;
@@ -40,7 +38,7 @@ mod utils;
 pub fn router(state: ApiContext) -> Router<ApiContext> {
     let ensure_document_exists_middleware = axum::middleware::from_fn_with_state(
         state.clone(),
-        macro_middleware::cloud_storage::document::ensure_document_exists::handler,
+        crate::api::middleware::ensure_document_exists::handler,
     );
 
     Router::new()
@@ -49,7 +47,6 @@ pub fn router(state: ApiContext) -> Router<ApiContext> {
             permissions_token::router(state.clone()),
         )
         .route("/", get(get_user_documents::get_user_documents_handler))
-        .route("/starter_docs", get(get_starter_docs::handler))
         // NOTE: POST / (create_document) is now served by the documents hex crate router
         // NOTE: POST /create_task is now served by the documents hex crate router
         .route(

@@ -15,6 +15,10 @@ import {
   reminderCalendarIdOf,
 } from '@app/features/calendar/types';
 import {
+  findCalendarEventChip,
+  leaveSurfaceByTab,
+} from '@app/features/calendar/utils/composer-focus';
+import {
   canDeleteCalendarEvent,
   canEditCalendarEvent,
   canRsvpToCalendarEvent,
@@ -58,7 +62,16 @@ import {
   RadioGroup,
   useImperativeDialog,
 } from '@ui';
-import { type Accessor, createMemo, createSignal, For, Show } from 'solid-js';
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  Show,
+  untrack,
+} from 'solid-js';
 
 interface SelectedEventDetailsProps {
   boundary: HTMLElement;
@@ -66,6 +79,8 @@ interface SelectedEventDetailsProps {
   event: Accessor<CalendarEvent | undefined>;
   /** Changes only when someone chooses another event, not when it is replaced. */
   selection: Accessor<number | undefined>;
+  /** Positive monotonic counter when the details were opened from the keyboard. */
+  focusRequest?: Accessor<number>;
   timeFormat: Accessor<CalendarTimeFormat>;
   onClose: () => void;
 }
@@ -109,6 +124,7 @@ export function SelectedEventDetails(props: SelectedEventDetailsProps) {
                       boundary={props.boundary}
                       anchor={anchor()}
                       event={currentEvent()}
+                      focusRequest={() => props.focusRequest?.() ?? 0}
                       timeFormat={props.timeFormat()}
                       defaultReminders={defaultReminders(currentEvent())}
                       onOpenChange={(open) => {
@@ -127,7 +143,10 @@ export function SelectedEventDetails(props: SelectedEventDetailsProps) {
         <Show when={props.event()}>
           {(currentEvent) => (
             <EventDetailsDrawer
+              boundary={props.boundary}
+              anchor={props.anchor()}
               event={currentEvent()}
+              focusRequest={() => props.focusRequest?.() ?? 0}
               timeFormat={props.timeFormat()}
               defaultReminders={defaultReminders(currentEvent())}
               onOpenChange={(open) => {
@@ -142,7 +161,10 @@ export function SelectedEventDetails(props: SelectedEventDetailsProps) {
 }
 
 interface EventDetailsOverlayProps {
+  anchor?: HTMLElement;
+  boundary: HTMLElement;
   event: CalendarEvent;
+  focusRequest: Accessor<number>;
   timeFormat: CalendarTimeFormat;
   defaultReminders?: EventReminderOverride[];
   onOpenChange: (open: boolean) => void;
@@ -199,15 +221,27 @@ function EventDetailsDrawer(props: EventDetailsOverlayProps) {
   const canEdit = () => canEditCalendarEvent(props.event);
   const canDelete = () => canDeleteCalendarEvent(props.event);
   const canRsvp = () => canRsvpToCalendarEvent(props.event);
+  let handoffToOverlay = false;
   const openEditor = () => {
-    openEventComposer({ event: props.event });
+    handoffToOverlay = true;
+    const anchor = props.anchor;
+    const boundary = props.boundary;
+    const eventId = props.event.id;
+    openEventComposer({
+      event: props.event,
+      returnFocus: () =>
+        anchor?.isConnected ? anchor : findCalendarEventChip(boundary, eventId),
+    });
     props.onOpenChange(false);
   };
   const forwardEventEmail = useForwardEventEmail();
   const forwardByEmail = () =>
     forwardEventEmail(props.event, {
       timeFormat: props.timeFormat,
-      closeDetails: () => props.onOpenChange(false),
+      closeDetails: () => {
+        handoffToOverlay = true;
+        props.onOpenChange(false);
+      },
     });
 
   return (
@@ -222,7 +256,17 @@ function EventDetailsDrawer(props: EventDetailsOverlayProps) {
             invites.forwardEditorOpen())
         )
           return;
+        // Read anchor and focusRequest before onOpenChange clears selection state.
+        const anchor =
+          !open && !handoffToOverlay && props.focusRequest() > 0
+            ? props.anchor
+            : undefined;
         props.onOpenChange(open);
+        if (anchor?.isConnected) {
+          queueMicrotask(() => {
+            if (anchor.isConnected) anchor.focus({ preventScroll: true });
+          });
+        }
       }}
       preventScroll={false}
       preventScrollbarShift={false}
@@ -230,7 +274,7 @@ function EventDetailsDrawer(props: EventDetailsOverlayProps) {
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay />
         <MobileDrawer.Content
-          aria-label={props.event.title}
+          aria-label={props.event.title || t('calendar.untitledEvent')}
           class="overflow-hidden"
         >
           <MobileDrawer.Handle class="pb-1" />
@@ -337,7 +381,10 @@ function EventDetailsDrawer(props: EventDetailsOverlayProps) {
               <EventGuests
                 event={props.event}
                 invites={invites}
-                closeDetails={() => props.onOpenChange(false)}
+                closeDetails={() => {
+                  handoffToOverlay = true;
+                  props.onOpenChange(false);
+                }}
               />
             </Show>
           </MobileDrawer.ScrollBody>
@@ -361,7 +408,6 @@ function EventDetailsDrawer(props: EventDetailsOverlayProps) {
 
 interface EventDetailsPopoverProps extends EventDetailsOverlayProps {
   anchor: HTMLElement;
-  boundary: HTMLElement;
 }
 
 function useDeleteEventDialog(props: {
@@ -497,14 +543,14 @@ function DeleteEventDialog(
 function EventDetailsPopover(props: EventDetailsPopoverProps) {
   const openEventComposer = useOpenEventComposer();
   const host = useCalendarComposerHost();
-  let content: HTMLDivElement | undefined;
+  const [content, setContent] = createSignal<HTMLDivElement>();
   const pinned = () => host?.cardPinned() ?? false;
   const { drag, docked, dockRect, anchorRect, maxHeight } =
     createCalendarPanelPlacement({
       kind: 'event-card',
       boundary: () => host?.boundary() ?? props.boundary,
       dock: () => host?.dock(),
-      surface: () => content,
+      surface: content,
       anchor: () =>
         props.anchor.isConnected
           ? props.anchor.getBoundingClientRect()
@@ -533,14 +579,49 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
   const canDelete = () => canDeleteCalendarEvent(props.event);
   const openEditor = () => {
     const anchor = props.anchor;
+    const eventId = props.event.id;
     openEventComposer({
       event: props.event,
       anchorRect: () =>
         anchor.isConnected ? anchor.getBoundingClientRect() : undefined,
-      returnFocus: anchor,
+      returnFocus: () =>
+        anchor.isConnected
+          ? anchor
+          : findCalendarEventChip(host?.boundary() ?? props.boundary, eventId),
     });
     props.onOpenChange(false);
   };
+  const focusCard = () => {
+    const card = content();
+    if (card?.isConnected) card.focus({ preventScroll: true });
+  };
+  // The card is portaled, so the page's tab order passes it by: Shift+Tab
+  // from its start goes back to the event, and Tab past its end goes on to
+  // what follows the event. Leaving it by focus keeps it open. Editors and
+  // menus that open inside the card keep their own Tab order.
+  const leaveCardByTab = (event: KeyboardEvent) => {
+    const card = content();
+    if (!card) return;
+    leaveSurfaceByTab(event, card, () =>
+      props.anchor.isConnected && !props.anchor.closest('[inert]')
+        ? props.anchor
+        : findCalendarEventChip(
+            host?.boundary() ?? props.boundary,
+            props.event.id
+          )
+    );
+  };
+  // Re-activating the already-open event chip by keyboard keeps the popover
+  // mounted; move focus into the card again without remounting it.
+  createEffect(
+    on(
+      () => props.focusRequest(),
+      (request) => {
+        if (request > 0) focusCard();
+      },
+      { defer: true }
+    )
+  );
   const forwardEventEmail = useForwardEventEmail();
   const forwardByEmail = () =>
     forwardEventEmail(props.event, {
@@ -588,8 +669,8 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
         </Show>
         <Layer depth={3}>
           <Popover.Content
-            ref={content}
-            class="portal-scope menu-surface z-modal flex w-96 max-w-[var(--kb-popper-content-available-width)] flex-col outline-none"
+            ref={setContent}
+            class="portal-scope menu-surface z-modal flex w-96 max-w-[var(--kb-popper-content-available-width)] flex-col outline-none keyboard:focus-visible:ring-2 keyboard:focus-visible:ring-edge-muted"
             classList={{
               'rounded-none border-r border-edge shadow-none': docked(),
             }}
@@ -600,6 +681,7 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
                 : undefined,
               'max-height': `${maxHeight()}px`,
             }}
+            onKeyDown={leaveCardByTab}
             onInteractOutside={(event) => {
               if (pinned()) event.preventDefault();
               else handleOpenEventOutsidePress(event);
@@ -608,9 +690,18 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
               // Aims can arrive while the keyboard is elsewhere — arrow-key
               // scanning in the inbox previews a calendar notification here,
               // and auto-focusing the popover would silence the list's
-              // navigation hotkeys (hotkey scope follows focus). Escape
-              // still closes it from anywhere via the document listener.
+              // navigation hotkeys (hotkey scope follows focus). Mouse clicks
+              // also leave focus alone so the grid never jumps. Keyboard
+              // activation focuses the labelled card itself so the next Tab
+              // reaches its actions without popping the first button's tooltip.
+              // Read signals untracked: Kobalte dispatches this synchronously
+              // inside createFocusScope's createEffect, so tracking a signal
+              // here would re-run that effect and fire onCloseAutoFocus while
+              // the card is still open.
               event.preventDefault();
+              untrack(() => {
+                if (props.focusRequest() > 0) focusCard();
+              });
             }}
             onFocusOutside={(event) => {
               // Deep links open this popover while their freshly-opened
@@ -624,7 +715,7 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
               const shouldRestoreFocus = !event.defaultPrevented;
               event.preventDefault();
               if (shouldRestoreFocus && props.anchor.isConnected) {
-                props.anchor.focus();
+                props.anchor.focus({ preventScroll: true });
               }
             }}
           >
@@ -632,7 +723,9 @@ function EventDetailsPopover(props: EventDetailsPopoverProps) {
               <Popover.Arrow class="fill-surface" />
             </Show>
             <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
-              <Popover.Title class="sr-only">{props.event.title}</Popover.Title>
+              <Popover.Title class="sr-only">
+                {props.event.title || t('calendar.untitledEvent')}
+              </Popover.Title>
               <div
                 class="flex shrink-0 cursor-grab touch-none select-none items-center justify-end gap-1 px-2 pt-2"
                 onPointerDown={drag.start}

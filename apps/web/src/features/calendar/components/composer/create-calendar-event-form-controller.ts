@@ -32,6 +32,7 @@ import {
   recurrenceConfigsEqual,
 } from '../../utils/recurrence';
 import {
+  type CreateEventEditorStateOptions,
   convertTimesForAllDay,
   createEventEditorState,
   type EventEditorCalendarOption,
@@ -148,6 +149,8 @@ export interface CreateCalendarEventFormControllerOptions {
   clockInRecurrenceTimeZone?: boolean;
   /** See `CreateEventEditorStateOptions.clockTimeZone`. */
   clockTimeZone?: Accessor<string | undefined>;
+  /** See `CreateEventEditorStateOptions.recurrenceZone`. */
+  recurrenceZone?: CreateEventEditorStateOptions['recurrenceZone'];
   onChange?: (value: EventEditorInitialValues) => void;
   /** Only automatically generated creation defaults can be reconciled with late capabilities. */
   conferenceIsDefault?: boolean;
@@ -230,6 +233,7 @@ export function createCalendarEventFormController(
     recurrenceTimeZone: options.recurrenceTimeZone,
     clockInRecurrenceTimeZone: options.clockInRecurrenceTimeZone,
     clockTimeZone: options.clockTimeZone,
+    recurrenceZone: options.recurrenceZone,
     isEdit: options.isEdit,
   });
 
@@ -696,11 +700,13 @@ export function createCalendarEventFormController(
       initialValue().conference === 'macro'
         ? 'none'
         : initialValue().conference;
+    // A new event has no conferencing to detach, even when it opened with a
+    // remembered provider: it sends a provider only when one is chosen.
     const conference =
       isOutOfOffice() ||
-      (providerConference === 'none' && initialProviderConference === 'none') ||
-      (options.isEdit === true &&
-        providerConference === initialProviderConference)
+      (options.isEdit === true
+        ? providerConference === initialProviderConference
+        : providerConference === 'none')
         ? undefined
         : providerConference;
     return {
@@ -805,6 +811,8 @@ export function createCalendarEventFormController(
     resetGuestPolicy: () => setField('guestPolicy', initialValue().guestPolicy),
     setSelectedGuests,
     startForRecurrence: recurrence.startForRecurrence,
+    recurrencePresets: recurrence.presets,
+    describeRecurrence: recurrence.describeRecurrence,
     recurrenceChoice: recurrence.recurrenceChoice,
     recurrenceOptions: recurrence.recurrenceOptions,
     selectedRecurrenceOption: recurrence.selectedRecurrenceOption,

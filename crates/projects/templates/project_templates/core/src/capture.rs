@@ -10,7 +10,7 @@ use entity_access_core::models::{EntityAccessReceipt, ViewAccessLevel};
 use entity_templates::{configuration::PropertyDefault, dates::capture_dates};
 use properties_types::{api::SetPropertyValue, service::property_value::PropertyValue};
 use std::collections::HashMap;
-use system_properties_core::model::{StatusOption, SystemPropertyKey};
+use system_properties_core::model::SystemPropertyKey;
 use task_templates_core::TaskTemplateConfiguration;
 use uuid::Uuid;
 
@@ -29,6 +29,8 @@ pub struct CapturedProperty {
     pub owner: properties_types::PropertyOwner,
     /// Current value, if any.
     pub value: Option<PropertyValue>,
+    /// The value is a Status option in the completed category.
+    pub status_completed: bool,
 }
 
 /// Project data read by the owning services.
@@ -64,12 +66,13 @@ pub trait Source: Send + Sync {
         receipt: &EntityAccessReceipt<ViewAccessLevel>,
         ids: &[String],
     ) -> impl Future<Output = Result<HashMap<String, Vec<CapturedProperty>>, Error>> + Send;
-    /// Read one open task's metadata and Markdown.
-    fn task(
+    /// Batch-read open tasks' metadata and Markdown with the same viewer's
+    /// access, keyed by task id.
+    fn tasks(
         &self,
         receipt: &EntityAccessReceipt<ViewAccessLevel>,
-        id: &str,
-    ) -> impl Future<Output = Result<CapturedTask, Error>> + Send;
+        ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, CapturedTask>, Error>> + Send;
 }
 
 /// Stateless capture policy over owning-service reads.
@@ -109,10 +112,7 @@ impl<S: Source> Service<S> {
         let mut open_tasks = Vec::new();
         for id in &project.task_ids {
             let properties = task_properties.get(id).ok_or(Error::Invalid)?;
-            let completed = properties.iter().any(|property| {
-                property.id == SystemPropertyKey::STATUS_UUID
-                    && matches!(&property.value, Some(PropertyValue::SelectOption(options)) if options.contains(&StatusOption::COMPLETED_UUID))
-            });
+            let completed = properties.iter().any(|property| property.status_completed);
             if !completed {
                 open_tasks.push((id, properties));
             }
@@ -120,8 +120,10 @@ impl<S: Source> Service<S> {
         if open_tasks.len() > 100 {
             return Err(Error::Invalid);
         }
+        let open_ids: Vec<String> = open_tasks.iter().map(|(id, _)| (*id).clone()).collect();
+        let tasks = self.0.tasks(&receipt, &open_ids).await?;
         for (id, properties) in open_tasks {
-            let task = self.0.task(&receipt, id).await?;
+            let task = tasks.get(id).ok_or(Error::Invalid)?;
             let (property_ids, defaults) = values(properties, false);
             let assignee = properties
                 .iter()
@@ -138,7 +140,7 @@ impl<S: Source> Service<S> {
             configuration.starter_tasks.push(StarterTask {
                 task_template_id: None,
                 configuration: TaskTemplateConfiguration {
-                    title: Some(task.title),
+                    title: Some(task.title.clone()),
                     share_with_team: None,
                     dates: Some(
                         capture_dates(
@@ -151,7 +153,7 @@ impl<S: Source> Service<S> {
                     ),
                     property_ids,
                     defaults,
-                    description_markdown: task.markdown,
+                    description_markdown: task.markdown.clone(),
                 },
                 assignee,
             });

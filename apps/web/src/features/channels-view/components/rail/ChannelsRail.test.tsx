@@ -46,6 +46,9 @@ vi.mock('@core/context/channels', async (importOriginal) => ({
 vi.mock('@core/context/user', () => ({
   useUserId: () => () => mocks.userId,
 }));
+vi.mock('@queries/team/roster', () => ({
+  useTeammateIds: () => () => mocks.teamMemberIds,
+}));
 vi.mock('@queries/auth/account-scope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@queries/auth/account-scope')>()),
   queryAccountSession: () => {
@@ -55,6 +58,8 @@ vi.mock('@queries/auth/account-scope', async (importOriginal) => ({
   },
 }));
 const mocks = vi.hoisted(() => ({
+  teamMemberIds: new Set<string>() as ReadonlySet<string>,
+  collapsedDirectMessageGroups: [] as ('team' | 'external')[],
   session: 0,
   fetchChannel: vi.fn<(id: string) => Promise<ChannelEntity>>(),
   bulkPreferences: vi.fn(),
@@ -403,6 +408,9 @@ vi.mock('../../channels-view-context', () => ({
       get collapsedLabels() {
         return mocks.collapsedLabels;
       },
+      get collapsedDirectMessageGroups() {
+        return mocks.collapsedDirectMessageGroups;
+      },
       sectionPreferences: mocks.sectionPreferences,
       sortBy: {
         channels: 'viewed_at',
@@ -714,6 +722,8 @@ beforeEach(() => {
   mocks.unreadRows = [];
   mocks.closedGroups = [];
   mocks.collapsedLabels = [];
+  mocks.teamMemberIds = new Set();
+  mocks.collapsedDirectMessageGroups = [];
   mocks.sectionPreferences = {};
   mocks.listRows = undefined;
   mocks.hotkeys.clear();
@@ -1515,6 +1525,42 @@ it('opens search over mounted section rows', async () => {
 
   expect(screen.getByRole('button', { name: 'Found' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'One' })).toBeNull();
+});
+
+it('keeps its rows when a source re-emits equal records, and replaces only a changed one', () => {
+  const other: ChannelEntity = { ...channel, id: 'two', name: 'Two' };
+  // Every cache write re-emits the list with new copies of its records.
+  const [items, setItems] = createSignal<ChannelEntity[]>([channel, other]);
+  render(() => (
+    <ChannelsRail
+      localChannels={() => mocks.pool}
+      sources={{
+        ...sources,
+        channels: { ...source, items },
+        direct_messages: { ...source, items: () => [] },
+        recents: { ...source, items: () => [] },
+        search: { ...source, items: () => [] },
+        threads: { ...source, items: () => [] },
+      }}
+      searchQuery=""
+      onSearchQueryChange={() => {}}
+      searchOpen={false}
+      onSearchOpenChange={() => {}}
+    />
+  ));
+  const rows = mocks.actualRows();
+  const rowFor = (list: readonly ChannelRailRow[], id: string) =>
+    list.find((row) => row.kind === 'conversation' && row.channel.id === id);
+  expect(rowFor(rows, 'one')).toBeDefined();
+
+  setItems([structuredClone(channel), structuredClone(other)]);
+  expect(mocks.actualRows()).toBe(rows);
+
+  setItems([{ ...channel, name: 'One renamed' }, structuredClone(other)]);
+  const next = mocks.actualRows();
+  expect(next).not.toBe(rows);
+  expect(rowFor(next, 'two')).toBe(rowFor(rows, 'two'));
+  expect(rowFor(next, 'one')).not.toBe(rowFor(rows, 'one'));
 });
 
 it('keeps a legacy rail row mounted and focused when its channel object changes', async () => {
@@ -2558,4 +2604,68 @@ describe('section notification actions', () => {
     await actions.muteSection('team_channels', true);
     expect(mocks.source.muteEntity).toHaveBeenCalledTimes(2);
   });
+});
+
+it('lists every joined DM under Team or External once the viewer has a team', () => {
+  mocks.teamMemberIds = new Set(['viewer', 'macro|ada@example.com']);
+  const dm = (
+    id: string,
+    partner: string,
+    written: boolean
+  ): ChannelEntity => ({
+    ...channel,
+    id,
+    channelType: 'direct_message',
+    unreadNotifications: [],
+    participantIds: ['viewer', partner],
+    latestRootMessage: written
+      ? {
+          messageId: `${id}-message`,
+          senderId: partner,
+          content: 'Hello',
+          mentions: [],
+          createdAt: '2026-12-01T12:00:00Z',
+        }
+      : undefined,
+  });
+  mocks.pool = [
+    dm('teammate', 'macro|Ada@example.com', false),
+    dm('client', 'macro|cy@example.org', true),
+    dm('unwritten', 'macro|dee@example.org', false),
+    { ...dm('left', 'macro|eve@example.org', true), isParticipant: false },
+  ];
+
+  mount();
+
+  const directMessages = mocks
+    .actualRows()
+    .flatMap((row) =>
+      row.kind === 'direct-message-group' ||
+      (row.kind === 'conversation' && row.group === 'direct_messages')
+        ? [row.id]
+        : []
+    );
+  expect(directMessages).toEqual([
+    'direct-message-group:team',
+    'channel:teammate',
+    'direct-message-group:external',
+    'channel:client',
+  ]);
+});
+
+it('keeps Direct messages one list for a viewer on no team', () => {
+  mocks.pool = [
+    {
+      ...channel,
+      id: 'client',
+      channelType: 'direct_message',
+      participantIds: ['viewer', 'macro|cy@example.org'],
+    },
+  ];
+
+  mount();
+
+  expect(
+    mocks.actualRows().some((row) => row.kind === 'direct-message-group')
+  ).toBe(false);
 });

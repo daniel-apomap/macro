@@ -5,7 +5,7 @@ use crate::{
         AttentionSoupPage, AttentionSoupRequest, EnrichedSoupItem, FrecencyQueryInner,
         GetCrmCompaniesRequest, GroupedSortRequest, IntoSoupReqAst, NotifiedHydratableTypes,
         NotifiedPagePosition, NotifiedQueryInner, NotifiedSoupRequest, SimpleQueryInner,
-        SimpleSortQuery, SimpleSortRequest, SoupDocumentServerFacts, SoupErr,
+        SimpleSortQuery, SimpleSortRequest, SoupDocumentServerFacts, SoupErr, SoupLaneRead,
         SoupProjectionHydration, SoupPropertiesField, SoupQuery, SoupRequest, SoupSortDirection,
         SoupType, TouchedPagePosition, TouchedQueryInner, TouchedSoupRequest,
         calendar_filter_supported_by_notified, contact_listing::GetCrmContactsRequest,
@@ -22,8 +22,8 @@ use cowlike::CowLike;
 use crm_core::{
     auth::CrmTeamReceipt,
     companies_repo::CrmCompanyListSort,
-    contact_listing::CrmContactListQuery,
-    service::{CrmService, MAX_CONTACT_SEARCH_LIMIT},
+    contact_listing::{CrmContactListQuery, CrmContactListing},
+    service::CrmService,
 };
 use either::Either;
 use email_core::{
@@ -67,7 +67,7 @@ use soup_types::{
     item::SoupItem,
 };
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tracing::Instrument;
 use uuid::Uuid;
@@ -140,7 +140,10 @@ struct NotifiedHydrationLegs {
 
 /// ANDs a leg's request-level filter tree onto the page's id tree, so the
 /// leg returns exactly the candidates that also satisfy the request.
-fn with_id_tree<T: Clone>(ids: Arc<Expr<T>>, tree: Option<&Arc<Expr<T>>>) -> Arc<Expr<T>> {
+pub(crate) fn with_id_tree<T: Clone>(
+    ids: Arc<Expr<T>>,
+    tree: Option<&Arc<Expr<T>>>,
+) -> Arc<Expr<T>> {
     match tree {
         Some(tree) => Arc::new(Expr::and(Arc::unwrap_or_clone(ids), (**tree).clone())),
         None => ids,
@@ -161,6 +164,17 @@ fn push_candidate_uuid(ids: &mut Vec<Uuid>, entity: &Entity<'_>, leg: &'static s
 /// Where an email list goes on below a page its read cut short: the sort
 /// value and id of the last thread it walked.
 type EmailContinuation = (chrono::DateTime<chrono::Utc>, uuid::Uuid);
+
+fn higher_email_continuation(
+    a: Option<EmailContinuation>,
+    b: Option<EmailContinuation>,
+) -> Option<EmailContinuation> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => None,
+    }
+}
 
 impl Identify for SoupCandidate {
     type Id = String;
@@ -192,7 +206,7 @@ impl SortOn<SimpleSortMethod> for SoupCandidate {
 /// Builds a balanced `Or` tree over the given expressions. Balanced rather
 /// than a linear fold: a full 500-item page folded linearly produces a
 /// recursion-deep tree that downstream walkers and serializers reject.
-fn balanced_or_tree<T>(mut nodes: Vec<Expr<T>>) -> Option<Arc<Expr<T>>> {
+pub(crate) fn balanced_or_tree<T>(mut nodes: Vec<Expr<T>>) -> Option<Arc<Expr<T>>> {
     while nodes.len() > 1 {
         let mut next = Vec::with_capacity(nodes.len().div_ceil(2));
         let mut iter = nodes.into_iter();
@@ -1253,6 +1267,7 @@ where
                     cursor: None,
                     ascending: false,
                     limit: u16::try_from(crm_contact_ids.len()).unwrap_or(u16::MAX),
+                    listing: CrmContactListing::Page,
                 },
             })
         });
@@ -1407,7 +1422,7 @@ where
                         let frecency_score = c.frecency_score.take();
                         let soup_channel = SoupChannel::from(c);
                         SoupCandidate {
-                            item: SoupItem::Channel(soup_channel),
+                            item: SoupItem::Channel(Box::new(soup_channel)),
                             document_server_facts: None,
                             frecency_score,
                             touched_at: None,
@@ -1854,6 +1869,7 @@ where
         req: SoupRequest<R>,
         team_receipt: Option<EntityAccessReceipt<MemberTeamRole>>,
         include_projection: bool,
+        contacts: CrmContactListing,
     ) -> Result<SoupOutput<R, SoupCandidate>, SoupErr>
     where
         SoupRequest<R>: IntoSoupReqAst,
@@ -1923,22 +1939,40 @@ where
             return Err(SoupErr::CrmTeamRequired);
         }
 
+        let associated_email_threads = crm_record
+            .filter(|record| {
+                matches!(
+                    record,
+                    crm_core::association::CrmAssociation::Company(_)
+                        | crm_core::association::CrmAssociation::Contact(_)
+                )
+            })
+            .and_then(|record| crm_associations.as_ref()?.get(&record))
+            .map(|entities| &entities.email_threads)
+            .filter(|threads| !threads.is_empty());
+
         // The capped legs first: the page is folded to their caps before the
         // other legs are built, so no leg is asked for more than the page.
-        let crm_contact_request = req.build_crm_contact_request(team_receipt.as_ref())?;
-        let email_request = req.build_email_request(team_receipt.clone());
+        let crm_contact_request = req.build_crm_contact_request(team_receipt.as_ref(), contacts)?;
+        let email_request = req.build_email_request_with_associated(
+            team_receipt.clone(),
+            associated_email_threads.is_some(),
+        );
+        let associated_email_request = match associated_email_threads {
+            Some(threads) => req.build_associated_email_request(threads)?,
+            None => None,
+        };
         // A merged page larger than a leg's own cap would skip that leg's rows
         // past its cap, so an active capped leg bounds the page. The email and
         // CRM-contact services clamp their pages; the repository legs,
         // channels, channel threads, calls, CRM companies and foreign entities
         // take any page size.
         let limit = [
-            email_request
-                .is_some()
+            (email_request.is_some() || associated_email_request.is_some())
                 .then(|| u16::try_from(MAX_PREVIEW_PAGE).unwrap_or(u16::MAX)),
             crm_contact_request
-                .is_some()
-                .then_some(MAX_CONTACT_SEARCH_LIMIT),
+                .as_ref()
+                .map(|request| request.query.listing.max_limit()),
         ]
         .into_iter()
         .flatten()
@@ -2047,6 +2081,8 @@ where
                     include_projection,
                 );
                 let email_soup_fut = self.handle_email_page_request(email_request);
+                let associated_email_soup_fut =
+                    self.handle_email_page_request(associated_email_request);
                 let comms_soup_fut = self.handle_comms_request(comms_request);
                 let comms_thread_soup_fut = self.handle_comms_thread_request(comms_thread_request);
                 let call_soup_fut = self.handle_call_request(call_request);
@@ -2064,6 +2100,7 @@ where
                 let (
                     main_soup,
                     email_soup,
+                    associated_email_soup,
                     comms_soup,
                     comms_thread_soup,
                     call_soup,
@@ -2073,6 +2110,7 @@ where
                 ) = tokio::join!(
                     main_soup_fut,
                     email_soup_fut,
+                    associated_email_soup_fut,
                     comms_soup_fut,
                     comms_thread_soup_fut,
                     call_soup_fut,
@@ -2082,11 +2120,16 @@ where
                 );
 
                 let (email_soup, email_continues_below) = email_soup?;
+                let (associated_email_soup, associated_email_continues_below) =
+                    associated_email_soup?;
                 // The email read cut short has read nothing below where it
                 // walked, and one cursor serves every leg: no leg's rows below
                 // that point belong on this page, which goes on from there.
-                let walked_to = email_continues_below
-                    .filter(|_| matches!(sort_direction, SoupSortDirection::Desc));
+                let walked_to = higher_email_continuation(
+                    email_continues_below,
+                    associated_email_continues_below,
+                )
+                .filter(|_| matches!(sort_direction, SoupSortDirection::Desc));
                 let mut sort_key = SoupCandidate::sort_on(sort_method);
                 let above_email_walk = move |candidate: &SoupCandidate| {
                     walked_to.is_none_or(|(last_val, id)| {
@@ -2094,9 +2137,40 @@ where
                         val > last_val || (val == last_val && candidate.id() >= id.to_string())
                     })
                 };
+                let mut seen_email_ids = HashSet::new();
+                let mut merged_email_soup: Vec<SoupCandidate> = email_soup
+                    .chain(associated_email_soup)
+                    .filter(|candidate| seen_email_ids.insert(candidate.id()))
+                    .collect();
+                // Merge the two email legs in the same `(sort_val, id)` order
+                // their keyset cursor uses so equal timestamps break by thread
+                // id before `Paginator`'s stable sort on `last_val`.
+                let mut email_sort_key = SoupCandidate::sort_on(sort_method);
+                match sort_direction {
+                    SoupSortDirection::Asc => {
+                        merged_email_soup.sort_by_cached_key(|candidate| {
+                            let id = candidate.id();
+                            (
+                                email_sort_key(candidate).last_val,
+                                Uuid::parse_str(&id).ok(),
+                                id,
+                            )
+                        });
+                    }
+                    SoupSortDirection::Desc => {
+                        merged_email_soup.sort_by_cached_key(|candidate| {
+                            let id = candidate.id();
+                            std::cmp::Reverse((
+                                email_sort_key(candidate).last_val,
+                                Uuid::parse_str(&id).ok(),
+                                id,
+                            ))
+                        });
+                    }
+                }
                 let entity_filter_for_cursor = entity_filter.clone();
                 let paginator = main_soup?
-                    .chain(email_soup)
+                    .chain(merged_email_soup)
                     .chain(comms_soup?)
                     .chain(comms_thread_soup?)
                     .chain(call_soup?)
@@ -2287,7 +2361,7 @@ where
         R: Clone + Serialize + Send,
     {
         let output = self
-            .get_user_soup_internal(req, team_receipt, false)
+            .get_user_soup_internal(req, team_receipt, false, CrmContactListing::Page)
             .await?;
         Ok(Self::into_raw_output(output))
     }
@@ -2302,8 +2376,40 @@ where
         SoupRequest<R>: IntoSoupReqAst,
         R: Clone + Serialize + Send,
     {
-        let output = self.get_user_soup_internal(req, team_receipt, true).await?;
+        let output = self
+            .get_user_soup_internal(req, team_receipt, true, CrmContactListing::Page)
+            .await?;
         Ok(Self::into_projection_output(output))
+    }
+
+    #[tracing::instrument(err, skip(self, req, team_receipt))]
+    async fn get_user_soup_lane_read<R>(
+        &self,
+        req: SoupRequest<R>,
+        team_receipt: Option<EntityAccessReceipt<MemberTeamRole>>,
+        read: SoupLaneRead,
+    ) -> Result<SoupOutput<R, SoupProjectionHydration>, SoupErr>
+    where
+        SoupRequest<R>: IntoSoupReqAst,
+        R: Clone + Serialize + Send,
+    {
+        let contacts = match read {
+            SoupLaneRead::Metadata => CrmContactListing::SyncMembership,
+            SoupLaneRead::Ids | SoupLaneRead::Items => CrmContactListing::SyncChunk,
+        };
+        let projection = read != SoupLaneRead::Ids;
+        let output = self
+            .get_user_soup_internal(req, team_receipt, projection, contacts)
+            .await?;
+        Ok(if projection {
+            Self::into_projection_output(output)
+        } else {
+            Self::into_raw_output(output).map(|item| SoupProjectionHydration {
+                item,
+                document_server_facts: None,
+                sort_key: None,
+            })
+        })
     }
 
     #[tracing::instrument(err, skip(self, req, team_receipt))]
@@ -2316,7 +2422,9 @@ where
         SoupRequest<R>: IntoSoupReqAst,
         R: Clone + Serialize + Send,
     {
-        let output = self.get_user_soup_internal(req, team_receipt, true).await?;
+        let output = self
+            .get_user_soup_internal(req, team_receipt, true, CrmContactListing::Page)
+            .await?;
         Ok(Self::into_enriched_projection_output(output))
     }
 
@@ -2332,7 +2440,7 @@ where
     {
         let user_id = req.user.clone();
         let output = self
-            .get_user_soup_internal(req, team_receipt, false)
+            .get_user_soup_internal(req, team_receipt, false, CrmContactListing::Page)
             .await?;
         let output = self.populate_frecency_output(user_id, output).await?;
         Ok(Self::into_enriched_output(output))
@@ -2349,7 +2457,9 @@ where
         R: Clone + Serialize + Send,
     {
         let user_id = req.user.clone();
-        let output = self.get_user_soup_internal(req, team_receipt, true).await?;
+        let output = self
+            .get_user_soup_internal(req, team_receipt, true, CrmContactListing::Page)
+            .await?;
         let output = self.populate_frecency_output(user_id, output).await?;
         Ok(Self::into_enriched_projection_output(output))
     }
@@ -2366,7 +2476,7 @@ where
     {
         let user_id = req.user.clone();
         let output = self
-            .get_user_soup_internal(req, team_receipt, false)
+            .get_user_soup_internal(req, team_receipt, false, CrmContactListing::Page)
             .await?;
         let output = self.populate_properties_output(user_id, output).await?;
         Ok(Self::clear_frecency(output))
@@ -2384,7 +2494,7 @@ where
     {
         let user_id = req.user.clone();
         let output = self
-            .get_user_soup_internal(req, team_receipt, false)
+            .get_user_soup_internal(req, team_receipt, false, CrmContactListing::Page)
             .await?;
         let output = self
             .populate_frecency_output(user_id.clone(), output)

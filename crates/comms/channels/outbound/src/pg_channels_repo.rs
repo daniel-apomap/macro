@@ -24,8 +24,8 @@ use channels_core::{
         ChannelAttachment, ChannelAttachmentType, ChannelInfo, ChannelListItem, ChannelMessage,
         ChannelMetadata, ChannelParticipant, ChannelPreviewRow, ChannelWithParticipants,
         CountedReaction, CreateChannelRequest, CreateEntityMentionOptions, CreatedChannel,
-        EntityMention, GetChannelsParams, GetThreadReplyRowsParams, LatestMessage,
-        MessageAttachment, NameLookup, PatchChannelRequest, RecentChannelMessage,
+        EntityMention, EntityMentionInsert, GetChannelsParams, GetThreadReplyRowsParams,
+        LatestMessage, MessageAttachment, NameLookup, PatchChannelRequest, RecentChannelMessage,
         ReferencedShareItemType, ThreadData, ThreadInfo, ThreadReply, ThreadReplyRow,
         TopLevelMessageRow, UserName, fallback_user_name,
     },
@@ -2303,6 +2303,33 @@ impl ChannelListUserRepo for PgChannelsRepo {
         .fetch_all(&self.pool)
         .await?)
     }
+
+    async fn get_teammate_ids(
+        &self,
+        user: MacroUserIdStr<'_>,
+    ) -> Result<HashSet<MacroUserIdStr<'static>>, rootcause::Report> {
+        // Both legs probe `team_user` by key: the viewer's rows by
+        // `team_user_user_id_idx`, each team's members by `team_user_team_id_idx`.
+        let ids = sqlx::query_scalar!(
+            r#"
+            SELECT DISTINCT teammate.user_id AS "user_id!"
+            FROM team_user viewer
+            JOIN team_user teammate ON teammate.team_id = viewer.team_id
+            WHERE viewer.user_id = $1
+            "#,
+            user.as_ref(),
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                MacroUserIdStr::parse_from_str(&id)
+                    .ok()
+                    .map(|id| id.into_owned())
+            })
+            .collect())
+    }
 }
 
 #[cfg(feature = "attachment")]
@@ -2786,6 +2813,9 @@ impl ChannelRepo for PgChannelsRepo {
         channel_ids.sort_unstable();
         channel_ids.dedup();
         let mut rows = Vec::new();
+        // `has_access` follows entity access's channel role rules
+        // (`get_channel_role`): public channels, active participants, and
+        // members of a team channel's team (view only).
         // Bound each lookup while retaining complete results for larger callers.
         // The EXISTS fence keeps generic plans from hashing all viewer memberships.
         for ids in channel_ids.chunks(500) {
@@ -2805,12 +2835,17 @@ impl ChannelRepo for PgChannelsRepo {
                 c.team_id,
                 CASE WHEN (
                     c.channel_type = 'public'
-                    OR
-                    (c.channel_type IN ('private', 'direct_message', 'team') AND EXISTS (
+                    OR EXISTS (
                         SELECT 1 FROM comms_channel_participants cp
                         WHERE cp.channel_id = c.id
                         AND cp.user_id = $2
                         AND cp.left_at IS NULL
+                        OFFSET 0
+                    )
+                    OR (c.channel_type = 'team' AND EXISTS (
+                        SELECT 1 FROM team_user tu
+                        WHERE tu.team_id = c.team_id
+                        AND tu.user_id = $2
                         OFFSET 0
                     ))
                 ) THEN true ELSE false END AS "has_access!: bool"
@@ -3348,13 +3383,14 @@ impl ChannelRepo for PgChannelsRepo {
     async fn create_entity_mention(
         &self,
         options: CreateEntityMentionOptions,
-    ) -> Result<EntityMention, Self::Err> {
-        let id = macro_uuid::generate_uuid_v7();
-        let mention = sqlx::query_as!(
+    ) -> Result<EntityMentionInsert, Self::Err> {
+        let id = options.id.unwrap_or_else(macro_uuid::generate_uuid_v7);
+        let created = sqlx::query_as!(
             EntityMention,
             r#"
             INSERT INTO comms_entity_mentions (id, source_entity_type, source_entity_id, entity_type, entity_id, user_id)
             VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (id) DO NOTHING
             RETURNING id, source_entity_type, source_entity_id, entity_type, entity_id, user_id, created_at
             "#,
             id,
@@ -3364,10 +3400,18 @@ impl ChannelRepo for PgChannelsRepo {
             options.entity_id,
             options.user_id,
         )
-        .fetch_one(&self.pool)
+        .fetch_optional(&self.pool)
         .await
         .context("failed to create entity mention")?;
-        Ok(mention)
+        if let Some(mention) = created {
+            return Ok(EntityMentionInsert::Created(mention));
+        }
+        // The id is taken: a retried write, or a different mention.
+        let existing = self
+            .get_entity_mention_by_id(id)
+            .await?
+            .context("entity mention id was taken but its mention is gone")?;
+        Ok(EntityMentionInsert::Existing(existing))
     }
 
     async fn get_entity_mention_by_id(&self, id: Uuid) -> Result<Option<EntityMention>, Self::Err> {

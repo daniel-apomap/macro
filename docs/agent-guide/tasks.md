@@ -28,11 +28,14 @@ The main Tasks list (List layout, not project or CRM task lists) starts with the
 
 `Go to Tasks` → `/app/component/tasks`. Task views: `My tasks`, `All tasks`, and `Created by me`.
 The single-row desktop header contains the title, `Filter`, a separate
-`Task layout` single-select icon group for `List`, `Board`, and enabled `Gantt`,
+`Task layout` single-select icon group for `List`, `Board`, enabled `Tree`, and
+enabled `Gantt`,
 `Sort`, `Group`, `New`, and an expandable Search icon
 (`Ctrl+F` opens it). A pane too narrow for those actions hides the layout
 group, then Sort and Group, before New or Search would leave the pane; each
-comes back once there is room (`s` sorts only while Sort shows). The active-filter count sits beside the filter icon inside
+comes back once there is room (`s` sorts only while Sort shows). With
+`enable-task-columns`, one **Display** button stands in for the layout group,
+Sort and Group ([Display menu and columns](#display-menu-and-columns)). The active-filter count sits beside the filter icon inside
 its button, without overlapping the icon or the group border;
 the filter uses the legacy compact option rows and searchable Assignee, Created by,
 Project, and Tags submenus. They use the [shared multiselect dropdown pattern](ui-conventions.md#multiselect-dropdowns):
@@ -106,6 +109,11 @@ Unassigned projects use the same dashed-user No assignee placeholder as tasks.
 Opening a project
 pushes its detail and Back returns to the collection. Project scope applies
 before pagination and cannot be removed by clearing editable filters.
+A project's title menu and its row menu (desktop right-click, touch long-press)
+offer **Favorite**/**Unfavorite**; a row menu acts on the whole selection. The
+sidebar **Favorites** section lists favorited tasks, projects, and folders in
+favorite order. A project favorite opens its Tasks project page (Shift-click: a
+new split); a folder favorite opens like it does in Drive.
 On touch, the Projects section also appears in the sidebar sheet; its plus action
 opens the project composer even while collapsed. Project breadcrumbs retain the
 selected view when returning to the collection.
@@ -133,7 +141,8 @@ The date popover uses one flat searchable list of fixed dates and relative rules
 Start and due stay adjacent on one row without duplicates and show only their values once set. Start rules read Immediately, Day after, 3 days after, or 1 week after; due rules read Start + 2 weeks or Start + 3 days. Full rules stay in tooltips. When used, Relative to start, and Fixed date group headers make rule types explicit, with muted resolved dates. Date menus name their target property on desktop and phone; unset pills use standard dimmed property placeholders. Custom date and Clear date stay pinned below scrolling options. Current values retain their checkmark. Deletion removes cached choices immediately and restores them on error.
 
 The project title menu's **Save project as template** captures its fields and
-current open tasks, converting dates to offsets. More than 100 open tasks fails
+current open tasks, converting dates to offsets. A loading toast appears at once
+and shows until the capture finishes. More than 100 open tasks fails
 without truncation. A partial creation reopens the failed draft with progress and
 read-only fields; **Retry creation** finishes the same project without duplicate
 starters, including after its template is deleted. **Clear Draft** explicitly
@@ -168,15 +177,15 @@ Filters (including Tags). The mobile bottom dock has **+ Task** and Search,
 with no floating Ask AI input.
 Mobile does not show the separate layout, sort, group, and filter toolbar.
 Use the compact sliders drawer for task-list controls; project task lists use the
-same drawer. Mobile supports List only. Opening a Board or Gantt link, or
-restoring either layout, automatically selects List and replaces that host's
+same drawer. Mobile supports List only. Opening a Board, Tree or Gantt link, or
+restoring one of those layouts, automatically selects List and replaces that host's
 layout URL parameter without adding history or clearing search, sorting,
 grouping, or filters. Desktop supports List and Board, plus Gantt when the
-PostHog `enable-gantt` flag is enabled, or when running the local hot-reload
-preview. This flag also gates project-task and Projects collection timelines. When the flag is disabled or still loading,
+`enable-gantt` flag is on (by default on a local stack; set it there with
+`just flagpig set enable-gantt on|off`). This flag also gates project-task and Projects collection timelines. When the flag is disabled or still loading,
 saved Gantt layouts and Gantt URLs render List without clearing the selected
-layout, so enabling the flag restores Gantt. The local override is
-`VITE_ENABLE_GANTT=true` (or `false` to force it off).
+layout, so enabling the flag restores Gantt. Tree follows the same
+rules behind its own flag; see [Tree layout](#tree-layout).
 
 **Keyboard:** **H** and **←** collapse the focused item or its parent group.
 On a focused group header, **H** collapses only that group; pressing it again
@@ -339,6 +348,16 @@ projects use its corner-dashed counterpart. Not started stays a neutral hollow
 ring without shadows or highlights; In progress and In review add counterclockwise
 half and three-quarter pies from 12 o'clock. Current status colors and icon
 dimensions stay unchanged.
+Backlog (dashed ring) and Duplicate (the Canceled disc) are system statuses too:
+every Status picker, filter, facet and `status:` operator offers them, open-task
+tabs and `status:open` include Backlog, and Duplicate counts as closed. A task on
+a team or personal catalog shows its option like the system status it was copied
+from, or like the first system status of its category.
+A status given a color in Settings > Tasks shows that color wherever it is drawn:
+icons in rows, menus, previews, search results and the calendar, group-header
+tints in List and Gantt, Board column icons and activity pills. A status without
+one keeps its category's theme color. Filters list the system statuses, so they
+keep the theme colors, and the calendar session rail follows the category.
 The property edit menus use 16px status and priority icons on desktop and mobile,
 including empty-value options.
 Each status has its own `task-status-*` theme color, shared by task icons and
@@ -511,8 +530,8 @@ this date the next full hour on its day; a due date on the day of a start with a
 time gets the hour after the start, as an event's end does. The other date keeps
 its own time, or stays a whole day. A date with a time opens to its clock times
 instead (**Set start time…** / **Set due time…**; typed times such as `3p`
-work); due times on a timed start's day show the length each gives (`1h`,
-`1h 30min`), in English like the picker's labels until it is translated. A new start time moves a timed due date with it, keeping the length. Below the times, **Change day** (with the day it changes, `Thu, Nov 26`)
+work); due times on a timed start's day show the length each gives in the
+interface language (`1h`, `1h 30min` in English). A new start time moves a timed due date with it, keeping the length. Below the times, **Change day** (with the day it changes, `Thu, Nov 26`)
 moves the date to another day at the same time, **Remove time** makes it a whole
 day again, and **Clear date** clears it. A due date without a time on a timed
 start's day is held at the end of that day. Times follow the calendar's
@@ -592,10 +611,10 @@ queue; the entry id is the replay key.
 
 ### Timer
 
-One timer per person, stored on the server. Start timer is in a desktop task's
-header (beside Dispatch Agent, for people who can edit), the first control of
+One timer per person, stored on the server. Start timer is the first control of
 the Time popover and sheet, and a row in the phone title menu; while the task
-is timed each of them shows the live count and stops it. The running timer
+is timed each of them shows the live count and stops it. A desktop task's
+header has no timer button. The running timer
 shows in the desktop rail (a card with Stop and log, Open task, Discard) and
 above the phone dock (`timer` float region; the name opens the task, the square
 stops it), on every screen, and its count shows beside the task on its row,
@@ -678,11 +697,19 @@ refused plan toasts. Writes trace as `time.session.plan` / `.remove` / `.log`
 with `time.surface` (`calendar.keyboard` for B, `calendar.popover`, `task.time`).
 With the flag off nothing about plans shows and no planned-session query runs.
 
+A calendar due flag opens a **Due date** card (a sheet on touch), with the task
+link, deadline, project and assignee. A task assigned to the viewer with edit
+access offers the existing Start/Due picker, completion and **Plan time**; a task
+assigned only to someone else is view-only. Planned-session cards use labeled
+Day, Start, End and Duration rows, a primary timer action, secondary eligible Log,
+and a separate **Remove planned session** trash button.
+
 The calendar's Tasks section includes your open tasks with a due date or planned
 time, plus ones you add with its **+** (the Tasks header on a phone opens the
 picker sheet). Up to eight cached recent tasks appear before typing, in Quick
-Access order, excluding listed and known closed tasks. Typing switches to indexed
-search of open assigned tasks. Picking adds a task first without setting any time or date;
+Access order, excluding listed and known closed tasks. Typing filters them at once
+and lists the other open tasks the indexed name search finds below them, any
+assignee, dated or not. Picking adds a task first without setting any time or date;
 its membership and newest-first order survive reloads per user on this browser.
 Added tasks precede dated tasks, which sort soonest due first. Adding keeps the
 current Show more/Show less choice. Five rows show initially,
@@ -832,7 +859,249 @@ Exercise these flows at desktop, phone, and tablet widths. Verify the touch head
 Also return a malformed definition from create or from another row's update: the selected view must remain accessible. Advance the selected view's revision while a duplicate saves; completion must not navigate away. Ordinary creation retains current facets even if its confirmed definition differs.
 Verify mixed supported and invalid entries, unsupported fields, conflicting tag bindings, and an unknown version. Supported conditions must immediately filter results while the danger banner stays visible. If none apply, verify unfiltered tasks, including closed tasks. Confirm the saved definition is unchanged on load, reset, and navigation, and permission failures still show an unavailable state without querying tasks.
 Verify banner cleanup on desktop and mobile, including an entirely unsupported definition. Confirm that only owners see the action, temporary filter edits stay unsaved, sharing stays unchanged, and failed or conflicting writes retain the original definition and warning.
-Verify layout-only, grouping-only, and sort-only save/reset, duplicate and reload, sort direction, mobile list fallback without overwriting a saved board/Gantt layout, and delayed saves while presentation changes. Older views without grouping default to Priority. A future filter, layout, grouping, sort, or version must warn and block ordinary Save changes without altering the original; explicit cleanup remains available.
+Verify layout-only, grouping-only, and sort-only save/reset, duplicate and reload, sort direction, mobile list fallback without overwriting a saved board/Tree/Gantt layout, and delayed saves while presentation changes. Older views without grouping default to Priority. A future filter, layout, grouping, sort, or version must warn and block ordinary Save changes without altering the original; explicit cleanup remains available.
+
+## Display menu and columns
+
+Behind the PostHog `enable-task-columns` flag (on by default on a local stack
+and in hosted dev; `just flagpig set enable-task-columns off` turns it off
+locally), one **Display**
+button replaces the **Task layout** group, **Sort** and **Group** in every task
+list header: main Tasks, a project's Tasks tab, the CRM task lists and the
+teammate pane. **Filter** stays its own button. With the flag off or still
+loading, every control is as the other sections describe it.
+
+- Desktop: **Display** opens a popover named **Display options**. Its layout
+  tabs are List, Board and enabled Gantt; **Group by** and
+  **Sort** are selects with the options the old buttons had (a board offers
+  its own groupings). During a text search Sort is disabled and reads
+  **Search order**. `s` opens the menu, also during a search. A pane too
+  narrow for the header hides the Display button before New or Search.
+- **Group by** and **Sort** fit their value and sit at the right of their
+  row.
+- **Show subtasks** is a switch below Sort, in the List layout only and only
+  with the `enable-task-tree` flag. On, the list draws as the
+  [tree](#tree-layout): nesting, carets, thread lines and drag to another
+  parent. Off, it is the flat list. There is no Tree tab: List stays the
+  chosen tab while the tree draws. The switch stores the layout as `tree` or
+  `list`, so a Tree link or a saved Tree view opens with the switch on.
+  Choosing Board or Gantt and then List gives the flat list. Space toggles the
+  focused switch and the focus stays on it.
+- **Columns** shows in the List layout only, with Show subtasks on or off:
+  one wrapping set of small pills, filled while a column is shown and
+  outlined while it is hidden. The pills keep one order, the built-in columns
+  then the custom ones by name, so a press only fills or empties its pill and
+  focus stays on it. The built-in columns are Due date, Project, Assignees,
+  Updated and Created by; a host that hides Project or Assignees does not list
+  it. Every custom task property follows. A column shown again goes last in
+  the list. **Reset to default** sits in the menu's footer, below a divider
+  that spans the menu. It is enabled once the columns differ from the default,
+  and removes the stored layout.
+- The layout tabs head the menu with no divider below them. Keyboard focus on
+  a tab recolors its edge rather than drawing a ring; a click shows no focus
+  cue. The Group by and Sort lists open one layer above the menu.
+- Once the columns differ from the default, Created by and Assignees follow
+  their width. Created by shows the avatar and name from 72px (136px when
+  added) and the avatar alone below that; a cut-off name shows in full on
+  hover. Assignees shows avatars and a first name or a count from 120px, and
+  avatars alone below that. Each header shows its label or its icon to
+  match. An unmodified list keeps Created by as the avatar at the row's end.
+- The custom properties load when the menu first opens, not with the list.
+- Desktop and tablet: drag the thin line at a column header's right edge to
+  resize the column (Left and Right on the focused handle change it by 8px; a
+  double-click gives the default width; Escape cancels a drag). The columns
+  after it move with the edge. The title and the columns before it stay put,
+  and the list scrolls sideways once the columns are wider than the pane.
+  A press on a handle that doesn't move leaves every column in place. Each
+  column has a least and a greatest width by what it shows (dates and
+  numbers narrow, text and links wide; a custom property's by its type), and
+  starts at that kind's default width (`TASK_COLUMN_WIDTHS` in
+  `features/tasks-view/core/task-columns.ts`). Updated keeps 0.75rem after
+  its text.
+  The **Task** title has the same handle: dragging it moves every column,
+  down to 192px. Until it is resized the title fills the room the columns
+  leave, and a double-click on its handle makes it fill again. Its width is
+  stored with the column widths (a `content` entry in the layout). A title
+  with a width keeps at least 0.5rem after the last column.
+  Scrolled sideways, the checkbox and title stay exactly in place over the
+  columns, with one line and a soft shadow at the title's edge from the
+  header down through every row. They fade in while the list is scrolled
+  sideways and out back at the left edge (no fade with reduced motion).
+  A column moved by its header (a drag, Alt+Left and Alt+Right, or the
+  header menu's Move left and Move right) glides to its new place with the columns it passes, header and cells together;
+  nothing glides for a person who prefers reduced motion.
+- The layout is stored on the device for the signed-in person
+  (`macro:tasks:columns:v1:<user id>` in local storage) and is shared by all
+  their task lists; a saved view stores its own. Two task lists open at once
+  do not sync until one is opened again.
+- On desktop, in the List layout, drag the handle on a column header's edge
+  to resize the column. Left and Right on the focused
+  handle narrow or widen it by 8px, and a double-click gives back its
+  default width. The first resize stores a layout.
+- Drag a column's header to move the column. Alt+Left and Alt+Right move the
+  focused header's column one place. The checkbox and **Task** title stay
+  first.
+- With a stored layout, a list too narrow for its columns scrolls sideways.
+  The checkbox and title stay pinned at the left, on an opaque backdrop, and
+  each header scrolls with its column.
+- Right-click a column header, or press Shift+F10 or the menu key on a
+  focused one, for its menu:
+  - **Sort ascending** and **Sort descending**, for Task, Due date and
+    Updated. The current sort is checked.
+  - **Hide column**, for every column but Task.
+  - **Move left** and **Move right**, disabled at the ends and for Task.
+  - **Add column**: the hidden columns, custom properties too. The chosen one
+    goes right after this column; from Task it goes first.
+
+  A right-click never sorts, resizes or drags. Touch devices have no header
+  menu: the Display sheet has the columns.
+- Touch: **Display** sits beside **Filter** and opens a sheet with **Group by**
+  and **Sort** as option lists, and no layout tabs. Tapping the chosen sort
+  again reverses it, as in the drawer. The filter drawer then has
+  no Sort or Group section. A tablet's sheet also has **Columns**; a phone's
+  does not, because phone rows have no columns. The sheet has no **Show
+  subtasks**: a touch device draws the flat list.
+
+The functional browser test mounts the real controls and task list over
+synthetic tasks, with the data source and HTTP replaced. Run from `apps/web`:
+`just test-functional task-columns.spec.ts`.
+
+## Tree layout
+
+Choose **Tree** in the **Task layout** group, after **Board**, to nest each
+subtask under its parent task. The same button is in a project's Tasks tab
+and in the CRM task lists (Sales Tasks and a record's Tasks tab).
+With `enable-task-columns` there is no Tree button or tab: turn on **Show
+subtasks** in the List layout of the
+[Display menu](#display-menu-and-columns). It draws the same tree and stores
+the same `tree` layout.
+Tree is the List layout with nesting: Filter, Sort, Group and search work as
+they do in List. Selecting Tree persists in `tasks.layout` or
+`projectTasks.layout`, and a saved view can store it.
+
+Tree is desktop only, behind the PostHog `enable-task-tree` flag. The flag is
+on in development builds; `VITE_ENABLE_TASK_TREE=true` (or `false`) overrides
+it.
+
+- Flag off or still loading: there is no Tree button and no Show subtasks
+  switch. A Tree URL
+  (`?s0.tasks.layout=tree`) or a saved Tree view shows List and keeps the
+  stored layout, so enabling the flag restores Tree.
+- Touch: there is no Tree control. A Tree link shows List and replaces the
+  layout URL parameter, as for Board and Gantt. A saved view shows List and
+  keeps its stored Tree layout.
+
+What to check in Tree:
+
+- **Nesting.** A subtask sits under its parent, one indent step for each
+  level, with thread lines from the parent's Priority icon down to its
+  subtasks' Priority icons. Nesting is inside each group: with **Group** set,
+  a subtask nests only under a parent in the same group. Top-level tasks and the subtasks of one parent keep the sort order.
+- **Spacing.** A task with subtasks reads selection checkbox, toggle,
+  Priority, status icon, name. The toggle takes one indent step (28px): 24px
+  and 4px to Priority. A top-level task without subtasks has no toggle and
+  keeps no room for one: it starts where it does in List, one step left of a
+  top-level task with subtasks, so their names do not line up. A subtask's
+  Priority is one step right of its parent's, with or without subtasks of
+  its own, so the subtasks of one parent line up. A subtask's toggle is in
+  its last indent step, under its parent's Priority. The status icon and the
+  name move with Priority. The checkbox stays in its column, and the Due
+  date, Project, Assignees and Updated cells stay under the column headers,
+  as in List.
+- **Parent name.** A subtask whose parent is not a row of its group is a
+  top-level row with no thread line. It shows its parent's name in a pill on
+  the row. A subtask under its parent shows no pill.
+- **Expand and collapse.** A task with subtasks has a caret, a round 24px
+  ghost button named `Subtasks of <task>`, as large as the Priority control,
+  in the indent step before Priority. Its container is opaque, the row's own color
+  (the panel with the row's hover, focus or selected tint on top), so the
+  thread lines under it do not show through. It shows only on the row under
+  the pointer and on the row with the list's keyboard focus; a collapsed
+  task's caret is hidden like any other. The checkbox stays in its column
+  beside it. A toggle changes only which rows show: it sends no request and
+  does not rebuild the other rows. Click the caret to hide or show the
+  subtasks; the click does not open the task. With the row focused, **←**
+  collapses it, and **→** or **L** expands it. **←** on a collapsed task, or
+  on a task without subtasks, collapses its group. A collapsed task is collapsed in every group. It stays
+  collapsed through Back and Forward, and expands again after a reload.
+- **Add subtask.** Right-click a task and choose **Add subtask**. The task
+  expands and the task composer opens with that task as Parent task. The item
+  is in every menu of a single task, in every layout; the **Add subtask**
+  paragraph under [Task status icons](#task-status-icons) says where.
+- **Drag.** Drag a task to give it another parent. The row under the pointer
+  and the indent column under the pointer pick the place. The first column is
+  where the Priority of a top-level task with subtasks is, after its toggle,
+  and each level's column is one step further. Right of the row's own column, a subtask of that row's task; in the row's column, a task
+  beside it, under the same parent; one column left for each level further
+  out; in the first column, a top-level task. That drop clears **Parent
+  task**. A drop changes only the parent. The sort order decides where the
+  task sits among its new siblings.
+- **Drop line and ghost.** While the drag is in the list, a faded copy of the
+  task (the ghost) shows right under the row the pointer is on, at the
+  task's new depth, with a vertical accent line at its left. It shows after
+  the rows there that are deeper than it, so the list still reads as a tree.
+  The ghost follows the pointer, not the sort order: the task takes its
+  sorted place only after the drop. The subtasks
+  that show under the task move with it: the ghost shows them under it, as
+  deep under the ghost as they are under the task, and the line runs down
+  the task and all of them at the task's new depth. While the drop would
+  change nothing, there is no ghost and the gray line runs down the dragged
+  task's own rows instead. That is so on the task's own row and on its
+  subtasks' rows, right of the task's own column. The pointer can be on the
+  ghost, a group header or the space under the rows: the last task row it
+  was on still counts. A drop outside the list, or **Esc**, moves nothing.
+- **Motion.** A ghost glides from one place to the next when the pointer
+  picks another place, and its content and line slide sideways when only the
+  depth changes. A top-level task that gets its first subtask slides its
+  content one step right, to make room for its toggle, as soon as the ghost
+  shows under it. One that loses its last subtask slides back after the drop.
+  The list shows a new place at once. Only while the pointer races down or up
+  the list, at 15 rows a second or more, does it keep the place it shows, so
+  no row moves; it shows the pointer's place when the pointer slows, or 50ms
+  after its last fast move. A pointer must be a quarter column past the border
+  between two indent columns before the depth changes. A release does not
+  wait: the drop is where the pointer is, even when the ghost is still
+  elsewhere. After a drop the ghost stays until the list shows the task
+  under its new parent. The task's rows then start where the ghost was and
+  glide to where the sort order puts them, and the rows around them glide to
+  their new places. A glide takes 80ms and changes only a transform. A move
+  during a glide leaves a row alone that is still on its way to the same
+  place, and starts a row whose place changed again from where it shows. A gliding
+  row has the panel's background, so a row it passes does not show through
+  it. Nothing glides for a person whose system asks for reduced motion.
+- **What moves.** The new parent expands at the drop. A drag from a selection
+  moves every selected task; a selected subtask of a selected task stays
+  under it. A drag with **Alt** held moves nothing and shows no line.
+
+Limits:
+
+- The tree shows only the tasks that match the filters. It does not load a
+  filtered-out parent or subtask to complete a branch.
+- A parent shows the subtasks that its group has loaded so far. More can
+  appear under it when the group loads more tasks.
+- A subtask whose parent is filtered out, or in another group, sits at the
+  top level with its parent's name.
+- A subtask that sits at the top level with its parent's name keeps that
+  parent when it is dropped on its own row. Drop it in the first column of
+  another row to clear its parent.
+- A task's ghost shows under the pointer, also in another group than the
+  task's own. After the drop the task shows in its own group.
+- The ghost takes a row for the task and one for each row under it, so the
+  rows after it move down. The row the pointer is on is before the ghost and
+  stays where it is.
+- A ghost that is less deep than the row the pointer is on shows after the
+  rows under that row, which can be some rows down from the pointer.
+- Only task rows glide. A group header moves at once, and so does a row that
+  was outside the part of the list that is drawn.
+- The drop reads a task's parents from the loaded tasks only. When a task
+  between the dragged task and the new parent is filtered out or not loaded,
+  the drag can make the task a subtask of its own subtask and store a loop.
+  Each task in a loop then shows as a top-level row.
+- A CRM record's Tasks tab nests rows and has carets, but takes no drop.
+
+The functional browser test mounts the real layout switcher and task list
+over five synthetic tasks, with the data source and HTTP replaced. Run from
+`apps/web`: `just test-functional task-tree.spec.ts`.
 
 ## Gantt layout
 
@@ -1337,13 +1606,14 @@ backdrop drop them, picking keeps the keyboard up, and a single-choice Project
 or a date applies its pick at once. Status and Priority keep their dropdowns,
 which leave focus in the title. Tapping a pill doesn't take focus, and closing
 a picker sheet returns it to the title or description with its caret, so the
-keyboard stays up throughout. Desktop uses
+keyboard stays up throughout, except in the Start and Due Date sheets: date sheets
+hold focus themselves, so the keyboard drops until their search is tapped. Desktop uses
 the centered composer dialog. Both layouts are views in
 `apps/web/src/features/task-composer/views` composing the shared
 `TaskComposer` parts.
 
-Task templates require `enable-task-templates` (on by default in development;
-local override `VITE_ENABLE_TASK_TEMPLATES`). With the flag disabled or loading,
+Task templates require `enable-task-templates` (locally, set in the stack's
+flagPig dashboard). With the flag disabled or loading,
 verify desktop and phone composers still create ordinary tasks and pin selected
 properties, without template controls or template requests. Saved template edits
 must remain separate from the task draft. Disable the flag during an edit or save:
@@ -1359,8 +1629,9 @@ then templates grouped under Personal and the current team name, then New
 template at the bottom. A check marks the
 selected row. Managers get an edit action on hover or keyboard focus; touch
 keeps it visible. Empty collections and unmatched searches show a brief empty
-state. ArrowDown from search enters the menu; Escape dismisses it. On touch,
-keep the existing picker sheet. With cached templates and delayed property definitions, the trigger still opens the picker, but loaded rows cannot be selected until the definitions are ready. Once ready, selecting a row applies it and closes the picker.
+state. Search takes focus when the dropdown opens, so typing filters at once.
+ArrowDown from search enters the menu; Escape dismisses it. On touch,
+keep the existing picker sheet, which leaves its search unfocused until tapped. With cached templates and delayed property definitions, the trigger still opens the picker, but loaded rows cannot be selected until the definitions are ready. Once ready, selecting a row applies it and closes the picker.
 
 Browse saved templates without edits: each selection replaces the previous
 fields, defaults, default task title, and description instead of combining
@@ -1387,7 +1658,7 @@ Use a personal template's Edit action with saved Assignee or Project defaults.
 It must open the saved defaults without applying them to the task draft; Cancel
 must restore that draft unchanged.
 
-Template date fields use one flat searchable rule list in the popover or filling phone sheet, with no Fixed/Relative tabs. New starts default to apply day (+0), labeled Immediately; either date can be cleared. The use-day group is labeled When used. Typing a number offers day/week rules and a fixed calendar day. Custom date opens the calendar. Relative starts count from apply day and due dates count from start, falling back to apply day; rows show their resolved dates. Whole weeks display as weeks and negative rules read before the anchor. Phone Cancel discards tentative picks and Done applies them.
+Template date fields use one flat searchable rule list in the popover or filling phone sheet, with no Fixed/Relative tabs. New starts default to apply day (+0), labeled Immediately; either date can be cleared. The use-day group is labeled When used. On desktop, search takes focus when the popover opens; phone sheets leave it unfocused until tapped. Typing a number offers day/week rules and a fixed calendar day. Custom date opens the calendar. Relative starts count from apply day and due dates count from start, falling back to apply day; rows show their resolved dates. Whole weeks display as weeks and negative rules read before the anchor. Phone Cancel discards tentative picks and Done applies them.
 Change the draft start and verify the due date follows; edit due directly and
 verify later start changes leave that due date unchanged. Template rules must
 remain unchanged by those draft edits. Verify midnight and daylight-saving
@@ -1396,8 +1667,9 @@ Recover an interrupted or flag-suspended template editor after local midnight;
 its relative dates must retain the original apply day, separately from the task draft.
 Existing templates with absolute property defaults keep using fixed dates.
 
-Changing an applied template's fields or task-sharing switch adds an accent dot
-to its button and selected picker row. Task title and description changes alone do not add the
+Changing an applied template's fields (one property, such as Priority, is
+enough) or task-sharing switch adds an accent dot to its button and selected
+picker row. Task title and description changes alone do not add the
 dot. Keep the existing property pills without per-field dots. Managers get Reset
 and Update template at the bottom of the picker, following saved-view actions.
 Reset restores fields and task sharing without replacing the task title or
@@ -1477,7 +1749,9 @@ under **Add property**. Creating a property there under a look-alike name
 (`Contact`, `Company`, `Customer`) shows a note with **Use Contacts** or **Use
 Companies**, which opens that property's own multi-select picker on the draft's
 current value; picks add to it. The pill then shows the record, or a count when
-there are several, and its hover card names them all.
+there are several, and its hover card names them all. SDK
+`tasks.create({ customer })` and `task.setCustomer(record)` write the pill's
+values for agents, replacing both properties' values.
 
 Customers supplies its preset. Record-level task
 creation prefills the company or contact, including the contact's company when
@@ -1886,6 +2160,9 @@ title's actions menu does the same. Tasks show Project even before it's set,
 and the `Add property` picker doesn't list it.
 
 Desktop Discussion at the bottom of Overview uses the shared conversations system.
+The Overview pane has the same jump-to-either-end button as documents (see
+`documents.md`), left of the content column; the phone Overview, where
+Discussion is an entry above Tasks, does not.
 Messages appear oldest to newest, with the message input below them. The heading
 collapses the section, and Load earlier messages adds older messages at the top.
 View-only readers see “You have view-only access.” in place of the composer,
@@ -2028,16 +2305,31 @@ and desktop/mobile Assignee filters (the filters list recent outsiders after
 the team, without a heading). In every Assignees picker (not the filters)
 a whole address is an identity: it lists that exact person alone, a teammate or,
 once `/user/get_names` finds their Macro account, anyone else, who is then
-assigned like a teammate. An address with no account is never assigned: on an
-existing task the picker offers `Invite <address>`, which opens the task's Share
-with the address filled in once the picker has closed (Share sends the
-invitation); in the composer, on a project and in the command menu it says the
-person isn't on Macro yet. Existing **Me** and **Unassigned** choices
+assigned like a teammate. For an address with no account, an existing task's
+picker offers `Invite <address>`, which opens the task's Share with the address
+filled in once the picker has closed. When Share reaches the address, the
+picker's save adds `macro|<lowercased address>` to Assignees (a hover card's
+editor is gone by then, so it reads the task's current Assignees first): the edit grant and
+the assignment notification wait under that id (no email for the notification;
+the invitee gets only Share's invitation) and become theirs when they sign up,
+with no step at signup. Until then `/user/get_names_with_email` answers the id
+as `no_account` and assignee surfaces (property text, hover list, picker rows,
+avatars, and the Assignee filter in list and board menus, phone filter drawers
+and search filters) show it dimmed as Invited; the name cache asks again every
+30 s about the `no_account` ids an Invited label shows (`hasNoAccount`), while
+the tab is visible, so the name replaces Invited without a reload. Other ids with no
+account, such as email participants, are not asked about again.
+Removing them is an ordinary unassign. In the composer, on a project and in the
+command menu the picker says the person isn't on Macro yet; Share's own invites
+stay share-only. Existing **Me** and **Unassigned** choices
 keep their semantics; Created by and custom people fields keep their contact lists.
 Check that a teammate absent from contacts appears and can be selected, that
 a name or part of an address cannot select an unassigned outsider while their
 whole address can, that an address without an account offers Invite on an
-existing task and opens its Share, and that an existing outsider can be removed. Repeat with keyboard navigation and a touch picker
+existing task and opens its Share, that sending it lists them as Invited (also
+in the inviter's Assignee filter), that
+their name replaces Invited within a minute of their signup and they can edit
+the task, and that an existing outsider can be removed. Repeat with keyboard navigation and a touch picker
 sheet; Cancel still discards drafts and Done still applies them.
 
 On a task or project, and in the task composer, the Assignees menu lists
@@ -2189,7 +2481,8 @@ above.
 Task rows show the custom circular status icon: empty for Not started, partially
 filled for In progress or In review, checked for Completed, and crossed for
 Canceled. Status group headers, property pills, filters, and pickers use the same
-`TaskStatusIcon` renderer. Task @mention pills and @mention menu rows use the
+`TaskStatusIcon` renderer; a catalog's own status shows its category's icon
+and header tint. Task @mention pills and @mention menu rows use the
 same live status and update when a task changes. Pills show status only in their
 leading icon; the trailing badges carry priority and the first assignee.
 Lightweight previews fall back to the task completion flag until status
@@ -2201,6 +2494,17 @@ Navigation and creation keep the custom generic checked-square task icon.
 The Task, Subtask, Project, and Tag entries use a wide menu with original icons and muted descriptions. Subtask opens a parent-task picker, then the normal task composer. Saving includes the selected Parent task property; if that link cannot be confirmed, keep the created task and show a warning instead of asking the user to create it again. Canceling either step creates nothing.
 
 ![Described task creation choices](images/creation-menu-descriptions.png)
+
+**Add subtask** is in every menu that acts on one task: a row's menu (desktop
+right-click, touch long-press) in the List, Board, Gantt and Tree layouts and in
+other lists that show tasks, and an open task's title menu and command menu. It
+opens the task composer with Parent task set to that task; saving has the same
+checks as the `Subtask` entry. A list that creates its own tasks keeps the
+subtask in its scope: a project's subtask joins the project, from the project's
+list or from a task opened in the project's pane, and one made on a CRM
+record's Tasks tab keeps the record. A selection of several tasks offers no
+**Add subtask**, and neither does a list without task creation, such as a
+teammate's Tasks pane.
 
 Opening a row clears its unread state immediately; direct details mark read when
 ready. See [reading items](notifications.md#reading-items) for failure, keyboard,

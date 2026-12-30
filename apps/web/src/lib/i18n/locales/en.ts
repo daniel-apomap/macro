@@ -6,13 +6,18 @@ import agentControls from './en/agent-controls';
 import agentCreator from './en/agent-creator';
 import agentNavigation from './en/agent-navigation';
 import agentNotificationSettings from './en/agent-notification-settings';
+import agentPermissions from './en/agent-permissions';
+import agentPermissionsChat from './en/agent-permissions-chat';
 import agentRequests from './en/agent-requests';
 import agentScreen from './en/agent-screen';
+import agentSessionLoad from './en/agent-session-load';
 import agentSetup from './en/agent-setup';
 import agentWork from './en/agent-work';
+import agentsView from './en/agents-view';
 import aiToolRows from './en/ai-tool-rows';
 import aiUsage from './en/ai-usage';
 import appearance from './en/appearance';
+import artifacts from './en/artifacts';
 import bookingPage from './en/booking-page';
 import calendar from './en/calendar';
 import calendarPrompt from './en/calendar-prompt';
@@ -26,6 +31,7 @@ import commands from './en/commands';
 import common from './en/common';
 import computers from './en/computers';
 import connectorCallback from './en/connector-callback';
+import connectorImport from './en/connector-import';
 import connectorRemoval from './en/connector-removal';
 import create from './en/create';
 import crm from './en/crm';
@@ -52,6 +58,7 @@ import importJobs from './en/import-jobs';
 import localRuntime from './en/local-runtime';
 import markdownControls from './en/markdown-controls';
 import markdownEditor from './en/markdown-editor';
+import markdownImage from './en/markdown-image';
 import messageActions from './en/message-actions';
 import mobile from './en/mobile';
 import nav from './en/nav';
@@ -61,6 +68,7 @@ import pdfEditor from './en/pdf-editor';
 import planRaise from './en/plan-raise';
 import prPage from './en/pr-page';
 import promptBlock from './en/prompt-block';
+import propertyPopover from './en/property-popover';
 import routineDrafts from './en/routine-drafts';
 import routineFilters from './en/routine-filters';
 import routineMenu from './en/routine-menu';
@@ -68,6 +76,7 @@ import routineSuggestions from './en/routine-suggestions';
 import routineTemplates from './en/routine-templates';
 import routinesList from './en/routines-list';
 import runtimeSharing from './en/runtime-sharing';
+import savedViews from './en/saved-views';
 import sales from './en/sales';
 import salesSetup from './en/sales-setup';
 import searchOperators from './en/search-operators';
@@ -92,6 +101,7 @@ import settingsTasks from './en/settings-tasks';
 import slidePanels from './en/slide-panels';
 import slideRibbon from './en/slide-ribbon';
 import slidesEditor from './en/slides-editor';
+import slashMenu from './en/slash-menu';
 import splitMenu from './en/split-menu';
 import spreadsheetEditor from './en/spreadsheet-editor';
 import stock from './en/stock';
@@ -99,6 +109,8 @@ import subRoutines from './en/sub-routines';
 import suggestions from './en/suggestions';
 import tabs from './en/tabs';
 import taskDates from './en/task-dates';
+import taskProperties from './en/task-properties';
+import tasksView from './en/tasks-view';
 import teamAgents from './en/team-agents';
 import teamJoin from './en/team-join';
 import teamMembers from './en/team-members';
@@ -135,14 +147,20 @@ export default {
   aiToolRows,
   aiUsage,
   agentNavigation,
+  agentPermissions,
+  agentPermissionsChat,
   agentRequests,
+  agentSessionLoad,
   agentScreen,
   accountManager,
   agentSetup,
   githubConnect,
   connectorCallback,
+  connectorImport,
   connectorRemoval,
   agentWork,
+  agentsView,
+  artifacts,
   calendar,
   calendarPrompt,
   calls,
@@ -178,6 +196,8 @@ export default {
   localRuntime,
   markdownEditor,
   markdownControls,
+  markdownImage,
+  slashMenu,
   messageActions,
   mobile,
   nav,
@@ -185,6 +205,7 @@ export default {
   passwords,
   pdfEditor,
   prPage,
+  propertyPopover,
   promptBlock,
   routineDrafts,
   routineFilters,
@@ -200,6 +221,7 @@ export default {
   settingsEmail,
   settingsIntegrations,
   runtimeSharing,
+  savedViews,
   searchOperators,
   searchResults,
   settingsLanguage,
@@ -216,6 +238,8 @@ export default {
   subRoutines,
   tabs,
   taskDates,
+  taskProperties,
+  tasksView,
   teamAgents,
   teamJoin,
   teamMembers,

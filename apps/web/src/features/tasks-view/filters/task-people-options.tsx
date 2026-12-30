@@ -18,11 +18,11 @@ export function taskViewerOption(
     },
     content: () =>
       showRelativeHint ? (
-        <Tooltip label={t('workspaceTasks.viewerFilterHint')} as="span">
+        <Tooltip label={t('tasksView.viewerHint')} as="span">
           {t('viewMenus.me')}
         </Tooltip>
       ) : (
-        'Me'
+        t('viewMenus.me')
       ),
     icon: () => (
       <UserIcon

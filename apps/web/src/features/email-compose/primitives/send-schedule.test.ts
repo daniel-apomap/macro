@@ -1,3 +1,4 @@
+import { Telemetry } from '@macro-inc/observability';
 import { emailKeys } from '@queries/email/keys';
 import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
 import { createComponent, createRoot, createSignal } from 'solid-js';
@@ -160,6 +161,39 @@ function composerWithLifecycleQuery(
 }
 
 describe('send and schedule ordering', () => {
+  // When this fails, Cancel schedule says it failed although the service
+  // cancelled it, or leaves the composer locked on the text it still holds.
+  it.each(['standalone', 'reply'] as const)(
+    '%s unlocks on Cancel schedule when the service cancelled but the draft could not be restored here',
+    async (kind) => {
+      const context = createComposeContext();
+      const state = composer(kind, context);
+      try {
+        state.edit('Scheduled, then cancelled');
+        state.selectTime(new Date('2026-12-01T12:00:00Z'));
+        await state.send();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(state.scheduleState().type).toBe('scheduled');
+        vi.mocked(context.delivery.unschedule).mockResolvedValueOnce({
+          draftRestored: false,
+          cause: 'not restored',
+        });
+
+        expect(await state.cancelSchedule()).toBe(true);
+
+        expect(state.scheduleState().type).toBe('editing');
+        expect(state.disabled()).toBe(false);
+        expect(context.notices.feedback.failure).not.toHaveBeenCalled();
+        expect(context.notices.feedback.alert).not.toHaveBeenCalled();
+        expect(context.notices.reportError).toHaveBeenCalledWith(
+          'not restored'
+        );
+      } finally {
+        state.dispose();
+      }
+    }
+  );
+
   it.each(['standalone', 'reply'] as const)(
     '%s does not report a syncing failure after delivery invalidates a pending schedule save',
     async (kind) => {
@@ -421,7 +455,10 @@ describe('send and schedule ordering', () => {
       const context = createComposeContext();
       const state = composer(kind, context, { inboxVisible: true });
       const pending = Promise.withResolvers<void>();
-      vi.mocked(context.delivery.archive).mockReturnValueOnce(pending.promise);
+      // Only a reply marks its thread done; a new message's last request is the schedule.
+      vi.mocked(
+        kind === 'reply' ? context.delivery.archive : context.delivery.schedule
+      ).mockReturnValueOnce(pending.promise);
       const lifecycle = vi.mocked(context.draftLifecycle.observe).mock
         .results[0].value;
       const scheduled = {
@@ -756,6 +793,63 @@ describe('send and schedule ordering', () => {
     }
   });
 
+  // A new message's thread holds only its draft, so it is not in the inbox,
+  // and the service refuses to return a thread with no received mail there.
+  it('undoes a scheduled new message without returning its thread to the inbox', async () => {
+    const composeContext = createComposeContext();
+    vi.mocked(composeContext.delivery.archive).mockImplementation(
+      async ({ value }) => {
+        if (!value) throw new Error('thread has no received messages');
+      }
+    );
+    const root = mountEmailComposer(composeContext);
+    try {
+      root.edit('Schedule a new message');
+      root.state.context.schedule.onSelect(new Date('2026-12-01T12:00:00Z'));
+      root.state.context.onSend();
+      await vi.advanceTimersByTimeAsync(0);
+      const scheduledNotice = vi
+        .mocked(composeContext.notices.feedback.success)
+        .mock.calls.find(([text]) => text === 'Email scheduled');
+      expect(scheduledNotice).toBeDefined();
+      scheduledNotice?.[1]?.actions
+        ?.find(({ kind }) => kind === 'undo')
+        ?.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(composeContext.delivery.unschedule).toHaveBeenCalledOnce();
+      expect(root.state.context.schedule.state().type).toBe('editing');
+      expect(composeContext.delivery.archive).not.toHaveBeenCalled();
+      expect(composeContext.notices.feedback.failure).not.toHaveBeenCalled();
+    } finally {
+      root.dispose();
+    }
+  });
+
+  it('says when a scheduled reply could not mark its thread done', async () => {
+    const composeContext = createComposeContext();
+    vi.mocked(composeContext.delivery.archive).mockRejectedValueOnce(
+      new Error('archive offline')
+    );
+    const state = mountReplyComposer(
+      composeContext,
+      undefined,
+      {},
+      { inboxVisible: true }
+    );
+    try {
+      state.edit('Schedule a reply from the inbox');
+      const sendTime = new Date('2026-12-01T12:00:00Z');
+      state.handleSendTimeChange(sendTime);
+      await state.sendEmail();
+      expect(state.confirmedSendTime()).toEqual(sendTime);
+      expect(composeContext.notices.feedback.failure).toHaveBeenCalledWith(
+        'Email scheduled, but unable to mark thread done'
+      );
+    } finally {
+      state.dispose();
+    }
+  });
+
   it('undoes a scheduled reply at the generation it was scheduled with', async () => {
     const composeContext = createComposeContext();
     // A send that Undo cancelled left the server's draft at a later generation.
@@ -881,6 +975,55 @@ describe('send and schedule ordering', () => {
         'Schedule cancelled.'
       );
     } finally {
+      state.dispose();
+    }
+  });
+
+  // When this fails, Undo on a schedule the service cancelled says it failed,
+  // or skips reopening the draft because this device's copy was not restored.
+  it('reopens a schedule the service cancelled when its draft could not be restored here', async () => {
+    const composeContext = createComposeContext();
+    const cause = new Error('local store unavailable');
+    vi.mocked(composeContext.delivery.unschedule).mockResolvedValueOnce({
+      draftRestored: false,
+      cause,
+    });
+    const state = mountReplyComposer(composeContext);
+    const span = { setAttr: vi.fn(), event: vi.fn(), error: vi.fn() };
+    try {
+      state.edit('Keep this scheduled reply');
+      state.handleSendTimeChange(new Date('2026-12-01T12:00:00Z'));
+      await state.sendEmail();
+      // Runs the Undo's span with a recorder in place of the real one.
+      vi.spyOn(Telemetry, 'span').mockImplementation(((
+        _name: string,
+        run: (recorder: typeof span) => unknown
+      ) => run(span)) as typeof Telemetry.span);
+
+      undoOffer(composeContext)?.[1]
+        ?.actions?.find(({ kind }) => kind === 'undo')
+        ?.onClick();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(composeContext.drafts.restoreDraft).toHaveBeenCalledOnce();
+      expect(composeContext.notices.feedback.failure).not.toHaveBeenCalled();
+      expect(composeContext.notices.feedback.alert).not.toHaveBeenCalled();
+      expect(composeContext.notices.reportError).toHaveBeenCalledWith(cause);
+      expect(span.setAttr).toHaveBeenCalledWith(
+        'email_send.unschedule.step',
+        'restore'
+      );
+      expect(span.setAttr).toHaveBeenCalledWith(
+        'email_send.unschedule.thrown',
+        'Error'
+      );
+      expect(span.setAttr).toHaveBeenCalledWith(
+        'email_send.unschedule.outcome',
+        'cancelled'
+      );
+      expect(span.error).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
       state.dispose();
     }
   });

@@ -476,12 +476,14 @@ pub trait CallRepository: Send + Sync + 'static {
         call_id: &Uuid,
     ) -> impl Future<Output = Result<i64, Self::Err>> + Send;
 
-    /// Fetch the archived call participants plus all users on those
-    /// participants' teams.
+    /// Fetch the Macro users who joined the archived call, distinct and in
+    /// id order.
     ///
-    /// The returned user ids are distinct and owned. This is used as the
-    /// candidate speaker set for AI-generated archived transcript attribution.
-    fn get_call_participants_with_team_members(
+    /// This is the candidate speaker set for AI-generated archived transcript
+    /// attribution, so it holds only people who were in the call: never their
+    /// teammates, who would otherwise be named as speakers of a call they
+    /// never joined.
+    fn get_call_speaker_candidates(
         &self,
         call_record_id: &Uuid,
     ) -> impl Future<Output = Result<Vec<MacroUserIdStr<'static>>, Self::Err>> + Send;
@@ -678,7 +680,8 @@ pub trait CallRepository: Send + Sync + 'static {
     /// in the order supplied. Ids that resolve to a row (in either `calls`
     /// or `call_records`) come back as [`CallRecordPreview::Exists`]; ids
     /// that match neither come back as [`CallRecordPreview::DoesNotExist`].
-    /// No access checks are performed.
+    /// No access checks are performed: callers decide what each caller may
+    /// see (see [`CallService::get_batch_call_record_previews`]).
     ///
     /// `user_id` is used solely to resolve channel display names (e.g. the
     /// "other participant" in a DM) and is not used for authorization.
@@ -893,6 +896,12 @@ pub trait RecordingStorage: Send + Sync + 'static {
     ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
+/// What an absent recording storage (`None`) returns: this deployment can't
+/// read, sign or delete recordings. Readers treat it as "no URL", not a failure.
+#[derive(Debug, thiserror::Error)]
+#[error("recording storage not configured")]
+pub struct RecordingStorageNotConfigured;
+
 impl<T: RecordingStorage> RecordingStorage for Option<T> {
     async fn open_recording(
         &self,
@@ -901,7 +910,7 @@ impl<T: RecordingStorage> RecordingStorage for Option<T> {
     ) -> Result<Option<RecordingDownload>, CallError> {
         match self {
             Some(inner) => inner.open_recording(recording_key, byte_range).await,
-            None => Err(anyhow::anyhow!("recording storage not configured").into()),
+            None => Err(anyhow::Error::from(RecordingStorageNotConfigured).into()),
         }
     }
 
@@ -913,7 +922,7 @@ impl<T: RecordingStorage> RecordingStorage for Option<T> {
     ) -> anyhow::Result<String> {
         match self {
             Some(inner) => inner.recording_url(call_id, recording_key, part).await,
-            None => anyhow::bail!("recording storage not configured"),
+            None => Err(RecordingStorageNotConfigured.into()),
         }
     }
 
@@ -923,21 +932,21 @@ impl<T: RecordingStorage> RecordingStorage for Option<T> {
     ) -> anyhow::Result<Option<String>> {
         match self {
             Some(inner) => inner.presign_recording_preview_url(preview_key).await,
-            None => anyhow::bail!("recording storage not configured"),
+            None => Err(RecordingStorageNotConfigured.into()),
         }
     }
 
     async fn delete_recording(&self, recording_key: &str) -> anyhow::Result<()> {
         match self {
             Some(inner) => inner.delete_recording(recording_key).await,
-            None => anyhow::bail!("recording storage not configured"),
+            None => Err(RecordingStorageNotConfigured.into()),
         }
     }
 
     async fn delete_recording_preview(&self, preview_key: &str) -> anyhow::Result<()> {
         match self {
             Some(inner) => inner.delete_recording_preview(preview_key).await,
-            None => anyhow::bail!("recording storage not configured"),
+            None => Err(RecordingStorageNotConfigured.into()),
         }
     }
 }
@@ -1267,11 +1276,6 @@ pub trait CallService: Send + Sync + 'static {
         actor: MacroUserIdStr<'a>,
         call_id: Uuid,
     ) -> impl Future<Output = Result<CallRecordingResumed, CallError>> + Send;
-    /// Whether explicit programmatic call routes are enabled for this caller.
-    fn programmatic_calls_enabled<'a>(
-        &self,
-        caller: MacroUserIdStr<'a>,
-    ) -> impl Future<Output = bool> + Send;
     /// Reserve an empty room without creating a call, recording, or inviting anyone.
     fn prepare_meeting<'a>(
         &self,
@@ -1583,13 +1587,14 @@ pub trait CallService: Send + Sync + 'static {
         request: EditCallTranscriptRequest,
     ) -> impl Future<Output = Result<(), CallError>> + Send;
 
-    /// Batch-fetch lightweight previews for a list of call ids.
+    /// Batch-fetch lightweight previews for a list of call ids, as `user_id`
+    /// may see them.
     ///
-    /// Mirrors the `POST /documents/preview` endpoint in
-    /// `document_storage_service`: no per-id access checks, duplicate ids
-    /// are deduplicated, and the response preserves the deduplicated input
-    /// order. `user_id` is passed through to the repository solely for
-    /// channel-name resolution.
+    /// A call `user_id` may view (as `GET /call/record/{call_id}` decides)
+    /// previews in full; one they may not comes back as
+    /// [`CallRecordPreview::DoesNotExist`] with only its id, like a missing
+    /// one. Duplicate ids are deduplicated, and the response
+    /// preserves the deduplicated input order.
     fn get_batch_call_record_previews<'a>(
         &self,
         request: GetBatchCallRecordPreviewRequest,
@@ -1788,13 +1793,6 @@ impl VoiceRepository for NoOpVoiceRepository {
     ) -> Result<Option<Uuid>, Self::Err> {
         Ok(None)
     }
-}
-
-/// Per-caller availability of explicit programmatic call routes.
-#[async_trait::async_trait]
-pub trait ProgrammaticCallGate: Send + Sync + 'static {
-    /// Return false when the flag is disabled or unavailable.
-    async fn enabled_for(&self, caller: MacroUserIdStr<'_>) -> bool;
 }
 
 /// Creates the channel thread a new channel call discusses in.

@@ -127,6 +127,8 @@ pub async fn setup_and_serve(
 /// database to look its correlation up in, so it checks the signed claim.
 fn app(state: AppState, jwt_validation_args: JwtValidationArgs) -> Router {
     let private = state.same_origin.is_some();
+    // `/internal` is `/api` again, which admits signed-in people by design.
+    // ast-grep-ignore: rust-internal-routes-require-internal
     let app = Router::new()
         .nest(
             "/api", // needed for cdn routing

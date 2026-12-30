@@ -1,27 +1,35 @@
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
-import { disableCrmContactSearch } from '@core/constant/featureFlags';
+import {
+  disableCrmContactSearch,
+  enableCrmRecordDeletion,
+} from '@core/constant/featureFlags';
 import { useDmActivityByUserId } from '@core/context/channels';
 import type { EntityItem } from '@core/context/quickAccess';
 import { useQuickAccess } from '@core/context/quickAccess/context';
 import { toCrmContactItem } from '@core/context/quickAccess/crm-contacts';
 import { contactUserItem } from '@core/context/quickAccess/person-items';
+import { useUserId } from '@core/context/user';
 import { anyAbortSignal } from '@core/util/abort-signal';
 import { debouncedDependent } from '@core/util/debounce';
 import { isCrmContactEntity } from '@entity/types/entity';
 import { Telemetry } from '@macro-inc/observability';
 import { createContactAliasWindow } from '@queries/contacts/alias-window';
 import { queryReadyGate } from '@queries/gate';
+import { useCurrentTeamQuery } from '@queries/team/teams';
 import { storageServiceClient } from '@service-storage/client';
 import {
   crmAccessAllowed,
   crmAccessAuthority,
 } from '@service-storage/crm-access-authority';
+import { crmMailboxRemovalClient } from '@service-storage/crm-mailbox-removal';
+import { hasGraphqlCacheHost } from '@service-storage/graphql-soup';
 import { useQuery, useQueryClient } from '@tanstack/solid-query';
 import { errAsync, type ResultAsync } from 'neverthrow';
 import { type Accessor, createMemo } from 'solid-js';
 import { match } from 'ts-pattern';
+import { useCanUseCrm } from './can-use-crm';
 import type { CrmRecordTarget } from './core/record';
 import {
   type CrmContactMention,
@@ -33,12 +41,20 @@ import {
 import { createContactDiscovery } from './primitives/contact-discovery';
 import { useSetCompanyHiddenMutation as createHiddenMutation } from './queries/companies';
 import { useCrmContactsQuery } from './queries/contact-suggestions';
-import { useCrmContactByEmailQuery as createContactByEmailQuery } from './queries/contacts';
+import {
+  contactArchivedWithCompany,
+  useCrmContactByEmailQuery as createContactByEmailQuery,
+  useSetContactHiddenMutation as createContactHiddenMutation,
+  useCrmContactsSharingAddressesQuery,
+} from './queries/contacts';
 import { toCrmContactEntity } from './queries/graphql';
+import { createMailboxRemovalSource } from './queries/mailbox-removal';
 import {
   companyMentionQueryOptions,
   crmMentionLookup,
 } from './queries/mention-lookup';
+import { keepCrmReadsCurrent } from './queries/remote-edits';
+import { createRecordDeletionPermission } from './queries/team-config';
 
 /** CRM record capabilities used by app-wide entity actions and user cards. */
 export function useSetCompanyHiddenMutation() {
@@ -47,13 +63,60 @@ export function useSetCompanyHiddenMutation() {
     client: useQueryClient(),
   });
 }
+export function useSetContactHiddenMutation() {
+  return createContactHiddenMutation({
+    storage: storageServiceClient,
+    client: useQueryClient(),
+  });
+}
+export function useContactArchivedWithCompany() {
+  const deps = { storage: storageServiceClient, client: useQueryClient() };
+  return (contactId: string) => contactArchivedWithCompany(deps, contactId);
+}
+/**
+ * Delete for app-wide CRM row menus: whether it shows, whether the caller's
+ * role may delete, and its source. The role comes from the team's CRM
+ * settings, read while Delete shows for an admin or owner who can use CRM;
+ * until they are read nobody sees Delete.
+ */
+export function useCrmRecordDeletion() {
+  const flag = useFeatureFlag(enableCrmRecordDeletion);
+  const team = useCurrentTeamQuery();
+  const client = useQueryClient();
+  const userId = useUserId();
+  const canUseCrm = useCanUseCrm();
+  const teamId = () => (team.isSuccess ? team.data?.team.id : undefined);
+  const canDelete = createRecordDeletionPermission(
+    { storage: storageServiceClient, client },
+    userId,
+    team,
+    () => flag().enabled && canUseCrm()
+  );
+  const source = createMailboxRemovalSource(
+    {
+      client,
+      hasLiveCache: hasGraphqlCacheHost,
+      removals: crmMailboxRemovalClient,
+    },
+    teamId,
+    userId
+  );
+  const availability = (): 'loading' | 'on' | 'off' =>
+    flag().loading ? 'loading' : flag().enabled ? 'on' : 'off';
+  return { shown: () => flag().enabled, availability, canDelete, source };
+}
+
 export function useCrmContactByEmailQuery(
   teamId: Accessor<string>,
   email: Accessor<string>,
   enabled: Accessor<boolean>
 ) {
+  const client = useQueryClient();
+  // A teammate's archive or restore reaches the lookup only through this
+  // reader; no CRM view need be open while a person card is.
+  keepCrmReadsCurrent(client);
   return createContactByEmailQuery(
-    { storage: storageServiceClient, client: useQueryClient() },
+    { storage: storageServiceClient, client },
     teamId,
     email,
     () => enabled() && crmAccessAllowed()
@@ -229,9 +292,39 @@ export function useCrmContactMentionSource(
 const CONTACT_SEARCH_DEBOUNCE_MS = 250;
 
 /**
- * Every CRM contact the server matches for a typed query, page by page, with
- * no address deduplication: a merge has to reach each record, even two that
- * hold one address.
+ * The other people in a person's team who hold one of their addresses. The
+ * search below lists one person per primary address, so a merge reaches the
+ * rest through this. It only adds to the search: when it fails, for one on a
+ * server without it, nobody more is listed and the search works as before.
+ */
+export function useCrmContactsSharingAddresses(
+  contactId: Accessor<string | undefined>
+) {
+  const allowed = () => crmAccessAuthority.allowed();
+  const query = useCrmContactsSharingAddressesQuery(
+    { storage: storageServiceClient, client: useQueryClient() },
+    contactId,
+    allowed
+  );
+  return {
+    contacts: () =>
+      allowed() && queryReadyGate(query)
+        ? query.data.map((contact) => ({
+            id: contact.id,
+            name: contact.name?.trim() || contact.email || '',
+            email: contact.email,
+            sharedAddresses: contact.sharedAddresses,
+            companyName: contact.companyName,
+          }))
+        : [],
+    isLoading: () => allowed() && query.isLoading,
+  };
+}
+
+/**
+ * Every CRM contact the server matches for a typed query, page by page. Like
+ * the People list, it lists one person per primary address; a merge finds
+ * the others through {@link useCrmContactsSharingAddresses}.
  */
 export function useCrmContactSearch(search: Accessor<string>) {
   const contactSearchDisabled = useFeatureFlag(disableCrmContactSearch);
@@ -275,8 +368,10 @@ export function useCrmContactSearch(search: Accessor<string>) {
   };
 }
 
-/** Contacts matching a typed query: cached matches at once, then authorized
- * server pages across the viewer's CRM-enabled teams beyond the cached rows. */
+/** Contacts matching a typed query in Cmd+K and phone search: cached matches
+ * at once, then authorized server pages across the viewer's CRM-enabled teams
+ * beyond the cached rows. Each typed word matches as an unbroken run, as the
+ * rest of those menus match. */
 export function useCrmContactDiscovery(
   search: Accessor<string>,
   active: Accessor<boolean>
@@ -292,6 +387,7 @@ export function useCrmContactDiscovery(
   const cached = useQuickAccess().useList({
     buckets: ['crm_contact'],
     searchTerm: query,
+    unbrokenTermsOnly: true,
     enabled,
   });
   const server = useCrmContactsQuery(

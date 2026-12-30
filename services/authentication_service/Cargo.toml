@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "generate_keys"
-path = "src/bin/generate_keys.rs"
+path = "src/bin/generate_keys/main.rs"
 
 [[bin]]
 name = "authentication_service_openapi"
@@ -36,6 +36,7 @@ cursor_api_key = { workspace = true }
 analytics_client = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
+authentication_service_rpc = { workspace = true }
 async-stripe = { workspace = true, default-features = false, features = [
   "billing",
   "checkout",
@@ -51,15 +52,17 @@ base64 = { workspace = true }
 bot_id = { workspace = true }
 channels_outbound = { workspace = true, default-features = true }
 chrono = { workspace = true }
-comms_db_client = { workspace = true }
+clap = { workspace = true }
 connection_gateway_client = { workspace = true }
 cookie = { workspace = true }
 decode_jwt = { workspace = true }
-document_storage_service_client = { workspace = true }
+document_storage_rpc = { workspace = true }
+email_service_rpc = { workspace = true }
 sfs_types = { workspace = true }
 static_file_service_client = { workspace = true }
 agent_credentials = { workspace = true, features = ["postgres"] }
-email_db_client = { workspace = true }
+email_links_core = { workspace = true }
+email_links_outbound = { workspace = true }
 email_validator = { workspace = true }
 entity_access_outbound = { workspace = true, default-features = true }
 fusionauth = { workspace = true }
@@ -75,6 +78,7 @@ macro_aws_config = { workspace = true }
 macro_cache_client = { workspace = true, features = [
   "auth",
   "auth_rate_limit",
+  "email_code_signup_rate_limit",
   "login_code_rate_limit",
   "mobile_welcome_email_rate_limit",
   "verify_email_rate_limit",
@@ -92,12 +96,12 @@ macro_queues = { workspace = true }
 macro_middleware = { workspace = true, features = [
   "tracking",
 ] }
+macro_rpc = { workspace = true }
 mention_utils = { workspace = true }
 macro_tower_layers = { workspace = true }
 macro_user_id = { workspace = true }
 macro_uuid = { workspace = true }
 maud = { version = "0.27.0" }
-mobile_welcome_email_db_client = { workspace = true }
 email_types = { workspace = true }
 mockall = { workspace = true }
 shared_types = { workspace = true, default-features = true }
@@ -117,7 +121,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde_utils = { workspace = true, features = ["urlencode"] }
 ses_client = { workspace = true }
-sha1 = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
 sqs_client = { workspace = true, features = [
@@ -175,7 +178,7 @@ user_api_key_core = {workspace = true,  default-features = false}
 user_api_key_outbound = {workspace = true, features = ["postgres"], default-features = false}
 team_agents_core = {workspace = true,  default-features = false}
 team_agents_inbound = {workspace = true,  default-features = false}
-team_agents_outbound = {workspace = true,  default-features = false}
+team_agents_outbound = {workspace = true, default-features = false, features = ["email-rpc"]}
 email_core = {workspace = true,  default-features = false}
 email_outbound = {workspace = true, features = ["http_client"], default-features = false}
 entity_access_core = {workspace = true,  default-features = true}
@@ -242,9 +245,12 @@ macro_kms = { workspace = true, features = ["fake"] }
 aes-gcm = { workspace = true }
 feature_flags_core = { workspace = true, features = ["test-utils"] }
 cool_asserts = "2"
+hyper-util = { workspace = true, features = ["tokio"] }
 macro_auth = { workspace = true, features = ["testing"] }
 macro_db_migrator = { workspace = true }
+macro_rpc = { workspace = true, features = ["test-support"] }
 serde_urlencoded = { workspace = true }
+tonic = { workspace = true }
 tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }
 

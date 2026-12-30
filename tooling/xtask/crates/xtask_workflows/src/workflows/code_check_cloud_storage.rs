@@ -18,10 +18,13 @@
 //! instantiating a `run` body) shows up in that deploy.
 
 use gh_workflow::expr::typed::{
-    Bool, Expr, Flag, JobHandle, JobOutput, StepHandle, StepOutput, Str, always, cancelled, env,
-    github, steps as steps_context,
+    Bool, Expr, Flag, JobHandle, JobOutput, Num, StepHandle, StepOutput, Str, always, cancelled,
+    env, github, matrix, steps as steps_context,
 };
-use gh_workflow::{Container, Env, Event, Job, Port, Run, Step, Workflow, WorkflowCall};
+use gh_workflow::{
+    Container, Env, Event, Job, Port, Run, Step, Strategy, Workflow, WorkflowCall,
+    WorkflowCallSecret,
+};
 use xtask_paths::RuntimePath;
 
 use crate::workflows::actions::{DenolandSetupDeno, DornyPathsFilter};
@@ -41,6 +44,8 @@ pub(crate) struct PathCheckOutputs {
     doppler_candidates: JobOutput<Flag>,
     /// Whether RPC TLS or KMS certificate issuance changed.
     rpc_kms_interop: JobOutput<Flag>,
+    /// Whether vendored sqlx-core pool code or its regression test changed.
+    sqlx_core_pool: JobOutput<Flag>,
     /// Whether the GraphQL schema or its compat check changed.
     graphql_schema: JobOutput<Flag>,
     /// The nextest package set: `all`, `none`, or package names.
@@ -57,6 +62,7 @@ pub(crate) const PATH_CHECK: JobHandle<PathCheckOutputs> = JobHandle::new(
         should_run: JobOutput::new("path-check", "should_run"),
         doppler_candidates: JobOutput::new("path-check", "doppler_candidates"),
         rpc_kms_interop: JobOutput::new("path-check", "rpc_kms_interop"),
+        sqlx_core_pool: JobOutput::new("path-check", "sqlx_core_pool"),
         graphql_schema: JobOutput::new("path-check", "graphql_schema"),
         rust_packages: JobOutput::new("path-check", "rust_packages"),
         skip_tests: JobOutput::new("path-check", "skip_tests"),
@@ -76,6 +82,8 @@ struct FilterOutputs {
     doppler_candidates: StepOutput<Flag>,
     /// The `rpc_kms_interop` filter's match.
     rpc_kms_interop: StepOutput<Flag>,
+    /// The `sqlx_core_pool` filter's match.
+    sqlx_core_pool: StepOutput<Flag>,
     /// The `graphql_schema` filter's match.
     graphql_schema: StepOutput<Flag>,
     /// The `query_data` filter's match.
@@ -91,6 +99,7 @@ const FILTER: StepHandle<FilterOutputs> = StepHandle::new(
         should_run: StepOutput::new("filter", "should_run"),
         doppler_candidates: StepOutput::new("filter", "doppler_candidates"),
         rpc_kms_interop: StepOutput::new("filter", "rpc_kms_interop"),
+        sqlx_core_pool: StepOutput::new("filter", "sqlx_core_pool"),
         graphql_schema: StepOutput::new("filter", "graphql_schema"),
         query_data: StepOutput::new("filter", "query_data"),
         suite_changed: StepOutput::new("filter", "suite_changed"),
@@ -127,7 +136,12 @@ const DOPPLER_BINS: StepHandle<DopplerBinsOutputs> = StepHandle::new(
 /// Build the workflow.
 pub fn code_check_cloud_storage() -> Workflow {
     Workflow::new("cloud storage code check")
-        .on(Event::default().workflow_call(WorkflowCall::default()))
+        .on(
+            Event::default().workflow_call(WorkflowCall::default().add_secret(
+                vars::DOPPLER_TOKEN.0,
+                WorkflowCallSecret::default().description("Token for Doppler config validation."),
+            )),
+        )
         .map(vars::with_global_env)
         .add_job(PATH_CHECK, path_check())
         .add_job(CHECK, check())
@@ -155,6 +169,17 @@ fn path_check() -> Job {
 /// [`path_check`], against `base` instead of the pull request's base: with
 /// none (`""`), everything runs.
 pub(crate) fn path_check_against(base: Option<Expr<Str>>) -> Job {
+    let cache_tag = match &base {
+        Some(_) => vars::on_main_or(vars::MAIN_TESTS_CACHE_TAG, vars::CI_CACHE_TAG),
+        None => vars::CI_CACHE_TAG.to_owned(),
+    };
+    path_check_against_with_cache(base, cache_tag)
+}
+
+/// [`path_check_against`] with an explicit Namespace cache tag expression,
+/// allowing workflows without a `main_caches` input (such as `train_static`)
+/// to bind directly to their own isolated cache volume.
+pub(crate) fn path_check_against_with_cache(base: Option<Expr<Str>>, cache_tag: String) -> Job {
     let every = base.clone().map(|base| base.eq(""));
     let should_run = match &every {
         Some(every) => every.clone().or(FILTER.outputs.should_run.read().is_set()),
@@ -168,12 +193,6 @@ pub(crate) fn path_check_against(base: Option<Expr<Str>>) -> Job {
     let checkout = match &base {
         Some(_) => steps::checkout_action(true, false),
         None => steps::checkout_action(false, false).fetch_depth(2),
-    };
-    // `Main Tests` on `main` keeps its own volume, which no pull request job
-    // writes.
-    let cache_tag = match &base {
-        Some(_) => vars::on_main_or(vars::MAIN_TESTS_CACHE_TAG, vars::CI_CACHE_TAG),
-        None => vars::CI_CACHE_TAG.to_owned(),
     };
     let filter = match (&base, &every) {
         (Some(base), Some(every)) => paths_filter(SUITE_PATHS)
@@ -191,7 +210,7 @@ pub(crate) fn path_check_against(base: Option<Expr<Str>>) -> Job {
     };
     let changed_files = match &base {
         Some(base) => compute_changed_files().add_env(("MAIN_TESTS_BASE", base.clone())),
-        None => compute_changed_files(),
+        None => compute_changed_files().add_env(("GH_TOKEN", github().token())),
     };
     // `Main Tests` builds the selector from the tested tree rather than take a
     // build or cargo metadata from the remote cache pull requests write.
@@ -219,6 +238,10 @@ pub(crate) fn path_check_against(base: Option<Expr<Str>>) -> Job {
         .add_output(
             PATH_CHECK.outputs.rpc_kms_interop.name(),
             FILTER.outputs.rpc_kms_interop.read(),
+        )
+        .add_output(
+            PATH_CHECK.outputs.sqlx_core_pool.name(),
+            FILTER.outputs.sqlx_core_pool.read(),
         )
         .add_output(
             PATH_CHECK.outputs.query_data.name(),
@@ -267,19 +290,36 @@ fn rebuild_all_reason() -> Expr<Str> {
         .then_else("the pull request changes query data", "")
 }
 
+/// Number of nextest partitions for the workspace test job. Running the whole
+/// suite in one job hit the 45-minute timeout; sharding brings each leg under
+/// ~15 minutes while reusing the shared remote sccache.
+pub(crate) const RUST_TEST_SHARDS: u8 = 3;
+
 /// fmt + unused dependencies + clippy.
 fn check() -> Job {
+    check_with_cache(vars::CI_CACHE_TAG, vars::CI_SCCACHE_NAME, true)
+}
+
+/// [`check`] with configurable cache tag/sccache and optional Nix seed, shared
+/// with `train_static` so main's static lane never reads PR caches.
+pub(crate) fn check_with_cache(cache_tag: &str, sccache: &str, seed_nix: bool) -> Job {
     steps::gated_job(&PATH_CHECK.outputs.should_run)
         .timeout_minutes(20u32)
-        .runs_on(runners::Runner::Large.with_cache_tag(vars::CI_CACHE_TAG))
+        .runs_on(runners::Runner::Large.with_cache_tag(cache_tag))
         .add_env(("CARGO_TARGET_REBUILD_ALL", rebuild_all_reason()))
         .map(with_check_env)
         .add_step(steps::checkout(false, false))
         .add_step(steps::mount_cache_volume())
         .add_step(steps::reuse_cargo_target())
-        .add_step(steps::setup_nix_with_seed())
+        .add_step(if seed_nix {
+            steps::setup_nix_with_seed()
+        } else {
+            steps::setup_nix()
+        })
         .add_step(steps::setup_dev_shell().timeout_minutes(vars::DEV_SHELL_TIMEOUT_MINUTES))
-        .add_step(steps::configure_namespace_sccache(vars::CI_SCCACHE_NAME))
+        .add_step(steps::configure_namespace_sccache_named(
+            sccache.to_string(),
+        ))
         .add_step(steps::code_mode_assets())
         .add_step(cargo_fmt())
         .add_step(cargo_shear())
@@ -288,6 +328,11 @@ fn check() -> Job {
             Step::new("verify KMS certificates with Rust mTLS")
                 .run(include_str!("scripts/check_rpc_kms_interop.sh"))
                 .if_condition(PATH_CHECK.outputs.rpc_kms_interop.read().is_set()),
+        )
+        .add_step(
+            Step::new("verify sqlx-core pool num_idle underflow regression")
+                .run(include_str!("scripts/check_sqlx_core_pool.sh"))
+                .if_condition(PATH_CHECK.outputs.sqlx_core_pool.read().is_set()),
         )
         .add_step(cargo_clippy())
         .add_step(steps::show_sccache_stats())
@@ -309,7 +354,8 @@ fn with_check_env(job: Job) -> Job {
 /// changed. Runs beside `check`/`test` instead of inside `path-check`, where
 /// computing the bin list compiled an xtask from scratch on every PR. A cheap
 /// path filter gates it; the xtask then picks the exact binaries. Skipped on
-/// fork pull requests, which get no `DOPPLER_TOKEN`.
+/// fork pull requests and Dependabot pull requests, which get no
+/// `DOPPLER_TOKEN`.
 fn doppler_config() -> Job {
     steps::gated_job(&PATH_CHECK.outputs.should_run)
         .timeout_minutes(20u32)
@@ -320,7 +366,12 @@ fn doppler_config() -> Job {
                 .read()
                 .is_set()
                 .and(PATH_CHECK.outputs.doppler_candidates.read().is_set())
-                .and(steps::same_repository_context()),
+                .and(steps::same_repository_context())
+                .and(
+                    github()
+                        .event::<Str>("pull_request.user.login")
+                        .ne("dependabot[bot]"),
+                ),
         )
         .runs_on(runners::Runner::RustCi.with_cache_tag(vars::CI_CACHE_TAG))
         .add_env(("CARGO_TARGET_REBUILD_ALL", rebuild_all_reason()))
@@ -328,7 +379,7 @@ fn doppler_config() -> Job {
         .add_step(steps::checkout_action(false, false).fetch_depth(2))
         // Before the dev shell: its LD_LIBRARY_PATH points the runner's
         // git-remote-https at Nix's glibc, which aborts `git fetch`.
-        .add_step(compute_changed_files())
+        .add_step(compute_changed_files().add_env(("GH_TOKEN", github().token())))
         .add_step(steps::mount_cache_volume())
         .add_step(steps::reuse_cargo_target())
         .add_step(steps::setup_nix_with_seed())
@@ -346,21 +397,38 @@ fn doppler_config() -> Job {
 /// clients built against the base branch still send. The checkout is the PR
 /// merge commit, so its first parent is the base branch tip.
 fn graphql_schema_compat() -> Job {
+    graphql_schema_compat_against(None)
+}
+
+/// [`graphql_schema_compat`], comparing against `base` (empty falls back to
+/// `HEAD^1`) when called from `train_static` over a multi-commit batch on `main`.
+pub(crate) fn graphql_schema_compat_against(base: Option<Expr<Str>>) -> Job {
+    let checkout = match &base {
+        Some(_) => steps::checkout_action(true, false).step(),
+        None => steps::checkout_action(false, false).fetch_depth(2).step(),
+    };
+    let step = match base {
+        Some(base) => Step::new("Check GraphQL schema compatibility")
+            .run(r#"cargo run --locked --manifest-path tooling/xtask/Cargo.toml -- graphql-schema-compat --base "${BASE:-HEAD^1}""#)
+            .add_env(("BASE", base)),
+        None => Step::new("Check GraphQL schema compatibility").run(
+            "cargo run --locked --manifest-path tooling/xtask/Cargo.toml -- graphql-schema-compat --base HEAD^1",
+        ),
+    };
     steps::gated_job(&PATH_CHECK.outputs.should_run)
         .timeout_minutes(15u32)
         .cond(
-            PATH_CHECK.outputs.should_run.read()
+            PATH_CHECK
+                .outputs
+                .should_run
+                .read()
                 .is_set()
                 .and(PATH_CHECK.outputs.graphql_schema.read().is_set()),
         )
         .runs_on(runners::Runner::Small.to_string())
-        .add_step(steps::checkout_action(false, false).fetch_depth(2))
+        .add_step(checkout)
         .add_step(steps::setup_rust_light())
-        .add_step(
-            Step::new("Check GraphQL schema compatibility").run(
-                "cargo run --locked --manifest-path tooling/xtask/Cargo.toml -- graphql-schema-compat --base HEAD^1",
-            ),
-        )
+        .add_step(step)
 }
 
 /// cargo nextest against postgres + redis service containers. Skipped when
@@ -371,8 +439,13 @@ fn graphql_schema_compat() -> Job {
 /// seed they write, so a pull request cannot shape `main`'s verdict through a
 /// cache.
 pub(crate) fn test() -> Job {
+    let first_shard = matrix::<Num>("shard").eq(1);
     steps::gated_job(&PATH_CHECK.outputs.should_run)
-        .timeout_minutes(20u32)
+        .name(format!(
+            "test ({}/{RUST_TEST_SHARDS})",
+            matrix::<Num>("shard")
+        ))
+        .timeout_minutes(35u32)
         .cond(
             PATH_CHECK
                 .outputs
@@ -386,6 +459,11 @@ pub(crate) fn test() -> Job {
             vars::MAIN_TESTS_CACHE_TAG,
             vars::CI_CACHE_TAG,
         )))
+        .strategy(
+            Strategy::default()
+                .fail_fast(false)
+                .matrix(serde_json::json!({ "shard": (1..=RUST_TEST_SHARDS).collect::<Vec<_>>() })),
+        )
         .add_env(("CARGO_TARGET_REBUILD_ALL", rebuild_all_reason()))
         .add_env(("RUST_PACKAGES", PATH_CHECK.outputs.rust_packages.read()))
         .add_env(("NEXTEST_TEST_THREADS", vars::NEXTEST_TEST_THREADS))
@@ -399,7 +477,10 @@ pub(crate) fn test() -> Job {
         .add_service("postgres", postgres_service())
         .add_service("redis", redis_service())
         .add_step(steps::checkout(false, false))
-        .add_step(steps::start_opensearch().if_condition(runs_opensearch_tests()))
+        .add_step(
+            steps::start_opensearch()
+                .if_condition(first_shard.clone().and(runs_opensearch_tests())),
+        )
         .add_step(steps::mount_cache_volume())
         .add_step(steps::reuse_cargo_target())
         .add_step(clear_junit_report())
@@ -416,7 +497,10 @@ pub(crate) fn test() -> Job {
         )
         .add_step(configure_postgres())
         .add_step(prepare_tests())
-        .add_step(run_tests().id(NEXTEST.id()))
+        .add_step(run_tests().id(NEXTEST.id()).add_env((
+            "NEXTEST_PARTITION",
+            format!("count:{}/{RUST_TEST_SHARDS}", matrix::<Num>("shard")),
+        )))
         .add_step(keep_junit_report("nextest"))
         .add_step(setup_execution_runtime().id(DENO_SETUP.id()))
         .add_step(test_execution_runtime().id("deno"))
@@ -424,15 +508,20 @@ pub(crate) fn test() -> Job {
         .add_step(
             steps::create_search_indices()
                 .id(OPENSEARCH_SETUP.id())
-                .if_condition(after_the_workspace_run(runs_opensearch_tests())),
+                .if_condition(after_the_workspace_run(
+                    first_shard.and(runs_opensearch_tests()),
+                )),
         )
         .add_step(test_content_search().id("opensearch"))
         .add_step(keep_junit_report("opensearch"))
         .add_step(
-            steps::upload_artifact("main-tests-report-cloud-storage", NEXTEST_REPORTS)
-                .add_with(("if-no-files-found", "ignore"))
-                .add_with(("retention-days", 7))
-                .if_condition(always()),
+            steps::upload_artifact(
+                &format!("main-tests-report-cloud-storage-{}", matrix::<Num>("shard")),
+                NEXTEST_REPORTS,
+            )
+            .add_with(("if-no-files-found", "ignore"))
+            .add_with(("retention-days", 7))
+            .if_condition(always()),
         )
         .add_step(steps::show_sccache_stats())
         .add_step(steps::teardown_nix())
@@ -537,11 +626,14 @@ fn tests_execution_runtime() -> Expr<Bool> {
 }
 
 /// Install the same pinned runtime shipped in the agent harness container.
+/// Runs on shard 1 only so Deno tests execute once across the sharded matrix.
 fn setup_execution_runtime() -> Step<gh_workflow::Use> {
     DenolandSetupDeno::new("Set up code execution runtime")
         .deno_version("2.9.6")
         .step()
-        .if_condition(after_the_workspace_run(tests_execution_runtime()))
+        .if_condition(after_the_workspace_run(
+            matrix::<Num>("shard").eq(1).and(tests_execution_runtime()),
+        ))
 }
 
 /// Exercise the real permission boundary, authenticated SDK execution, and
@@ -556,9 +648,9 @@ fn test_execution_runtime() -> Step<Run> {
 
 // --- workflow-specific steps -------------------------------------------------
 
-/// The `suite_changed` filter: the files that decide how `Main Tests` runs
-/// this suite.
-const SUITE_PATHS: &str = "suite_changed:\n  - '.github/workflows/main_tests.yml'\n  - '.github/workflows/cloud_storage_tests.yml'\n  - '.github/actions/**'\n  - 'tooling/xtask/crates/xtask_workflows/**'\n";
+/// The `suite_changed` filter: the files that decide how `Main Tests` or the
+/// Rust train lane runs this suite.
+const SUITE_PATHS: &str = "suite_changed:\n  - '.github/workflows/main_tests.yml'\n  - '.github/workflows/train_rust.yml'\n  - '.github/workflows/cloud_storage_tests.yml'\n  - '.github/actions/**'\n  - 'tooling/xtask/crates/xtask_workflows/**'\n";
 
 /// Detect whether cloud-storage-relevant paths changed, and whether any
 /// change could affect a service's Doppler config contract (a superset of
@@ -582,6 +674,10 @@ const FILTERS: &str = indoc::indoc! {r#"
                   - '.sqlx/**'
                   - 'crates/**'
                   - 'services/**'
+                  - 'vendor/chrono-tz/**'
+                  - 'vendor/sqlx-core/**'
+                  - 'vendor/sqlx-postgres/**'
+                  - 'vendor/utoipa-swagger-ui/**'
                   - 'tooling/xtask/**'
                   - 'static_assets/**'
                   - 'nix/**'
@@ -613,6 +709,12 @@ const FILTERS: &str = indoc::indoc! {r#"
                   - 'crates/platform/http/macro_rpc/**'
                   - 'infra/stacks/internal-pki/**'
                   - 'tooling/xtask/crates/xtask_workflows/src/workflows/scripts/check_rpc_kms_interop.sh'
+                sqlx_core_pool:
+                  - 'vendor/sqlx-core/**'
+                  - 'crates/platform/db/readonly_pool/**'
+                  - 'Cargo.toml'
+                  - 'Cargo.lock'
+                  - 'tooling/xtask/crates/xtask_workflows/src/workflows/scripts/check_sqlx_core_pool.sh'
                 graphql_schema:
                   - 'static_assets/schema.graphql'
                   - 'tooling/xtask/crates/xtask_graphql_schema_compat/**'
@@ -625,7 +727,8 @@ const FILTERS: &str = indoc::indoc! {r#"
 /// PRs whose merge commit sits on another branch get their history deepened
 /// until it reaches the base branch. If no merge-base turns up, we leave the
 /// list empty, which makes downstream steps fall back to "everything": run all
-/// tests, validate no Doppler bins.
+/// tests, validate no Doppler bins. A pull request's run fetches the base
+/// branch, which needs `GH_TOKEN`.
 fn compute_changed_files() -> Step<Run> {
     Step::new("compute changed files")
         .run(include_str!("scripts/compute_changed_files.sh"))
@@ -739,7 +842,7 @@ pub(crate) fn configure_postgres() -> Step<Run> {
 /// Set up test env files and databases. The pre-migrated template1 spares each
 /// `#[sqlx::test]` database from replaying every migration. Between them,
 /// [`DATE_LIVE_QUERY_CRATES`].
-fn prepare_tests() -> Step<Run> {
+pub(crate) fn prepare_tests() -> Step<Run> {
     Step::new("prepare tests").run(format!(
         "just setup_test_envs\n{DATE_LIVE_QUERY_CRATES}\njust initialize_dbs\njust setup_test_template"
     ))
@@ -752,12 +855,12 @@ fn prepare_tests() -> Step<Run> {
 /// and their dependents, against this run's migrations. The reuse record keeps
 /// its times, so other jobs still reuse what this job builds.
 const DATE_LIVE_QUERY_CRATES: &str = r#"dated=0
-for env in $(find crates services -name .env -not -path '*/node_modules/*'); do
+while IFS= read -r -d '' env; do
   if grep -q '^DATABASE_URL=' "$env"; then
     git ls-files -z -- "$(dirname "$env")" | xargs -0 -r touch -c -h
     dated=$((dated + 1))
   fi
-done
+done < <(find crates services -name .env -not -path '*/node_modules/*' -print0)
 echo "Rebuilding the $dated crates that check queries against the test database"
 [ "$dated" -gt 0 ]"#;
 

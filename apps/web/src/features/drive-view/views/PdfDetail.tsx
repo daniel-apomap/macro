@@ -34,6 +34,7 @@ import {
 } from '@core/component/SharePermissions';
 import { toast } from '@core/component/Toast/Toast';
 import { openLoginModal } from '@core/component/TopBar/LoginButton';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import DownloadIcon from '@icon/system/regular/download-simple.svg';
 import Printer from '@icon/system/regular/printer.svg';
@@ -76,7 +77,7 @@ function PdfDetailContent(props: {
       });
     } catch (error) {
       Telemetry.error(error, { surface: 'pdf-file-actions' });
-      toast.failure(t('pdfEditor.downloadFailed'));
+      toast.failure(t('entityActions.downloadFailed'));
     }
   };
   const operations: FileOperation[] = [
@@ -110,9 +111,7 @@ function PdfDetailContent(props: {
           {
             group: 'file' as const,
             get label() {
-              return officeType === 'docx'
-                ? t('entityActions.downloadAsDocx')
-                : t('pdfEditor.downloadPptx');
+              return t('entityActions.downloadAsDocx');
             },
             icon: DownloadIcon,
             action: () => {
@@ -179,7 +178,7 @@ export function PdfDetailDocument(props: {
       userAccessLevel={props.data.userAccessLevel}
     >
       <SidePanel.HeaderActions>
-        <HeaderActionGroup label={t('entityActions.actions')}>
+        <HeaderActionGroup label={t('drive.fileActionsLabel')}>
           <AskMacroButton
             grouped
             entity={{
@@ -210,6 +209,7 @@ export function PdfDetailDocument(props: {
               'pptx' && hasPermissions(permissions(), Permissions.CAN_EDIT),
           isOwner: props.data.userAccessLevel === 'owner',
         }}
+        commentPresentation={isTouchDevice() ? 'drawer' : 'margin'}
         locationParams={getLocationParams(searchParams)}
         navigationTarget={target()}
       >
@@ -230,7 +230,7 @@ export function PdfDetail(props: {
       recover={invalidateDocumentLoadBundle}
       documentId={props.documentId}
       entityType="pdf"
-      label="PDF"
+      kind="pdf"
       offersDownload
       load={loadPdfDocument}
       recordsOpen={props.recordsOpen}

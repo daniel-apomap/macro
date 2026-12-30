@@ -1,5 +1,35 @@
 # Channels and Messaging
 
+## Translate a message
+
+With `enable-message-translation` enabled, messages in another language show a
+small translation icon beside the timestamp. Grouped messages show their own
+compact timestamp and action on the right, including standalone thread replies.
+Thread parents use the same timestamp placement. Its tooltip is **Translate**. The
+target is the viewer's interface language. The browser detects each rendered
+message's language in idle time (no request) and shows the button only when it
+differs from that target. Text under ten letters or an uncertain result shows
+no button, and closely related languages (Danish/Norwegian, Croatian/Serbian/
+Bosnian/Slovene, Czech/Slovak, Malay/Indonesian) count as the same. If the
+model finds the message already in the target language, the original stays and
+an **Already in <language>** toast appears.
+
+Press Translate and wait for the spinner. Prose and link labels translate in
+place; inline formatting can move with the grammar. Mentions, link destinations,
+code, equations, and attachments come from the original message. The button stays
+accented with **Show original**; press it to restore the exact original. Editing,
+copying stored content, and replies still use the original. A malformed block
+stays original while valid blocks translate; a failed request restores the body.
+Each row shares one translation state between its action and body. Markdown is
+parsed only when Translate is pressed, without a hidden duplicate renderer.
+
+Verify a main timeline message, a thread parent, and a thread reply on desktop
+and at 390px with touch emulation. Check long text, mixed formatting, keyboard
+activation, and restoring the original. Change the interface language or leave
+the view during a pending translation: no stale result should replace content.
+With the flag off, no translation control or request appears, and the language
+detector never loads.
+
 ## Deleting a channel
 
 The channel owner can permanently delete their channel, including a direct
@@ -66,8 +96,8 @@ is, so the on-screen keyboard stays down. Enter on the conversation already
 open focuses its composer again. Each list asks for focus from its activation
 `reason` (`'keyboard'`, not `'pointer'`). Sending from New message or a new
 DM's first message opens the conversation as a creation (`referredFrom:
-'launcher'`), so its composer keeps the keyboard. The Agents view's teammate
-DMs are separate: opening one focuses its composer.
+'launcher'`), so its composer keeps the keyboard. A Macro mates row's DM
+is separate: opening one focuses its composer.
 
 Esc steps back out. In the composer, the first Esc moves focus to the message
 list; anything in the composer that answers Esc first still does (mention and
@@ -162,10 +192,13 @@ that leaving without sending creates nothing, that the other person's list gains
 the DM only after the send, and that reloading a `pending-dm-` URL opens the
 Chat list on desktop and closes the pane on touch. Agent teammates are the
 exception: they write first, so their DM is created when it opens (see Agent
-teammates in [settings.md](settings.md#agent-teammates)). Owned teammates' DMs are listed in
-the Agents view (see [ai-chat.md](ai-chat.md)), not in Chat's lists: with
-`enable-agent-teammates` on, **Direct messages** and the recent feed leave out
-a DM with one of the team's agent teammates, on desktop and phone, and a DM
+teammates in [settings.md](settings.md#agent-teammates)). Owned teammates are listed in
+Chat's **Macro mates** section (below the sections on desktop, a pill after DMs
+on phones; the Agents sidebar shows a card pointing there; with none, only an
+**Invite your first agent** row), each row
+opening its DM. With `enable-agent-teammates` on, **Direct messages** and the
+recent feed leave out a DM with one of the team's agent teammates, on desktop
+and phone, so each is listed once, and a DM
 with a removed teammate (its account deactivated) is listed nowhere. Chat
 search still finds them. A removed teammate's DM is read only: a note
 ("<name> was removed from the team. You can still read this conversation.")
@@ -476,7 +509,9 @@ alone is always today's. The date order and the 12- or 24-hour clock follow the
 browser's locale, hovering shows the whole date, and labels change on their own
 when the day does. The same goes for a message without a header, whose time
 shows in its hover toolbar. The first message of a day always has a header, even
-from the same sender minutes later.
+from the same sender minutes later. Comment cards in a document's margin are the
+exception: their headers are narrow, so they show `2:33 PM` today and `Dec 8`
+otherwise (with the year when it is not this one).
 
 Date dividers stand between top-level messages of different days: `Today`,
 `Yesterday`, the weekday up to six days back, then the date. Replies have none.
@@ -613,27 +648,63 @@ confirm both show the client and the user on desktop and at phone width.
 
 A DM between a person and an agent account has an account manager button
 (user-gear icon) in the channel top bar; a DM between two agents or two people
-doesn't, because an agent can't be managed and only an agent can manage. It starts
+doesn't, because only an agent can manage, and an agent's own account is managed
+only with multiple account management on (below; agents ask each other through
+the API). It starts
 a request: the person asks the agent to manage their account, or the agent asks to
 manage the person's. Either way a card appears
 in the DM (`<m-account-manager-request>{"id":"<grant>"}</...>`).
 
+- A grant reaches only its scopes: Read mail, Send mail, Documents, Tasks,
+  Channels, Calendar, Databases (`mail_read` … `databases`). A request that
+  names none asks for everything but Send mail, which is what a person's own
+  ask sends. The card's second line lists them ("Asks for: …" while pending,
+  "Can use: …" once active).
 - The side that didn't ask gets **Approve** and **Decline**. Approve opens a
-  confirmation stating the access it gives. The side that asked gets **Withdraw**.
-- Approval posts a second card with a one-time link to
-  `/app/account-manager/<grant>`. **Reveal token** on either surface works once,
-  only for the manager, and shows the token in a dialog.
-- Requests and unclaimed approvals expire after 7 days. Revoke active access from
-  Settings → Account Managers.
-- Messages the manager sends with the token show the managed account as sender,
+  confirmation with a checkbox per scope, pre-checked with the requested ones:
+  the person may approve any non-empty set; a manager approving a person's
+  request sees them disabled. The side that asked gets **Withdraw**.
+- Approval makes the access active at once (no token is issued or shown) and
+  posts a second card linking to `/app/account-manager/<grant>`. The agent acts
+  for the person with its own API key plus an `x-macro-account-manager-grant`
+  header. A grant left `approved` from before this change reads "Approved.
+  Waiting for <agent> to start" and offers no action.
+- Requests expire after 7 days. Active access lasts 30 days from approval and
+  stops after a week unused; the person renews it (Settings → Account Managers,
+  or **Renew** on the card). Settings → Account Managers lists each grant's
+  scopes, with **Edit access** (the same checklist, `PATCH
+  /account-managers/{id}/scopes`) and **Revoke**, and also lists **Past
+  access** (each ended grant: how it ended, by whom, when; `GET
+  /account-managers/history`) and, per grant, an **Activity** list of the
+  requests the manager made (`GET /account-managers/{grant}/activity`). Both
+  page with **Load more**.
+- While a manager is active, the sidebar rail (above Settings) shows the
+  agent's avatar, and the phone settings sheet a "Managed by <agent>" pill
+  under the account; both open Settings → Account Managers.
+- Team admins and owners get **Account managers** in Team → General: an
+  **Allow account managers** switch (`PUT /account-managers/team`; turning it
+  off asks first and ends every grant on the team) and the team's managed
+  accounts.
+- Every agent teammate is a single-account manager by default: it manages one
+  account (an open request counts), and its own account can't be managed.
+  Asking, approving or accepting a second account answers 409 ("This agent is
+  a single-account manager ..."); asking to manage the agent answers 403. Under
+  the managed accounts, Team → General lists each agent teammate with a
+  **Manage multiple accounts** switch and how many accounts it manages and is
+  managed by (`PUT /account-managers/agents/{agent}`, its owner or a team
+  admin). On, the agent may manage any number of accounts and be managed; a
+  single-account manager may manage a multi-account manager's account.
+  Turning it off while the agent manages several accounts or is managed fails
+  with a toast saying what to revoke first.
+- Messages the manager sends for the person show the managed account as sender,
   with a `from <agent>` line (`triggered_by`).
 - In a DM with an agent teammate there is no button and no card: the teammate
   sidebar's Access pane has one **Account manager** row instead, read from
   `GET /account-managers/with/{agent}` (the newest grant between the two):
   "Doesn't manage your account" with **Ask** (confirming the access it
-  gives), **Withdraw** on the person's own request, **Approve** (confirmed)
-  and **Decline** on the agent's, and **Revoke** (confirmed) once approved or
-  active.
+  gives), **Withdraw** on the person's own request, **Approve** (the scope
+  checklist) and **Decline** on the agent's, and **Revoke** (confirmed) once
+  approved or active. A line under the status lists the grant's scopes.
 
 ## Agent request cards
 
@@ -1020,9 +1091,9 @@ show no Merge button. Merged and closed PRs show no Merge button. Expanded sessi
 collapse control. The card never expands in place.
 
 Built-in provider agents are offered before account setup, each within its own
-rollout: `@cursor` requires the `enable-cursor-agents` flag (local override:
-`VITE_ENABLE_CURSOR_AGENTS`), and `@codex` requires `enable-codex-agents` (local override:
-`VITE_ENABLE_CODEX_AGENTS`). Outside a rollout the entry is absent from
+rollout: `@cursor` requires the `enable-cursor-agents` flag, and `@codex`
+requires `enable-codex-agents` (locally, both in the stack's flagPig
+dashboard). Outside a rollout the entry is absent from
 the mention menu and from task agent assignees, even when that bot is already a
 channel participant. Custom agents keep their channel visibility rules
 regardless of which harness they use.
@@ -1269,6 +1340,11 @@ On touch devices a round **Jump to latest** button sits bottom-right above the
 composer whenever the list is away from the bottom, in either scroll direction;
 tapping it smooth-scrolls to latest and keeps the keyboard open.
 The jump waits for that page to reach the rendered list.
+While a phone prompt such as **Update your time zone?** shows above the
+composer, the list ends above the prompt and the button sits above it, so the
+latest message scrolls clear of the prompt and both take a tap. When the
+virtual keyboard is open and covers the prompt, both sit just above the
+composer instead.
 A newer message navigation cancels a pending jump to latest. Scrolling manually
 or choosing another destination also cancels the initial target's delayed fallback.
 A touch tap leaves pending navigation intact; a vertical finger drag cancels it.
@@ -1397,8 +1473,8 @@ notifications along with the other notifications for that thread.
 
 ## Marking notifications done in the channel gutter
 
-Desktop only, behind `enable-channel-notification-gutter`, which is on in
-local development (`VITE_ENABLE_CHANNEL_NOTIFICATION_GUTTER` overrides it).
+Desktop only, behind `enable-channel-notification-gutter` (locally, set in the
+stack's flagPig dashboard).
 Open a channel in a pane at least 1400px wide, so the list docks in the
 gutter, with unread notifications from another account: new top-level
 messages, a thread reply, and a mention. Then narrow the pane to see the
@@ -1501,8 +1577,9 @@ server-confirmed conversation; a stale positive row cannot undo a fresh denial o
 deletion. Contradictory cache membership triggers a bounded server confirmation.
 An initially empty cache result waits for that confirmation before declaring the
 channel unavailable. Unavailable routes still recover from invite notifications
-and reconnect without mounting a message view first. A route without cached channel metadata shows **Loading conversation**
-until its channel arrives. On mobile, opening from the Recent conversation list
+and reconnect without mounting a message view first. A route without cached
+channel metadata shows a loading skeleton in the centered message column with a
+compact composer placeholder. On mobile, opening from the Recent conversation list
 also navigates immediately: a slow or failed notification lookup must not prevent
 messages and the composer from loading. Full-edge notification hydration runs
 only after navigation is accepted; failure leaves unread state unchanged and
@@ -1535,9 +1612,8 @@ Re-selecting the open conversation refreshes its read state and jumps to latest.
 ### Sidebar redesign rollout
 
 `enable-chat-sidebar-sections` gates the desktop sidebar and touch section tabs,
-not channel or direct-message creation. It defaults on in development; deployed
-builds defer to PostHog. Set `VITE_ENABLE_CHAT_SIDEBAR_SECTIONS=true` or `false`
-locally. Both layouts wait for the flag result. When off, desktop restores
+not channel or direct-message creation. Deployed builds follow PostHog; locally,
+set it in the stack's flagPig dashboard. Both layouts wait for the flag result. When off, desktop restores
 **All**, **Recent**, and **Threads** (the latter still requires
 `enable-channel-threads-preview`); phone restores its original Recent feed and
 wrapping pins. Saved desktop tabs survive switching the flag on and off.
@@ -1584,8 +1660,8 @@ New. All contains optional Favorites and independently paginated Team channels,
 Channels, and DMs. Channels lists joined public and private channels. Each group
 collapses and sorts independently; open groups split the available height.
 
-`enable-channel-threads-preview` adds a **Threads** tab. It is on in development;
-`VITE_ENABLE_CHANNEL_THREADS_PREVIEW` overrides it locally. **All threads** clears
+`enable-channel-threads-preview` adds a **Threads** tab (locally, set in the
+stack's flagPig dashboard). **All threads** clears
 the channel filter, while the Conversations section lists channels and DMs with
 threads the user participates in. Scrolling loads more. Selecting a conversation
 filters the thread view instead of opening that conversation. On desktop, Threads
@@ -1644,6 +1720,22 @@ than two items offer a resize grip, bounded by content and pane height. Favorite
 and Direct messages default to four rows. Focus a resize grip and use Up/Down to
 resize by 20px (100px with Shift), or double-click to restore the default. Heights
 remain personal and survive turning the flag off and back on.
+
+For a viewer on a team, **Direct messages** holds two collapsible groups,
+**Team** then **External**, in place of one list. Team lists DMs with people on
+the viewer's team roster; External lists everyone else's, people without a Macro
+account included, but only once someone has written in them. Both groups list
+every joined DM, not only loaded pages. A DM moves between groups when the
+cached team roster refreshes after a team change. Each group keeps its own
+collapse state, Sort, and Display choices (it starts from the section's), unread
+count, and **Mark all as read**; a collapsed group keeps its unread rows. Its
+menu mutes the group's own conversations rather than storing a section
+setting, since notification settings are stored only per section. The
+section's own actions still cover every DM. Empty Team shows a
+"Message a teammate" hint; empty External is hidden. A viewer on no team, or
+before the roster loads, sees one list as before. Group conversations stay in
+**All channels**; favorited DMs also show in Favorites. Focus a group heading
+and press Enter, `h`, or `l` to collapse or expand it.
 
 Search covers channels and DMs regardless of section
 placement. It lists **Not joined** channels first, then **Recent** when empty or
@@ -1747,7 +1839,7 @@ Failed saves roll back and show an error toast.
 ### Sections
 
 Sections reuse channel labels. The existing `enable-channel-tags` flag controls
-section management; `VITE_ENABLE_CHANNEL_TAGS=true` enables it locally.
+section management; locally, turn it on in the stack's flagPig dashboard.
 Turning the flag off hides section controls and stops label reads without
 deleting saved labels. Channel and direct-message creation remain independent of
 the label service and its feature flag.
@@ -1888,7 +1980,9 @@ the shared list renderer owns that exclusion so ringing pins retain their Join
 and Decline actions. Other tabs retain their pinned members. The shared `PillTabs`
 control sits below Favorites and above the conversation list, scrolls horizontally,
 and reveals the selected section. Favorites and pills scroll with the list. People
-and funnel icons match desktop.
+and funnel icons match desktop. For a viewer on a team, the DMs tab lists the
+desktop's **Team** and **External** groups under plain headings, with the same
+membership and Team hint; the headings don't collapse.
 
 Search uses the existing dock Search; Chat has no separate search button or
 in-list search field. Opening conversations retains latest-message navigation,

@@ -20,6 +20,8 @@ use uuid::Uuid;
 
 use super::*;
 use macro_authorization_core::models::AccountManagerCredential;
+use macro_authorization_core::models::AccountManagerRequest;
+use macro_authorization_core::models::AccountManagerVia;
 use macro_authorization_core::models::AuthorizedUserApiKey;
 use macro_authorization_core::models::BotActingUserClaims;
 use macro_authorization_core::models::BotAuthentication;
@@ -46,8 +48,14 @@ const ACCESS_TOKEN_COOKIE: &str = "macro-access-token";
 const API_KEY_USER_ID: &str = "macro|api-key@example.com";
 const VALID_USER_API_KEY: &str = "mak_valid";
 const MANAGER_API_KEY: &str = "mak_manager";
+/// A manager whose grant reaches only documents.
+const DOCUMENTS_MANAGER_API_KEY: &str = "mak_manager_documents";
 const AGENT_API_KEY: &str = "mak_agent";
 const AGENT_USER_ID: &str = "macro|proof-1a2b3c@agents.macro.invalid";
+/// The grant through which `AGENT_API_KEY` acts for `API_KEY_USER_ID`.
+const DELEGATED_GRANT: Uuid = Uuid::from_u128(0x0193_b2a4_7c1e_7d3a_9f00_0000_0000_0001);
+/// A grant `AGENT_API_KEY` also acts through, scoped to documents only.
+const DELEGATED_DOCUMENTS_GRANT: Uuid = Uuid::from_u128(0x0193_b2a4_7c1e_7d3a_9f00_0000_0000_0002);
 /// A Macro API token that signs an agent session's scope.
 const SCOPED_JWT: &str = "scoped";
 
@@ -55,6 +63,7 @@ const SCOPED_JWT: &str = "scoped";
 enum AuthorizationCall {
     Jwt(String),
     UserApiKey(String),
+    DelegatedUserApiKey(String, Uuid),
     Bot {
         token: String,
         bot_scope: BotScope,
@@ -69,6 +78,7 @@ enum AuthorizationCall {
 #[derive(Clone, Default)]
 struct FakeAuthorizationService {
     calls: Arc<Mutex<Vec<AuthorizationCall>>>,
+    manager_requests: Arc<Mutex<Vec<AccountManagerRequest>>>,
 }
 
 impl FakeAuthorizationService {
@@ -139,6 +149,21 @@ impl MacroAuthorizationService for FakeAuthorizationService {
                     manager_user_id: MacroUserIdStr::parse_from_str("macro|agent@example.com")
                         .expect("valid Macro user id")
                         .into_owned(),
+                    via: AccountManagerVia::LegacyKey,
+                    scopes: macro_authorization_core::models::ScopeSet::ALL,
+                }),
+            }),
+            DOCUMENTS_MANAGER_API_KEY => Ok(AuthorizedUserApiKey {
+                user_context: user_context(API_KEY_USER_ID, Some(42)),
+                account_manager: Some(AccountManagerCredential {
+                    grant_id: Uuid::nil(),
+                    manager_user_id: MacroUserIdStr::parse_from_str("macro|agent@example.com")
+                        .expect("valid Macro user id")
+                        .into_owned(),
+                    scopes: macro_authorization_core::models::ScopeSet::of(&[
+                        macro_authorization_core::models::AccountManagerScope::Documents,
+                    ]),
+                    via: AccountManagerVia::LegacyKey,
                 }),
             }),
             AGENT_API_KEY => Ok(AuthorizedUserApiKey {
@@ -148,6 +173,44 @@ impl MacroAuthorizationService for FakeAuthorizationService {
             "mak_unavailable" => Err(Report::new(MacroAuthorizationError::Unavailable)),
             _ => Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
         }
+    }
+
+    async fn authorize_delegated_user_api_key(
+        &self,
+        api_key: &str,
+        grant_id: Uuid,
+    ) -> Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>> {
+        self.calls.lock().expect("calls lock poisoned").push(
+            AuthorizationCall::DelegatedUserApiKey(api_key.to_string(), grant_id),
+        );
+
+        let scopes = match (api_key, grant_id) {
+            (AGENT_API_KEY, DELEGATED_GRANT) => macro_authorization_core::models::ScopeSet::ALL,
+            (AGENT_API_KEY, DELEGATED_DOCUMENTS_GRANT) => {
+                macro_authorization_core::models::ScopeSet::of(&[
+                    macro_authorization_core::models::AccountManagerScope::Documents,
+                ])
+            }
+            _ => return Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
+        };
+        Ok(AuthorizedUserApiKey {
+            user_context: user_context(API_KEY_USER_ID, Some(42)),
+            account_manager: Some(AccountManagerCredential {
+                grant_id,
+                manager_user_id: MacroUserIdStr::parse_from_str(AGENT_USER_ID)
+                    .expect("valid Macro user id")
+                    .into_owned(),
+                via: AccountManagerVia::Delegated,
+                scopes,
+            }),
+        })
+    }
+
+    fn record_account_manager_request(&self, request: AccountManagerRequest) {
+        self.manager_requests
+            .lock()
+            .expect("manager requests lock poisoned")
+            .push(request);
     }
 
     async fn authorize_bot(
@@ -406,6 +469,19 @@ fn test_router() -> (Router, FakeAuthorizationService) {
         .route("/required", get(required_handler))
         .route("/optional", get(optional_handler))
         .route("/user", get(user_handler))
+        // Routes at SDK paths, for account manager scopes: a base route, a
+        // document route, and a mail route under a nested router, whose
+        // handler sees the path without the prefix.
+        .route("/user/me", get(user_handler))
+        .route("/documents/{id}", get(policy_handler::<UserOrInternal>))
+        .route(
+            "/documents/{id}/optional",
+            get(optional_policy_handler::<AnyPrincipal>),
+        )
+        .nest(
+            "/email",
+            Router::new().route("/threads/{id}", get(policy_handler::<UserOrInternal>)),
+        )
         .route("/internal", get(internal_handler))
         .route("/bot", get(bot_handler))
         .route("/optional-bot", get(optional_bot_handler))
@@ -422,6 +498,14 @@ fn test_router() -> (Router, FakeAuthorizationService) {
             get(policy_handler::<UserOrInternalService>),
         )
         .route("/required/acting-user", get(policy_handler::<ActingUser>))
+        .route(
+            "/required/not-manager",
+            get(policy_handler::<NotAccountManager<UserOrInternal>>),
+        )
+        .route(
+            "/optional/not-manager",
+            get(optional_policy_handler::<NotAccountManager<ActingUser>>),
+        )
         .route("/required/user-only", get(policy_handler::<UserOnly>))
         .route("/required/user-or-bot", get(policy_handler::<UserOrBot>))
         .route("/required/bot-only", get(policy_handler::<BotOnly>))
@@ -508,6 +592,7 @@ fn rejection_is_displayable_error_with_client_safe_message() {
     let rejection = MacroAuthorizationRejection {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         message: Cow::Borrowed("client-safe message"),
+        account_manager_scope: None,
     };
 
     assert_eq!(rejection.to_string(), "client-safe message");
@@ -519,10 +604,12 @@ async fn rejection_response_preserves_status_and_cow_message() {
         MacroAuthorizationRejection {
             status: StatusCode::IM_A_TEAPOT,
             message: Cow::Borrowed("borrowed message"),
+            account_manager_scope: None,
         },
         MacroAuthorizationRejection {
             status: StatusCode::FORBIDDEN,
             message: Cow::Owned("owned message".to_string()),
+            account_manager_scope: None,
         },
     ];
 
@@ -931,6 +1018,49 @@ async fn optional_rejects_supplied_invalid_credentials() {
     );
 }
 
+/// A session cookie that can't be read, or doesn't verify however long it
+/// is, is refused where a request may be anonymous: it is a credential
+/// that fails, never a signed-out caller.
+#[tokio::test]
+async fn optional_rejects_a_junk_session_cookie() {
+    let (router, service) = test_router();
+    let upper = ACCESS_TOKEN_COOKIE.to_ascii_uppercase();
+    let oversized = "a".repeat(32 * 1024);
+    for cookie in [
+        format!("{upper}=cookie"),
+        ACCESS_TOKEN_COOKIE.to_owned(),
+        format!("{ACCESS_TOKEN_COOKIE}=%FF"),
+        format!("{ACCESS_TOKEN_COOKIE}="),
+        format!("{ACCESS_TOKEN_COOKIE}={oversized}"),
+    ] {
+        let (status, body) = send(
+            &router,
+            empty_body(request("/optional").header("cookie", &cookie)),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{cookie:.40}");
+        assert_eq!(body, json!({ "message": "unauthorized" }));
+    }
+    // The unreadable ones never reach the service; the readable ones fail it.
+    assert_eq!(
+        service.calls(),
+        [
+            AuthorizationCall::Jwt(String::new()),
+            AuthorizationCall::Jwt(oversized),
+        ]
+    );
+
+    // Other cookies are still no credential.
+    let (status, body) = send(
+        &router,
+        empty_body(request("/optional").header("cookie", "theme=dark; macro-refresh-token=x")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["authorization"], Value::Null);
+}
+
 #[tokio::test]
 async fn required_and_optional_reject_expired_credentials() {
     let (router, service) = test_router();
@@ -1251,7 +1381,7 @@ async fn user_api_key_authenticates_as_the_user() {
 async fn a_manager_credential_is_refused_only_where_the_account_holder_is_required() {
     let (router, _) = test_router();
 
-    let (status, body) = send(
+    let (status, _) = send(
         &router,
         empty_body(user_api_key_request(
             "/required/account-holder",
@@ -1260,14 +1390,10 @@ async fn a_manager_credential_is_refused_only_where_the_account_holder_is_requir
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body, json!({ "message": "forbidden" }));
 
     let (status, body) = send(
         &router,
-        empty_body(user_api_key_request(
-            "/required/user-or-internal",
-            MANAGER_API_KEY,
-        )),
+        empty_body(user_api_key_request("/documents/doc-1", MANAGER_API_KEY)),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1282,6 +1408,93 @@ async fn a_manager_credential_is_refused_only_where_the_account_holder_is_requir
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// `NotAccountManager` refuses a manager's credential with the refusal that
+/// says why, and serves the account holder's session and own API key, bots
+/// and internal callers as the wrapped policy does.
+#[tokio::test]
+async fn not_account_manager_refuses_only_a_manager_credential() {
+    let (router, _) = test_router();
+
+    for path in ["/required/not-manager", "/optional/not-manager"] {
+        let (status, body) = send(
+            &router,
+            empty_body(user_api_key_request(path, MANAGER_API_KEY)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        // The scope catalog refuses a route the SDK doesn't make before the
+        // policy runs, so these test-only routes may answer with its refusal.
+        assert!(
+            body == json!({ "message": ACCOUNT_MANAGER_REFUSAL })
+                || body == json!({ "message": crate::ACCOUNT_MANAGER_NEVER_REFUSAL }),
+            "{path}: {body}"
+        );
+
+        let (status, body) = send(
+            &router,
+            empty_body(user_api_key_request(path, VALID_USER_API_KEY)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body["acting_entity"], API_KEY_USER_ID, "{path}");
+
+        let (status, body) = send(
+            &router,
+            empty_body(request(path).header("authorization", "Bearer valid")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body["acting_entity"], VALID_USER_ID, "{path}");
+    }
+
+    let (status, _) = send(
+        &router,
+        empty_body(bot_request("/optional/not-manager", "bot-acting")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[test]
+fn refuse_account_manager_reads_the_credential_origin() {
+    let manager = AccountManagerCredential {
+        grant_id: Uuid::nil(),
+        manager_user_id: MacroUserIdStr::parse_from_str("macro|agent@example.com")
+            .expect("valid Macro user id")
+            .into_owned(),
+        via: macro_authorization_core::models::AccountManagerVia::LegacyKey,
+        scopes: macro_authorization_core::models::ScopeSet::ALL,
+    };
+    let user = |origin| MacroUserAuthentication {
+        origin,
+        agent_id: None,
+        agent_via: None,
+        routine_id: None,
+        artifact_id: None,
+        macro_user_id: MacroUserIdStr::parse_from_str(VALID_USER_ID)
+            .expect("valid Macro user id")
+            .into_owned(),
+        user_context: user_context(VALID_USER_ID, None),
+    };
+
+    let refused = refuse_account_manager(&user(CredentialOrigin::AccountManager(manager)))
+        .expect_err("a manager credential is refused");
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.message, ACCOUNT_MANAGER_REFUSAL);
+    for origin in [
+        CredentialOrigin::Session,
+        CredentialOrigin::MacroApiJwt,
+        CredentialOrigin::ScopedMacroApiJwt,
+        CredentialOrigin::UserApiKey,
+        CredentialOrigin::Internal,
+    ] {
+        assert!(
+            refuse_account_manager(&user(origin.clone())).is_ok(),
+            "{origin:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -2347,12 +2560,16 @@ async fn request_span_attributes(
 
 #[tokio::test]
 async fn the_request_span_records_the_verified_credential_and_the_opaque_fusion_id() {
-    for (key, kind) in [
-        (VALID_USER_API_KEY, "user_api_key"),
-        (MANAGER_API_KEY, "account_manager"),
+    for (key, grant, kind) in [
+        (VALID_USER_API_KEY, None, "user_api_key"),
+        (MANAGER_API_KEY, None, "account_manager"),
+        (AGENT_API_KEY, Some(DELEGATED_GRANT), "account_manager"),
     ] {
-        let (status, attributes) =
-            request_span_attributes(empty_body(user_api_key_request("/user", key))).await;
+        let mut request = user_api_key_request("/user/me", key);
+        if let Some(grant) = grant {
+            request = request.header(ACCOUNT_MANAGER_GRANT_HEADER, grant.to_string());
+        }
+        let (status, attributes) = request_span_attributes(empty_body(request)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(attributes[CREDENTIAL_ATTRIBUTE], kind, "{key}");
         assert_eq!(attributes[PRINCIPAL_ATTRIBUTE], "fusion-user-id");
@@ -2413,6 +2630,8 @@ fn every_credential_origin_has_a_stable_kind() {
         manager_user_id: MacroUserIdStr::parse_from_str("macro|agent@example.com")
             .expect("valid Macro user id")
             .into_owned(),
+        via: AccountManagerVia::Delegated,
+        scopes: macro_authorization_core::models::ScopeSet::ALL,
     };
     assert_eq!(
         [
@@ -2532,4 +2751,778 @@ async fn an_artifact_credential_is_a_program_that_never_issues_a_credential() {
             assert_eq!(response.status(), expected, "{scope:?} {path}");
         }
     }
+}
+
+fn delegated_request(path: &str) -> ::axum::http::request::Builder {
+    user_api_key_request(path, AGENT_API_KEY)
+        .header(ACCOUNT_MANAGER_GRANT_HEADER, DELEGATED_GRANT.to_string())
+}
+
+/// The agent's own key beside a grant id authenticates as the managed
+/// account, with the same `AccountManager` origin a legacy manager key gets,
+/// and its lookup goes through the grant, never the key's own account.
+#[tokio::test]
+async fn a_delegated_key_acts_as_the_managed_account_through_its_grant() {
+    let (router, service) = test_router();
+
+    let (status, body) = send(&router, empty_body(delegated_request("/user/me"))).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["macro_user_id"], API_KEY_USER_ID);
+    let origin = body["origin"].as_str().unwrap();
+    assert!(origin.starts_with("AccountManager("), "{origin}");
+    assert!(origin.contains("via: Delegated"), "{origin}");
+    assert!(origin.contains(&DELEGATED_GRANT.to_string()), "{origin}");
+    assert_eq!(
+        service.calls(),
+        [AuthorizationCall::DelegatedUserApiKey(
+            AGENT_API_KEY.to_string(),
+            DELEGATED_GRANT
+        )]
+    );
+}
+
+/// Every guard keyed on the manager origin holds for a delegated request
+/// exactly as for a legacy manager key: refused where the account holder is
+/// required, served where the person's access is enough.
+#[tokio::test]
+async fn a_delegated_request_is_refused_exactly_like_a_manager_key() {
+    let (router, _) = test_router();
+    for path in [
+        "/required/account-holder",
+        "/required/user-or-internal",
+        "/required/user-only",
+        "/required/any-principal",
+        "/optional/user-or-internal",
+    ] {
+        let legacy = send(
+            &router,
+            empty_body(user_api_key_request(path, MANAGER_API_KEY)),
+        )
+        .await;
+        let delegated = send(&router, empty_body(delegated_request(path))).await;
+        assert_eq!(delegated, legacy, "{path}");
+    }
+    let (status, body) = send(
+        &router,
+        empty_body(delegated_request("/required/account-holder")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body,
+        json!({ "message": crate::ACCOUNT_MANAGER_NEVER_REFUSAL })
+    );
+}
+
+/// The attribution every program and agent-run guard reads is the same for
+/// a delegated request as for a legacy manager key.
+#[tokio::test]
+async fn a_delegated_request_has_a_manager_keys_attribution() {
+    async fn attribution(
+        extractor: MacroAuthorizationExtractor<FakeAuthorizationService, UserOnly>,
+    ) -> Json<Value> {
+        let user = &extractor.authorization;
+        Json(json!({
+            "attribution": format!("{:?}", user.attribution()),
+            "is_human_session": user.is_human_session(),
+        }))
+    }
+    let service = FakeAuthorizationService::default();
+    let router = Router::new()
+        // Under `/user/me`, which every grant reaches.
+        .route("/user/me", get(attribution))
+        .with_state(TestState {
+            authorization: MacroAuthorizationState::new(Arc::new(service)),
+            _unrelated_state: "composite state",
+        });
+
+    let legacy = send(
+        &router,
+        empty_body(user_api_key_request("/user/me", MANAGER_API_KEY)),
+    )
+    .await;
+    let delegated = send(&router, empty_body(delegated_request("/user/me"))).await;
+
+    assert_eq!(legacy.0, StatusCode::OK);
+    assert_eq!(delegated, legacy);
+    assert_eq!(delegated.1["is_human_session"], false);
+}
+
+/// The person-only guards routes key on (`is_program_run` for what only the
+/// person may decide, `is_agent_run` for what a program must confirm) refuse
+/// a delegated request exactly as they refuse a legacy manager key, and
+/// serve the person's own key.
+#[tokio::test]
+async fn a_delegated_request_is_refused_by_person_only_guards() {
+    async fn person_only(
+        extractor: MacroAuthorizationExtractor<FakeAuthorizationService, UserOnly>,
+        headers: ::axum::http::HeaderMap,
+    ) -> StatusCode {
+        if is_program_run(extractor.authorization.attribution(), &headers) {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::OK
+        }
+    }
+    async fn confirm_first(
+        extractor: MacroAuthorizationExtractor<FakeAuthorizationService, UserOnly>,
+        headers: ::axum::http::HeaderMap,
+    ) -> StatusCode {
+        if is_agent_run(extractor.authorization.attribution(), &headers) {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::OK
+        }
+    }
+    let router = Router::new()
+        .route("/person-only", get(person_only))
+        .route("/confirm-first", get(confirm_first))
+        .with_state(TestState {
+            authorization: MacroAuthorizationState::new(Arc::new(
+                FakeAuthorizationService::default(),
+            )),
+            _unrelated_state: "composite state",
+        });
+
+    // The handlers answer with a bare status, so read only the status.
+    let status = |request: Request<Body>| {
+        let router = router.clone();
+        async move { router.oneshot(request).await.unwrap().status() }
+    };
+    for path in ["/person-only", "/confirm-first"] {
+        let delegated = status(empty_body(delegated_request(path))).await;
+        assert_eq!(delegated, StatusCode::FORBIDDEN, "delegated {path}");
+        let legacy = status(empty_body(user_api_key_request(path, MANAGER_API_KEY))).await;
+        assert_eq!(legacy, StatusCode::FORBIDDEN, "legacy {path}");
+        let own = status(empty_body(user_api_key_request(path, VALID_USER_API_KEY))).await;
+        assert_eq!(own, StatusCode::OK, "own key {path}");
+    }
+}
+
+/// A grant the key can't act through is 401, never the key's own account.
+#[tokio::test]
+async fn a_grant_the_key_cannot_act_through_is_unauthorized_not_the_agent() {
+    let (router, service) = test_router();
+    for (key, grant) in [
+        (AGENT_API_KEY, Uuid::from_u128(7)),
+        (VALID_USER_API_KEY, DELEGATED_GRANT),
+        ("mak_invalid", DELEGATED_GRANT),
+    ] {
+        let (status, body) = send(
+            &router,
+            empty_body(
+                user_api_key_request("/required/user-or-internal", key)
+                    .header(ACCOUNT_MANAGER_GRANT_HEADER, grant.to_string()),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{key} {grant}");
+        assert_eq!(body, json!({ "message": "unauthorized" }));
+    }
+    assert!(
+        service
+            .calls()
+            .iter()
+            .all(|call| matches!(call, AuthorizationCall::DelegatedUserApiKey(..))),
+        "never looked up as the key's own account: {:?}",
+        service.calls()
+    );
+}
+
+/// A grant header without a user API key, or one that isn't a grant id, is a
+/// bad request, whatever else the request carries.
+#[tokio::test]
+async fn a_misplaced_or_malformed_grant_header_is_a_bad_request() {
+    let (router, service) = test_router();
+    let grant = DELEGATED_GRANT.to_string();
+    for (request, code) in [
+        (
+            request("/required/user-or-internal")
+                .header(ACCOUNT_MANAGER_GRANT_HEADER, &grant)
+                .header("authorization", "Bearer valid"),
+            "account_manager_grant_without_user_api_key",
+        ),
+        (
+            request("/required/user-or-internal")
+                .header(ACCOUNT_MANAGER_GRANT_HEADER, &grant)
+                .header("cookie", format!("{ACCESS_TOKEN_COOKIE}=cookie")),
+            "account_manager_grant_without_user_api_key",
+        ),
+        (
+            bot_request("/required/any-principal", "bot-acting")
+                .header(ACCOUNT_MANAGER_GRANT_HEADER, &grant),
+            "account_manager_grant_without_user_api_key",
+        ),
+        (
+            request("/optional/user-or-internal").header(ACCOUNT_MANAGER_GRANT_HEADER, &grant),
+            "account_manager_grant_without_user_api_key",
+        ),
+        (
+            user_api_key_request("/required/user-or-internal", AGENT_API_KEY)
+                .header(ACCOUNT_MANAGER_GRANT_HEADER, "not-a-grant"),
+            "malformed_account_manager_grant",
+        ),
+    ] {
+        let (status, body) = send(&router, empty_body(request)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{code}");
+        assert_eq!(body, json!({ "message": code }));
+    }
+    assert!(service.calls().is_empty(), "{:?}", service.calls());
+}
+
+async fn send_raw(router: &Router, request: Request<Body>) -> (StatusCode, Option<String>, Value) {
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let header = response
+        .headers()
+        .get(crate::ACCOUNT_MANAGER_SCOPE_HEADER)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, header, serde_json::from_slice(&body).unwrap())
+}
+
+/// A manager reaches what its grant's scopes cover, on every extractor: a
+/// document with `documents`, the base routes with any grant.
+#[tokio::test]
+async fn a_manager_reaches_routes_inside_its_scopes() {
+    let (router, _) = test_router();
+    for path in ["/documents/doc-1", "/documents/doc-1/optional", "/user/me"] {
+        let (status, header, _) = send_raw(
+            &router,
+            empty_body(user_api_key_request(path, DOCUMENTS_MANAGER_API_KEY)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(header, None, "{path}");
+    }
+}
+
+/// Outside its scopes a manager is 403, and the header names the scope the
+/// person could add. The route is under a nested router, so only the
+/// original URI says it is mail.
+#[tokio::test]
+async fn a_manager_is_refused_outside_its_scopes_with_the_missing_scope() {
+    let (router, _) = test_router();
+
+    let (status, header, body) = send_raw(
+        &router,
+        empty_body(user_api_key_request(
+            "/email/threads/thread-1",
+            DOCUMENTS_MANAGER_API_KEY,
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(header.as_deref(), Some("mail_read"));
+    assert!(
+        body["message"].as_str().unwrap().contains("mail_read"),
+        "{body}"
+    );
+
+    let (status, _, _) = send_raw(
+        &router,
+        empty_body(user_api_key_request(
+            "/email/threads/thread-1",
+            MANAGER_API_KEY,
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a grant with mail_read reaches it");
+}
+
+/// PR 7's scopes hold for a delegated request exactly as for a legacy key:
+/// the grant's documents scope reaches a document and refuses mail with the
+/// missing scope named.
+#[tokio::test]
+async fn a_delegated_request_is_held_to_its_grants_scopes() {
+    let (router, _) = test_router();
+    let delegated = |path: &str| {
+        user_api_key_request(path, AGENT_API_KEY).header(
+            ACCOUNT_MANAGER_GRANT_HEADER,
+            DELEGATED_DOCUMENTS_GRANT.to_string(),
+        )
+    };
+
+    let (status, header, _) = send_raw(&router, empty_body(delegated("/documents/doc-1"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header, None);
+
+    let (status, header, _) =
+        send_raw(&router, empty_body(delegated("/email/threads/thread-1"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(header.as_deref(), Some("mail_read"));
+}
+
+/// A route the SDK doesn't make is refused to every manager, whatever its
+/// scopes, with no scope to ask for; a person's own key is unaffected.
+#[tokio::test]
+async fn a_manager_is_refused_routes_no_scope_reaches() {
+    let (router, _) = test_router();
+    for path in [
+        "/required/user-or-internal",
+        "/optional/any-principal",
+        "/user",
+    ] {
+        let (status, header, body) = send_raw(
+            &router,
+            empty_body(user_api_key_request(path, MANAGER_API_KEY)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(header, None, "{path}");
+        assert_eq!(
+            body,
+            json!({ "message": "An account manager can't make this request." }),
+            "{path}"
+        );
+
+        let (status, _, _) = send_raw(
+            &router,
+            empty_body(user_api_key_request(path, VALID_USER_API_KEY)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{path} with the person's own key");
+    }
+}
+
+/// The manager requests `request` recorded, sent through the test router with
+/// or without the response hooks layer every Macro service stack adds.
+async fn manager_requests(request: Request<Body>, hooks: bool) -> Vec<AccountManagerRequest> {
+    let (router, service) = test_router();
+    let router = if hooks {
+        router.layer(macro_tower_layers::ResponseHooksLayer)
+    } else {
+        router
+    };
+    router.oneshot(request).await.unwrap();
+    service.manager_requests.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_manager_request_is_recorded_once_with_its_route_and_status() {
+    let recorded = manager_requests(
+        empty_body(user_api_key_request(
+            "/required/account-holder",
+            MANAGER_API_KEY,
+        )),
+        true,
+    )
+    .await;
+
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let request = &recorded[0];
+    assert_eq!(request.grant_id, Uuid::nil());
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.route.as_deref(), Some("/required/account-holder"));
+    // The route refuses the manager, and the record says so.
+    assert_eq!(request.status_code, Some(StatusCode::FORBIDDEN.as_u16()));
+
+    // A route the grant's scopes reach, so the manager is served.
+    let served = manager_requests(
+        empty_body(user_api_key_request("/documents/doc-1", MANAGER_API_KEY)),
+        true,
+    )
+    .await;
+    assert_eq!(served.len(), 1);
+    assert_eq!(served[0].status_code, Some(StatusCode::OK.as_u16()));
+}
+
+/// A delegated request writes the same per-request record a legacy manager
+/// key does, under the grant it acted through.
+#[tokio::test]
+async fn a_delegated_request_is_recorded_once_with_its_route_and_status() {
+    let recorded = manager_requests(empty_body(delegated_request("/documents/doc-1")), true).await;
+
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].grant_id, DELEGATED_GRANT);
+    assert_eq!(recorded[0].method, "GET");
+    assert_eq!(recorded[0].status_code, Some(StatusCode::OK.as_u16()));
+}
+
+#[tokio::test]
+async fn a_route_is_recorded_as_its_template_not_its_url() {
+    let (_, service) = test_router();
+    let router = Router::new()
+        .route("/documents/{id}", get(user_handler))
+        .with_state(TestState {
+            authorization: MacroAuthorizationState::new(Arc::new(service.clone())),
+            _unrelated_state: "composite state",
+        })
+        .layer(macro_tower_layers::ResponseHooksLayer);
+
+    router
+        .oneshot(empty_body(user_api_key_request(
+            "/documents/secret-name?q=private",
+            MANAGER_API_KEY,
+        )))
+        .await
+        .unwrap();
+
+    let recorded = service.manager_requests.lock().unwrap().clone();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].route.as_deref(), Some("/documents/{id}"));
+}
+
+#[tokio::test]
+async fn only_a_manager_credential_is_recorded() {
+    for request in [
+        user_api_key_request("/user", VALID_USER_API_KEY),
+        user_api_key_request("/user", AGENT_API_KEY),
+        request("/user").header("authorization", "Bearer valid"),
+    ] {
+        assert!(manager_requests(empty_body(request), true).await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_scope_refusal_is_recorded_on_the_request_span() {
+    let (status, attributes) = request_span_attributes(empty_body(user_api_key_request(
+        "/email/threads/thread-1",
+        DOCUMENTS_MANAGER_API_KEY,
+    )))
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        attributes[crate::ACCOUNT_MANAGER_SCOPE_REFUSED_ATTRIBUTE],
+        "mail_read"
+    );
+}
+
+#[tokio::test]
+async fn without_response_hooks_a_manager_request_is_recorded_without_a_status() {
+    let recorded = manager_requests(
+        empty_body(user_api_key_request("/user", MANAGER_API_KEY)),
+        false,
+    )
+    .await;
+
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].status_code, None);
+}
+
+#[tokio::test]
+async fn a_manager_request_records_its_grant_on_the_request_span() {
+    let (status, attributes) = request_span_attributes(empty_body(user_api_key_request(
+        "/documents/doc-1",
+        MANAGER_API_KEY,
+    )))
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        attributes[ACCOUNT_MANAGER_GRANT_ATTRIBUTE],
+        Uuid::nil().to_string()
+    );
+    // The test manager's address isn't a synthetic agent address, so no
+    // agent id is derived from it.
+    assert!(!attributes.contains_key(ACCOUNT_MANAGER_AGENT_ATTRIBUTE));
+
+    let (_, own_key) = request_span_attributes(empty_body(user_api_key_request(
+        "/user",
+        VALID_USER_API_KEY,
+    )))
+    .await;
+    assert!(!own_key.contains_key(ACCOUNT_MANAGER_GRANT_ATTRIBUTE));
+}
+
+/// A service's internal routes as they are mounted: a route whose middleware
+/// loads the entity named in its path before the handler runs (404 when it
+/// doesn't exist), a handler with no extractor of its own, and
+/// [`require_internal`] over all of them.
+fn guarded_internal_router() -> (Router, FakeAuthorizationService, Arc<Mutex<Vec<String>>>) {
+    let service = FakeAuthorizationService::default();
+    let loaded = Arc::new(Mutex::new(Vec::new()));
+    let loader_log = loaded.clone();
+    let load_entity = ::axum::middleware::from_fn(
+        move |request: ::axum::extract::Request, next: ::axum::middleware::Next| {
+            let loader_log = loader_log.clone();
+            async move {
+                let path = request.uri().path().to_owned();
+                loader_log
+                    .lock()
+                    .expect("loader lock poisoned")
+                    .push(path.clone());
+                if path.ends_with("/missing") {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
+                next.run(request).await
+            }
+        },
+    );
+    let internal = Router::new()
+        .route(
+            "/documents/{document_id}",
+            get(|| async { Json(json!({ "reached": true })) }).layer(load_entity),
+        )
+        .layer(require_internal(MacroAuthorizationState::new(Arc::new(
+            service.clone(),
+        ))));
+
+    let inner = Router::new().nest("/internal", internal);
+    // The gateway mounts every service under a prefix as well as at root.
+    (
+        Router::new().merge(inner.clone()).nest("/prefix", inner),
+        service,
+        loaded,
+    )
+}
+
+async fn status_of(router: &Router, request: Request<Body>) -> StatusCode {
+    router.clone().oneshot(request).await.unwrap().status()
+}
+
+#[tokio::test]
+#[expect(
+    deprecated,
+    reason = "the legacy header is one of the two the guard accepts"
+)]
+async fn require_internal_refuses_before_route_middleware_reads_the_path() {
+    let (router, _service, loaded) = guarded_internal_router();
+
+    for path in ["", "/prefix"].into_iter().flat_map(|prefix| {
+        ["exists", "missing"].map(|id| format!("{prefix}/internal/documents/{id}"))
+    }) {
+        for request in [
+            request(&path),
+            request(&path).header(INTERNAL_API_KEY_HEADER, "guess"),
+            request(&path).header(LEGACY_DSS_INTERNAL_API_KEY_HEADER, "guess"),
+            Request::post(&path),
+            Request::delete(&path).header(INTERNAL_API_KEY_HEADER, "guess"),
+        ] {
+            let (status, body) = send(&router, empty_body(request)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+            assert_eq!(body, json!({ "message": "unauthorized" }), "{path}");
+        }
+
+        let user = request(&path).header("authorization", "Bearer valid");
+        let (status, body) = send(&router, empty_body(user)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(body, json!({ "message": "forbidden" }), "{path}");
+    }
+
+    assert_eq!(
+        loaded.lock().expect("loader lock poisoned").len(),
+        0,
+        "no refused request reached the route's middleware"
+    );
+}
+
+/// A layer over the whole service, where the request span is made, still sees
+/// the matched route of a guarded one.
+#[tokio::test]
+async fn require_internal_keeps_the_matched_route_for_the_service_layers() {
+    let (router, _service, _loaded) = guarded_internal_router();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_by_layer = seen.clone();
+    let router = router.layer(::axum::middleware::from_fn(
+        move |request: ::axum::extract::Request, next: ::axum::middleware::Next| {
+            let route = request
+                .extensions()
+                .get::<::axum::extract::MatchedPath>()
+                .map(|route| route.as_str().to_owned());
+            seen_by_layer
+                .lock()
+                .expect("route lock poisoned")
+                .push(route);
+            next.run(request)
+        },
+    ));
+
+    for prefix in ["", "/prefix"] {
+        let path = format!("{prefix}/internal/documents/exists");
+        status_of(&router, empty_body(request(&path))).await;
+    }
+
+    assert_eq!(
+        seen.lock().expect("route lock poisoned").as_slice(),
+        [
+            Some("/internal/documents/{document_id}".to_owned()),
+            Some("/prefix/internal/documents/{document_id}".to_owned()),
+        ]
+    );
+}
+
+/// A path under the mount that names no route is answered by the outer
+/// router's 404, outside the guard: the same for every caller and every id.
+#[tokio::test]
+async fn require_internal_leaves_unknown_paths_to_the_outer_not_found() {
+    let (router, _service, loaded) = guarded_internal_router();
+
+    for prefix in ["", "/prefix"] {
+        for path in ["/internal/nope", "/internal/documents/exists/extra"] {
+            let path = format!("{prefix}{path}");
+            for request in [
+                request(&path),
+                request(&path).header(INTERNAL_API_KEY_HEADER, "guess"),
+                request(&path).header(INTERNAL_API_KEY_HEADER, VALID_INTERNAL_KEY),
+            ] {
+                assert_eq!(
+                    status_of(&router, empty_body(request)).await,
+                    StatusCode::NOT_FOUND,
+                    "{path}"
+                );
+            }
+        }
+    }
+
+    assert!(loaded.lock().expect("loader lock poisoned").is_empty());
+}
+
+#[tokio::test]
+#[expect(
+    deprecated,
+    reason = "the legacy header is one of the two the guard accepts"
+)]
+async fn require_internal_lets_internal_callers_through_with_either_key_header() {
+    let (router, _service, loaded) = guarded_internal_router();
+
+    for (prefix, header) in ["", "/prefix"].into_iter().flat_map(|prefix| {
+        [INTERNAL_API_KEY_HEADER, LEGACY_DSS_INTERNAL_API_KEY_HEADER].map(|header| (prefix, header))
+    }) {
+        let path = |id: &str| format!("{prefix}/internal/documents/{id}");
+        let found = request(&path("exists")).header(header, VALID_INTERNAL_KEY);
+        let (status, body) = send(&router, empty_body(found)).await;
+        assert_eq!(status, StatusCode::OK, "{prefix} {header}");
+        assert_eq!(body, json!({ "reached": true }), "{prefix} {header}");
+
+        let missing = request(&path("missing")).header(header, VALID_INTERNAL_KEY);
+        assert_eq!(
+            status_of(&router, empty_body(missing)).await,
+            StatusCode::NOT_FOUND,
+            "{prefix} {header}"
+        );
+
+        let wrong_method = Request::post(path("exists")).header(header, VALID_INTERNAL_KEY);
+        assert_eq!(
+            status_of(&router, empty_body(wrong_method)).await,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{prefix} {header}"
+        );
+    }
+
+    // The route's middleware also wraps its wrong-method answer, as
+    // `ensure_document_exists` does: only an internal caller reaches it.
+    assert_eq!(
+        loaded.lock().expect("loader lock poisoned").as_slice(),
+        [
+            "/documents/exists",
+            "/documents/missing",
+            "/documents/exists"
+        ]
+        .repeat(4)
+    );
+}
+
+fn socket_request(path: &str) -> ::axum::http::request::Builder {
+    request(path)
+        .header("sec-websocket-version", "13")
+        .header("upgrade", "websocket")
+        .header("connection", "Upgrade")
+}
+
+#[tokio::test]
+async fn cookie_socket_handshakes_from_foreign_origins_are_forbidden() {
+    let (router, service) = test_router();
+
+    for path in ["/required", "/optional"] {
+        for origin in [
+            "https://location.macro.com",
+            "https://email-attachments.macro.com",
+            "https://evil.example",
+            "null",
+        ] {
+            let request = empty_body(
+                socket_request(path)
+                    .header("origin", origin)
+                    .header("cookie", format!("{ACCESS_TOKEN_COOKIE}=cookie")),
+            );
+            let (status, body) = send(&router, request).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {origin}");
+            assert_eq!(body, json!({ "message": "forbidden" }));
+        }
+
+        // HTTP/2 extended CONNECT carries no Upgrade header.
+        let request = empty_body(
+            request(path)
+                .header("sec-websocket-version", "13")
+                .header("origin", "https://evil.example")
+                .header("cookie", format!("{ACCESS_TOKEN_COOKIE}=cookie")),
+        );
+        let (status, _) = send(&router, request).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path} h2");
+    }
+
+    assert!(service.calls().is_empty());
+}
+
+#[tokio::test]
+async fn cookie_socket_handshakes_from_macro_pages_and_non_browsers_are_served() {
+    let (router, service) = test_router();
+    let cookie = format!("{ACCESS_TOKEN_COOKIE}=cookie");
+
+    let requests = [
+        socket_request("/required").header("origin", "https://macro.com"),
+        socket_request("/required").header("origin", "https://dev.macro.com"),
+        socket_request("/required").header("origin", "http://localhost:3000"),
+        socket_request("/required").header("origin", "tauri://localhost"),
+        socket_request("/required").header("origin", "http://tauri.localhost"),
+        socket_request("/required").header("origin", "https://tauri.localhost"),
+        socket_request("/required")
+            .header("host", "stack.example")
+            .header("origin", "https://stack.example"),
+        socket_request("/required"),
+    ];
+    let count = requests.len();
+    for request in requests {
+        let (status, body) = send(&router, empty_body(request.header("cookie", &cookie))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["macro_user_id"], COOKIE_USER_ID);
+    }
+
+    assert_eq!(
+        service.calls(),
+        vec![AuthorizationCall::Jwt("cookie".to_string()); count]
+    );
+}
+
+#[tokio::test]
+async fn explicit_tokens_and_plain_requests_skip_the_socket_origin_check() {
+    let (router, service) = test_router();
+
+    let requests = [
+        // A page holding the token gains nothing from the socket.
+        (
+            socket_request("/required?macro-api-token=query")
+                .header("origin", "https://evil.example"),
+            QUERY_USER_ID,
+        ),
+        (
+            socket_request("/required")
+                .header("origin", "https://evil.example")
+                .header("authorization", "Bearer bearer"),
+            BEARER_USER_ID,
+        ),
+        // An ordinary request is CORS's to answer, not this check's.
+        (
+            request("/required")
+                .header("origin", "https://evil.example")
+                .header("cookie", format!("{ACCESS_TOKEN_COOKIE}=cookie")),
+            COOKIE_USER_ID,
+        ),
+    ];
+    for (request, user_id) in requests {
+        let (status, body) = send(&router, empty_body(request)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["macro_user_id"], user_id);
+    }
+
+    assert_eq!(
+        service.calls(),
+        [
+            AuthorizationCall::Jwt("query".to_string()),
+            AuthorizationCall::Jwt("bearer".to_string()),
+            AuthorizationCall::Jwt("cookie".to_string()),
+        ]
+    );
 }

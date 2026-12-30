@@ -1,4 +1,5 @@
 import {
+  type AvailableDays,
   type Booking,
   type BookingAttendance,
   type BookingReceipt,
@@ -20,6 +21,38 @@ const json = (body: unknown) => ({
   body: JSON.stringify(body),
 });
 
+/** Keep auth, retry and conflict handling on the shared fetch path. */
+async function settingsError(response: Response) {
+  if (response.status !== 400) return;
+  const body: unknown = await response.json().catch(() => undefined);
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    !('message' in body) ||
+    typeof body.message !== 'string' ||
+    !body.message.trim()
+  )
+    return;
+  // Older servers included the account address in this message. Fetch errors
+  // can reach telemetry, so never pass that address through.
+  const video = body.message.endsWith(
+    "can't add video meetings. Choose a Macro call or a custom location."
+  );
+  let rule =
+    'rule' in body && typeof body.rule === 'string' ? body.rule : undefined;
+  if (!rule && body.message === 'Connect a calendar to create a booking link')
+    rule = 'bookingCalendar';
+  if (!rule && video) rule = 'videoMeetings';
+  return {
+    code: 'HTTP_ERROR' as const,
+    status: response.status,
+    arg: rule,
+    message: video
+      ? "This account can't add video meetings. Choose a Macro call or a custom location."
+      : body.message,
+  };
+}
+
 export const schedulingClient = {
   settings: (teamId?: string) =>
     fetchWithToken<{ profile: SchedulingProfile }>(
@@ -28,7 +61,11 @@ export const schedulingClient = {
   save: (profile: SchedulingProfile, teamId?: string) =>
     fetchWithToken<{ profile: SchedulingProfile }>(
       `${host}/settings${scope(teamId)}`,
-      { method: 'PUT', ...json(schedulingProfileForSave(profile)) }
+      {
+        method: 'PUT',
+        ...json(schedulingProfileForSave(profile)),
+        errorResponseFilter: settingsError,
+      }
     ),
   bookings: (teamId?: string, range?: { from: string; to: string }) => {
     const query = new URLSearchParams();
@@ -65,6 +102,16 @@ export const schedulingClient = {
   slots: (profileId: string, eventId: string, date: string, timeZone: string) =>
     safeFetch<{ slots: { startsAt: string; endsAt: string }[] }>(
       `${host}/public/${encodeURIComponent(profileId)}/${encodeURIComponent(eventId)}/slots?date=${encodeURIComponent(date)}&timeZone=${encodeURIComponent(timeZone)}`
+    ),
+  days: (
+    profileId: string,
+    eventId: string,
+    from: string,
+    to: string,
+    timeZone: string
+  ) =>
+    safeFetch<AvailableDays>(
+      `${host}/public/${encodeURIComponent(profileId)}/${encodeURIComponent(eventId)}/days?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&timeZone=${encodeURIComponent(timeZone)}`
     ),
   book: (
     profileId: string,

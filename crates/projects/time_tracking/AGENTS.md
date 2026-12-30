@@ -5,7 +5,7 @@ planned sessions and reports; REST at `/time` in `document_storage_service`,
 GraphQL through `crates/graphql/graphql_time_tracking`. This crate is the only writer
 of the Time logged system property (`crates/databases/properties` refuses other writes).
 Entry and timer rules are one constant or function each in
-`core/src/models.rs`. Check: `cargo test -p time_tracking_core -p time_tracking_inbound -p time_tracking_outbound --all-features`. Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](outbound/AGENTS.md).
+`core/src/models.rs`. Check: `just rust-test -p time_tracking_core -p time_tracking_inbound -p time_tracking_outbound --all-features`. Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](outbound/AGENTS.md).
 
 ## Gotchas
 
@@ -16,7 +16,7 @@ Entry and timer rules are one constant or function each in
 - The client chooses an entry's day (a timer's start in the stopping device's
   zone); never derive it on read.
 - Writes need `enable-time-tracking` (a failed flag load is off); reports and
-  entry lists answer with it off. Only the local environment is always on.
+  entry lists answer with it off.
 - Tools mint the requesting user's receipt, never a bot's.
 - Events carry the new total, never the note. Consumers start at the latest
   offset: events published before a consumer sees the topic get no live patch
@@ -27,9 +27,10 @@ Entry and timer rules are one constant or function each in
 - A task's planned-session list forces a generic plan (a custom plan read every
   session of the person); with `from`, start bounds the index one longest
   session earlier.
-- The task close consumer locks the task's timers before deleting sessions, or
-  it deadlocks with a stop, and re-reads Status so a late close spares sessions
-  planned after a reopen.
+- The task close consumer hands every Status change to the release, which
+  decides closedness by the stored Status group (`status_option_group`), locks the
+  task's timers before deleting sessions, or it deadlocks with a stop, and
+  re-reads Status so a late close spares sessions planned after a reopen.
 - Planned sessions are never summed as logged time and belong to their planner
   alone; others get not found. Undo on a timer switch passes
   `stopped_replaced_session` as `restore_session` (never

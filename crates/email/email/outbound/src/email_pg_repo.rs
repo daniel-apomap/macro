@@ -4,9 +4,9 @@ use email_core::{
         Attachment, AttachmentDraft, AttachmentForwarded, Contact, ContactInfo, DraftDeletion,
         EmailErr, EmailFilter, EmailInboxDetails, EmailThreadMailProjection, EmailThreadMetadata,
         EmailThreadPreview, Label, Link, LinkLabel, MessageAttachment, MessageLabel, MessageRow,
-        MessageTimestamps, ParsedAddresses, PreviewCursorQuery, ResolvedDraftInput,
-        SettledDraftIds, SimpleMessage, SimpleMessageInfo, StagedLabelChange, ThreadRow,
-        UpsertEmailFilterInput, UpsertedContacts, UserProvider,
+        MessageTimestamps, ParsedAddresses, PreviewCursorQuery, RawEmailRecipientScore,
+        ResolvedDraftInput, SettledDraftIds, SimpleMessage, SimpleMessageInfo, StagedLabelChange,
+        ThreadRow, UpsertEmailFilterInput, UpsertedContacts, UserProvider,
     },
     ports::{
         DraftAttachmentRepo, EmailRepo, EmailUserRepo, LinkEmailSettings, RecipientsByMessageId,
@@ -39,6 +39,7 @@ mod label;
 mod link;
 pub(super) mod mailbox_action;
 mod message;
+mod message_body;
 mod sender_name;
 pub(super) use sender_name::stored_sender_name;
 #[cfg(feature = "mailbox")]
@@ -46,6 +47,7 @@ mod message_source;
 mod preview;
 mod preview_views;
 mod project;
+mod recipient_scores;
 mod scheduled;
 mod send_attempt;
 pub(super) mod sender_policy;
@@ -193,6 +195,15 @@ impl EmailUserRepo for EmailPgRepo {
             .map_err(|error| EmailErr::RepoErr(error.into()))
     }
 
+    async fn user_usable_inboxes(
+        &self,
+        macro_id: MacroUserIdStr<'static>,
+    ) -> Result<Vec<Link>, EmailErr> {
+        link::usable_inboxes_for_macro_id(&self.pool, macro_id)
+            .await
+            .map_err(|error| EmailErr::RepoErr(error.into()))
+    }
+
     async fn user_labels_for_link(&self, link_id: Uuid) -> Result<Vec<LinkLabel>, EmailErr> {
         label::list_labels_by_link_id(&self.pool, link_id)
             .await
@@ -206,6 +217,24 @@ impl EmailUserRepo for EmailPgRepo {
         link::inbox_details_for_macro_id(&self.pool, &macro_id)
             .await
             .map_err(EmailErr::RepoErr)
+    }
+
+    async fn user_email_recipient_scores_for_links(
+        &self,
+        link_ids: &[Uuid],
+        excluded_emails: &[String],
+        per_link_message_limit: usize,
+        limit: usize,
+    ) -> Result<Vec<RawEmailRecipientScore>, EmailErr> {
+        recipient_scores::recipient_scores_for_links(
+            &self.pool,
+            link_ids,
+            excluded_emails,
+            per_link_message_limit,
+            limit,
+        )
+        .await
+        .map_err(|error| EmailErr::RepoErr(error.into()))
     }
 }
 
@@ -290,8 +319,12 @@ impl EmailRepo for EmailPgRepo {
     }
     type Err = sqlx::Error;
 
-    async fn fetch_email_settings(&self, link_id: Uuid) -> Result<LinkEmailSettings, EmailErr> {
-        settings::fetch_email_settings(&self.pool, link_id)
+    async fn fetch_email_settings(
+        &self,
+        link_id: Uuid,
+        sender: &str,
+    ) -> Result<LinkEmailSettings, EmailErr> {
+        settings::fetch_email_settings(&self.pool, link_id, sender)
             .await
             .map_err(|error| EmailErr::RepoErr(error.into()))
     }

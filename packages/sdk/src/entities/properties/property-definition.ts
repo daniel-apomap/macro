@@ -4,7 +4,7 @@ import type {
   PropertyDefinition as PropertyDefinitionRecord,
   PropertyOwner,
 } from '../../../generated/properties/types.gen';
-import { Lazy, unwrap } from '../../utils';
+import { Lazy, MacroError, unwrap } from '../../utils';
 import type { MacroClient } from '../../utils/client';
 import type { CreatePropertyScope, PropertyDataType } from './namespace';
 import {
@@ -14,6 +14,23 @@ import {
 
 export type { AddPropertyOptionRequest, UpdatePropertyOptionRequest };
 export { PropertyOption };
+
+const CONTACTS = { name: 'Contacts', record: 'contact' };
+
+const COMPANIES = { name: 'Companies', record: 'company' };
+
+/**
+ * Names that duplicate the built-in Contacts and Companies properties, matched
+ * as the app's Create property note matches them.
+ */
+const BUILT_IN_LOOK_ALIKES = new Map([
+  ['contact', CONTACTS],
+  ['contacts', CONTACTS],
+  ['company', COMPANIES],
+  ['companies', COMPANIES],
+  ['customer', COMPANIES],
+  ['customers', COMPANIES],
+]);
 
 /**
  * A property definition: schema for a custom field that can be attached to
@@ -39,7 +56,10 @@ export class PropertyDefinition {
     );
   }
 
-  /** Create a new property definition. */
+  /**
+   * Create a new property definition. Refuses a name like `Contact` or
+   * `Customer`, which the built-in Contacts and Companies properties hold.
+   */
   static async create(
     client: MacroClient,
     opts: {
@@ -48,6 +68,13 @@ export class PropertyDefinition {
       dataType: PropertyDataType;
     },
   ): Promise<PropertyDefinition> {
+    const builtIn = BUILT_IN_LOOK_ALIKES.get(
+      String(opts.displayName).trim().toLowerCase(),
+    );
+    if (builtIn)
+      throw new MacroError(
+        `properties.create refuses "${opts.displayName}": it reads as the built-in ${builtIn.name} property, which links items to CRM ${builtIn.name.toLowerCase()}. Link a task with task.setCustomer(${builtIn.record}) or tasks.create({ customer }). For a field that isn't such a link, give it a more specific name.`,
+      );
     const record = unwrap(
       await client.properties.createPropertyDefinition({
         body: {
@@ -73,30 +100,65 @@ export class PropertyDefinition {
     return new PropertyDefinition(client, record.id, record);
   }
 
+  /**
+   * The name people see.
+   *
+   * @readonly
+   */
   get displayName(): Promise<string> {
     return this.detail.get().then((r) => r.display_name);
   }
 
+  /**
+   * The kind of value it holds.
+   *
+   * @readonly
+   */
   get dataType(): Promise<DataType> {
     return this.detail.get().then((r) => r.data_type);
   }
 
+  /**
+   * Who owns the definition.
+   *
+   * @readonly
+   */
   get owner(): Promise<PropertyOwner> {
     return this.detail.get().then((r) => r.owner);
   }
 
+  /**
+   * Whether Macro defines it, not a person.
+   *
+   * @readonly
+   */
   get isSystem(): Promise<boolean> {
     return this.detail.get().then((r) => r.is_system);
   }
 
+  /**
+   * Whether it holds several options.
+   *
+   * @readonly
+   */
   get isMultiSelect(): Promise<boolean> {
     return this.detail.get().then((r) => r.is_multi_select);
   }
 
+  /**
+   * When it was created.
+   *
+   * @readonly
+   */
   get createdAt(): Promise<string> {
     return this.detail.get().then((r) => r.created_at);
   }
 
+  /**
+   * When it last changed.
+   *
+   * @readonly
+   */
   get updatedAt(): Promise<string> {
     return this.detail.get().then((r) => r.updated_at);
   }

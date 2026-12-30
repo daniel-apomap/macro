@@ -24,9 +24,11 @@ import {
   type CalendarOccurrenceData,
   useCalendarOccurrenceData,
 } from '@app/features/calendar/hooks/use-calendar-occurrence-data';
+import type { CalendarTaskSelection } from '@app/features/calendar/hooks/use-calendar-task-flags';
 import { useCalendarTaskFlags } from '@app/features/calendar/hooks/use-calendar-task-flags';
 import { useCalendarTimeGridHoverIndicator } from '@app/features/calendar/hooks/use-calendar-time-grid-hover-indicator';
 import { useCalendarSessionsFlag } from '@app/features/calendar/hooks/use-calendar-ui-flag';
+import { useCreatingEventIds } from '@app/features/calendar/hooks/use-creating-event-ids';
 import {
   teamOooSourceOwnerId,
   useTeamOooEvents,
@@ -40,6 +42,7 @@ import {
   clipCalendarDisplayRange,
   isCalendarRangeSupported,
 } from '@app/features/calendar/utils/calendar-supported-range';
+import type { CalendarTaskItem } from '@app/features/calendar/utils/calendar-task-entity';
 import { guestEditsRestrictedMessage } from '@app/features/calendar/utils/event-guest-editing';
 import {
   type CalendarEventTimeChange,
@@ -59,6 +62,7 @@ import { beginInteraction } from '@app/observability/flow';
 import { toast } from '@core/component/Toast/Toast';
 import { ScrollIndicators } from '@core/component/VerticalScrollIndicators';
 import { isMobile } from '@core/mobile/isMobile';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { DateSelectArg } from '@fullcalendar/core';
 import type { DateClickArg } from '@fullcalendar/interaction';
@@ -85,17 +89,22 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import {
   calendarFocusTargetId,
   useCalendarFocus,
 } from '../calendar-focus-target';
+import { useCalendarOpening } from '../calendar-opening';
+import { CalendarPeriodSkeleton } from '../calendar-view-skeleton';
+import { TaskDueDetails } from '../task-due-details';
 import {
   CalendarSessions,
   type CalendarSessionsHandle,
 } from '../views/calendar-sessions';
 import { PhoneMonthBars } from '../views/mobile/month-bars';
+import { useCalendarTaskMembership } from '../views/shared/sidebar-tasks-context';
 import { CalendarTaskDrops } from '../views/task-drops';
 import { CalendarLoadingSkeleton } from './CalendarLoadingSkeleton';
 
@@ -246,6 +255,7 @@ export function Page(props: {
   initialDate: Date;
   useNarrowDayHeaders: boolean;
 }) {
+  const stage = useCalendarOpening();
   const pager = useCalendarPager();
   const calendarFocus = useCalendarFocus();
   const calendarView = useCalendarView();
@@ -341,6 +351,7 @@ export function Page(props: {
     isSourceVisible: isRenderedSourceVisible,
     refetchOnWindowFocus: isActive,
   });
+  const taskMembership = useCalendarTaskMembership();
   // A slot can change dates during momentum; only its current range owns rows.
   const taskFlags = useCalendarTaskFlags({
     range: () => {
@@ -352,9 +363,27 @@ export function Page(props: {
     },
     surface: () => (isPhoneMonth() ? 'month' : 'grid'),
     isActive,
+    extraTaskIds: taskMembership?.extraTaskIds,
+    onOpen: () => {
+      calendarView.closeEventDetails();
+      sessions()?.closeDetails();
+    },
   });
   const sessionsEnabled = useCalendarSessionsFlag();
   const [sessions, setSessions] = createSignal<CalendarSessionsHandle>();
+  createEffect(
+    on(
+      () =>
+        [
+          isActive(),
+          calendarView.selectedEventKey(),
+          sessions()?.binding.selectedBlockId,
+        ] as const,
+      ([active, event, session]) => {
+        if (!active || event || session) taskFlags.close();
+      }
+    )
+  );
   const [taskDrops, setTaskDrops] = createSignal<CalendarGridTaskDrops>();
   const sourceEvents = createMemo(() =>
     mergeCalendarOverlays(data.visibleEvents(), teamOoo.events())
@@ -372,6 +401,7 @@ export function Page(props: {
   const eventsById = createMemo(
     () => new Map(visibleEvents().map((event) => [event.id, event]))
   );
+  const creatingEventIds = useCreatingEventIds(visibleEvents);
   // Details opened on a new event show the server's copy before the grid
   // draws it, so its chip stays the selected one until then. Every chip reads
   // it, so it is worked out once per change.
@@ -568,6 +598,7 @@ export function Page(props: {
         initialView: pager.periodView(),
         showWeekends: calendarView.displaySettings.showWeekends,
         compactAllDaySlot: isMobile(),
+        showTimedDueCheck: !isTouchDevice(),
         weekStartsOn: calendarView.displaySettings.weekStartsOn,
         timeFormat: calendarView.displaySettings.timeFormat,
         useNarrowDayHeaders: useNarrowWeekdayHeaders(),
@@ -587,14 +618,23 @@ export function Page(props: {
       get onDateClick() {
         return isMobile() ? handleDateClick : undefined;
       },
-      onEventSelect: (event: CalendarEvent, element: HTMLElement) => {
+      onEventSelect: (
+        event: CalendarEvent,
+        element: HTMLElement,
+        keyboard?: boolean
+      ) => {
         if (!isInteractive()) return;
         if (dayDraft()) {
           requestDayDraftClose?.();
           return;
         }
         sessions()?.closeDetails();
-        calendarView.selectEvent(event, element);
+        calendarView.selectEvent(
+          event,
+          element,
+          'grid',
+          keyboard ? { focus: true } : undefined
+        );
       },
       onSelectedEventMount: (event: CalendarEvent, element: HTMLElement) => {
         if (
@@ -610,6 +650,9 @@ export function Page(props: {
     },
     get deferSizing() {
       return pager.sizingDeferred(props.id);
+    },
+    get immovableEventIds() {
+      return creatingEventIds();
     },
     onEventTimeChange: handleEventTimeChange,
     onEventInteractionChange: (active) => {
@@ -641,30 +684,42 @@ export function Page(props: {
             weekStartsOn={calendarView.displaySettings.weekStartsOn}
             focusTarget={isActive() ? calendarFocus.pendingTarget() : undefined}
             onFocusHandled={(requestId) => calendarFocus.consume(requestId)}
-            onSelect={(event, element) => {
+            onSelect={(event, element, keyboard) => {
               if (
                 composerHost?.preview() &&
                 event.id ===
                   (composerHost.previewEvent()?.id ?? COMPOSER_PREVIEW_ID)
               )
                 return;
-              if (isActive()) calendarView.selectEvent(event, element);
+              if (isActive()) {
+                calendarView.selectEvent(
+                  event,
+                  element,
+                  'grid',
+                  keyboard ? { focus: true } : undefined
+                );
+              }
             }}
           />
         }
       >
-        <CalendarPageRenderer
-          {...bindings}
-          date={pager.pageDate(props.id)}
-          dateInfo={dateInfo()}
-          interactive={isInteractive()}
+        <Show
+          when={stage() === 'grid'}
+          fallback={<CalendarPeriodSkeleton period={pager.periodView()} />}
         >
-          {(handle) => {
-            setRenderedGrid(handle);
-            onCleanup(() => setRenderedGrid(undefined));
-            return null;
-          }}
-        </CalendarPageRenderer>
+          <CalendarPageRenderer
+            {...bindings}
+            date={pager.pageDate(props.id)}
+            dateInfo={dateInfo()}
+            interactive={isInteractive()}
+          >
+            {(handle) => {
+              setRenderedGrid(handle);
+              onCleanup(() => setRenderedGrid(undefined));
+              return null;
+            }}
+          </CalendarPageRenderer>
+        </Show>
       </Show>
       <Show when={sessionsEnabled() && !isPhoneMonth()}>
         <TimeTrackingProvider>
@@ -696,6 +751,27 @@ export function Page(props: {
             onHandle={setTaskDrops}
           />
         </Show>
+      </Show>
+      <Show when={isActive() && taskFlags.selected()}>
+        {(initialSelection) => {
+          const selection = createMemo(
+            (last: CalendarTaskSelection) => taskFlags.selected() ?? last,
+            untrack(initialSelection)
+          );
+          const task = createMemo(
+            (last: CalendarTaskItem) => taskFlags.selectedTask() ?? last,
+            selection().task
+          );
+          return (
+            <TaskDueDetails
+              selection={selection()}
+              task={task()}
+              surface={isPhoneMonth() ? 'month' : 'grid'}
+              overdue={taskFlags.isOverdue(task())}
+              onClose={taskFlags.close}
+            />
+          );
+        }}
       </Show>
       <CalendarPageHost
         id={props.id}
@@ -759,7 +835,12 @@ function CalendarPageHost(props: {
     if (!event || !chip?.isConnected) return;
     calendarFocus.consume(target.requestId);
     scrollEventChipIntoView(props.grid.element(), chip);
-    calendarView.selectEvent(event, chip);
+    calendarView.selectEvent(
+      event,
+      chip,
+      'grid',
+      target.focus ? { focus: true } : undefined
+    );
   });
 
   useCalendarTimeGridHoverIndicator(() =>

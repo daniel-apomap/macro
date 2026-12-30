@@ -21,8 +21,14 @@ pub struct SoupCrmContact<T = ()> {
     pub email: Option<String>,
     /// Team-local display name, if known.
     pub name: Option<String>,
+    /// The person's role at their company, such as Owner; `None` when unset.
+    pub role: Option<String>,
     /// Whether the contact or parent company is hidden.
     pub hidden: bool,
+    /// Whether the contact or parent company is private: only its owner,
+    /// the viewer, sees it.
+    #[serde(default)]
+    pub private: bool,
     /// Earliest interaction for this team record.
     pub first_interaction: DateTime<Utc>,
     /// Latest interaction for this team record.

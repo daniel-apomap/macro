@@ -1,5 +1,11 @@
+import { t } from '@app/lib/i18n';
 import { isBotPrincipalId } from '@core/constant/macroAgent';
-import { getDisplayName, getDisplayNameParts, tryMacroId } from '@core/user';
+import {
+  getDisplayName,
+  getDisplayNameParts,
+  hasNoAccount,
+  tryMacroId,
+} from '@core/user';
 import { firstPartyBotName } from '@queries/bots/first-party-bot-name';
 import { useBotProfile } from '@queries/bots/profiles';
 import { queryReadyGate } from '@queries/gate';
@@ -22,7 +28,9 @@ export function usePropertyUserDisplay(id: Accessor<string>) {
     getDisplayNameParts(tryMacroId(id()), { emailFallback: 'local-part' });
   const name = () =>
     isAgent()
-      ? (profile()?.name ?? firstPartyBotName(id()) ?? 'Agent')
+      ? (profile()?.name ??
+        firstPartyBotName(id()) ??
+        t('taskProperties.agent'))
       : getDisplayName(tryMacroId(id()));
 
   // Only a team agent's name waits on its profile; Macro's and partners' are
@@ -37,5 +45,7 @@ export function usePropertyUserDisplay(id: Accessor<string>) {
     shortName: () =>
       isAgent() ? name() : userName().firstName || userName().fullName,
     photoUrl: () => profile()?.avatarUrl,
+    /** Invited by address and not signed up yet. */
+    invited: () => !isAgent() && hasNoAccount(tryMacroId(id())),
   };
 }

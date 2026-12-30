@@ -177,7 +177,7 @@ export const TASK_SORT_OPTIONS: {
   {
     id: 'viewed_at',
     get label() {
-      return t('workspaceTasks.viewed');
+      return t('tasksView.sortViewed');
     },
   },
   {
@@ -222,7 +222,7 @@ export const TASK_SORT_OPTIONS: {
   {
     id: 'due_date_earliest',
     get label() {
-      return t('workspaceTasks.dueSoonest');
+      return t('tasksView.sortDueSoonest');
     },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.DUE_DATE,
@@ -232,7 +232,7 @@ export const TASK_SORT_OPTIONS: {
   {
     id: 'due_date_latest',
     get label() {
-      return t('workspaceTasks.dueFurthestAway');
+      return t('tasksView.sortDueFurthestAway');
     },
     property: {
       propertyDefinitionId: SYSTEM_PROPERTY_IDS.DUE_DATE,

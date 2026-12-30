@@ -21,7 +21,10 @@ use calendar_events_core::models::{
 use calendar_events_core::ports::GoogleCalendarSyncRepository;
 use calendar_events_core::service::{CalendarService, GoogleCalendarBackfillFailureService};
 use calendar_events_core::team::{CalendarTeamRepository, TeamCalendarSharing};
-use calendar_events_core::time_zone::{TimeZoneFacts, TimeZoneSettingsChange, TimeZoneUpdate};
+use calendar_events_core::time_zone::{
+    ReminderTimeZone, ReminderTimeZoneSource, ReminderTimeZones, TimeZoneFacts,
+    TimeZoneSettingsChange, TimeZoneSource, TimeZoneUpdate,
+};
 use chrono::{Duration, SubsecRound, TimeZone};
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 
@@ -160,6 +163,7 @@ fn timed_upsert(
             organizer_name: Some("Organizer".to_string()),
             creator_email: Some("creator@example.com".to_string()),
             creator_name: Some("Creator".to_string()),
+            color_id: None,
             conference_url: None,
             conference_provider: None,
             sequence,
@@ -381,7 +385,7 @@ async fn reaper_rearms_a_dead_lettered_pending_job(pool: PgPool) {
     // The drain published the delivery; the deterministic failure then sat the
     // job back to pending without touching the outbox — exactly the wedge.
     sqlx::query!(
-        "UPDATE calendar_sync_outbox SET published_at = now() WHERE backfill_job_id = $1",
+        "UPDATE calendar_sync_outbox SET published_at = now() - interval '30 minutes' WHERE backfill_job_id = $1",
         job_id,
     )
     .execute(&pool)
@@ -560,6 +564,201 @@ async fn reaper_rearms_a_running_job_behind_a_dead_lease(pool: PgPool) {
     assert!(row.published_at.is_none());
 }
 
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn reaper_recovers_an_unclaimed_delivery_after_an_hour_and_fences_duplicates(pool: PgPool) {
+    let link_id = insert_link(&pool, "macro|expired@example.com").await;
+    let repo = PgCalendarRepository::new(pool.clone());
+    let grant = repo
+        .apply_google_grant(
+            link_id,
+            complete_grant(),
+            CalendarGrantIntent::CalendarRequested,
+        )
+        .await
+        .unwrap();
+    let key = CalendarBackfillJobKey {
+        job_id: grant.jobs[0].id,
+        email_link_id: link_id,
+    };
+    let stall = Utc::now() - Duration::minutes(15);
+    sqlx::query!(
+        "UPDATE calendar_backfill_jobs SET updated_at = now() - interval '6 days' WHERE id = $1",
+        key.job_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.reap_wedged_google_syncs(stall).await.unwrap(),
+        0,
+        "waiting for the drain"
+    );
+    for (age, expected) in [(59, 0), (61, 1)] {
+        sqlx::query!("UPDATE calendar_sync_outbox SET published_at = now() - $2::int * interval '1 minute' WHERE backfill_job_id = $1", key.job_id, age)
+            .execute(&pool).await.unwrap();
+        assert_eq!(
+            repo.reap_wedged_google_syncs(stall).await.unwrap(),
+            expected
+        );
+    }
+    assert!(
+        sqlx::query_scalar!(
+            "SELECT published_at FROM calendar_sync_outbox WHERE backfill_job_id = $1",
+            key.job_id
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(repo.reap_wedged_google_syncs(stall).await.unwrap(), 0);
+    // Both queue messages carry the same job key. Either can win, but
+    // neither a concurrent delivery nor a late one may run the job again.
+    let (left, right) = tokio::join!(
+        repo.claim_google_backfill(key),
+        repo.claim_google_backfill(key)
+    );
+    let lease_token = match (left.unwrap(), right.unwrap()) {
+        (CalendarBackfillClaim::Claimed { lease_token, .. }, CalendarBackfillClaim::Busy)
+        | (CalendarBackfillClaim::Busy, CalendarBackfillClaim::Claimed { lease_token, .. }) => {
+            lease_token
+        }
+        other => panic!("expected a single lease, got {other:?}"),
+    };
+    assert_eq!(
+        repo.claim_google_backfill(key).await.unwrap(),
+        CalendarBackfillClaim::Busy
+    );
+    assert!(!repo.schedule_google_sync_for_link(link_id).await.unwrap());
+    assert_eq!(repo.schedule_due_google_syncs(Utc::now()).await.unwrap(), 0);
+    assert_eq!(repo.reap_wedged_google_syncs(stall).await.unwrap(), 0);
+    repo.complete_google_backfill(key, lease_token)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.claim_google_backfill(key).await.unwrap(),
+        CalendarBackfillClaim::Complete
+    );
+    assert_eq!(repo.reap_wedged_google_syncs(stall).await.unwrap(), 0);
+    assert!(repo.schedule_google_sync_for_link(link_id).await.unwrap());
+    assert!(!repo.schedule_google_sync_for_link(link_id).await.unwrap());
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn reaper_racing_a_claim_cannot_take_the_delivery_lease(pool: PgPool) {
+    let link_id = insert_link(&pool, "macro|claim@example.com").await;
+    let repo = PgCalendarRepository::new(pool.clone());
+    let grant = repo
+        .apply_google_grant(
+            link_id,
+            complete_grant(),
+            CalendarGrantIntent::CalendarRequested,
+        )
+        .await
+        .unwrap();
+    let key = CalendarBackfillJobKey {
+        job_id: grant.jobs[0].id,
+        email_link_id: link_id,
+    };
+    sqlx::query!("UPDATE calendar_sync_outbox SET published_at = now() - interval '5 days' WHERE backfill_job_id = $1", key.job_id)
+        .execute(&pool).await.unwrap();
+    sqlx::query!(
+        "UPDATE calendar_backfill_jobs SET updated_at = now() - interval '5 days' WHERE id = $1",
+        key.job_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (claim, reaped) = tokio::join!(
+        repo.claim_google_backfill(key),
+        repo.reap_wedged_google_syncs(Utc::now() - Duration::minutes(15)),
+    );
+    let CalendarBackfillClaim::Claimed { lease_token, .. } = claim.unwrap() else {
+        panic!("delivery should hold the lease whichever operation won");
+    };
+    let unpublished = sqlx::query_scalar!(
+        "SELECT published_at FROM calendar_sync_outbox WHERE backfill_job_id = $1",
+        key.job_id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .is_none();
+    assert_eq!(reaped.unwrap(), usize::from(unpublished));
+    assert_eq!(
+        repo.claim_google_backfill(key).await.unwrap(),
+        CalendarBackfillClaim::Busy
+    );
+    repo.complete_google_backfill(key, lease_token)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn an_inbox_reconnect_fails_the_calendar_job_only_while_flagged(pool: PgPool) {
+    let link_id = insert_link(&pool, "macro|reconnect@example.com").await;
+    let repo = PgCalendarRepository::new(pool.clone());
+    let (key, lease_token, account_id) = changes::claimed_job(&repo, link_id).await;
+    repo.complete_google_backfill(key, lease_token)
+        .await
+        .unwrap();
+    assert!(repo.schedule_google_sync_for_link(link_id).await.unwrap());
+    let fail = || {
+        repo.fail_unclaimed_google_backfill(
+            key,
+            CalendarBackfillFailureDisposition::InboxNeedsReauth,
+            "Reconnect",
+        )
+    };
+    assert!(
+        fail().await.is_err(),
+        "a stale observation cannot fail a reconnected inbox"
+    );
+    sqlx::query!(
+        "UPDATE email_links SET needs_reauth = true WHERE id = $1",
+        link_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let outcome = fail().await.unwrap();
+    assert!(outcome.job_transitioned);
+    assert!(!outcome.link_reauth_transitioned);
+    assert_eq!(
+        sqlx::query_scalar!(
+            "SELECT sync_status FROM calendar_accounts WHERE id = $1",
+            account_id
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "reauth_required"
+    );
+    assert_eq!(
+        repo.claim_google_backfill(key).await.unwrap(),
+        CalendarBackfillClaim::Failed
+    );
+    assert!(!repo.schedule_google_sync_for_link(link_id).await.unwrap());
+    sqlx::query!(
+        "UPDATE email_links SET needs_reauth = false WHERE id = $1",
+        link_id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    repo.apply_google_grant(
+        link_id,
+        complete_grant(),
+        CalendarGrantIntent::CalendarRequested,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        repo.claim_google_backfill(key).await.unwrap(),
+        CalendarBackfillClaim::Claimed { .. }
+    ));
+}
+
 /// A round deferred at the inbox's request limit goes back to pending with
 /// nothing recorded as failed, and its next delivery resumes the same round:
 /// the claim hands back the round's start, which the calendars it already
@@ -630,7 +829,13 @@ async fn a_deferred_round_resumes_with_its_start_and_no_failure(pool: PgPool) {
     .await
     .unwrap();
 
-    repo.defer_google_backfill(key, lease_token).await.unwrap();
+    let cursor = GoogleBackfillCursor {
+        deferrals: 1,
+        ..Default::default()
+    };
+    repo.defer_google_backfill(key, lease_token, &cursor)
+        .await
+        .unwrap();
 
     let job = sqlx::query!(
         r#"
@@ -655,19 +860,23 @@ async fn a_deferred_round_resumes_with_its_start_and_no_failure(pool: PgPool) {
     );
     assert!(job.last_sync_error.is_none());
     assert!(
-        repo.defer_google_backfill(key, lease_token).await.is_err(),
+        repo.defer_google_backfill(key, lease_token, &cursor)
+            .await
+            .is_err(),
         "a released lease cannot defer again"
     );
 
     let CalendarBackfillClaim::Claimed {
         lease_token,
         round_started_at: resumed_at,
+        cursor: resumed_cursor,
         ..
     } = repo.claim_google_backfill(key).await.unwrap()
     else {
         panic!("a deferred job should be claimable again");
     };
     assert_eq!(resumed_at, round_started_at);
+    assert_eq!(resumed_cursor, cursor);
     let stored = repo
         .upsert_google_calendar(key, lease_token, account_id, provider_calendar)
         .await
@@ -717,6 +926,7 @@ async fn removing_calendar_scope_disables_sources_and_fences_the_running_job(poo
         )
         .await
         .unwrap();
+    assert!(!enabled.calendar_disabled);
     let google_job = enabled
         .jobs
         .iter()
@@ -791,6 +1001,7 @@ async fn removing_calendar_scope_disables_sources_and_fences_the_running_job(poo
         .await
         .unwrap();
     assert!(downgraded.changed);
+    assert!(downgraded.calendar_disabled);
     assert!(downgraded.jobs.is_empty());
 
     let state = sqlx::query!(
@@ -833,6 +1044,7 @@ async fn removing_calendar_scope_disables_sources_and_fences_the_running_job(poo
         )
         .await
         .unwrap();
+    assert!(!reenabled.calendar_disabled);
     assert_eq!(reenabled.jobs.len(), 1);
     assert_eq!(
         sqlx::query_scalar!(
@@ -961,7 +1173,7 @@ async fn a_broad_scope_only_grant_is_turned_off_and_a_new_grant_reimports(pool: 
         repo.disable_google_accounts_without_calendar_capability()
             .await
             .unwrap(),
-        1
+        vec![link_id]
     );
     let state = sqlx::query!(
         r#"
@@ -999,7 +1211,7 @@ async fn a_broad_scope_only_grant_is_turned_off_and_a_new_grant_reimports(pool: 
         repo.disable_google_accounts_without_calendar_capability()
             .await
             .unwrap(),
-        0
+        Vec::<Uuid>::new()
     );
 
     let reenabled = repo
@@ -2179,6 +2391,7 @@ async fn listing_keeps_the_series_event_beside_the_exception_and_its_link(pool: 
         title: Some("Edited title".to_string()),
         description: None,
         location: None,
+        color_id: None,
         status: Some(EventStatus::Tentative),
         attendees: Some(vec![CalendarAttendee {
             response_status: AttendeeResponseStatus::Declined,
@@ -2283,6 +2496,7 @@ async fn occurrence_attendee_override_shadows_the_series_response(pool: PgPool) 
         title: None,
         description: None,
         location: None,
+        color_id: None,
         status: Some(EventStatus::Confirmed),
         attendees: Some(vec![CalendarAttendee {
             response_status: AttendeeResponseStatus::Declined,
@@ -2351,6 +2565,7 @@ async fn occurrence_content_override_shadows_the_series_content(pool: PgPool) {
     );
     upsert.event.description = Some("Series description".to_string());
     upsert.event.location = Some("Series room".to_string());
+    upsert.event.color_id = Some("1".to_string());
 
     let edited_start = Utc.with_ymd_and_hms(2026, 7, 25, 14, 0, 0).unwrap();
     let recurrence_id = edited_start.to_rfc3339();
@@ -2372,6 +2587,7 @@ async fn occurrence_content_override_shadows_the_series_content(pool: PgPool) {
         title: Some("Edited title".to_string()),
         description: Some("Only this occurrence changed".to_string()),
         location: None,
+        color_id: Some("11".to_string()),
         status: Some(EventStatus::Tentative),
         attendees: None,
     }];
@@ -2411,10 +2627,12 @@ async fn occurrence_content_override_shadows_the_series_content(pool: PgPool) {
             event.title.as_str(),
             event.description.as_deref(),
             event.location.as_deref(),
+            event.color_id.as_deref(),
             event.status,
             copy.title.as_str(),
             copy.description.as_deref(),
             copy.location.as_deref(),
+            copy.color_id.as_deref(),
         )
     };
     assert_eq!(
@@ -2423,10 +2641,12 @@ async fn occurrence_content_override_shadows_the_series_content(pool: PgPool) {
             "Edited title",
             Some("Only this occurrence changed"),
             Some("Series room"),
+            Some("11"),
             EventStatus::Tentative,
             "Edited title",
             Some("Only this occurrence changed"),
             Some("Series room"),
+            Some("11"),
         ),
         "the exception's content replaces the series content on the entity and its copy, \
          and a field the exception leaves unset inherits the series value"
@@ -2438,10 +2658,12 @@ async fn occurrence_content_override_shadows_the_series_content(pool: PgPool) {
             "Series title",
             Some("Series description"),
             Some("Series room"),
+            Some("1"),
             EventStatus::Confirmed,
             "Series title",
             Some("Series description"),
             Some("Series room"),
+            Some("1"),
         ),
         "a sibling occurrence keeps the series content"
     );
@@ -2484,6 +2706,7 @@ async fn mention_preview_shows_the_previewed_occurrences_content(pool: PgPool) {
         title: Some("Edited title".to_string()),
         description: Some("Only this occurrence changed".to_string()),
         location: None,
+        color_id: None,
         status: None,
         attendees: None,
     }];
@@ -2573,6 +2796,7 @@ async fn explicitly_empty_override_attendees_do_not_inherit_the_series_list(pool
         title: None,
         description: None,
         location: None,
+        color_id: None,
         status: Some(EventStatus::Confirmed),
         attendees: Some(Vec::new()),
     }];
@@ -3759,15 +3983,53 @@ async fn mutation_target_resolves_only_for_visible_requesters(pool: PgPool) {
             .is_some_and(|actor| actor.matches(&inbox))
     );
 
+    let private_link_id = insert_link(&pool, owner_id).await;
+    let private_inbox = format!("calendar-{private_link_id}@example.com");
+    let delegate_own_link_id = insert_link(&pool, delegate_id).await;
+    let delegate_own_inbox = format!("calendar-{delegate_own_link_id}@example.com");
+
     let delegated = repo
         .get_event_mutation_target(delegate_id, event_id, None)
         .await
         .unwrap()
         .expect("delegate sees the mutation target");
     assert_eq!(delegated.token_identity.email_address, inbox);
+    let delegated_actor = delegated
+        .actor
+        .as_ref()
+        .expect("delegate carries their own and linked acting inboxes");
     assert!(
-        delegated.actor.is_none(),
-        "a delegate without their own inbox has no actor"
+        delegated_actor.matches(&inbox),
+        "linked inbox can answer for itself"
+    );
+    assert!(
+        delegated_actor.matches(&delegate_own_inbox),
+        "delegate keeps their own inbox"
+    );
+    assert!(
+        !delegated_actor.matches(&private_inbox),
+        "unlinked sibling inbox of the child account is excluded"
+    );
+    assert_eq!(
+        delegated_actor.inbox(link_id).map(|inbox| inbox.ownership),
+        Some(calendar_events_core::models::InboxOwnership::Linked)
+    );
+    assert!(
+        delegated.copy_inbox().is_none(),
+        "linked inbox is not treated as directly owned copy_inbox"
+    );
+
+    let owner_after = repo
+        .get_event_mutation_target(owner_id, event_id, None)
+        .await
+        .unwrap()
+        .expect("owner still sees the mutation target");
+    assert!(
+        !owner_after
+            .actor
+            .as_ref()
+            .is_some_and(|actor| actor.matches(&delegate_own_inbox)),
+        "macro_user_links never grants the child account access to the primary account's inbox"
     );
 
     let hidden = repo
@@ -4409,6 +4671,7 @@ fn reminder_upsert(
             organizer_name: None,
             creator_email: None,
             creator_name: None,
+            color_id: None,
             conference_url: None,
             conference_provider: None,
             sequence: 0,
@@ -4856,7 +5119,10 @@ async fn dispatch_repo_sweeps_claims_and_completes(pool: PgPool) {
     let resolved = repo.find_due_reminder(firing).await.unwrap().unwrap();
     assert_eq!(resolved.owner_id, owner_id);
     assert_eq!(resolved.title, "Reminder subject");
-    assert_eq!(resolved.display_time_zone.as_deref(), Some("UTC"));
+    assert_eq!(
+        resolved.time_zones.resolve().map(|zone| zone.time_zone),
+        Some(chrono_tz::Tz::UTC)
+    );
     assert!(!resolved.declined);
 
     let retry_before = now - Duration::minutes(5);
@@ -4888,6 +5154,113 @@ async fn dispatch_repo_sweeps_claims_and_completes(pool: PgPool) {
             .unwrap(),
         Vec::new(),
         "a completed delivery stops the firing being due"
+    );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn due_reminder_reads_the_owners_time_zone(pool: PgPool) {
+    let owner_id = "macro|reminder-time-zone@example.com";
+    insert_user(&pool, owner_id).await;
+    let link_id = insert_link(&pool, owner_id).await;
+    let repo = PgCalendarRepository::new(pool.clone());
+    let (account_id, _) = provider_ids(&repo, link_id).await;
+    let calendar =
+        |provider_calendar_id: &str, time_zone: &str, is_primary: bool| ProviderCalendar {
+            provider_calendar_id: provider_calendar_id.to_string(),
+            name: provider_calendar_id.to_string(),
+            description: None,
+            time_zone: Some(time_zone.to_string()),
+            color: None,
+            access_role: Some("owner".to_string()),
+            is_primary,
+            is_selected: true,
+            default_reminders: Vec::new(),
+        };
+    repo.upsert_calendar_fixture(account_id, calendar("primary", "America/New_York", true))
+        .await
+        .unwrap();
+    let bookings_calendar_id = repo
+        .upsert_calendar_fixture(account_id, calendar("bookings", "Asia/Tokyo", false))
+        .await
+        .unwrap();
+    let starts_at = (Utc::now() + Duration::minutes(10)).trunc_subsecs(0);
+
+    // A booking page writes the guest's zone onto the event it books.
+    let mut booked = reminder_upsert(
+        owner_id,
+        link_id,
+        (account_id, bookings_calendar_id),
+        "booked-by-a-guest",
+        starts_at,
+        popup_reminders(&[10]),
+    );
+    let guest_zone = Some("America/Los_Angeles".to_string());
+    for time in std::iter::once(&mut booked.event.time).chain(
+        booked
+            .occurrences
+            .iter_mut()
+            .map(|occurrence| &mut occurrence.time),
+    ) {
+        if let EventTime::Timed { time_zone, .. } = time {
+            time_zone.clone_from(&guest_zone);
+        }
+    }
+    repo.upsert_event_fixture(booked).await.unwrap();
+    let due = repo
+        .due_reminder_firings(Utc::now(), None, 100)
+        .await
+        .unwrap();
+    assert_eq!(due.len(), 1);
+
+    let unset = repo.find_due_reminder(&due[0]).await.unwrap().unwrap();
+    assert_eq!(
+        unset.time_zones,
+        ReminderTimeZones {
+            recipient_setting: None,
+            recipient_primary_calendar: Some("America/New_York".to_string()),
+            event: guest_zone.clone(),
+            calendar: Some("Asia/Tokyo".to_string()),
+        }
+    );
+    let facts = repo.time_zone_facts(owner_id).await.unwrap();
+    assert_eq!(
+        (
+            unset.time_zones.recipient_setting.as_deref(),
+            unset.time_zones.recipient_primary_calendar.as_deref(),
+        ),
+        (facts.setting.as_deref(), facts.primary_calendar.as_deref()),
+        "the reminder reads the owner's zone as time_zone_facts does"
+    );
+    assert_eq!(
+        unset.time_zones.resolve(),
+        Some(ReminderTimeZone {
+            time_zone: chrono_tz::Tz::America__New_York,
+            source: ReminderTimeZoneSource::Recipient(TimeZoneSource::PrimaryCalendar),
+        }),
+        "with no setting, the owner's primary calendar answers, not the guest's zone"
+    );
+
+    repo.set_time_zone_settings(
+        owner_id,
+        TimeZoneSettingsChange {
+            time_zone: TimeZoneUpdate::Set(chrono_tz::Tz::America__Chicago),
+            ask_to_update: None,
+        },
+    )
+    .await
+    .unwrap();
+    let chosen = repo.find_due_reminder(&due[0]).await.unwrap().unwrap();
+    assert_eq!(
+        chosen.time_zones.recipient_setting,
+        repo.time_zone_facts(owner_id).await.unwrap().setting
+    );
+    assert_eq!(
+        chosen.time_zones.resolve(),
+        Some(ReminderTimeZone {
+            time_zone: chrono_tz::Tz::America__Chicago,
+            source: ReminderTimeZoneSource::Recipient(TimeZoneSource::Setting),
+        }),
+        "the owner's chosen zone answers"
     );
 }
 

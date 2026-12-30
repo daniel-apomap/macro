@@ -1,6 +1,5 @@
 import { ViewShell } from '@app/components/view-shell';
 import { getPreferredCalendarPeriodView } from '@app/features/calendar/calendar-preferences';
-import { CalendarGridSkeleton } from '@app/features/calendar/components/CalendarGridSkeleton';
 import {
   type CalendarPageId,
   type CalendarPagerContextValue,
@@ -14,7 +13,7 @@ import { useCalendarNavigation } from '@app/features/calendar/context/calendar-n
 import { createComposerPreviewNavigation } from '@app/features/calendar/core/composer-preview';
 import type { ComposerRecovery } from '@app/features/calendar/core/composer-session';
 import { CALENDAR_GRID_FULL_HEADER_WIDTH } from '@app/features/calendar/primitives/create-calendar-composer-pinning';
-import type { CalendarPeriodView } from '@app/features/calendar/types';
+import { createVisiblePageLoad } from '@app/features/calendar/primitives/create-visible-page-load';
 import { ViewTour } from '@app/features/tours/ViewTour';
 import { t } from '@app/lib/i18n';
 import { createSizeBreakpoints } from '@app/util/create-size-breakpoints';
@@ -23,7 +22,15 @@ import {
   useSplitPanelOrThrow,
 } from '@components/app/split-layout/layoutUtils';
 import { SplitPanel } from '@components/app/split-panel';
+import {
+  desktopPromptBottomInset,
+  desktopPromptReach,
+} from '@core/component/Toast/desktop-prompt-reach';
 import { isMobile } from '@core/mobile/isMobile';
+import { isNativeMobilePlatform } from '@core/mobile/isNativeMobilePlatform';
+import { useGraphqlCalendarHost } from '@queries/calendar/graphql/flag';
+import { calendarCacheServed } from '@queries/calendar/graphql/readiness';
+import { createEventListener } from '@solid-primitives/event-listener';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import { Layer } from '@ui';
 import { SnapPager } from '@ui/components/SnapPager/SnapPager';
@@ -41,6 +48,8 @@ import {
   Suspense,
   Switch,
 } from 'solid-js';
+import { useCalendarOpening } from '../calendar-opening';
+import { CalendarPeriodSkeleton } from '../calendar-view-skeleton';
 import {
   CALENDAR_VIEWPORT_KEY,
   type CalendarViewportContext,
@@ -57,17 +66,12 @@ import { CalendarComposerDock } from '../views/composer/CalendarComposerDock';
 import { CalendarComposerHost } from '../views/composer/CalendarComposerHost';
 import { MobileCalendarGridAxis } from '../views/mobile/calendar-grid-axis';
 import { SelectedCalendarEvent } from '../views/SelectedCalendarEvent';
+import { CalendarTaskMembershipProvider } from '../views/shared/calendar-tasks-list';
 import { CalendarGridColumn } from './CalendarGridColumn';
 import { CalendarSidebar } from './CalendarSidebar';
 import { Header } from './Header';
 import { Page } from './Page';
 import { SetupStatus } from './SetupStatus';
-
-function periodDayCount(period: CalendarPeriodView) {
-  if (period === 'timeGridDay') return 1;
-  if (period === 'timeGridThreeDay') return 3;
-  return 7;
-}
 
 /** One period's grid, starting beside what the active page shows by then. */
 function CalendarPeriodPage(props: {
@@ -77,27 +81,50 @@ function CalendarPeriodPage(props: {
   const calendarPager = useCalendarPager();
   // Read once: FullCalendar takes its initial date only when it mounts.
   const initialDate = calendarPager.initialDateFor(props.id);
+  const stage = useCalendarOpening();
 
   return (
     <Suspense
       fallback={
-        <CalendarGridSkeleton
-          dayCount={periodDayCount(getPreferredCalendarPeriodView())}
-        />
+        <CalendarPeriodSkeleton period={getPreferredCalendarPeriodView()} />
       }
     >
-      <Page
-        id={props.id}
-        initialDate={initialDate}
-        useNarrowDayHeaders={props.useNarrowDayHeaders}
-      />
+      <Show
+        when={stage() !== 'shell'}
+        fallback={
+          <CalendarPeriodSkeleton period={calendarPager.periodView()} />
+        }
+      >
+        <Page
+          id={props.id}
+          initialDate={initialDate}
+          useNarrowDayHeaders={props.useNarrowDayHeaders}
+        />
+      </Show>
     </Suspense>
   );
 }
 
 function CalendarPages() {
+  const stage = useCalendarOpening();
   const calendarView = useCalendarView();
   const calendarPager = useCalendarPager();
+  const calendarCacheHost = useGraphqlCalendarHost();
+  // Until the visible page has loaded, nothing else loads: the hidden pages
+  // and ranges wait, so opening the calendar reads one range.
+  const visibleLoaded = createVisiblePageLoad({
+    view: calendarPager.periodView,
+    // Even a fresh cache hit must wait for the first grid to mount before
+    // the deferred load check can release neighbors and range preloads.
+    active: () => (stage() === 'grid' ? calendarPager.activeData() : undefined),
+  });
+  // On the phone apps every range crosses the native bridge, and a cache that
+  // is still starting, or slow to fill, sends each range to the server too:
+  // until it serves a viewport itself, only the visible page's neighbors load.
+  const cacheServing = () => {
+    const host = calendarCacheHost();
+    return !isNativeMobilePlatform() || !host || calendarCacheServed(host);
+  };
   const fixedTimeAxis = () =>
     isMobile() && calendarPager.periodView() !== 'dayGridMonth';
 
@@ -163,7 +190,7 @@ function CalendarPages() {
       syncing={calendarPager.activeData()?.isSyncing() ?? false}
       data={calendarPager.activeData()}
     >
-      <CalendarPagePreloads />
+      <CalendarPagePreloads ready={() => visibleLoaded() && cacheServing()} />
       <div
         ref={setViewport}
         class="relative flex min-w-0 min-h-0 flex-1 overflow-hidden"
@@ -188,7 +215,11 @@ function CalendarPages() {
               : undefined,
           }}
         >
-          <StagedCalendarPages inert={pageIsInert}>
+          <StagedCalendarPages
+            inert={pageIsInert}
+            paused={() => !visibleLoaded()}
+            reach={() => (cacheServing() ? Number.POSITIVE_INFINITY : 1)}
+          >
             {(id) => (
               <CalendarPeriodPage
                 id={id}
@@ -204,6 +235,7 @@ function CalendarPages() {
               anchor={calendarView.selectedEventAnchor}
               event={calendarView.selectedEvent}
               selection={calendarView.selectedEventKey}
+              focusRequest={calendarView.selectedEventFocusRequest}
               timeFormat={() => calendarView.displaySettings.timeFormat}
               onClose={calendarView.closeEventDetails}
             />
@@ -219,6 +251,38 @@ function CalendarPageContent(props: {
   gridPager: Accessor<CalendarPagerContextValue | undefined>;
 }) {
   const calendar = useCalendarView();
+  const composerHost = useCalendarComposerHost();
+  const boundarySize = createElementSize(() => composerHost?.boundary());
+  const [windowVersion, setWindowVersion] = createSignal(0);
+  createEventListener(
+    () => window,
+    'resize',
+    () => setWindowVersion((value) => value + 1)
+  );
+  // Keep the desktop grid and agenda ending cleanly above any bottom-right
+  // persistent prompt (e.g. Enable notifications) so no cell or drop target
+  // sits under it. Measure the outer host rather than this node to avoid a
+  // resize loop.
+  const promptBottomMargin = () => {
+    if (isMobile()) return undefined;
+    const prompt = desktopPromptReach();
+    if (prompt.bottom <= 0) return undefined;
+    void boundarySize.width;
+    void boundarySize.height;
+    void windowVersion();
+    const boundary = composerHost?.boundary()?.getBoundingClientRect();
+    const inset = desktopPromptBottomInset({
+      container: boundary ?? {
+        left: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+      },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      prompt,
+      gap: 12,
+    });
+    return inset > 0 ? `${inset}px` : undefined;
+  };
   return (
     <Layer offset={1}>
       <div
@@ -230,6 +294,7 @@ function CalendarPageContent(props: {
             props.gridPager() !== undefined &&
             calendar.displaySettings.periodView === 'dayGridMonth',
         }}
+        style={{ 'margin-bottom': promptBottomMargin() }}
       >
         <Show
           when={props.gridPager()}
@@ -383,11 +448,13 @@ export function Workspace(props: {
           onViewChange={calendarView.setPeriodView}
         >
           {(active) => (
-            <WorkspaceContent
-              headerLeading={props.headerLeading}
-              gridPager={active.gridPager}
-              claimPreviewNavigation={claimPreviewNavigation}
-            />
+            <CalendarTaskMembershipProvider>
+              <WorkspaceContent
+                headerLeading={props.headerLeading}
+                gridPager={active.gridPager}
+                claimPreviewNavigation={claimPreviewNavigation}
+              />
+            </CalendarTaskMembershipProvider>
           )}
         </CalendarWorkspaceNavigation>
       </CalendarComposerHost>

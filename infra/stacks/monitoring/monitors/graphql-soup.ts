@@ -5,7 +5,8 @@
 // monitors (DSS CPU and task count, macro-db-prod connections, gateway bytes
 // and active connections) were removed on 2026-12-05: they fired on ordinary
 // traffic. Two capacity monitors replace them: CPU at the task cap and gateway
-// connection rejections. macrodb.ts watches database connections.
+// connection rejections. macrodb.ts watches database connections and CPU (its
+// `macrodb-cpu` replaced this file's macro-db-prod CPU monitor on 2026-12-12).
 //
 // Thresholds sit above the 7 days before the 2026-10-11 ramp: none of these
 // would have fired in that week except where noted. Request volume and
@@ -169,15 +170,20 @@ rolloutMonitor('graphql-soup-operation-latency-p95', {
   service: 'cloud-storage-service',
 });
 
+// One alert for the whole endpoint, not one per operation: a database
+// slowdown fails every operation at once (2026-12-12: pool timeouts sent
+// fifteen alerts, one per operation, within minutes). Outside such incidents
+// the 15-minute total peaked at 50 in the five days to 2026-12-12 (a few in a
+// typical window), so 100 fires on a broad failure; the old 20-per-operation warning fired
+// on routine blips. The message says how to find the operation.
 rolloutMonitor('graphql-soup-resolver-error-logs', {
-  name: '[PROD] GraphQL soup: {{[@graphql.resource].name}} resolver error logs high',
+  name: '[PROD] GraphQL soup: resolver error logs high',
   type: 'log alert',
   query:
-    'logs("service:cloud-storage-service env:prod status:error \\"graphql resolver error\\"").index("*").rollup("count").by("@graphql.resource").last("15m") > 50',
+    'logs("service:cloud-storage-service env:prod status:error \\"graphql resolver error\\"").index("*").rollup("count").last("15m") > 100',
   description:
-    'cloud-storage-service logged {{value}} "graphql resolver error" lines for `{{[@graphql.resource].name}}` in 15 minutes. Each response logs at most 10 errors; group by `@graphql.error.path` to find the resolver.',
-  critical: '50',
-  warning: '20',
+    'cloud-storage-service logged {{value}} "graphql resolver error" lines in 15 minutes. Each response logs at most 10 errors. Group the logs by `@graphql.resource` to find the operations and by `@graphql.error.path` to find the resolver; the same trace\'s error logs carry the cause (a database pool or statement timeout points at macro-db-prod).',
+  critical: '100',
   service: 'cloud-storage-service',
 });
 
@@ -217,13 +223,17 @@ rolloutMonitor('graphql-soup-request-volume', {
 
 // Each deploy drains tasks and their clients reconnect at once: 130-340
 // upgrades in a minute, up to 733 in 15 minutes. Clients also reconnect at
-// about minute 27 of every hour (65-120 in that minute).
+// about minute 27 of every hour (65-120 in that minute). In the three days to
+// 2026-12-12 the 15-minute count had a median of 281, p90 358 and a peak of
+// 865. The live monitor still had the rollout's 300/150 from 2026-10-29,
+// because this stack had not been applied since: it fired on ordinary
+// traffic until Deploy Monitoring applied main.
 rolloutMonitor('graphql-soup-websocket-surge', {
   name: '[PROD] GraphQL soup: websocket upgrade surge',
   type: 'query alert',
   query: `sum(last_15m):sum:trace.http.server.request.hits{${GRAPHQL_WS}}.as_count() > 1800`,
   description:
-    'GraphQL websocket upgrades reached {{value}} in 15 minutes (normal 100-460, 7-day peak 733 when a deploy drained tasks). Above that, clients are reconnecting in a loop rather than once.',
+    'GraphQL websocket upgrades reached {{value}} in 15 minutes (normal 200-460, peak 865 when a deploy drained tasks). Above that, clients are reconnecting in a loop rather than once.',
   critical: '1800',
   criticalRecovery: '1400',
   warning: '1200',
@@ -273,17 +283,6 @@ rolloutMonitor('graphql-soup-dss-5xx', {
   criticalRecovery: '0.004',
   service: 'cloud-storage-service',
   severe: true,
-});
-
-rolloutMonitor('graphql-soup-db-cpu', {
-  name: '[PROD] GraphQL soup: macro-db-prod CPU high',
-  type: 'query alert',
-  query: 'avg(last_15m):avg:aws.rds.cpuutilization{name:macro-db-prod} > 70',
-  description:
-    'macro-db-prod CPU is above {{threshold}}% (pre-rollout max was 26%).',
-  critical: '70',
-  warning: '50',
-  service: 'macro-db-prod',
 });
 
 // Load balancer. The gateway ALB is shared by every prod-gateway service; it

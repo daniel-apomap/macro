@@ -10,17 +10,17 @@ import { createSignal, onMount } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CellMentionEditor } from '../../../components/cell-text-editor/CellMentionEditor';
 import { installTimeInputResizeObserver } from '../../../components/date-time-range/test-support';
+import type {
+  DatabaseMentionPickerProps,
+  DatabaseTextEditorProps,
+} from '../../database-shared/cell-editors';
 import type { DatabaseMention } from '../core/column-inference';
 import type {
   DatabaseCellValue,
   DatabaseViewColumn,
 } from '../core/database-view';
 import type { GridCellControl } from '../core/grid-cell-editor';
-import {
-  type DatabaseMentionPickerProps,
-  type DatabaseTextEditorProps,
-  GridCell,
-} from './grid-cell';
+import { GridCell } from './grid-cell';
 
 // JSDOM has no intersection observer to drive the date selector's focus.
 vi.mock('@property/utils/focus', () => ({
@@ -83,6 +83,26 @@ function MentionPicker(props: DatabaseMentionPickerProps) {
               event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : undefined
             );
           }
+        }}
+      />
+    </div>
+  );
+}
+
+/** A picker whose Tab chooses nothing, as the mention menu's does before a search. */
+function LeavingPicker(props: DatabaseMentionPickerProps) {
+  let input!: HTMLInputElement;
+  onMount(() => input.focus());
+  return (
+    <div role="dialog" aria-label="Choose linked item">
+      <input
+        ref={input}
+        aria-label="Find an item"
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return;
+          event.preventDefault();
+          event.stopPropagation();
+          props.onLeave?.(event.shiftKey ? -1 : 1);
         }}
       />
     </div>
@@ -720,6 +740,67 @@ describe('grid cell', () => {
     expect(onMention).not.toHaveBeenCalled();
     await userEvent.keyboard('{Delete}');
     expect(onWrite).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it.each([
+    ['Tab', 1],
+    ['Shift+Tab', -1],
+  ] as const)(
+    "leaves an entity cell's picker with %s through the grid, keeping its value",
+    async (_, direction) => {
+      const onWrite = vi.fn(async () => true);
+      const onMention = vi.fn(async () => true);
+      const onNavigate = vi.fn(() => true);
+      render(() => (
+        <GridCell
+          column={{ ...column, dataType: 'ENTITY', specificEntityType: 'USER' }}
+          value="user-1"
+          canEdit
+          onWrite={onWrite}
+          onAddOption={vi.fn(async () => true)}
+          onMention={onMention}
+          onNavigate={onNavigate}
+          renderMentionValue={() => <span>Maya</span>}
+          renderMentionPicker={(props) => <LeavingPicker {...props} />}
+        />
+      ));
+      fireEvent.click(screen.getByRole('button', { name: 'Name: Maya' }));
+      (await screen.findByRole('textbox', { name: 'Find an item' })).focus();
+      await userEvent.keyboard(
+        direction === 1 ? '{Tab}' : '{Shift>}{Tab}{/Shift}'
+      );
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith(direction);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onWrite).not.toHaveBeenCalled();
+      expect(onMention).not.toHaveBeenCalled();
+    }
+  );
+
+  it("moves focus on from an entity field's picker where no grid takes Tab", async () => {
+    render(() => (
+      <>
+        <GridCell
+          column={{ ...column, dataType: 'ENTITY', specificEntityType: 'USER' }}
+          value="user-1"
+          canEdit
+          onWrite={vi.fn(async () => true)}
+          onAddOption={vi.fn(async () => true)}
+          onMention={vi.fn(async () => true)}
+          renderMentionValue={() => <span>Maya</span>}
+          renderMentionPicker={(props) => <LeavingPicker {...props} />}
+        />
+        <button type="button">Next field</button>
+      </>
+    ));
+    fireEvent.click(screen.getByRole('button', { name: 'Name: Maya' }));
+    (await screen.findByRole('textbox', { name: 'Find an item' })).focus();
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Next field' })
+      )
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens a Projects cell on its picker alone, searching the key typed on it', async () => {
@@ -2001,6 +2082,31 @@ describe('grid cell', () => {
       await userEvent.tab();
       await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(1));
       expect(onWrite).not.toHaveBeenCalled();
+    });
+    it('renders every pill for a read-only multi-select column', () => {
+      render(() => (
+        <GridCell
+          column={{
+            ...column,
+            id: 'doc-tags',
+            name: 'Doc Tags',
+            dataType: 'SELECT_STRING',
+            isMultiSelect: true,
+            writable: false,
+            options: [
+              { id: 'o1', label: 'Spec', color: '#3b82f6' },
+              { id: 'o2', label: 'Urgent', color: '#ef4444' },
+            ],
+          }}
+          value='["Spec","Urgent"]'
+          canEdit
+          onWrite={vi.fn(async () => true)}
+          onAddOption={vi.fn(async () => true)}
+        />
+      ));
+      expect(screen.getByText('Spec')).toBeTruthy();
+      expect(screen.getByText('Urgent')).toBeTruthy();
+      expect(screen.queryByRole('button')).toBeNull();
     });
   });
 });

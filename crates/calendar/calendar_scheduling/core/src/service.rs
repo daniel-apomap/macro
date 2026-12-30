@@ -1,15 +1,13 @@
 //! Scheduling use cases, authorization, and booking state transitions.
 use super::{
-    availability::{schedule_contains, slots_for_date, validate_profile},
+    availability::{day_start, slots_for_date, validate_profile, within_host_hours},
     models::*,
     ports::*,
 };
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use model_user::Language;
 use uuid::Uuid;
 
-/// Why a personal booking page cannot be created yet.
-const NO_BOOKING_CALENDAR: &str = "Connect a calendar to create a booking link";
 /// The English page name older versions saved for every new page, as if its
 /// owner had typed it.
 const LEGACY_DEFAULT_NAME: &str = "My calendar";
@@ -175,6 +173,9 @@ impl<R: Repository, C, D: Directory> Service<R, C, D> {
         }
     }
     /// Save a validated, revision-protected profile. Any team member may edit team links.
+    #[tracing::instrument(name = "scheduling.save_settings", skip_all, fields(
+        profile_id = %profile.id, validation_rule = tracing::field::Empty
+    ))]
     pub async fn save(
         &self,
         user: &str,
@@ -200,18 +201,29 @@ impl<R: Repository, C, D: Directory> Service<R, C, D> {
         if unnamed(&owner.profile.name) || owner.profile.name.trim() == owner_name.trim() {
             owner.profile.name = String::new();
         }
-        validate_profile(&owner.profile, team.is_some())?;
-        let previous = self.repository.profile(owner.profile.id).await?;
-        self.validate_personal_start(&owner, previous.as_ref())
-            .await?;
-        self.validate_hosts(&owner, previous.as_ref()).await?;
-        self.validate_accounts(&owner, previous.as_ref()).await?;
+        self.validate_settings(&owner).await.inspect_err(|error| {
+            if let Error::InvalidSetting(rule) = error {
+                tracing::Span::current().record("validation_rule", rule.as_ref());
+            }
+        })?;
         let mut saved = self.repository.save_profile(owner).await?;
         if saved.name.is_empty() {
             saved.name = owner_name;
         }
         Ok(saved)
     }
+    async fn validate_settings(&self, owner: &OwnedProfile) -> Result<(), Error>
+    where
+        C: BookingAccounts,
+    {
+        validate_profile(&owner.profile, owner.team_id.is_some())?;
+        let previous = self.repository.profile(owner.profile.id).await?;
+        self.validate_personal_start(owner, previous.as_ref())
+            .await?;
+        self.validate_hosts(owner, previous.as_ref()).await?;
+        self.validate_accounts(owner, previous.as_ref()).await
+    }
+
     /// A personal booking page starts only once its owner has connected a
     /// calendar that can take bookings: without one, its links could neither
     /// read their availability nor put a booked meeting on a calendar. A page
@@ -230,7 +242,7 @@ impl<R: Repository, C, D: Directory> Service<R, C, D> {
         if previous.is_some() || !self.calendars.booking_accounts(host).await?.is_empty() {
             return Ok(());
         }
-        Err(Error::Invalid(NO_BOOKING_CALENDAR.into()))
+        Err(SettingsRule::BookingCalendar.into())
     }
     /// A personal link books only on a connected account its host can write,
     /// and a video meeting needs an account that can add one. Only a changed
@@ -268,16 +280,9 @@ impl<R: Repository, C, D: Directory> Service<R, C, D> {
             let account = accounts
                 .iter()
                 .find(|account| Some(account.email_link_id) == event.email_link_id)
-                .ok_or_else(|| {
-                    Error::Invalid(
-                        "Choose one of your connected accounts for this booking link".into(),
-                    )
-                })?;
+                .ok_or(SettingsRule::EmailLinkId)?;
             if event.google_meet && !account.video_meetings {
-                return Err(Error::Invalid(format!(
-                    "{} can't add video meetings. Choose a Macro call or a custom location.",
-                    account.email_address
-                )));
+                return Err(SettingsRule::VideoMeetings.into());
             }
         }
         Ok(())
@@ -302,16 +307,12 @@ impl<R: Repository, C, D: Directory> Service<R, C, D> {
                 previous.and_then(|p| p.profile.event_types.iter().find(|e| e.id == event.id));
             // Permit repairing one legacy event at a time; booking still validates current hosts.
             if event.requires_confirmation && !old.is_some_and(|e| e.requires_confirmation) {
-                return Err(Error::Invalid(
-                    "Manual approval is not available yet. Use automatic confirmation.".into(),
-                ));
+                return Err(SettingsRule::Confirmation.into());
             }
             if event.hosts.iter().any(|host| !members.contains(host))
                 && !old.is_some_and(|e| e.hosts == event.hosts && (!event.enabled || e.enabled))
             {
-                return Err(Error::Invalid(
-                    "Every host must be a current member of this calendar's owner".into(),
-                ));
+                return Err(SettingsRule::HostMembership.into());
             }
         }
         Ok(())
@@ -360,13 +361,13 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
             .ok_or(Error::NotFound)?;
         self.slots_for_owner(&owner, event_id, date).await
     }
-    async fn slots_for_owner(
+    /// The enabled link a visitor may book, with its schedule; a paused link
+    /// or a host who left the owner refuses the whole link.
+    pub(super) async fn bookable_link<'a>(
         &self,
-        owner: &OwnedProfile,
+        owner: &'a OwnedProfile,
         event_id: Uuid,
-        date: NaiveDate,
-    ) -> Result<Vec<Slot>, Error> {
-        let profile_id = owner.profile.id;
+    ) -> Result<(&'a EventType, &'a Schedule), Error> {
         let event = owner
             .profile
             .event_types
@@ -385,19 +386,43 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
             .iter()
             .find(|s| s.id == event.schedule_id)
             .ok_or(Error::NotFound)?;
+        Ok((event, schedule))
+    }
+    /// Whether the link's daily limit is already reached on the schedule's `date`.
+    pub(super) async fn day_is_full(
+        &self,
+        profile_id: Uuid,
+        event: &EventType,
+        schedule: &Schedule,
+        date: NaiveDate,
+    ) -> Result<bool, Error> {
+        let Some(limit) = event.daily_limit else {
+            return Ok(false);
+        };
+        let (start, end) = day_bounds(schedule, date)?;
+        let count = self
+            .repository
+            .daily_bookings(profile_id, event.id, start, end, None)
+            .await?;
+        Ok(count >= i64::from(limit))
+    }
+    async fn slots_for_owner(
+        &self,
+        owner: &OwnedProfile,
+        event_id: Uuid,
+        date: NaiveDate,
+    ) -> Result<Vec<Slot>, Error> {
+        let (event, schedule) = self.bookable_link(owner, event_id).await?;
         let (start, end) = day_bounds(schedule, date)?;
         let now = Utc::now();
         if end < now || start > now + Duration::days(i64::from(event.horizon_days) + 1) {
             return Ok(vec![]);
         }
-        if let Some(limit) = event.daily_limit {
-            let count = self
-                .repository
-                .daily_bookings(profile_id, event_id, start, end, None)
-                .await?;
-            if count >= i64::from(limit) {
-                return Ok(vec![]);
-            }
+        if self
+            .day_is_full(owner.profile.id, event, schedule, date)
+            .await?
+        {
+            return Ok(vec![]);
         }
         let busy_start = start - Duration::minutes(i64::from(event.before_minutes));
         let busy_end = end + Duration::minutes(i64::from(event.after_minutes));
@@ -429,8 +454,17 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
         event: &EventType,
         slots: Vec<Slot>,
     ) -> Result<Vec<Slot>, Error> {
+        let schedules = self.host_schedules(owner, event).await?;
+        within_host_hours(event, &schedules, slots)
+    }
+    /// A team link's hosts' own default hours; personal links have none.
+    pub(super) async fn host_schedules(
+        &self,
+        owner: &OwnedProfile,
+        event: &EventType,
+    ) -> Result<Vec<(String, Schedule)>, Error> {
         if owner.team_id.is_none() {
-            return Ok(slots);
+            return Ok(vec![]);
         }
         let mut schedules = vec![];
         for host in &event.hosts {
@@ -445,37 +479,25 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
                     .and_then(|id| personal.profile.schedules.iter().find(|s| s.id == id))
                     .or_else(|| personal.profile.schedules.first());
                 if let Some(schedule) = schedule {
-                    schedules.push((host, schedule.clone()));
+                    schedules.push((host.clone(), schedule.clone()));
                 }
             }
         }
-        let mut available = vec![];
-        for mut slot in slots {
-            let mut hosts = vec![];
-            for host in &slot.hosts {
-                let personal = schedules.iter().find(|(id, _)| *id == host);
-                if let Some((_, schedule)) = personal
-                    && !schedule_contains(schedule, slot.starts_at, slot.ends_at)?
-                {
-                    continue;
-                }
-                // Hosts who have not configured personal hours use the shared team schedule.
-                hosts.push(host.clone());
-            }
-            let bookable = match event.mode {
-                SchedulingMode::Individual | SchedulingMode::Collective => {
-                    hosts.len() == event.hosts.len()
-                }
-                SchedulingMode::RoundRobin => !hosts.is_empty(),
-            };
-            if bookable {
-                slot.hosts = hosts;
-                available.push(slot);
-            }
-        }
-        Ok(available)
+        Ok(schedules)
     }
     /// Offer times on a booker's local date, across host time-zone boundaries.
+    #[tracing::instrument(
+        name = "scheduling.slots",
+        skip_all,
+        fields(
+            profile_id = %profile_id,
+            event_type_id = %event_id,
+            date = %date,
+            time_zone = %zone,
+            slot_count = tracing::field::Empty,
+        ),
+        err(level = tracing::Level::DEBUG)
+    )]
     pub async fn slots_in_zone(
         &self,
         profile_id: Uuid,
@@ -523,6 +545,7 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
             host_date = host_date.succ_opt().ok_or(Error::Conflict)?;
         }
         slots.sort_by_key(|s| s.starts_at);
+        tracing::Span::current().record("slot_count", slots.len());
         Ok(slots)
     }
     /// Reserve a slot and create the provider event, or hold it for confirmation.
@@ -639,7 +662,7 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
                 Vec::new()
             }
             .into_iter();
-        let (day_start, day_end) = day_bounds(schedule, date)?;
+        let (limit_start, limit_end) = day_bounds(schedule, date)?;
         let mut record = BookingRecord {
             revision: 0,
             event: event.clone(),
@@ -688,7 +711,7 @@ impl<R: Repository, C: Calendars, D: Directory> Service<R, C, D> {
         let booked = loop {
             match self
                 .repository
-                .reserve(record.clone(), event.daily_limit, day_start, day_end)
+                .reserve(record.clone(), event.daily_limit, limit_start, limit_end)
                 .await
             {
                 Ok(reserved) if reserved.booking.id != reservation_id => break reserved,
@@ -1090,24 +1113,12 @@ fn day_bounds(
     schedule: &Schedule,
     date: NaiveDate,
 ) -> Result<(DateTime<Utc>, DateTime<Utc>), Error> {
-    let start = schedule
-        .time_zone
-        .from_local_datetime(&date.and_hms_opt(0, 0, 0).ok_or(Error::Conflict)?)
-        .earliest()
+    let start = day_start(date, schedule.time_zone).ok_or(Error::Conflict)?;
+    let end = day_start(date.succ_opt().ok_or(Error::Conflict)?, schedule.time_zone)
         .ok_or(Error::Conflict)?;
-    let end = schedule
-        .time_zone
-        .from_local_datetime(
-            &date
-                .succ_opt()
-                .ok_or(Error::Conflict)?
-                .and_hms_opt(0, 0, 0)
-                .ok_or(Error::Conflict)?,
-        )
-        .earliest()
-        .ok_or(Error::Conflict)?;
-    Ok((start.with_timezone(&Utc), end.with_timezone(&Utc)))
+    Ok((start, end))
 }
 
+mod available_days;
 #[cfg(test)]
 mod test;

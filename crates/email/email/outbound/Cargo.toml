@@ -13,7 +13,7 @@ gmail_senders = [
   "gmail_token",
   "dep:gmail_client",
 ]
-gmail_token = ["dep:authentication_service_client", "dep:google_token", "dep:redis"]
+gmail_token = ["dep:authentication_service_rpc", "dep:google_token", "dep:redis"]
 http_client = ["dep:reqwest"]
 sqs = ["dep:sqs_client"]
 s3 = ["dep:aws-sdk-s3"]
@@ -21,14 +21,21 @@ s3 = ["dep:aws-sdk-s3"]
 [dependencies]
 workspace-hack = { version = "0.1", path = "../../../workspace_hack" }
 anyhow = { workspace = true }
-authentication_service_client = { workspace = true, optional = true }
+authentication_service_rpc = { workspace = true, optional = true }
 aws-sdk-s3 = { workspace = true, optional = true }
 chrono = { workspace = true, features = ["serde"] }
 doppleganger = { workspace = true, features = ["chrono", "uuid"] }
 either = { workspace = true }
 email_api_client_core = { workspace = true, optional = true  }
 email_core = { workspace = true, default-features = false  }
-email_db_client = { workspace = true }
+email_attachments_outbound = { workspace = true }
+email_contacts_outbound = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_labels_core = { workspace = true }
+email_labels_outbound = { workspace = true }
+email_links_core = { workspace = true }
+email_links_outbound = { workspace = true }
+email_threads_outbound = { workspace = true }
 email_types = { workspace = true }
 email_utils = { workspace = true }
 entity_access_db_utils = {workspace = true}
@@ -68,7 +75,9 @@ async-trait = { workspace = true }
 base64 = { workspace = true }
 email_api_client_core = { workspace = true  }
 email_api_client_outbound = { workspace = true, features = ["outbound-outlook"] }
-email_db_client = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_thread_summary_core = { workspace = true }
+email_thread_summary_outbound = { workspace = true }
 email_types = { workspace = true }
 entity_access_outbound = { workspace = true, default-features = true }
 frecency_core = {workspace = true }

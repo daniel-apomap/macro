@@ -4,9 +4,10 @@ import { FileDropOverlay } from '@core/component/FileDropOverlay';
 import { MarkdownTextarea } from '@core/component/LexicalMarkdown/component/core/MarkdownTextarea';
 import { keyboardShortcutsPlugin } from '@core/component/LexicalMarkdown/plugins/keyboard-shortcuts';
 import { isInlineMediaFileName } from '@core/component/LexicalMarkdown/utils/fileUploadUtils';
+import { ScrollArea } from '@core/component/ScrollArea';
 import { fileFolderDrop } from '@core/directive/fileFolderDrop';
 import { Telemetry } from '@macro-inc/observability';
-import { cn, Scroll } from '@ui';
+import { cn } from '@ui';
 import type { LexicalEditor } from 'lexical';
 import {
   type Accessor,
@@ -20,7 +21,6 @@ import {
   Switch,
 } from 'solid-js';
 import { createAttachmentViewer } from '../components/attachment-viewer';
-import { MacroSignatureButton } from '../components/macro-signature-button';
 import { useCompose } from '../context/compose-context';
 import type { DraftFormAttachment } from '../primitives/email-form-state';
 import { EMAIL_FORMAT_SHORTCUTS } from '../primitives/format-shortcuts';
@@ -143,55 +143,52 @@ export function ComposeBody(props: {
             <FileDropOverlay>Drop file(s) to attach</FileDropOverlay>
           </div>
 
-          <Scroll>
-            <MarkdownTextarea
-              resolveAppLink={resolveAppLink}
-              autoLinkMatchMode="common-tlds"
-              floatingFormatMenu
-              domRef={props.inputRef}
-              captureEditor={captureEditor}
-              onInitialized={ctx.onEditorInitialized}
-              scrollRef={props.mobileScrollRef}
-              initialHtml={ctx.initialHtml()}
-              initialValue={ctx.initialMarkdown?.()}
-              class="text-base wrap-break-word text-ink h-auto overflow-visible"
-              editable={() => !ctx.disabled()}
-              placeholder="Use `@` to reference files"
-              watermark={
-                !ctx.hasPaidAccess() ? (
-                  <MacroSignatureButton
-                    visible={!ctx.viewerLoading?.()}
-                    onUpgrade={ctx.onUpgrade}
-                  />
-                ) : undefined
-              }
-              onChange={ctx.onContentChange}
-              onUserMention={(mention) => {
-                addUserMentionToCc({
-                  mention,
-                  recipientOptions: ctx.recipientOptions(),
-                  toRecipients: ctx.recipients().to,
-                  ccRecipients: ctx.recipients().cc,
-                  bccRecipients: ctx.recipients().bcc,
-                  onRecipientAdded: ctx.bodyActions.recipientAdded,
-                  setCc: (next) => ctx.setRecipients('cc', next),
-                });
-              }}
-              onFocusLeaveStart={(e) => leaveBody(e, 'prev')}
-              onFocusLeaveEnd={(e) => leaveBody(e, 'next')}
-              portalScope="local"
-              onPasteFilesAndDirs={(files, directories) => {
-                if (ctx.disabled()) return;
-                const ed = editor();
-                if (!ed) return;
-                ctx.bodyActions.insertFiles(ed, {
-                  files,
-                  directories,
-                  onVideos: props.onAddFiles,
-                });
-              }}
-            />
-          </Scroll>
+          <ScrollArea.Root class="h-full w-full">
+            <ScrollArea.Viewport class="h-full flex-auto">
+              <div>
+                <MarkdownTextarea
+                  resolveAppLink={resolveAppLink}
+                  autoLinkMatchMode="common-tlds"
+                  floatingFormatMenu
+                  domRef={props.inputRef}
+                  captureEditor={captureEditor}
+                  onInitialized={ctx.onEditorInitialized}
+                  scrollRef={props.mobileScrollRef}
+                  initialHtml={ctx.initialHtml()}
+                  initialValue={ctx.initialMarkdown?.()}
+                  class="text-base wrap-break-word text-ink h-auto overflow-visible"
+                  editable={() => !ctx.disabled()}
+                  placeholder="Use `@` to reference files"
+                  onChange={ctx.onContentChange}
+                  onUserMention={(mention) => {
+                    addUserMentionToCc({
+                      mention,
+                      recipientOptions: ctx.recipientOptions(),
+                      toRecipients: ctx.recipients().to,
+                      ccRecipients: ctx.recipients().cc,
+                      bccRecipients: ctx.recipients().bcc,
+                      onRecipientAdded: ctx.bodyActions.recipientAdded,
+                      setCc: (next) => ctx.setRecipients('cc', next),
+                    });
+                  }}
+                  onFocusLeaveStart={(e) => leaveBody(e, 'prev')}
+                  onFocusLeaveEnd={(e) => leaveBody(e, 'next')}
+                  portalScope="local"
+                  onPasteFilesAndDirs={(files, directories) => {
+                    if (ctx.disabled()) return;
+                    const ed = editor();
+                    if (!ed) return;
+                    ctx.bodyActions.insertFiles(ed, {
+                      files,
+                      directories,
+                      onVideos: props.onAddFiles,
+                    });
+                  }}
+                />
+              </div>
+            </ScrollArea.Viewport>
+            <ScrollArea.Scrollbar />
+          </ScrollArea.Root>
         </div>
         {ctx.signaturePreview?.()}
         <div class="flex flex-wrap items-center gap-2">

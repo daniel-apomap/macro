@@ -63,7 +63,7 @@ pub(crate) const POSTHOG_SECRET_KEY: &str = "email-e2e-flags";
 /// The flag that puts a user's inboxes, and those linked to them, in the
 /// Focus rollout
 /// (`EMAIL_FOCUS_FLAG` in `email_focus_worker`).
-const FOCUS_FLAG: &str = "enable-email-focus";
+const FOCUS_FLAG: feature_flags_core::Flag = feature_flags_core::flags::ENABLE_EMAIL_FOCUS;
 /// The headers a service names itself and the user with to the harness.
 const INTERNAL_KEY_HEADER: &str = "x-internal-auth-key";
 const INTERNAL_USER_HEADER: &str = "x-internal-macro-user-id";
@@ -113,6 +113,14 @@ pub struct ModelRequest {
     /// [`FocusClassifier::requests_about`].
     pub about: bool,
     input: String,
+}
+
+impl ModelRequest {
+    /// Whether `other` asked about the same mail: Jev's retries of a question
+    /// the model turned away repeat its request.
+    pub fn same_question(&self, other: &ModelRequest) -> bool {
+        self.input == other.input
+    }
 }
 
 /// The model, the due date reader and the Focus flag the Focus worker asks,
@@ -197,7 +205,8 @@ impl FocusClassifier {
     /// Many Requests, as TypeSafe does while the account is over its rate
     /// limit. Jev tries a question three times within about a second and a
     /// half, so a question first asked in the period is turned away for good
-    /// when the period is longer than that.
+    /// when the period is longer than that, unless it was asked in the
+    /// period's last second and a half: a retry after the period is answered.
     pub fn rate_limit_for(&self, period: std::time::Duration) {
         self.answers().rate_limited_until = Some(Instant::now() + period);
     }
@@ -417,7 +426,7 @@ async fn flag_definitions(
     };
     Json(json!({
         "flags": [{
-            "key": FOCUS_FLAG,
+            "key": FOCUS_FLAG.key(),
             "active": true,
             "filters": {
                 "groups": [{ "properties": properties, "rollout_percentage": 100 }],

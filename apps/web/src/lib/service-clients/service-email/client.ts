@@ -43,6 +43,8 @@ import type {
   ApiPaginatedThreadCursor,
   CreateDraftRequest,
   CreateDraftResponse,
+  CreateLabelRequest,
+  CreateLabelResponse,
   Discovery,
   DraftReplyInput,
   DraftReplyOrigins,
@@ -63,12 +65,16 @@ import type {
   ListBackfillJobsResponse,
   ListContactsResponse,
   ListEmailFiltersResponse,
-  ListLabelsResponse,
   ListLinksResponse,
   MailboxSettingsOperation,
   ParsedMessage,
   PatchSettingsRequest,
   PatchSettingsResponse,
+  ReadReceiptCursor,
+  ReadReceiptEventPage,
+  RecentReadReceiptPage,
+  RenameLabelRequest,
+  RenameLabelResponse,
   ResolveMessageOperationRequest,
   ResyncResponse,
   SendMessageRequest,
@@ -359,6 +365,28 @@ export const SIGNATURE_IMAGES_UNRESOLVED_CODE =
   'SIGNATURE_IMAGES_UNRESOLVED' as const;
 
 export const emailClient = {
+  renameLabel: (linkId: string, labelId: string, request: RenameLabelRequest) =>
+    emailFetch<RenameLabelResponse>(
+      `/email/labels/${encodeURIComponent(labelId)}`,
+      {
+        method: 'PATCH',
+        headers: emailLinkHeaders(linkId),
+        body: JSON.stringify(request),
+      }
+    ),
+  createLabel: (linkId: string, request: CreateLabelRequest) =>
+    emailFetch<CreateLabelResponse>('/email/labels', {
+      method: 'POST',
+      headers: emailLinkHeaders(linkId),
+      body: JSON.stringify(request),
+    }),
+  deleteLabel: (linkId: string, labelId: string) =>
+    emailFetch(`/email/labels/${encodeURIComponent(labelId)}`, {
+      method: 'DELETE',
+      headers: emailLinkHeaders(linkId),
+    }),
+  refreshLabels: () =>
+    emailFetch<EmptyResponse>('/email/labels/refresh', { method: 'POST' }),
   settingsOperations: (linkId: string) =>
     emailFetch<MailboxSettingsOperation[]>('/email/settings/operations', {
       headers: emailLinkHeaders(linkId),
@@ -406,9 +434,47 @@ export const emailClient = {
       `/email/threads/${threadId}/read-receipts`
     );
   },
-  async init(args?: { linkId?: string; forceShare?: boolean }) {
+  async recordMessageReadReceipt(
+    threadId: string,
+    messageId: string,
+    parentSpan?: Span
+  ) {
+    return fetchWithToken(
+      `${emailHost}/email/threads/${threadId}/read-receipts/${messageId}/open`,
+      { method: 'POST', personalSession: true, trace: { parentSpan } }
+    );
+  },
+  async getMessageReadReceiptEvents(
+    threadId: string,
+    messageId: string,
+    before?: ReadReceiptCursor
+  ) {
+    const params = new URLSearchParams();
+    if (before) {
+      params.set('before_at', before.observed_at);
+      params.set('before_id', before.id);
+    }
+    return emailFetch<ReadReceiptEventPage>(
+      `/email/threads/${threadId}/read-receipts/${messageId}?${params}`
+    );
+  },
+  async getRecentReadReceipts(linkIds: string[], before?: ReadReceiptCursor) {
+    const params = new URLSearchParams({ inbox_ids: linkIds.join(',') });
+    if (before) {
+      params.set('before_at', before.observed_at);
+      params.set('before_id', before.id);
+    }
+    return emailFetch<RecentReadReceiptPage>(`/email/read-receipts?${params}`);
+  },
+  async init(args?: {
+    linkId?: string;
+    completionToken?: string;
+    forceShare?: boolean;
+  }) {
     const params = new URLSearchParams();
     if (args?.linkId) params.set('link_id', args.linkId);
+    if (args?.completionToken)
+      params.set('completion_token', args.completionToken);
     if (args?.forceShare) params.set('force_share', 'true');
     const query = params.toString();
     const path = query ? `/email/init?${query}` : '/email/init';
@@ -480,13 +546,6 @@ export const emailClient = {
       `/email/messages/${args.message_id}/eml`,
       { method: 'GET', errorResponseFilter: messageDownloadError }
     );
-  },
-  async getUserLabels() {
-    return (
-      await emailFetch<ListLabelsResponse>(`/email/labels`, {
-        method: 'GET',
-      })
-    ).map((result) => result);
   },
   async getPreviews(
     args: {

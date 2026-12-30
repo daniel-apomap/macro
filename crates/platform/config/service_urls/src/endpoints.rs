@@ -72,6 +72,28 @@ service_url! {
 }
 
 service_url! {
+    /// The authentication service's internal gRPC API
+    /// (`authentication_service_rpc`): mTLS, reached inside the VPC through
+    /// an internal load balancer that passes TLS through.
+    pub struct AuthServiceRpcUrl {
+        local: "https://localhost:8445",
+        dev: "https://auth-rpc.dev.internal.macro.com:8445",
+        prod: "https://auth-rpc.internal.macro.com:8445",
+    }
+}
+
+service_url! {
+    /// The identity the authentication service's internal gRPC certificate
+    /// names (its URI SAN, issued by the environment's internal CA): what a
+    /// caller checks instead of [`AuthServiceRpcUrl`]'s host.
+    pub struct AuthServiceRpcIdentity {
+        local: "spiffe://macro.com/local/authentication-service",
+        dev: "spiffe://macro.com/dev/authentication-service",
+        prod: "spiffe://macro.com/prd/authentication-service",
+    }
+}
+
+service_url! {
     /// Calendar service API URL. The calendar write authority once
     /// `calendar_service` owns provider mutations; its API is mounted at
     /// the root and under the `/calendar` gateway prefix.
@@ -90,6 +112,52 @@ service_url! {
         local: "https://api.capsolver.com",
         dev: "https://api.capsolver.com",
         prod: "https://api.capsolver.com",
+    }
+}
+
+service_url! {
+    /// flagPig (`tooling/flagpig`): the local stack's feature-flag server,
+    /// read with `FEATURE_FLAGS_SOURCE=flagpig`. Only local stacks run one;
+    /// its host port by default, `OVERRIDE_FLAG_PIG_URL` in-network.
+    #[derive(Clone, Debug)]
+    pub struct FlagPigUrl {
+        local: "http://localhost:8486",
+        dev: "http://localhost:8486",
+        prod: "http://localhost:8486",
+    }
+}
+
+service_url! {
+    /// The code execution service's internal gRPC API (`code_execution_rpc`):
+    /// mTLS, reached inside the VPC through an internal load balancer that
+    /// passes TLS through. Only the agent harness calls it.
+    pub struct CodeExecutionServiceRpcUrl {
+        local: "https://localhost:8449",
+        dev: "https://code-execution-rpc.dev.internal.macro.com:8449",
+        prod: "https://code-execution-rpc.internal.macro.com:8449",
+    }
+}
+
+service_url! {
+    /// PostHog's US ingestion origin: where services read feature flags
+    /// (with `FEATURE_FLAGS_SOURCE=posthog`, the default) and send analytics
+    /// events. PostHog's host in every environment.
+    #[derive(Clone, Debug)]
+    pub struct PosthogUrl {
+        local: "https://us.i.posthog.com",
+        dev: "https://us.i.posthog.com",
+        prod: "https://us.i.posthog.com",
+    }
+}
+
+service_url! {
+    /// The identity the code execution service's internal gRPC certificate
+    /// names (its URI SAN, issued by the environment's internal CA): what a
+    /// caller checks instead of [`CodeExecutionServiceRpcUrl`]'s host.
+    pub struct CodeExecutionServiceRpcIdentity {
+        local: "spiffe://macro.com/local/code-execution-service",
+        dev: "spiffe://macro.com/dev/code-execution-service",
+        prod: "spiffe://macro.com/prd/code-execution-service",
     }
 }
 
@@ -188,11 +256,66 @@ service_url! {
 }
 
 service_url! {
+    /// Event stream service API URL: the live event streams. Deployed, the
+    /// gateway routes `/dss/events/*` here, so it shares the document storage
+    /// service's gateway path.
+    pub struct EventStreamServiceUrl {
+        local: "http://localhost:8113",
+        dev: "https://dev-gateway.macro.com/dss",
+        prod: "https://gateway.macro.com/dss",
+    }
+}
+
+service_url! {
+    /// The document storage service's internal gRPC API
+    /// (`document_storage_rpc`): mTLS, reached inside the VPC through an
+    /// internal load balancer that passes TLS through.
+    pub struct DocumentStorageServiceRpcUrl {
+        local: "https://localhost:8447",
+        dev: "https://dss-rpc.dev.internal.macro.com:8447",
+        prod: "https://dss-rpc.internal.macro.com:8447",
+    }
+}
+
+service_url! {
+    /// The identity the document storage service's internal gRPC certificate
+    /// names (its URI SAN, issued by the environment's internal CA): what a
+    /// caller checks instead of [`DocumentStorageServiceRpcUrl`]'s host.
+    pub struct DocumentStorageServiceRpcIdentity {
+        local: "spiffe://macro.com/local/document-storage-service",
+        dev: "spiffe://macro.com/dev/document-storage-service",
+        prod: "spiffe://macro.com/prd/document-storage-service",
+    }
+}
+
+service_url! {
     /// Email service API URL.
     pub struct EmailServiceUrl {
         local: "http://localhost:8087",
         dev: "https://dev-gateway.macro.com/email",
         prod: "https://gateway.macro.com/email",
+    }
+}
+
+service_url! {
+    /// The email service's internal gRPC API (`email_service_rpc`): mTLS,
+    /// reached inside the VPC through an internal load balancer that passes
+    /// TLS through.
+    pub struct EmailServiceRpcUrl {
+        local: "https://localhost:8448",
+        dev: "https://email-rpc.dev.internal.macro.com:8448",
+        prod: "https://email-rpc.internal.macro.com:8448",
+    }
+}
+
+service_url! {
+    /// The identity the email service's internal gRPC certificate names (its
+    /// URI SAN, issued by the environment's internal CA): what a caller
+    /// checks instead of [`EmailServiceRpcUrl`]'s host.
+    pub struct EmailServiceRpcIdentity {
+        local: "spiffe://macro.com/local/email-service",
+        dev: "spiffe://macro.com/dev/email-service",
+        prod: "spiffe://macro.com/prd/email-service",
     }
 }
 
@@ -429,6 +552,28 @@ service_url! {
 }
 
 service_url! {
+    /// The search processing service's internal gRPC API
+    /// (`search_processing_rpc`): mTLS, reached inside the VPC through an
+    /// internal load balancer that passes TLS through.
+    pub struct SearchProcessingServiceRpcUrl {
+        local: "https://localhost:8446",
+        dev: "https://search-processing-rpc.dev.internal.macro.com:8446",
+        prod: "https://search-processing-rpc.internal.macro.com:8446",
+    }
+}
+
+service_url! {
+    /// The identity the search processing service's internal gRPC certificate
+    /// names (its URI SAN, issued by the environment's internal CA): what a
+    /// caller checks instead of [`SearchProcessingServiceRpcUrl`]'s host.
+    pub struct SearchProcessingServiceRpcIdentity {
+        local: "spiffe://macro.com/local/search-processing-service",
+        dev: "spiffe://macro.com/dev/search-processing-service",
+        prod: "spiffe://macro.com/prd/search-processing-service",
+    }
+}
+
+service_url! {
     /// Browser-facing static file base that file links are stamped with.
     /// `StaticFileServiceUrl` is the address services call; on a local
     /// stack the two differ, since containers reach the service
@@ -437,6 +582,44 @@ service_url! {
         local: "http://localhost:8100",
         dev: "https://static-file-service-dev.macro.com",
         prod: "https://static-file-service.macro.com",
+    }
+}
+
+service_url! {
+    /// The documents CDN (the link-sharing stack's CloudFront alias), one of
+    /// the hosts code mode's SDK reaches. The agent harness and the code
+    /// execution service both compute their SDK hosts from it, so they agree
+    /// in every environment. A local stack points it at its own storage
+    /// through `OVERRIDE_DOCUMENT_CONTENT_PUBLIC_URL`.
+    pub struct DocumentContentPublicUrl {
+        local: "http://localhost:3000/local-storage/doc-storage",
+        dev: "https://location-dev.macro.com",
+        prod: "https://location.macro.com",
+    }
+}
+
+service_url! {
+    /// Nango Cloud's API origin (connect sessions, connections, the proxy and
+    /// agent sessions), read by the connectors' Nango source. Nango's host in
+    /// every environment; unit tests point a client at a wiremock server
+    /// directly.
+    pub struct NangoApiUrl {
+        local: "https://api.nango.dev",
+        dev: "https://api.nango.dev",
+        prod: "https://api.nango.dev",
+    }
+}
+
+service_url! {
+    /// Composio's API origin (connect links, connected accounts, the proxy
+    /// and tool router sessions under `/api/v3.1`), read by the connectors'
+    /// Composio source. Composio's host in every environment; unit tests
+    /// point a client at a wiremock server directly, and
+    /// `OVERRIDE_COMPOSIO_API_URL` points a process at a mock.
+    pub struct ComposioApiUrl {
+        local: "https://backend.composio.dev",
+        dev: "https://backend.composio.dev",
+        prod: "https://backend.composio.dev",
     }
 }
 
@@ -613,6 +796,41 @@ impl ServiceUrls {
         })
     }
 
+    /// Every URL in the collection, in field order.
+    pub fn urls(&self) -> Vec<&str> {
+        vec![
+            self.app_service_url.as_ref(),
+            self.auth_service_url.as_ref(),
+            self.document_storage_service_url.as_ref(),
+            self.convert_service_url.as_ref(),
+            self.search_processing_service_url.as_ref(),
+            self.connection_gateway_url.as_ref(),
+            self.connection_gateway_websocket_url.as_ref(),
+            self.document_cognition_service_url.as_ref(),
+            self.notification_service_url.as_ref(),
+            self.static_file_service_url.as_ref(),
+            self.static_file_public_url.as_ref(),
+            self.agent_harness_service_url.as_ref(),
+            self.scheduled_action_service_url.as_ref(),
+            self.agent_harness_egress_url.as_ref(),
+            self.telemetry_intake_url.as_ref(),
+            self.mcp_service_url.as_ref(),
+            self.mcp_public_url.as_ref(),
+            self.mcp_chatgpt_service_url.as_ref(),
+            self.cognition_public_url.as_ref(),
+            self.connector_issuer_url.as_ref(),
+            self.connector_api_url.as_ref(),
+            self.unfurl_service_url.as_ref(),
+            self.contacts_service_url.as_ref(),
+            self.email_service_url.as_ref(),
+            self.calendar_service_url.as_ref(),
+            self.image_proxy_service_url.as_ref(),
+            self.lexical_service_url.as_ref(),
+            self.sync_service_url.as_ref(),
+            self.ai_editing_worker_url.as_ref(),
+        ]
+    }
+
     /// Create a new instance of [`Self`] with all service URLs set to environment defaults without checking overrides.
     pub const fn default_for_environment(environment: macro_env::Environment) -> Self {
         Self {
@@ -664,5 +882,18 @@ service_url! {
         local: "https://autoconfig.thunderbird.net/v1.1/",
         dev: "https://autoconfig.thunderbird.net/v1.1/",
         prod: "https://autoconfig.thunderbird.net/v1.1/",
+    }
+}
+
+service_url! {
+    /// The artifact content domain. Each artifact's page is served from
+    /// `<document id>.<this host>` and Macro's frame document from
+    /// `frame.<this host>`, by the document storage service. It sits in the
+    /// preview gateway's zone, a registrable domain outside macro.com, because
+    /// the pages run code their viewers did not write.
+    pub struct ArtifactContentUrl {
+        local: "http://artifacts.localhost:8086",
+        dev: "https://artifacts.dev.macro-agent-gateway.com",
+        prod: "https://artifacts.macro-agent-gateway.com",
     }
 }

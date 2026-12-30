@@ -1,3 +1,8 @@
+import { parseEmailThreadOrder } from '@app/features/email-thread/core/thread-window';
+import {
+  emailThreadOrder,
+  setEmailThreadOrder,
+} from '@app/features/email-thread/primitives/thread-order';
 import { EmailRowStylePreview } from '@app/features/email-view/components/EmailRowStylePreview';
 import {
   chosenEmailRowStyle,
@@ -25,11 +30,13 @@ import { useSettingsState } from '@core/constant/SettingsState';
 import { useSettingsTabAvailable } from '@core/constant/settingsTabsConfig';
 import { useUserId } from '@core/context/user';
 import { useEmailLinks } from '@core/email-link';
+import { isMobile } from '@core/mobile/isMobile';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   useDraftReplySettingsQuery,
   useSaveDraftReplySettingsMutation,
 } from '@queries/email/draft-reply';
+import { useMailAccountsQuery } from '@queries/email/mail-accounts';
 import { useUpdateEmailSettingsMutation } from '@queries/email/settings';
 import { queryReadyGate } from '@queries/gate';
 import type {
@@ -41,6 +48,7 @@ import { Skeleton } from '@ui/components/Skeleton';
 import { createMemo, For, Show, Suspense } from 'solid-js';
 import { SettingsSelect } from './components/settings-select';
 import { SettingsRowsSkeleton } from './components/settings-skeletons';
+import { signatureAliases } from './core/signature-aliases';
 import { EmailCard } from './Email';
 import {
   SettingsCard,
@@ -52,7 +60,8 @@ import { SignatureSection } from './SignatureSection';
 
 /**
  * `displayOptions` shows the Mail row style; the phone settings sheet leaves
- * it out because phones always show Minimalist rows.
+ * it out because phones always show Minimalist rows. Thread order shows on
+ * every device.
  */
 export function EmailSettings(props: { displayOptions: boolean }) {
   const { openSettings } = useSettingsState();
@@ -79,22 +88,24 @@ export function EmailSettings(props: { displayOptions: boolean }) {
           <EmailCard />
         </Suspense>
       </SettingsSection>
-      <Show when={props.displayOptions}>
-        <SettingsSection
-          title={t('settingsEmail.displayOptions')}
-          target="Display options"
-          description={t('settingsEmail.displayOptionsDescription')}
-        >
-          <EmailDisplayOptions />
-        </SettingsSection>
-      </Show>
+      <SettingsSection
+        title={t('settingsEmail.displayOptions')}
+        target="Display options"
+        description={t('settingsEmail.displayOptionsDescription')}
+      >
+        <EmailDisplayOptions rowStyle={props.displayOptions} />
+      </SettingsSection>
       <SettingsSection title={t('settingsEmail.behavior')} target="Behavior">
         <EmailBehaviorOptions />
       </SettingsSection>
       <SettingsSection
         title={t('settingsEmail.signatures')}
         target="Signatures"
-        description={t('settingsEmail.signaturesDescription')}
+        description={
+          isMobile()
+            ? 'Update your signatures on desktop.'
+            : 'Create a signature for each email address and preview it before sending.'
+        }
       >
         <Suspense fallback={<SignatureSkeleton />}>
           <EmailSignatures />
@@ -156,10 +167,36 @@ export function EmailSettings(props: { displayOptions: boolean }) {
   );
 }
 
-/** The Row style control and its live sample, as Display options shows them. */
-export function EmailDisplayOptions() {
+/**
+ * Display options: the Row style control and its live sample, where rows
+ * can change style, and the order threads list their messages in.
+ */
+function EmailDisplayOptions(props: { rowStyle: boolean }) {
   return (
     <SettingsCard>
+      <Show when={props.rowStyle}>
+        <EmailRowStyleOption />
+      </Show>
+      <SettingsRow stackOnNarrow label={t('settingsEmail.threadOrder')}>
+        <SettingsSelect
+          label={t('settingsEmail.threadOrder')}
+          class="w-full @[460px]:w-auto @[460px]:min-w-48"
+          options={[
+            { id: 'oldest', name: t('settingsEmail.oldestFirst') },
+            { id: 'newest', name: t('settingsEmail.recentFirst') },
+          ]}
+          value={emailThreadOrder()}
+          onChange={(id) => setEmailThreadOrder(parseEmailThreadOrder(id))}
+        />
+      </SettingsRow>
+    </SettingsCard>
+  );
+}
+
+/** The Row style control and its live sample, as one card row. */
+function EmailRowStyleOption() {
+  return (
+    <>
       {/* One card child, so the card draws no divider above the sample. */}
       <div>
         <SettingsRow stackOnNarrow label={t('settingsEmail.rowStyle')}>
@@ -181,7 +218,7 @@ export function EmailDisplayOptions() {
         />
         <p class="sr-only">{t('settingsEmail.rowStyleDescription')}</p>
       </div>
-    </SettingsCard>
+    </>
   );
 }
 
@@ -293,6 +330,17 @@ function EmailSignatures() {
   const userId = useUserId();
   const { query } = useEmailLinks();
   const links = () => (query.isSuccess ? query.data.links : []);
+  // Send-as aliases come from the mail account catalog; each gets its own
+  // editor under its inbox.
+  const accounts = useMailAccountsQuery();
+  const aliases = (link: EmailLink) =>
+    signatureAliases(
+      link.email_address,
+      queryReadyGate(accounts)
+        ? accounts.data.links.find((account) => account.id === link.id)?.sendAs
+        : undefined,
+      link.settings.alias_signatures
+    );
   return (
     <Show
       when={!query.isError}
@@ -319,12 +367,30 @@ function EmailSignatures() {
           }
         >
           {(link) => (
-            <Suspense fallback={<SignatureSkeleton />}>
-              <SignatureSection
-                link={link}
-                shared={link.macro_id !== userId()}
-              />
-            </Suspense>
+            <>
+              <Suspense fallback={<SignatureSkeleton />}>
+                <SignatureSection
+                  link={link}
+                  shared={link.macro_id !== userId()}
+                />
+              </Suspense>
+              <Show when={aliases(link).length > 0}>
+                <p class="ml-6 text-sm text-ink-muted touch:ml-4">
+                  Aliases without a signature use the inbox's.
+                </p>
+              </Show>
+              <For each={aliases(link)}>
+                {(alias) => (
+                  <Suspense fallback={<SignatureSkeleton />}>
+                    <SignatureSection
+                      link={link}
+                      alias={alias}
+                      shared={link.macro_id !== userId()}
+                    />
+                  </Suspense>
+                )}
+              </For>
+            </>
           )}
         </For>
       </Show>

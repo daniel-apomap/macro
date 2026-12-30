@@ -39,6 +39,8 @@ let
     inherit (cfg) goalertUrl;
     datasourceUrls = config.macro.edge.datasourceUrls;
   };
+  # The dashboard whose panels name who reached a limit; `panel` links one.
+  limits = import "${host}/grafana-provisioning/telemetry-limits.nix" { inherit lib; };
 
   # Alerting: the shared documents plus the watchdog, with the routing
   # muted unless `notify`.
@@ -115,7 +117,8 @@ let
   # A cluster rule that fires for each series of `expr` (an instant query)
   # above `threshold`, for `for`. Most count data the cluster lost or refused
   # in the last ten minutes; those counters appear only at the first loss, so
-  # no data is normal. Critical without `pages`: GoAlert notify.
+  # no data is normal. Critical without `pages`: GoAlert notify. `panel`
+  # names the telemetry-limits panel that shows the offender.
   lossRule =
     {
       uid,
@@ -125,6 +128,7 @@ let
       description,
       threshold ? 0,
       for ? "5m",
+      panel ? null,
     }:
     {
       inherit uid title;
@@ -179,12 +183,18 @@ let
         severity = "critical";
         pages = "false";
       };
-      annotations = { inherit summary description; };
+      annotations = {
+        inherit summary description;
+      }
+      // lib.optionalAttrs (panel != null) (limits.panelAnnotations panel);
     };
   # A rule with no series yet (noDataState OK) still expands its
   # annotations, without $values.B: guard what can't take nil.
   lost = "{{ with $values.B }}{{ printf \"%.0f\" .Value }}{{ end }} in the last 10 minutes";
   share = "{{ with $values.B }}{{ humanizePercentage .Value }}{{ end }}";
+  # Share rules divide by `(total > 0)`: a pod that sent nothing in the
+  # window has no series instead of 0/0, whose NaN Grafana's threshold
+  # counts as firing.
   # What the counters `sels` (one metric name each) gained in ten minutes,
   # per `by`: the sum of what each series gained in each 15 s step, half
   # the 30 s scrape interval, so each step sees at most one new scrape and a
@@ -297,9 +307,31 @@ let
       (lossRule {
         uid = "cluster-mimir-discarding";
         title = "Mimir discarding samples (observability cluster)";
-        expr = lossesBy "reason" [ ''cortex_discarded_samples_total{job="observability/mimir"}'' ];
+        # new-value-for-timestamp is the next rule's.
+        expr = lossesBy "reason" [
+          ''cortex_discarded_samples_total{job="observability/mimir",reason!="new-value-for-timestamp"}''
+        ];
         summary = "Mimir discarded samples ({{ $labels.reason }}): ${lost}.";
-        description = "per_user_series_limit and per_metric_series_limit: the tenant or one metric reached max_global_series_per_user or max_global_series_per_metric, and new series are refused (a label with free text, or rollout churn on top of prod). rate_limited: ingestion_rate or its burst. Limits are in modules/backends/mimir.nix; cortex_ingester_memory_series shows series per ingester. Other reasons are a sender's samples (out of order, too old, invalid labels).";
+        description = "per_user_series_limit and per_metric_series_limit: the tenant or one metric reached max_global_series_per_user or max_global_series_per_metric, and new series are refused (a label with free text, or rollout churn on top of prod). rate_limited: ingestion_rate or its burst. Limits are in modules/backends/mimir.nix. Who: the linked panel (Telemetry limits, \"Samples Mimir refused, by job and reason\") names the job whose samples were refused; \"Jobs by active series\" shows which job grew, and picking it in `job` lists its largest metrics. Other reasons are a sender's samples (out of order, too old, invalid labels).";
+        panel = "mimirRefusedByJob";
+      })
+      (lossRule {
+        uid = "cluster-mimir-duplicate-samples";
+        title = "Mimir refusing many duplicate samples (observability cluster)";
+        # A sender wrote one series twice for the same millisecond with two
+        # values; Mimir keeps the first. Concurrent mj runs (tooling/mj) send
+        # the host's "running" gauge with the same labels, so two that report
+        # in the same millisecond collide: at most 13 in ten minutes, 18 in
+        # the seven days to 2026-12-12, each one dashboard point. Above 100
+        # is a sender duplicating series wholesale (two replicas of one
+        # exporter, or a lost instance label).
+        expr = lossesBy "reason" [
+          ''cortex_discarded_samples_total{job="observability/mimir",reason="new-value-for-timestamp"}''
+        ];
+        threshold = 100;
+        summary = "Mimir refused duplicate samples ({{ $labels.reason }}): ${lost}.";
+        description = "A sender wrote the same series twice for one timestamp with different values and Mimir kept the first. Mimir's refusal names the series in the writer's log (alloy-ingest's prometheus.remote_write.local for OTLP metrics): find the sender whose series lack a label that tells its copies apart.";
+        panel = "mimirRefusedByJob";
       })
       (lossRule {
         uid = "cluster-loki-discarding";
@@ -311,7 +343,8 @@ let
         expr = lossesBy "reason" [ ''loki_discarded_samples_total{job="observability/loki"}'' ];
         threshold = 100;
         summary = "Loki refused log lines ({{ $labels.reason }}): ${lost}, counting each replica that refused a line.";
-        description = "rate_limited, per_stream_rate_limit and stream_limit are Loki's limits (modules/backends/loki.nix and the host's backend-config); other reasons are a sender's lines (too old, too long, out of order).";
+        description = "rate_limited, per_stream_rate_limit and stream_limit are Loki's limits (modules/backends/loki.nix and the host's backend-config); other reasons are a sender's lines (too old, too long, out of order). Who: for per_stream_rate_limit the linked panel (Telemetry limits, \"Streams Loki rate-limited\") names the stream from Loki's write-failure log; for rate_limited, the collapsed \"Busiest log streams\" row ranks streams by bytes over the alert's hour.";
+        panel = "lokiStreams";
       })
       (lossRule {
         uid = "cluster-tempo-discarding";
@@ -362,12 +395,14 @@ let
       (lossRule {
         uid = "cluster-alloy-export-failing";
         title = "Alloy failing to deliver telemetry (observability cluster)";
-        # Two kinds of batch are left out, because a 400 for one bad item
+        # Three kinds of batch are left out, because a 400 for one bad item
         # fails the whole batch in Alloy's counts though the rest lands: the
         # samplers' remote write of span metrics (prometheus.remote_write
-        # .mimir; Mimir refuses out-of-order exemplars) and ingest's sends to
-        # Loki (Loki refuses a line too old). The next two rules watch them
-        # by the share of batches failed.
+        # .mimir; Mimir refuses out-of-order exemplars), ingest's remote
+        # write of OTLP metrics (prometheus.remote_write.local; Mimir refuses
+        # one duplicate sample and counts its batch of hundreds failed) and
+        # ingest's sends to Loki (Loki refuses a line too old). The rules
+        # after this one watch them by the share of batches failed.
         expr = lossesBy "pod, component_id" (
           selectors ''job="observability/alloy"'' [
             "otelcol_exporter_send_failed_spans_total"
@@ -381,13 +416,10 @@ let
             "otelcol_exporter_enqueue_failed_log_records_total"
             "otelcol_exporter_enqueue_failed_metric_points_total"
           ]
-          ++ selectors ''job="observability/alloy",component_id="prometheus.remote_write.local"'' [
-            "prometheus_remote_storage_samples_failed_total"
-            "prometheus_remote_storage_histograms_failed_total"
-          ]
         );
         summary = "{{ $labels.pod }} failed to deliver through {{ $labels.component_id }}: ${lost}.";
-        description = "Ingest to the samplers, Loki or Mimir, or a sampler to Tempo, gave up after its retries or found its queue full. A backend is down, refusing (see the discarding alerts) or out of reach from that pod's zone.";
+        description = "Ingest to the samplers, Loki or Mimir, or a sampler to Tempo, gave up after its retries or found its queue full. A backend is down, refusing (see the discarding alerts) or out of reach from that pod's zone. For remote writes to Mimir the linked panel (Telemetry limits, \"Mimir's refusals, by writer and error ID\") gives Mimir's error ID per pod, and the log under it Mimir's full answer.";
+        panel = "remoteWriteErrors";
       })
       (
         let
@@ -401,11 +433,32 @@ let
           # batches Mimir failed. A batch with one out-of-order exemplar fails
           # whole though its samples land: up to 15% of them in the four days
           # to 2026-11-30. A write Mimir refuses outright fails them all.
-          expr = "(${sum "samples_failed"} + ${sum "histograms_failed"}) / (${sum "samples"} + ${sum "histograms"})";
+          expr = "(${sum "samples_failed"} + ${sum "histograms_failed"}) / ((${sum "samples"} + ${sum "histograms"}) > 0)";
           threshold = 0.3;
           for = "15m";
           summary = "${share} of {{ $labels.pod }}'s span metrics were in failed writes to Mimir in the last 10 minutes.";
-          description = "Mimir answered the sampler's remote write (prometheus.remote_write.mimir) with errors it won't retry, for more of it than out-of-order exemplars explain: a limit (see the Mimir discarding alert), labels it refuses, or a broken write path. The sampler drops those batches, so span-metric dashboards and SLOs have gaps.";
+          description = "Mimir answered the sampler's remote write (prometheus.remote_write.mimir) with errors it won't retry, for more of it than out-of-order exemplars explain: a limit (see the Mimir discarding alert), labels it refuses, or a broken write path. The sampler drops those batches, so span-metric dashboards and SLOs have gaps. Why: the linked panel (Telemetry limits, \"Mimir's refusals, by writer and error ID\") gives Mimir's error ID per sampler pod (err-mimir-max-series-per-user: the series limit; then \"Samples Mimir refused, by job and reason\" names the job), and the log under it Mimir's full answer.";
+          panel = "remoteWriteErrors";
+        }
+      )
+      (
+        let
+          rw = ''job="observability/alloy",component_id="prometheus.remote_write.local"'';
+          sum = kind: "sum by (pod) (increase(prometheus_remote_storage_${kind}_total{${rw}}[10m]))";
+        in
+        lossRule {
+          uid = "cluster-ingest-remote-write-rejected";
+          title = "Ingest's metric writes to Mimir failing (observability cluster)";
+          # The share of ingest's OTLP metric samples and histograms in
+          # batches Mimir failed. One duplicate sample (see the duplicate
+          # samples rule) fails its batch whole though the rest lands: up to
+          # 2% of a pod's samples in ten minutes in the week to 2026-12-12.
+          # A series limit refused about 75% (2026-12-11).
+          expr = "(${sum "samples_failed"} + ${sum "histograms_failed"}) / ((${sum "samples"} + ${sum "histograms"}) > 0)";
+          threshold = 0.1;
+          summary = "${share} of {{ $labels.pod }}'s metric samples were in failed writes to Mimir in the last 10 minutes.";
+          description = "Mimir answered ingest's remote write (prometheus.remote_write.local, the OTLP metrics senders push) with errors it won't retry, for more than a stray duplicate sample explains: a limit (see the Mimir discarding alert), labels it refuses, or a broken write path; those batches are dropped. Why: the linked panel (Telemetry limits, \"Mimir's refusals, by writer and error ID\") gives Mimir's error ID per pod, and the log under it Mimir's full answer.";
+          panel = "remoteWriteErrors";
         }
       )
       (
@@ -420,10 +473,11 @@ let
           # unreachable past the retries, or refusing. A batch with one line
           # too old fails whole though the rest lands, which was under 0.01%
           # in the four days to 2026-11-30.
-          expr = "${sum "send_failed"} / (${sum "sent"} + ${sum "send_failed"})";
+          expr = "${sum "send_failed"} / ((${sum "sent"} + ${sum "send_failed"}) > 0)";
           threshold = 0.1;
           summary = "${share} of {{ $labels.pod }}'s log records were in failed sends to Loki in the last 10 minutes.";
           description = "Ingest gave up sending those batches to Loki (otelcol.exporter.otlphttp.loki): Loki down or out of reach past the retries (those logs are lost), or answering 400 (Loki stored the rest of each batch, and its discarding alert counts what it refused).";
+          panel = "lokiRefused";
         }
       )
     ]
@@ -499,6 +553,14 @@ let
           clusterGroup
         ]
         ++ cfg.ruleGroups;
+      # File provisioning keeps a rule that leaves `groups` until it is
+      # deleted by uid.
+      deleteRules =
+        (provisioning.alerting.rules.deleteRules or [ ])
+        ++ map (uid: {
+          orgId = 1;
+          inherit uid;
+        }) cfg.deleteRuleUids;
     };
   };
 
@@ -703,6 +765,14 @@ in
         Alert rule groups (Grafana provisioning format) of what else runs on
         the cluster, such as Forgejo's (forgejo.nix). Like the cluster's own,
         they go to GoAlert notify: severity critical, `pages = "false"`.
+      '';
+    };
+    deleteRuleUids = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = ''
+        UIDs of provisioned rules to delete from Grafana's database: a rule
+        dropped from `ruleGroups` keeps firing until it is listed here.
       '';
     };
     alertTopicArn = mkOption {

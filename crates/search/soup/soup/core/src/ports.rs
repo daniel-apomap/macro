@@ -7,8 +7,8 @@ use crate::models::grouping::{GroupByField, GroupLabels};
 use crate::models::{
     AdvancedSortParams, AttentionCandidate, AttentionCandidateRequest, AttentionSoupPage,
     AttentionSoupRequest, CrmPropertyEdge, EnrichedSoupItem, GroupedSortRequest, IntoSoupReqAst,
-    NotifiedEntity, NotifiedSoupRequest, SimpleSortRequest, SoupErr, SoupProjectionHydration,
-    SoupPropertiesField, SoupRequest, TouchedEntity, TouchedSoupRequest,
+    NotifiedEntity, NotifiedSoupRequest, SimpleSortRequest, SoupErr, SoupLaneRead,
+    SoupProjectionHydration, SoupPropertiesField, SoupRequest, TouchedEntity, TouchedSoupRequest,
     grouping::ItemGroupingInfo,
 };
 use entity_access_core::models::{EntityAccessReceipt, MemberTeamRole};
@@ -132,15 +132,18 @@ pub trait SoupRepo: Send + Sync + 'static {
         req: TouchedSoupRequest<'a>,
     ) -> impl Future<Output = Result<Vec<TouchedEntity>, Self::Err>> + Send;
 
-    /// Every entity whose Companies property names one of `company_ids` or
-    /// whose Contacts property names one of `contact_ids`. With
-    /// `custom_task_properties`, also every task whose own custom
-    /// entity-reference property names one of those records. Not authorized:
-    /// each entity reaches the caller only through its own source query.
+    /// Every entity of `entity_types` whose Companies property names one of
+    /// `company_ids` or whose Contacts property names one of `contact_ids`
+    /// (including database row entity-column cells when `DatabaseRow` is in
+    /// `entity_types`). With `custom_task_properties` and `Task` in
+    /// `entity_types`, also every task whose own custom entity-reference
+    /// property names one of those records. Not authorized: each entity reaches
+    /// the caller only through its own source query.
     fn crm_property_edges<'a>(
         &self,
         company_ids: &'a [uuid::Uuid],
         contact_ids: &'a [uuid::Uuid],
+        entity_types: &'a [properties_types::EntityType],
         custom_task_properties: bool,
     ) -> impl Future<Output = Result<Vec<CrmPropertyEdge>, Self::Err>> + Send;
 
@@ -319,6 +322,37 @@ pub trait SoupService: Send + Sync + 'static {
                     sort_key: None,
                 })
             })
+        }
+    }
+
+    /// One read of a cache sync lane: [`Self::get_user_soup`] for
+    /// [`SoupLaneRead::Ids`], else [`Self::get_user_soup_with_projection`].
+    /// Unlike a page, one read may return up to
+    /// [`MAX_CONTACT_SYNC_CHUNK`](crm_core::contact_listing::MAX_CONTACT_SYNC_CHUNK)
+    /// CRM contacts.
+    fn get_user_soup_lane_read<T>(
+        &self,
+        req: SoupRequest<T>,
+        team_receipt: Option<EntityAccessReceipt<MemberTeamRole>>,
+        read: SoupLaneRead,
+    ) -> impl Future<Output = Result<SoupOutput<T, SoupProjectionHydration>, SoupErr>> + Send
+    where
+        SoupRequest<T>: IntoSoupReqAst,
+        T: Clone + Serialize + Send,
+    {
+        async move {
+            match read {
+                SoupLaneRead::Ids => self.get_user_soup(req, team_receipt).await.map(|output| {
+                    output.map(|item| SoupProjectionHydration {
+                        item,
+                        document_server_facts: None,
+                        sort_key: None,
+                    })
+                }),
+                SoupLaneRead::Metadata | SoupLaneRead::Items => {
+                    self.get_user_soup_with_projection(req, team_receipt).await
+                }
+            }
         }
     }
 
@@ -529,6 +563,21 @@ where
     {
         (**self)
             .get_user_soup_with_projection(req, team_receipt)
+            .await
+    }
+
+    async fn get_user_soup_lane_read<T>(
+        &self,
+        req: SoupRequest<T>,
+        team_receipt: Option<EntityAccessReceipt<MemberTeamRole>>,
+        read: SoupLaneRead,
+    ) -> Result<SoupOutput<T, SoupProjectionHydration>, SoupErr>
+    where
+        SoupRequest<T>: IntoSoupReqAst,
+        T: Clone + Serialize + Send,
+    {
+        (**self)
+            .get_user_soup_lane_read(req, team_receipt, read)
             .await
     }
 

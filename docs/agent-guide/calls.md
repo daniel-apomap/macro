@@ -56,9 +56,8 @@ call`, `Call a channel or contact`, and `Manage call links`. `Start an instant c
 without creating a meeting, the same setup reached from `New Call` beside
 Calendar's `New event` or `Create` → `Call` (`C C`). Scheduled calls are created
 through Calendar and can be shared with people who do not have a Macro account.
-Verify signed-in joins for both instant and scheduled links with
-`enable-programmatic-calls` on and off: the app's empty POST must work even
-with its `Content-Type: application/json` header. Guest joins send a JSON body
+Verify signed-in joins for both instant and scheduled links: the app's empty
+POST must work even with its `Content-Type: application/json` header. Guest joins send a JSON body
 through the separate public endpoint.
 The channel/contact option opens the recipient picker. Starting a channel call
 connects the creator without waiting for recording, transcription, or recipient
@@ -73,8 +72,7 @@ before the scheduled start) resumes as the same entry in a new room; otherwise,
 and for channel and instant calls, use Start call or Call again to start a new
 entry.
 Check a stale incoming notification and a disconnect during permission setup:
-neither may create or join a replacement call. These joins work for signed-in
-human sessions with `enable-programmatic-calls` off as well as on.
+neither may create or join a replacement call.
 
 Channel navigation uses `open_call_tab=<callId>` to show a selected call's
 waiting room without joining, and `open_call_tab=true` to return to its call tab.
@@ -430,6 +428,9 @@ LiveKit speaking state. Background noise can also activate this audio indicator.
 With the `enable-call-channel-thread` server flag on for the caller, a new call in a channel stores
 `channel_thread` as its discussion, and `CallRecord.discussion` says so. Past channel calls, calls
 already running, and calls with no channel keep `call_chat`, and behave as described elsewhere here.
+With `enable-message-translation` on, foreign-language channel discussion messages
+keep Translate beside their timestamp in saved-call Chat and transcript views.
+Translation does not apply to speech transcript segments or standalone call chat.
 
 While a call is active and you have not joined, a compact **Call in progress**
 card stays above the composer with a light success tint, live duration, attendee
@@ -1298,7 +1299,8 @@ For local collector verification and the exporter fixture, see
 
 An agent teammate (`enable-agent-teammates`) joins calls from its own computer
 and speaks with the voice in its repository's `config/voice.json`: the one
-picked when it was invited, or set later from **Team → Members** (see
+picked when it was invited, a random voice from the catalog when none was picked,
+or one set later from **Team → Members** (see
 [agent teammates](settings.md#agent-teammates)). A changed voice applies from
 the agent's next call. Its speech runs through Macro's speech gateway on the
 agent harness service (`/brain/inference/stt` and `/brain/inference/tts`, the

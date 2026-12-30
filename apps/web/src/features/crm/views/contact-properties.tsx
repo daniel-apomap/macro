@@ -1,9 +1,12 @@
 import { t } from '@app/lib/i18n';
 import { thrownResultErrorHasCode } from '@core/util/result';
 import { useSplitNavigationHandler } from '@core/util/useSplitNavigationHandler';
-import { For, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
-import { ContactCompanyProperty } from '../components/contact-company-property';
+import {
+  type CompanyMoveCheck,
+  ContactCompanyProperty,
+} from '../components/contact-company-property';
 import {
   ContactEmailList,
   ContactEmailPill,
@@ -16,13 +19,16 @@ import {
   ContactPhoneChip,
   ContactPhonesList,
 } from '../components/contact-phones-property';
+import { ContactRoleList } from '../components/contact-role-property';
 import { useCrmContext } from '../context/crm-context';
 import {
+  CONTACT_ROLE_MAX_CHARS,
   type CrmContact,
   contactCompanyName,
   contactCompanySummary,
   contactEmails,
 } from '../core/contact';
+import { privacyRefusalMessage } from '../primitives/record-privacy';
 import { useCompanyQuery } from './use-crm';
 
 function editError(error: unknown): string {
@@ -113,11 +119,42 @@ export function ContactLinkedinField(props: {
                 ? t('crm.linkedinInvalid')
                 : editError(error)
             }
+            invalidValue={(error) =>
+              thrownResultErrorHasCode(error, 'BAD_REQUEST')
+            }
             save={async (url) => {
               await mutation.mutateAsync({ contactId, url });
             }}
           />
         </Show>
+      )}
+    </Show>
+  );
+}
+
+/**
+ * The person's role in Record details. Servers that predate the field omit it
+ * (`undefined`), and the row then shows nowhere.
+ */
+export function ContactRoleField(props: { contact: CrmContact }) {
+  const mutation = useCrmContext().editContactRole();
+  return (
+    <Show when={props.contact.id} keyed>
+      {(contactId) => (
+        <ContactRoleList
+          role={props.contact.role ?? null}
+          errorMessage={(error) =>
+            thrownResultErrorHasCode(error, 'BAD_REQUEST')
+              ? t('crm.roleInvalid', { count: CONTACT_ROLE_MAX_CHARS })
+              : editError(error)
+          }
+          invalidValue={(error) =>
+            thrownResultErrorHasCode(error, 'BAD_REQUEST')
+          }
+          save={async (role) => {
+            await mutation.mutateAsync({ contactId, role });
+          }}
+        />
       )}
     </Show>
   );
@@ -147,6 +184,9 @@ export function ContactPhonesField(props: {
                 thrownResultErrorHasCode(error, 'BAD_REQUEST')
                   ? t('crm.phoneInvalid')
                   : editError(error)
+              }
+              invalidValue={(error) =>
+                thrownResultErrorHasCode(error, 'BAD_REQUEST')
               }
               save={async (phones) => {
                 await mutation.mutateAsync({ contactId, phones });
@@ -187,21 +227,85 @@ export function ContactCompanyField(props: {
   });
   // Older servers omit the classification; the relation then stays read-only.
   const independent = () => props.contact.companyDomain === false;
+  const privateRecords = context.privateRecordsEnabled();
+  // Private only through a private company: leaving it makes the person the
+  // team's again, which needs private records on. An older server's detail
+  // doesn't say, so it counts as through the company.
+  const sharedOnLeaving = () =>
+    !!summary()?.private && props.contact.ownPrivate !== true;
+  const heldByPrivateCompany = () => !privateRecords() && sharedOnLeaving();
+  const editable = createMemo(
+    () =>
+      independent() &&
+      !heldByPrivateCompany() &&
+      (props.contact.personalEmail === true || !props.contact.companyId)
+  );
+  const removable = createMemo(() => independent() && !heldByPrivateCompany());
+  const removalShares = createMemo(() => privateRecords() && sharedOnLeaving());
+  // Without the destination's visibility no move can be told apart from one
+  // that changes who sees the person, so an unchecked rollout asks for a retry.
+  const checkMove = async (companyId: string): Promise<CompanyMoveCheck> => {
+    try {
+      return await checkMoveVisibility(companyId);
+    } catch (error) {
+      if (
+        thrownResultErrorHasCode(error, 'private_records_availability_unknown')
+      )
+        return { kind: 'refused', message: t('crmRecord.privacyUnchecked') };
+      throw error;
+    }
+  };
+  const checkMoveVisibility = async (
+    companyId: string
+  ): Promise<CompanyMoveCheck> => {
+    if (!privateRecords()) return { kind: 'save' };
+    if (props.contact.private && !sharedOnLeaving()) return { kind: 'save' };
+    const company = await context.readRecordPrivacy({
+      kind: 'company',
+      id: companyId,
+    });
+    const toPrivate = company.visibility === 'private';
+    if (props.contact.private) {
+      if (toPrivate) return { kind: 'save' };
+      if (!company.authoring)
+        return { kind: 'refused', message: t('crmRecord.privacyUnavailable') };
+      return { kind: 'confirm', becomes: 'team' };
+    }
+    if (!toPrivate) return { kind: 'save' };
+    const person = await context.readRecordPrivacy({
+      kind: 'contact',
+      id: props.contact.id,
+    });
+    if (!person.authoring)
+      return { kind: 'refused', message: t('crmRecord.privacyUnavailable') };
+    if (person.privateRefusal)
+      return {
+        kind: 'refused',
+        message: privacyRefusalMessage(person.privateRefusal),
+      };
+    return { kind: 'confirm', becomes: 'private' };
+  };
   return (
     <Show when={props.contact.id} keyed>
       {(_id) => (
         <ContactCompanyProperty
           surface={props.surface}
-          editable={
-            independent() &&
-            (props.contact.personalEmail === true || !props.contact.companyId)
-          }
-          removable={independent()}
-          lockedReason={
-            props.contact.companyDomain
-              ? t('crm.contactCompanyLinkedByEmail')
+          editable={editable()}
+          removable={removable()}
+          removalShares={removalShares()}
+          lockedReason={(() => {
+            if (props.contact.companyDomain)
+              return t('crm.contactCompanyLinkedByEmail');
+            if (heldByPrivateCompany()) return t('crmRecord.privacyInherited');
+            return undefined;
+          })()}
+          excludeCompany={
+            !privateRecords() && !props.contact.private
+              ? (company) => !!company.private
               : undefined
           }
+          markPrivate={privateRecords()}
+          checkMove={checkMove}
           companyId={props.contact.companyId}
           companyName={companyName()}
           errorMessage={editError}

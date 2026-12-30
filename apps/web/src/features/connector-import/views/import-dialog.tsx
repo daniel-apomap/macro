@@ -12,6 +12,7 @@ import { ProviderRow, type ProviderRowState } from '../components/provider-row';
 import { SecurityNote } from '../components/security-note';
 import { useConnectorImport } from '../context/connector-import-context';
 import { agentImportHandoff } from '../core/agent-handoff';
+import { servedProviders } from '../core/catalog';
 import type { ImportCategoryConfig, ImportProvider } from '../core/providers';
 
 /** Another way in that does not go through a connector, e.g. a CSV upload. */
@@ -69,6 +70,15 @@ function ImportDialogBody(props: {
 }): JSX.Element {
   const context = useConnectorImport();
   const connections = context.createConnections();
+  const catalog = context.createCatalog();
+  // Only rows the user can act on: Connect on an app the catalog doesn't
+  // serve fails.
+  const providers = () =>
+    servedProviders(
+      props.config.providers,
+      catalog(),
+      connections.importable()
+    );
   const [connecting, setConnecting] = createSignal<string>();
   const [handingOff, setHandingOff] = createSignal(false);
 
@@ -92,11 +102,15 @@ function ImportDialogBody(props: {
         },
         props.container()
       );
-    } catch {
+    } catch (error) {
       toast.failure(
         connectFailureMessage(
-          appConnectorKey(provider.appSlug),
-          t('settingsIntegrations.importConnectFailed', { app: provider.name })
+          {
+            error,
+            key: appConnectorKey(provider.appSlug),
+            name: provider.name,
+          },
+          t('connectorImport.connectFailed', { name: provider.name })
         )
       );
     } finally {
@@ -128,7 +142,7 @@ function ImportDialogBody(props: {
         <ActionDialogShell.Body class="space-y-4">
           <ActionDialogShell.Header>
             <LogoStack
-              logos={props.config.providers}
+              logos={providers()}
               class="mb-3 [--logo-stack-separator:var(--color-dialog)]"
             />
             <ActionDialogShell.Title>
@@ -140,9 +154,9 @@ function ImportDialogBody(props: {
           </ActionDialogShell.Header>
           <ul
             class="rounded-2xl bg-ink/3 px-3 py-1"
-            aria-label={t('settingsIntegrations.importApps')}
+            aria-label={props.config.appsLabel}
           >
-            <For each={props.config.providers}>
+            <For each={providers()}>
               {(provider) => (
                 <ProviderRow
                   provider={provider}

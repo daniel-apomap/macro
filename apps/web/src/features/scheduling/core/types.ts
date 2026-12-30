@@ -55,6 +55,8 @@ export type EventType = {
 
 export type EventValidationIssue = {
   field:
+    | 'description'
+    | 'location'
     | 'title'
     | 'slug'
     | 'durationMinutes'
@@ -166,6 +168,13 @@ export type PublicProfile = {
   name: string;
   description: string;
   eventTypes: PublicEvent[];
+};
+/** The visitor's dates in a range that have a start time. */
+export type AvailableDays = {
+  /** Dates with a start time (YYYY-MM-DD in the visitor's zone), earliest first. */
+  days: string[];
+  /** The last date the link's booking horizon reaches: no later date has times. */
+  bookableThrough: string;
 };
 export type BookingRequest = {
   startsAt: string;

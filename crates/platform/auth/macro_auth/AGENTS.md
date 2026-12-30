@@ -3,7 +3,7 @@
 Low-level JWT and internal-credential primitives: decoding Macro API tokens,
 validating the internal API key, and the Axum JWT-decode middleware. Deciding
 whether a request is authorized belongs to `macro_authorization`: no
-principals, policies or 403s here. Check: `cargo test -p macro_auth`.
+principals, policies or 403s here. Check: `just rust-test -p macro_auth`.
 
 ## Gotchas
 
@@ -11,7 +11,9 @@ principals, policies or 403s here. Check: `cargo test -p macro_auth`.
   credential a request authenticates with and every user token it carries,
   from every source; `macro_authorization` and `agent_correlation` read it from
   the request's extensions. A repeated cookie authenticates with the last;
-  `AccessTokenExtractor` takes the first bearer, else the last cookie.
+  `AccessTokenExtractor` takes the first bearer, else the last cookie. A
+  cookie naming the access-token cookie that can't be read as it (another
+  case, no value, undecodable) is `UnreadableCookie`: refused, never none.
 - Tokens may carry signed `agent_id` (with an `agent_via` client label),
   `routine_id` (loop protection), `agent_correlation_id` and `agent_session_id`:
   attribution only, never extra authorization. Only key-holders signing for a

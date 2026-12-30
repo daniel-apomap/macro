@@ -30,7 +30,7 @@ cautionary example.
   `Cargo.toml`. Workspace crates and third-party dependencies both use
   `{ workspace = true }`; add
   `workspace-hack = { version = "0.1", path = "../../crates/workspace_hack" }`.
-- Run `just hakari` (`cargo x deps`) and commit what it regenerates: manifests,
+- Run `just hakari` (`just hakari`) and commit what it regenerates: manifests,
   `crates/workspace_hack` and
   `.github/workspace-dep-closures.json`. CI and nix both fail without it.
 - The binary is a composition root. Domain logic goes in `crates/<domain>` with
@@ -75,9 +75,9 @@ Listen on `8080` by default; the Dockerfile sets `PORT=8080`.
   fails at `nix build .#deploy-service-binaries-<name>`. Files you `include_str!`
   must also match the nix `assetFilter`.
 - **`SERVICES` in `tooling/xtask/crates/xtask_workflows/src/workflows/deploy_service_generic.rs`:**
-  add the name to the dispatch list, then run `cargo x workflows`. It was
+  add the name to the dispatch list, then run `just x workflows`. It was
   forgotten twice.
-- If you changed another workflow generator, run `cargo x workflows`.
+- If you changed another workflow generator, run `just x workflows`.
 
 ## 3. Infrastructure
 
@@ -87,9 +87,12 @@ Follow the [infrastructure guide](../development/infrastructure.md) for the patt
   `Pulumi.prod.yaml`, `package.json`, `tsconfig.json`, `index.ts`, `service.ts`) by
   copying `calendar-service`, and update `infra/bun.lock`.
 - **Doppler project:** add the name to `SERVICE_NAMES` in
-  `infra/stacks/doppler-projects/index.ts`. Until that stack is deployed and the
-  project has `dev`/`prd` values, a deploy can't read its secret; keep
-  `bootstrap_pending` set.
+  `infra/stacks/doppler-projects/index.ts`. Every deploy applies that stack
+  before the services, so the first deploy that carries the service creates
+  its project, configs and Secrets Manager sync. Values no stack writes still
+  need a person in Doppler before the first deploy; keep `bootstrap_pending`
+  set until they are there, or have Pulumi write them (as
+  `code-execution-service` does, which needs no hand-set value).
 - **Gateway:** add a `GatewayService` member and a unique priority in
   `infra/packages/shared/src/gateway_priorities.ts`, then a `ServiceTargetGroup`.
   Check that no existing rule with a lower number matches your prefix.
@@ -145,15 +148,15 @@ Follow the [infrastructure guide](../development/infrastructure.md) for the patt
 ## 8. Kafka topics (only if you add one)
 
 Add it to the `topics!` list in `crates/platform/events/macro_event_topics/src/lib.rs` and run
-`cargo x kafka-topics`. Never hand-edit `.github/kafka-cluster-topics.json`.
+`just x kafka-topics`. Never hand-edit `.github/kafka-cluster-topics.json`.
 
 ## Verify locally
 
 ```sh
-cargo build -p <package>
+just build -p <package>
 just rust-check && just clippy
-cargo test -p <package>                 # with SQLX_OFFLINE unset
-cargo x deps --check && cargo x workflows --check
+just rust-test -p <package>                 #
+just hakari --check && just x workflows --check
 just run_local                          # no terminal needed
 curl http://localhost:<port>/health
 curl https://localhost:8090/<prefix>/health   # through the local proxy
@@ -164,6 +167,11 @@ compose profile.
 
 ## After merge
 
-A person (or an agent on explicit request) creates the Doppler values, deploys
-`doppler-projects`, removes `bootstrap_pending`, and lets the next push to `main`
-deploy dev. Production follows the next release.
+When every value the service reads is written by a stack (its project by
+`doppler-projects`, an internal RPC leaf by `internal-pki`, the rest by its own
+stack), nothing is left: the merge deploys dev and the next release prod. Its
+`doppler_config` check passes before the project exists only when those
+stacks declare it and its `Config` needs no other value (see
+`services/code_execution_service/src/doppler_bootstrap.rs`). Otherwise a
+person (or an agent on explicit request) creates the remaining Doppler values,
+removes `bootstrap_pending`, and lets the next push to `main` deploy dev.

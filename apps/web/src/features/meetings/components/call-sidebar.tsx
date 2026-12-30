@@ -1,8 +1,9 @@
 import { t } from '@app/lib/i18n';
 import PhoneIcon from '@icon/system/regular/phone.svg';
 import { Key } from '@solid-primitives/keyed';
-import { cn, Skeleton, Tooltip } from '@ui';
+import { cn, Skeleton, TruncatedText } from '@ui';
 import { For, Show } from 'solid-js';
+import { isKeyboardActivation } from '../../calendar/utils/composer-focus';
 import type { ActiveQuickCall } from '../context/call-sidebar';
 import type { UpcomingCalendarEvent } from '../core/upcoming-calendar-events';
 
@@ -29,7 +30,11 @@ export function CallSidebar(props: {
   selectedEventId?: string;
   when: (call: UpcomingCalendarEvent) => string;
   canJoin: (event: UpcomingCalendarEvent) => boolean;
-  onOpenEvent: (event: UpcomingCalendarEvent, anchor: HTMLElement) => void;
+  onOpenEvent: (
+    event: UpcomingCalendarEvent,
+    anchor: HTMLElement,
+    keyboard: boolean
+  ) => void;
   onJoin: (url: string) => void;
   onRetryActive: () => void;
   onRetryUpcoming: () => void;
@@ -48,11 +53,10 @@ export function CallSidebar(props: {
               aria-hidden="true"
               class="size-3.5 shrink-0 text-success"
             />
-            <Tooltip as="span" class="min-w-0 flex-1" label={call.title}>
-              <span class="truncate text-xs font-medium text-ink">
-                {call.title}
-              </span>
-            </Tooltip>
+            <TruncatedText
+              class="min-w-0 flex-1 text-xs font-medium text-ink"
+              text={call.title}
+            />
             <span class="ml-auto shrink-0 text-[10px] text-success">
               {t('calendar.liveNow')}
             </span>
@@ -80,7 +84,11 @@ export function CallSidebar(props: {
                 type="button"
                 class="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:bg-hover"
                 onClick={(event) =>
-                  props.onOpenEvent(calendarEvent(), event.currentTarget)
+                  props.onOpenEvent(
+                    calendarEvent(),
+                    event.currentTarget,
+                    isKeyboardActivation(event)
+                  )
                 }
                 aria-label={t('calendar.openEvent', {
                   title: calendarEvent().title,
@@ -96,15 +104,10 @@ export function CallSidebar(props: {
                   class="size-2.5 shrink-0 rounded-sm"
                   style={{ 'background-color': calendarEvent().color }}
                 />
-                <Tooltip
-                  as="span"
-                  class="min-w-0 flex-1"
-                  label={calendarEvent().title}
-                >
-                  <span class="truncate text-xs text-ink">
-                    {calendarEvent().title}
-                  </span>
-                </Tooltip>
+                <TruncatedText
+                  class="min-w-0 flex-1 text-xs text-ink"
+                  text={calendarEvent().title}
+                />
                 <span class="ml-auto shrink-0 text-xs tabular-nums text-ink-muted">
                   {props.when(calendarEvent())}
                 </span>

@@ -88,7 +88,7 @@ use {
 };
 use {soup_core::service::SoupImpl, soup_inbound::toolset::SoupToolContext};
 use {
-    system_properties_core::model::PriorityOption, system_properties_core::model::StatusOption,
+    system_properties_core::model::PriorityOption,
     system_properties_core::service::SystemPropertiesService as _,
     system_properties_core::service::SystemPropertiesServiceImpl,
     system_properties_outbound::pgpool::PgSystemPropertiesRepository,
@@ -194,7 +194,7 @@ pub type ToolBotService = BotServiceImpl<
         harnesses_outbound::pg_harness_repo::PgHarnessRepo,
         hosted_runtimes_outbound::pg::PgComputerAgents,
     >,
-    crate::mcp_app_catalog::ConnectorsAppCatalog<connectors_outbound::composition::Connectors>,
+    crate::mcp_app_catalog::ConnectorsAppCatalog<integrations_core::mcp_runtime::Connectors>,
 >;
 
 /// Bot-management AI tool context.
@@ -208,7 +208,7 @@ pub fn build_bot_tool_context(
     event_broker: MaybeToolEventBroker,
     entity_access_service: Arc<ToolEntityAccessService>,
     document_storage_service_url: String,
-    connectors: Option<connectors_outbound::composition::Connectors>,
+    connectors: Option<integrations_core::mcp_runtime::Connectors>,
 ) -> ToolBotToolContext {
     BotToolContext {
         service: Arc::new(
@@ -356,8 +356,10 @@ pub struct ChannelSideEffectClients {
     /// The host's environment, which turns list-aware contact changes on in
     /// a local stack.
     pub environment: macro_env::Environment,
-    /// Reads `contacts-list-writes` elsewhere; `None` keeps those changes off.
-    pub feature_flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    /// Reads `contacts-list-writes` and other rollouts; `None` keeps them off.
+    pub feature_flags: Option<feature_flags_outbound::FeatureFlagsClient>,
+    /// How often cached flag answers are re-read.
+    pub flag_refresh: feature_flags_core::FlagRefresh,
     /// Reads the size of images and videos an agent attaches without one.
     /// Build it with a timeout: it runs while a message is being sent.
     pub static_files: static_file_service_client::StaticFileServiceClient,
@@ -420,7 +422,7 @@ fn channel_event_dispatcher(
                 macro_queues::ContactsQueue::new().to_string(),
             ),
         },
-        writes: ContactListWrites::new(clients.environment, clients.feature_flags.clone()),
+        writes: ContactListWrites::new(clients.feature_flags.clone(), clients.flag_refresh),
     });
     let side_effects = ChannelSideEffectService::new(
         PgChannelSideEffectContext::new(pool.clone()),
@@ -650,11 +652,14 @@ pub fn build_booking_management_tool_context(
 pub type ToolCrmToolContext =
     CrmToolContext<ToolCrmService, ToolEntityAccessService, ToolPropertiesService>;
 
-/// Build the CRM AI tool context from a Postgres pool.
+/// Build the CRM AI tool context from a Postgres pool. `record_changes`, the
+/// host's, tells the people who can see a record its tools and imports
+/// create or change, as the host's own CRM service does.
 pub fn build_crm_tool_context(
     pool: sqlx::PgPool,
-    flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    flags: Option<feature_flags_outbound::FeatureFlagsClient>,
     logo_images: Arc<dyn crm_core::company_logo::CompanyLogoImages>,
+    record_changes: Option<Arc<dyn crm_core::record_changes::RecordChanges>>,
 ) -> ToolCrmToolContext {
     let entity_access_service =
         Arc::new(entity_access_core::service::EntityAccessServiceImpl::new(
@@ -669,9 +674,16 @@ pub fn build_crm_tool_context(
     )
     .with_company_logo_images(logo_images);
     if let Some(flags) = flags {
-        service = service.with_phone_rollout(Arc::new(
-            crm_outbound::phone_rollout::FlaggedContactPhones(flags),
-        ));
+        service = service
+            .with_phone_rollout(Arc::new(crm_outbound::phone_rollout::FlaggedContactPhones(
+                flags.clone(),
+            )))
+            .with_multi_inbox_email_gate(Arc::new(
+                crm_outbound::multi_inbox::FlaggedMultiInboxEmail(flags),
+            ));
+    }
+    if let Some(record_changes) = record_changes {
+        service = service.with_record_changes(record_changes);
     }
     CrmToolContext {
         service: Arc::new(service),
@@ -759,7 +771,7 @@ pub fn merge_sharing_notices<I: notification_core::service::NotificationIngress>
 pub fn build_merge_tool_context(
     pool: sqlx::PgPool,
     databases: &ToolDatabasesToolContext,
-    feature_flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    feature_flags: Option<feature_flags_outbound::FeatureFlagsClient>,
     event_broker: MaybeToolEventBroker,
     notices: Option<Arc<dyn crm_core::record_merge::service::MergeNotices>>,
 ) -> ToolMergeToolContext {
@@ -839,17 +851,15 @@ pub type ToolSkillService = skills_core::service::SkillServiceImpl<
 /// Type alias for the skill AI tool context.
 pub type ToolSkillToolContext = SkillToolContext<ToolSkillService>;
 
-/// Build the skill AI tool context from a search service client (skill
-/// search), soup service (listing), and document services (reading).
+/// Build the skill AI tool context from a search client (skill search), soup
+/// service (listing), and document services (reading).
 pub fn build_skill_tool_context(
-    search_service_client: Arc<search_service_client::SearchServiceClient>,
+    search_client: Arc<dyn document_storage_rpc::DynSearch>,
     soup_service: Arc<ToolSoupService>,
     documents: &ToolDocumentToolContext,
 ) -> ToolSkillToolContext {
     SkillToolContext::new(skills_core::service::SkillServiceImpl::new(
-        skills_outbound::search_service_searcher::SearchServiceSkillSearcher::new(
-            search_service_client,
-        ),
+        skills_outbound::search_service_searcher::SearchServiceSkillSearcher::new(search_client),
         skills_outbound::soup_skill_lister::SoupSkillLister::new(soup_service),
         skills_outbound::document_skill_reader::DocumentSkillReader::new(
             documents.service.clone(),
@@ -980,7 +990,10 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
     ) -> anyhow::Result<()> {
         use properties_core::PropertiesService as _;
 
-        let status_option = StatusOption::try_from(status).map_err(|e| anyhow::anyhow!(e))?;
+        let option_id = self
+            .properties
+            .catalog_status_option_by_name(access, source, status)
+            .await?;
         let current = self
             .properties
             .get_system_property_value(
@@ -989,7 +1002,7 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
             )
             .await?;
         // PR edits and comments re-send In Review; an unchanged status publishes nothing.
-        if current == Some(PropertyValue::SelectOption(vec![status_option.uuid()])) {
+        if current == Some(PropertyValue::SelectOption(vec![option_id])) {
             tracing::Span::current().record("unchanged", true);
             return Ok(());
         }
@@ -1004,11 +1017,7 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
             .set_entity_property_with_source(
                 &access,
                 system_properties_core::model::SystemPropertyKey::STATUS_UUID,
-                Some(
-                    properties_types::api::requests::SetPropertyValue::SelectOption {
-                        option_id: status_option.uuid(),
-                    },
-                ),
+                Some(properties_types::api::requests::SetPropertyValue::SelectOption { option_id }),
                 source.cloned(),
             )
             .await
@@ -1665,7 +1674,7 @@ pub fn build_databases_tool_context(
 pub type ToolContactsService = FlaggedContactReads<
     ContactsDomainService<DbContactsRepository, Option<ConnectionGatewayNotifier>>,
     DbContactsRepository,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
 >;
 
 /// Type alias for the SQL tools' context: SQL over the same databases
@@ -1693,21 +1702,29 @@ pub fn build_databases_sql_tool_context(
     databases: &ToolDatabasesToolContext,
     soup_service: Arc<ToolSoupService>,
     pool: sqlx::PgPool,
-    flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    flags: Option<feature_flags_outbound::FeatureFlagsClient>,
 ) -> ToolDatabasesSqlToolContext {
-    DatabasesSqlToolContext::new(DatabasesSql::new(
-        databases.service.clone(),
-        databases.entity_access_service.clone(),
-        soup_service,
-        Arc::new(FlaggedContactReads::new(
-            Arc::new(ContactsDomainService {
-                repository: DbContactsRepository::new(pool.clone()),
-                notifier: None,
-            }),
-            Arc::new(DbContactsRepository::new(pool)),
-            ContactListReads::optional(flags),
-        )),
-    ))
+    let hydrator = Arc::new(
+        databases_outbound::pg_entity_property_hydrator::PgEntityPropertyHydrator::new(
+            pool.clone(),
+        ),
+    );
+    DatabasesSqlToolContext::new(
+        DatabasesSql::new(
+            databases.service.clone(),
+            databases.entity_access_service.clone(),
+            soup_service,
+            Arc::new(FlaggedContactReads::new(
+                Arc::new(ContactsDomainService {
+                    repository: DbContactsRepository::new(pool.clone()),
+                    notifier: None,
+                }),
+                Arc::new(DbContactsRepository::new(pool)),
+                ContactListReads::optional(flags),
+            )),
+        )
+        .with_entity_property_hydrator(hydrator),
+    )
 }
 
 /// Type alias for the chat service implementation used by AI tools.
@@ -2133,15 +2150,11 @@ impl ToolEntityCreator {
         let principal = Self::creation_principal(user);
 
         if let Some(status) = properties.status.as_deref()
-            && let Err(e) = match StatusOption::try_from(status) {
-                Ok(option) => self
-                    .task_properties
-                    .system_properties
-                    .update_task_status(task_id, option)
-                    .await
-                    .map_err(anyhow::Error::from),
-                Err(e) => Err(anyhow::anyhow!(e)),
-            }
+            && let Err(e) = self
+                .task_properties
+                .system_properties
+                .update_task_status(task_id, status)
+                .await
         {
             tracing::warn!(task_id, status, error = ?e, "failed to set imported task status");
         }
@@ -2383,12 +2396,10 @@ impl import_core::ports::EntityCreator for ToolEntityCreator {
 /// Type alias for the import service implementation used by AI tools.
 pub type ToolImportService = import_core::service::ImportServiceImpl<
     import_outbound::pg_import_repo::PgImportRepo,
-    connectors_outbound::composition::Connectors,
+    integrations_core::mcp_runtime::Connectors,
     ToolEntityCreator,
-    import_outbound::mcp_slack_source::McpSlackSource<connectors_outbound::composition::Connectors>,
-    import_notion_outbound::connected::ConnectedNotion<
-        connectors_outbound::composition::Connectors,
-    >,
+    import_outbound::mcp_slack_source::McpSlackSource<integrations_core::mcp_runtime::Connectors>,
+    import_notion_outbound::connected::ConnectedNotion<integrations_core::mcp_runtime::Connectors>,
 >;
 
 /// Type alias for the import tool context, wired by hosts with connector access.
@@ -2451,8 +2462,7 @@ pub struct ToolServiceContext {
     pub memory_tool_context: crate::memory::ToolMemoryContext,
     /// Read-only discovery of connectors the caller has not yet authorized.
     pub connector_tool_context: ToolConnectorToolContext,
-    pub search_service_client: Arc<search_service_client::SearchServiceClient>,
-    pub email_service_client: Arc<email_service_client::EmailServiceClientExternal>,
+    pub search_service_client: Arc<dyn document_storage_rpc::DynSearch>,
     pub soup_service: Arc<ToolSoupService>,
     pub email_service: Arc<ToolEmailService>,
     #[from_ref(skip)]
@@ -2528,20 +2538,19 @@ pub struct ToolServiceContext {
 
 /// The connector tools (`DiscoverConnectors`, `ConnectMcpServer`) over the
 /// host's one connectors composition.
-pub type ToolConnectorToolContext = connectors_inbound::toolset::ConnectorToolContext<
-    connectors_outbound::composition::Connectors,
-    connectors_outbound::composition::ConnectorCatalog,
+pub type ToolConnectorToolContext = integrations_inbound::toolset::ConnectorToolContext<
+    integrations_core::mcp_runtime::Connectors,
+    integrations_core::mcp_runtime::Connectors,
 >;
 
-/// The connector tools over `composed`, or unwired (every call fails with a
-/// clear error) on a host without connectors.
+/// The connector tools over the host's `connectors` (which are also the
+/// catalog they browse), or unwired (every call fails with a clear error) on
+/// a host without connectors.
 pub fn build_connector_tool_context(
-    composed: Option<&connectors_outbound::composition::Composed>,
+    connectors: Option<&integrations_core::mcp_runtime::Connectors>,
 ) -> ToolConnectorToolContext {
-    match composed {
-        Some(composed) => {
-            ToolConnectorToolContext::wired(composed.connectors.clone(), composed.catalog.clone())
-        }
+    match connectors {
+        Some(connectors) => ToolConnectorToolContext::wired(connectors.clone(), connectors.clone()),
         None => ToolConnectorToolContext::unwired(),
     }
 }

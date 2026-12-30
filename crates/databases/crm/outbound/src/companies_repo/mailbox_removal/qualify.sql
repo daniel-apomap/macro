@@ -6,6 +6,7 @@
 -- Trash; mailbox teardown deletes it, with $3 false, and so does the teardown
 -- of one correspondent, with $4.
 --
+-- Private records and the people of private companies never qualify.
 -- A person qualifies when the mailbox is their only source and nobody made,
 -- edited, noted, favorited, set a reminder on, shared by rule or referenced
 -- them. A company qualifies when it has people, every one qualifies, and
@@ -16,7 +17,7 @@
 -- with $3. Archived people qualify.
 --
 -- Every check is an indexed probe per record the mailbox found, starting from
--- crm_contact_sources_link_id_idx; the reference probes repeat the partial
+-- crm_contact_sources_link_team_idx; the reference probes repeat the partial
 -- GIN indexes' predicates so they can use them.
 WITH sourced AS MATERIALIZED (
     -- Two arms rather than ($4 IS NULL OR contact_id = $4), each with its
@@ -28,6 +29,7 @@ WITH sourced AS MATERIALIZED (
     WHERE s.link_id = $2 AND $4::uuid IS NULL
       AND ct.team_id = $1
       AND NOT ct.manually_created
+      AND ct.visibility = 'team'
     UNION ALL
     SELECT ct.id, ct.company_id
     FROM crm_contact_sources s
@@ -35,6 +37,7 @@ WITH sourced AS MATERIALIZED (
     WHERE s.link_id = $2 AND s.contact_id = $4
       AND ct.team_id = $1
       AND NOT ct.manually_created
+      AND ct.visibility = 'team'
 ),
 people AS MATERIALIZED (
     SELECT p.id, p.company_id
@@ -52,8 +55,11 @@ people AS MATERIALIZED (
       AND NOT EXISTS (SELECT 1 FROM reminder r
                       WHERE r.entity_type = 'crm_contact' AND r.entity_id = p.id)
       AND NOT EXISTS (SELECT 1 FROM crm_email_rule_contacts rc
-                      JOIN crm_email_consent ec ON ec.team_id = rc.team_id
-                       AND ec.user_id = rc.user_id AND ec.active_rule_revision = rc.revision
+                      JOIN crm_email_rule_revisions rr ON rr.team_id = rc.team_id
+                       AND rr.user_id = rc.user_id AND rr.revision = rc.revision
+                      JOIN crm_email_consent ec ON ec.team_id = rr.team_id
+                       AND ec.link_id = rr.link_id AND ec.user_id = rr.user_id
+                       AND ec.active_rule_revision = rr.revision
                       WHERE rc.contact_id = p.id AND rc.team_id = $1)
       -- Items whose Contacts property names the person.
       AND NOT EXISTS (SELECT 1 FROM entity_properties ep
@@ -97,6 +103,7 @@ untouched AS MATERIALIZED (
     FROM candidates cc
     JOIN crm_companies c ON c.id = cc.id
     WHERE NOT c.manually_created
+      AND c.visibility = 'team'
       AND c.custom_name IS NULL
       AND c.custom_logo_file_id IS NULL
       AND ((NOT c.hidden AND c.email_sync) OR (c.hidden AND $3::boolean))
@@ -111,8 +118,11 @@ untouched AS MATERIALIZED (
       AND NOT EXISTS (SELECT 1 FROM reminder r
                       WHERE r.entity_type = 'crm_company' AND r.entity_id = c.id)
       AND NOT EXISTS (SELECT 1 FROM crm_email_rule_companies rc
-                      JOIN crm_email_consent ec ON ec.team_id = rc.team_id
-                       AND ec.user_id = rc.user_id AND ec.active_rule_revision = rc.revision
+                      JOIN crm_email_rule_revisions rr ON rr.team_id = rc.team_id
+                       AND rr.user_id = rc.user_id AND rr.revision = rc.revision
+                      JOIN crm_email_consent ec ON ec.team_id = rr.team_id
+                       AND ec.link_id = rr.link_id AND ec.user_id = rr.user_id
+                       AND ec.active_rule_revision = rr.revision
                       WHERE rc.company_id = c.id AND rc.team_id = $1)
       AND NOT EXISTS (SELECT 1 FROM entity_properties ep
                       WHERE ep.property_definition_id = '00000001-0000-0000-0000-00000000000c'

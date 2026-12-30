@@ -20,6 +20,7 @@ import {
   useItemPreview,
 } from '@queries/preview';
 import type { UserUnsubscribe } from '@service-notification/generated/schemas/userUnsubscribe';
+import { TruncatedText } from '@ui';
 import { createMemo, Show } from 'solid-js';
 
 /**
@@ -130,9 +131,7 @@ function MutedItemLayout(props: {
         </Show>
       </div>
       <div class="min-w-0 flex-1 text-sm text-ink">
-        <div class="truncate" title={props.name}>
-          {props.name}
-        </div>
+        <TruncatedText class="block" text={props.name} />
         <Show when={props.item.snoozed_until}>
           {(until) => (
             <div class="text-xs text-ink-muted">

@@ -61,8 +61,16 @@ pub(super) struct World {
     pub(super) journal: Vec<JournaledChange>,
     /// Shared definitions nobody may bind into a database.
     pub(super) unbindable: Vec<PropertyDefinitionId>,
+    /// CRM companies and people private to someone other than the writer.
+    pub(super) hidden_crm_records: Vec<Uuid>,
+    /// The `(companies, contacts)` each CRM reference check was asked about.
+    pub(super) crm_reference_checks: Vec<(Vec<Uuid>, Vec<Uuid>)>,
     /// What the reference index answers, in its order, before access.
     pub(super) references: Vec<ReferencingRow>,
+    /// Hits the fake row-search repository returns when filtered to authorized databases.
+    pub(super) search_hits: Vec<crate::models::DatabaseRowSearchHit>,
+    /// Recorded `(database_ids, query, limit)` calls to `DatabaseRowSearchRepo::search_rows`.
+    pub(super) search_calls: Vec<(Vec<DatabaseId>, String, u16)>,
 }
 
 /// One change the fake cell store journaled.
@@ -626,6 +634,66 @@ impl CellStore for FakeCells {
     }
 }
 
+impl crate::ports::DatabaseStorage for FakeCells {
+    type Error = FakeError;
+    async fn create_storage(&self) -> Result<DatabaseId, FakeError> {
+        let id = DatabaseId::generate();
+        let now = Utc::now();
+        self.0.lock().unwrap().databases.push(Database {
+            id,
+            name: String::new(),
+            owner_id: OWNER.to_string(),
+            appearance: Default::default(),
+            created_at: now,
+            trashed_at: None,
+            project_id: None,
+        });
+        Ok(id)
+    }
+    async fn storage_row_page(
+        &self,
+        table: TableId,
+        after: Option<RowId>,
+        limit: i64,
+    ) -> Result<Vec<RowRef>, FakeError> {
+        let world = self.0.lock().unwrap();
+        let rows = world.rows.get(&table).cloned().unwrap_or_default();
+        let start = match after {
+            Some(row_id) => rows
+                .iter()
+                .position(|row| row.id == row_id)
+                .map_or(rows.len(), |index| index + 1),
+            None => 0,
+        };
+        Ok(rows
+            .into_iter()
+            .skip(start)
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect())
+    }
+    async fn delete_storage(&self, id: DatabaseId) -> Result<(), FakeError> {
+        let mut world = self.0.lock().unwrap();
+        world.databases.retain(|db| db.id != id);
+        let removed_tables: Vec<TableId> = world
+            .tables
+            .iter()
+            .filter(|table| table.database_id == id)
+            .map(|table| table.id)
+            .collect();
+        world.tables.retain(|table| table.database_id != id);
+        world
+            .columns
+            .retain(|col| !removed_tables.contains(&col.table_id));
+        for table in removed_tables {
+            world.rows.remove(&table);
+        }
+        Ok(())
+    }
+    async fn apply_storage_writes(&self, writes: &Writes) -> Result<WritesOutcome, FakeError> {
+        self.apply_writes(writes).await
+    }
+}
+
 impl crate::duplicate::DatabaseDuplicateRepo for FakeCells {
     type Error = FakeError;
     async fn duplicate_database(
@@ -692,6 +760,10 @@ impl ColumnDefinitionStore for FakeDefinitions {
                 display_order: i32::try_from(position).unwrap(),
                 value: value.clone(),
                 color: Some(TagColor::for_position(position).hex().to_string()),
+                group: None,
+                owner: None,
+                source_option_id: None,
+                archived: false,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
             })
@@ -733,6 +805,21 @@ impl ColumnDefinitionStore for FakeDefinitions {
             .copied()
             .filter(|id| editable.contains(id))
             .collect())
+    }
+    async fn hides_crm_records(
+        &self,
+        _viewer: &Viewer,
+        companies: &[Uuid],
+        contacts: &[Uuid],
+    ) -> Result<bool, FakeError> {
+        let mut world = self.0.lock().unwrap();
+        world
+            .crm_reference_checks
+            .push((companies.to_vec(), contacts.to_vec()));
+        Ok(companies
+            .iter()
+            .chain(contacts)
+            .any(|id| world.hidden_crm_records.contains(id)))
     }
 }
 
@@ -879,5 +966,36 @@ impl FakeRepo {
             .or_default()
             .push((database.id, AccessLevel::Owner));
         Ok(database)
+    }
+}
+
+impl crate::ports::DatabaseRowSearchRepo for FakeRepo {
+    type Error = FakeError;
+
+    async fn search_rows(
+        &self,
+        database_ids: &[DatabaseId],
+        query: &str,
+        limit: u16,
+    ) -> Result<Vec<crate::models::DatabaseRowSearchHit>, FakeError> {
+        let mut world = self.0.lock().unwrap();
+        world
+            .search_calls
+            .push((database_ids.to_vec(), query.to_string(), limit));
+        let needle = query.to_lowercase();
+        Ok(world
+            .search_hits
+            .iter()
+            .filter(|hit| database_ids.contains(&hit.database_id))
+            .filter(|hit| {
+                needle.is_empty()
+                    || hit
+                        .title
+                        .as_deref()
+                        .is_some_and(|title| title.to_lowercase().contains(&needle))
+            })
+            .take(usize::from(limit))
+            .cloned()
+            .collect())
     }
 }

@@ -103,8 +103,10 @@ impl ViewerCapabilities {
     /// it would never reach the meeting. The organizer may do
     /// everything, and so may anyone on a writable event without attendees,
     /// which is treated as the actor's own, except that only a Google copy
-    /// has a guest policy to set, and only a Google organizer may answer:
-    /// Outlook fixes the organizer's response and refuses their answer. A
+    /// has a guest policy to set, and only a Google organizer of an event with
+    /// other guests may answer: answering means nothing when nobody else is
+    /// invited, and Outlook fixes the organizer's response and refuses their
+    /// answer. A
     /// guest of a Google copy follows the event's [`GuestPolicy`]: modify
     /// allows everything except changing the policy, invite allows adding
     /// guests, and every guest may answer.
@@ -173,17 +175,55 @@ impl ViewerCapabilities {
                     .iter()
                     .any(|attendee| attendee.is_organizer && inbox.matches(&attendee.email))
         });
+        let is_linked = inbox.is_some_and(|inbox| !inbox.is_own());
+        let is_google = inbox.is_some_and(|inbox| inbox.provider == CalendarProvider::Google);
+        if is_linked {
+            if !is_organizer && access.attendees.is_empty() {
+                return Self {
+                    edit_details: true,
+                    invite_guests: true,
+                    remove_guests: true,
+                    set_guest_policy: false,
+                    rsvp: false,
+                    organize: true,
+                };
+            }
+            let has_other_guests = inbox.is_some_and(|inbox| {
+                access
+                    .attendees
+                    .iter()
+                    .any(|attendee| !inbox.matches(&attendee.email))
+            });
+            let rsvp = if is_organizer {
+                is_guest && has_other_guests && is_google
+            } else {
+                is_guest
+            };
+            let edit_details =
+                is_organizer || (is_guest && is_google && access.guest_policy.can_modify);
+
+            return Self {
+                edit_details,
+                rsvp,
+                ..Self::NONE
+            };
+        }
         if is_organizer || access.attendees.is_empty() {
-            let is_google = inbox.is_some_and(|inbox| inbox.provider == CalendarProvider::Google);
             // CalDAV stores the organizer's PARTSTAT like anyone else's, so
             // an organizer listed as an attendee may answer, as on Google.
             let may_rsvp = inbox.is_some_and(|inbox| inbox.provider.organizer_may_rsvp());
+            let has_other_guests = inbox.is_some_and(|inbox| {
+                access
+                    .attendees
+                    .iter()
+                    .any(|attendee| !inbox.matches(&attendee.email))
+            });
             return Self {
                 edit_details: true,
                 invite_guests: true,
                 remove_guests: true,
                 set_guest_policy: is_google,
-                rsvp: is_guest && may_rsvp,
+                rsvp: is_guest && has_other_guests && may_rsvp,
                 organize: true,
             };
         }
@@ -191,6 +231,39 @@ impl ViewerCapabilities {
             Some(inbox) if is_guest => Self::for_guest(inbox.provider, access.guest_policy),
             _ => Self::NONE,
         }
+    }
+
+    /// Re-resolve [`Self::rsvp`] for one occurrence whose effective status and
+    /// `is_self`-marked attendee list come from an instance exception.
+    ///
+    /// Series capabilities are resolved once against the series event; an
+    /// exception may cancel the instance, add a guest to an otherwise solo
+    /// Google series, or remove the last other guest from a single instance.
+    pub fn for_occurrence_attendees(
+        self,
+        status: EventStatus,
+        attendees: &[CalendarAttendee],
+    ) -> Self {
+        if status == EventStatus::Cancelled {
+            return Self::NONE;
+        }
+        let has_self = attendees.iter().any(|attendee| attendee.is_self);
+        let has_other_guests = attendees.iter().any(|attendee| !attendee.is_self);
+        let self_is_organizer = self.organize
+            || attendees
+                .iter()
+                .any(|attendee| attendee.is_self && attendee.is_organizer);
+        let rsvp = if self.organize {
+            // A Google series may gain its first guest in one occurrence; a
+            // CalDAV organizer keeps what the series allows.
+            (self.set_guest_policy || self.rsvp) && has_self && has_other_guests
+        } else if self_is_organizer {
+            self.rsvp && has_self && has_other_guests
+        } else {
+            self.rsvp && has_self
+        };
+
+        Self { rsvp, ..self }
     }
 
     fn for_guest(provider: CalendarProvider, policy: GuestPolicy) -> Self {

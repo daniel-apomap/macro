@@ -12,8 +12,14 @@
   <body>
     <main>
       {% if let Some(email) = code_sent_to %}
-      <h1>Check your email</h1>
-      <p>Enter the code we sent to <strong>{{ email }}</strong>.</p>
+      <div class="brand">
+        {% include "brand_mark.html" %}
+        <h1>Check your email</h1>
+        <p class="lede">
+          If <strong>{{ email }}</strong> has a Macro account, we sent it a
+          sign-in code. Enter it below.
+        </p>
+      </div>
       {% if let Some(error) = error %}
       <p class="warning" role="alert">{{ error }}</p>
       {% endif %}
@@ -22,7 +28,7 @@
         <input type="hidden" name="form_token" value="{{ form_token }}" />
         <input type="hidden" name="email" value="{{ email }}" />
         <label for="code">Code</label>
-        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required autofocus />
+        <input id="code" name="code" type="text" inputmode="text" autocapitalize="characters" autocomplete="one-time-code" autocorrect="off" spellcheck="false" maxlength="8" required autofocus />
         <div class="stack">
           <button class="approve" type="submit">Continue</button>
         </div>
@@ -32,12 +38,19 @@
         <input type="hidden" name="form_token" value="{{ form_token }}" />
         <input type="hidden" name="email" value="{{ email }}" />
         <div class="stack">
-          <button class="deny" type="submit">Send a new code</button>
+          <button class="quiet" type="submit">Send a new code</button>
         </div>
       </form>
+      <p class="hint">
+        No code? Email sign-in is for existing accounts. To create one, go back
+        and choose another way to sign in, or sign up in the Macro app.
+      </p>
       {% else %}
-      <h1>Sign in with email</h1>
-      <p>We'll send a code to your email address.</p>
+      <div class="brand">
+        {% include "brand_mark.html" %}
+        <h1>Sign in with email</h1>
+        <p class="lede">We'll send a code to the email address of your Macro account.</p>
+      </div>
       {% if let Some(error) = error %}
       <p class="warning" role="alert">{{ error }}</p>
       {% endif %}
@@ -45,11 +58,19 @@
         <input type="hidden" name="session" value="{{ session }}" />
         <input type="hidden" name="form_token" value="{{ form_token }}" />
         <label for="email">Email</label>
-        <input id="email" name="email" type="email" autocomplete="email" required autofocus />
+        <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="254" placeholder="you@example.com"{% if let Some(entered) = entered_email %} value="{{ entered }}"{% endif %} required autofocus />
         <div class="stack">
           <button class="approve" type="submit">Send code</button>
         </div>
       </form>
+      <p class="hint">
+        New to Macro? Email sign-in is for existing accounts. To create one, go
+        back and choose another way to sign in, or sign up in the Macro app.
+      </p>
+      {% if entered_email.is_some() %}
+      {# Autofocus leaves the caret before a kept address. Setting the value again moves it to the end, since an email field has no setSelectionRange. EMAIL_SIGN_IN_PAGE_CSP allows this script by its hash. #}
+      <script>{const field = document.getElementById("email"); const entered = field.value; field.focus(); field.value = ""; field.value = entered;}</script>
+      {% endif %}
       {% endif %}
     </main>
   </body>

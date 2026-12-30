@@ -66,7 +66,6 @@ AC-064	The sync banner's Retry button in draft-sync-status.tsx no longer calls o
 AC-066	the Draft could not be synced banner's Keep editing does not save the draft again
 AC-068	The signature preview's expand toggle in signature-preview.tsx returns without flipping its expanded state, so the signature never unfolds.
 AC-069	The signature preview's remove button in signature-preview.tsx returns without calling onDismiss, so the signature stays on the message.
-AC-070	The Macro watermark button's click handler in macro-signature-button.tsx returns without calling onUpgrade, so pressing the watermark opens no upgrade prompt.
 AC-071	The oversize-attachment offer in attachment-links.ts treats Share link as a cancel, so nothing is uploaded and no link is put into the body.
 AC-072	a file added while offline is attached anyway after the You're offline notice
 AC-073	clicking a reply's one-line recipient summary does not open its recipient fields
@@ -142,6 +141,7 @@ AC-914	A send the provider rejects is not reported to the composer: the 'failed'
 AC-915	Cancelling a rejected Outlook schedule in scheduled.rs leaves the rejected operation active and the composer locked. scheduled-failure.spec.ts checks an edit saves to the same unscheduled draft and survives reopening.
 AC-916	The Retry send button of the message-operation notice does nothing: its onClick in message-operation-recovery.tsx returns for the 'retry_send' action (Check again and the other resolutions still work).
 AC-917	scrolling the recipient suggestions to their end does not read the next people into the list
+AC-918	date-selector.tsx lets Kobalte restore focus on close, which goes to the search input inside the closing menu, so Escape leaves the keyboard on the page body instead of the clock.
 AL-001	the sidebar's Inbox item does not reopen the Inbox tab that was last open
 AL-002	A press on a desktop sidebar tab returns before setTab in EmailSidebar.tsx, so the sidebar's Favorites (and other tabs) no longer switch the list. Run on touch as well: the sidebar sheet lists the same `Tab` rows, and with setTab skipped the sheet still closes but All leaves Noise open, so the header never names All.
 AL-003	The header's Inbox view tabs (Signal / Noise) ignore a change instead of calling setTab in EmailHeader.tsx.
@@ -339,6 +339,7 @@ AL-410	The same break as AL-021: the Focus choice is written by the facet writer
 AL-411	a right-click on a row opens no menu
 AL-412	The list's keyboard navigation in EmailList.tsx no longer opens the row under the cursor in the reading pane (followInPane); an action's move still follows.
 AL-413	pressing Enter or clicking the row the reading pane shows does not move the focus into the pane
+AL-921	The E interceptor in EmailList.tsx returns false, so E over another row beside the reading pane marks the open thread done and the hovered row stays in the inbox.
 AL-414	The Undo button in the Moved to Trash notice (make-delete-action.ts) dismisses the notice and returns before handle.undo().
 AL-501	The Copy subject button after a thread's subject copies nothing: handleCopy in copy-subject-button.tsx returns false instead of calling onCopy.
 AL-502	scrolling to the top of a long thread does not load its older messages
@@ -636,7 +637,6 @@ F-182	a folder name on a row opens nothing
 F-183	the tutorial row opens no video
 F-184	the question-mark key opens no shortcuts sheet
 F-185	an attachment pill of a forward opens no preview
-F-186	the watermark opens no upgrade prompt
 F-187	Copy ID copies nothing
 F-188	the thread offers no details panel
 F-189	Try again in the accounts settings does nothing
@@ -729,7 +729,6 @@ STC-089	not shown as the row says (Draft could not be saved on this device — �
 STC-090	not shown as the row says (toast: Failed to save draft): its rendering is switched off or changed in src/lib/queries/email/draft-queue.ts
 STC-091	not shown as the row says (Draft options sheet: Delete Draft / Save Draft): its rendering is switched off or changed in src/features/email-compose/components/draft-back-menu.tsx
 STC-092	The signature bar's button in signature-preview.tsx reads "Your signature" instead of "Signature".
-STC-093	The watermark button in macro-signature-button.tsx reads "Macro" instead of "-- Sent with Macro".
 STC-094	The collapsed reply envelope's summary says "Writing to <name>" instead of "Replying to <name>" / "Forwarding <name>" in reply-envelope.tsx.
 STC-095	The folded-original pill in reply-input.tsx says "Unfold forwarded message" instead of "Show forwarded message".
 STC-096	not shown as the row says (trash tooltip: Discard / Delete draft): its rendering is switched off or changed in src/features/email-compose/views/reply-input.tsx
@@ -818,13 +817,15 @@ STC-977	The queued-sends panel hides the FAILED state of the rejected send in qu
 STC-978	The new message's pill row in compose-body.tsx keeps rendering every attachment it ever listed, so a removed file's pill stays on screen while the draft drops it.
 STC-979	The composer's attachment media viewer never opens its dialog, though the picture is loaded, in attachment-viewer.tsx.
 STC-980	The reply editor in reply-input.tsx keeps its quote-collapsed class after the original is unfolded, so the quoted or forwarded message stays hidden in the editor.
-STC-981	The signature paywall's description in PaywallState.tsx reads "Upgrade to Pro." instead of saying it removes the Macro signature.
 STC-982	The composer's notice for a provider-rejected send (SEND_REJECTED) reads "This send needs attention." instead of "This message was not submitted. Try sending again." in message-operation.ts.
 STC-983	Main projects the outbox-reserved working copy under its client draft ID while the thread lists the sent reply under a different server ID. After reload and a send-status check, the thread shows one sent reply and the test fails because one reply editor remains open.
 STC-984	The queued-sends panel drops the reason of a send whose draft changed in the mailbox and says only "Send failed before delivery. Cancel to recover this draft." in queued-send-status.tsx
 STC-985	The queued-sends panel drops the reason of a send Outlook refused and says only "Send failed before delivery. Cancel to recover this draft." in queued-send-status.tsx
 STC-986	The queued-sends panel drops the reason of a send whose draft Outlook no longer lets Macro write and says only "Send failed before delivery. Cancel to recover this draft." in queued-send-status.tsx
 STC-987	The queued-sends panel drops the reason of a send whose draft content Outlook refused and says only "Send failed before delivery. Cancel to recover this draft." in queued-send-status.tsx
+STC-988	From is not focused once a pick that moved the draft unlocks the composer: in src/features/email-compose/components/from-inbox-selector.tsx the closing menu's onCloseAutoFocus does not note the disabled trigger, and nothing focuses From when it is enabled again.
+STC-989	From stays disabled while the sender save of another address of the draft's inbox is held: selectInbox in src/features/email-compose/primitives/email-composer.ts sets movingInbox for every pick, not only one that moves the draft to another inbox.
+STC-990	The From menu runs past a phone's right edge: src/features/email-compose/components/from-inbox-selector.tsx drops the menu's max-w-[calc(100vw-1rem)] cap and the rows' wrap-anywhere, and the trigger's Tooltip wrapper loses min-w-0 max-w-full.
 STL-001	not shown as the row says (spinner aria-label "Loading email" (lazy list fallback)): its rendering is switched off or changed in src/features/email-view/email-view.tsx
 STL-002	not shown as the row says (list loading spinner aria-label "Loading email"): its rendering is switched off or changed in src/features/email-view/components/EmailList.tsx
 STL-003	The failed list's message "Email couldn’t be loaded." is emptied in EmailList.tsx; its Try again button stays.
@@ -1073,7 +1074,7 @@ STX-013	not shown as the row says (Toast "Failed to update read receipts."): its
 STX-014	The inbox keeps offering Turn off after the calendar is turned off: TurnOffCalendarDialog.tsx does not close or refresh the inbox list. Not yet run against this assertion: its success notice was removed.
 STX-015	The signature save and clear toasts ("Signature saved" / "Signature removed") both read "Signature updated" in SignatureSection.tsx.
 STX-016	The imported signature is saved but not shown: SignatureSection.tsx does not put it into the editor. Not yet run against this assertion: its success notice was removed.
-STX-018	not shown as the row says (Touch layout: preview only ("No signature saved." when empty) with "Update your signature on desktop."; no tabs, Save or Import): its rendering is switched off or changed in src/features/settings/components/signature-workspace.tsx
+STX-018	The phone Signatures section has no "Update your signatures on desktop." description, and every preview repeats "Update your signature on desktop.": src/features/settings/email-settings.tsx keeps the desktop description on a phone, and src/features/settings/components/signature-workspace.tsx renders the note under each inbox and alias.
 STX-019	The Settings › Email operation line's "Waiting for mailbox confirmation." is shortened to "Pending." in InboxSettingsOperations.tsx.
 STX-020	The success toast "Account connected" reads "Inbox added" in link-outcome.ts.
 STX-021	The already-connected toast reads "<address> was added" instead of "<address> is already connected" in link-outcome.ts.
@@ -1092,7 +1093,7 @@ STX-200	not shown as the row says (Connect rows hidden once an inbox is connecte
 STX-201	not shown as the row says (Force sync button disabled while the inbox is syncing): its rendering is switched off or changed in src/features/settings/Email.tsx
 STX-202	not shown as the row says (toast: "Inbox synced"): its rendering is switched off or changed in src/lib/queries/email/sync.ts
 STX-203	not shown as the row says (toast: "Inbox sync failed"): its rendering is switched off or changed in src/lib/queries/email/sync.ts
-STX-204	not shown as the row says (Dialog "Remove inbox": own inbox text vs shared "Remove access to … The inbox and its data stay with its owner."): its rendering is switched off or changed in src/features/settings/Email.tsx
+STX-204	not shown as the row says (Dialog "Remove inbox": own inbox text vs shared "Remove access to … The inbox and its data stay with its owner." vs last with access "… No one else has access to it, so this clears all of its email data …"): its rendering is switched off or changed in src/features/settings/Email.tsx; the last-with-access case was proved by switching its Match off, which shows the shared copy instead
 STX-205	not shown as the row says (Button "Turning off…" with status "Turning off calendar and removing synced events…"): its rendering is switched off or changed in src/features/calendar/components/TurnOffCalendarDialog.tsx
 STX-206	not shown as the row says (Inline error "Failed to save signature. Please try again." / "Unable to save images. Add accessible image URLs in HTML, or use the image button in Rich text."; button "Saving…"): its rendering is switched off or changed in src/features/settings/components/signature-form.tsx, src/features/settings/SignatureSection.tsx
 STX-207	The signature's Preview tab always shows its empty-state text instead of the rendered signature in signature-workspace.tsx.
@@ -1110,7 +1111,7 @@ STX-311	not shown as the row says (Empty Home "Welcome home": "… Connect email
 STX-312	The same break as STX-971: the unread dot of a Home row in HomeListEntity.tsx loses its "Unread" label; the returned reminder shows as a notification on its Home row only through that dot, the one line that renders it for every row.
 STX-313	The kind badge on the sender avatar of a Notifications row (inbox-sender-avatar.tsx) loses its "Email" label for email notifications.
 STX-314	not shown as the row says (Email entries in the mention menu / quick access: cached threads by subject and sender, unsynced local drafts, "No Subject" fallback): its rendering is switched off or changed in src/features/command/queries/entity-search.ts, src/lib/core/context/quickAccess/QuickAccessSource.tsx
-STX-315	The title of the empty Emails section of a contact record in contact-emails-section.tsx is emptied, so "No emails with this contact yet." no longer shows.
+STX-315	The title of the empty Emails section of a contact record in contact-emails-section.tsx is emptied, so "No emails with this person yet." no longer shows.
 STX-316	not shown as the row says (Setup status "Connect your calendar" / "Enable calendar" / "Calendar is off" / "Reconnect calendar": overlay on an empty grid, pill when events show): its rendering is switched off or changed in src/features/calendar-view/components/SetupStatus.tsx
 STX-317	The "Email" section of Settings > Keyboard shortcuts (Shortcuts.tsx) is retitled "Mail", so the page no longer shows an "Email" shortcuts section.
 STX-318	The deep-link target loader in thread-navigation.ts no longer expands the linked message, so a link to a message opens the thread with that message still folded.
@@ -1137,3 +1138,5 @@ STX-976	The review composer's disabled accessor in DraftComposer.tsx always retu
 STX-977	The open of an email result in actions.ts returns without navigating, so once the save or send finishes the universal input closes and opens neither the draft nor the sent thread.
 STL-523	The shared-event card has no syncing notice at the add control while the first calendar list is still empty, in calendar-invitation.tsx.
 STL-524	The create-event composer shows an empty calendar picker and can submit without a destination while the first calendar list is still empty, in ComposerSubmit.tsx and create-calendar-composer.ts.
+STL-1002	The app does not turn on the email renderer's reflow for touch devices in rendering-adapter.ts, so a formatted email keeps its native width and its body scrolls sideways on a phone.
+STX-980	The Signature settings in email-settings.tsx list no send-as alias of an inbox, so no alias gets its own signature editor.

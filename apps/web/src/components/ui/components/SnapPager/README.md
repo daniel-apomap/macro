@@ -1,6 +1,6 @@
 # SnapPager
 
-Seven persistent calendar slots over a 2,001-position native horizontal snap track.
+Seven persistent calendar slots over a native horizontal snap track.
 
 ```tsx
 import { For } from 'solid-js';
@@ -40,27 +40,23 @@ Keep static page content inert throughout movement; enable only settled controls
 - `fractionalPosition` follows the viewport continuously; `position` rounds to
   the nearest page. Assign content from `page.position()` without waiting for
   settlement. `nativeScrolling()` stays true until a native gesture is idle.
-- Slot positions use direct offsets, not inherited CSS custom properties. All
-  seven page frames stay laid out, including both safety edges. During touch
-  motion, an offset beyond the mounted window clamps to its last complete frame
-  before recycling extends three pages ahead; normal in-window motion is unchanged.
-- Buttons and keyboard use `next`, `previous`, or relative `goTo` to switch the
-  logical position and align the track immediately, without a full-page animation.
-  The host owns any brief entry animation and reduced-motion behavior. Rapid
-  commands advance immediately. Commands supersede active native momentum;
-  stale momentum stays suppressed until physical quiet or a fresh contact.
-- Native motion does not write `scrollLeft` while held or moving, except the
-  touch-only safety clamp when a fling outruns the mounted frames.
-  After desktop wheel or mouse motion is quiet, a fractional resting offset
-  realigns to the nearest page. Touch keeps mandatory native snapping, and
-  queued commands take priority over that correction. Idle track-boundary
-  recentering, programmatic navigation, resize, and reset also own offset changes.
-- `onSettle` reports the distance since the last settled position. Programmatic
-  movement settles immediately; native wheel and pointer movement still
-  waits for quiet. A fresh contact or rising wheel impulse calls
+- All seven frames stay laid out. When a fling crosses the mounted window
+  between samples, recycle slots around the new physical position. Leave
+  `scrollLeft` alone during contact and native touch momentum.
+- Buttons and keyboard use `next`, `previous`, or relative `goTo`. A command
+  during touch motion waits for idle. A date reset relabels the visible slot
+  immediately and defers physical alignment. Desktop commands still supersede
+  momentum and suppress stale offsets until quiet or a fresh contact.
+- Desktop wheel or mouse motion aligns to the nearest page after quiet.
+  Touch keeps mandatory native snapping.
+- `onSettle` reports the distance since the last settled position. Idle commands
+  settle immediately. A fresh contact or rising wheel impulse calls
   `onNavigationCancel`, including when only the caller has a deferred date
   request. Settlement callbacks can replace or reset navigation; stale
   continuations do not run afterward.
 - Locking disables paging. Unlocking realigns after native motion ends.
-- The fixed snap markers add 2,001 lightweight DOM nodes. Measure slot updates,
-  natural frames, and caller-owned live-grid range/event updates separately.
+- Desktop keeps 2,001 stationary snap targets. Touch uses 121. After ten
+  pages of travel, recenter at idle without changing the date. Idle normally
+  requires 350 ms of quiet after release. Within three pages of either edge,
+  a native `scrollend` at the exact snap point followed by an unchanged frame
+  also qualifies. New contact or movement invalidates that signal.

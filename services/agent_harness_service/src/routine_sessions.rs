@@ -21,9 +21,9 @@ use {
     agent_session_core::routines::ValidatedRoutineSession,
 };
 use {
-    connectors_core::models::ConnectorId, connectors_core::models::ConnectorKey,
-    connectors_core::service::ConnectionManagementService,
-    connectors_core::service::McpConnectionsService,
+    integrations_core::models::ConnectorId, integrations_core::models::ConnectorKey,
+    integrations_core::served::Actor, integrations_core::service::ConnectionManagementService,
+    integrations_core::service::McpConnectionsService,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -51,12 +51,15 @@ impl io::Write for BoundedCounter {
     }
 }
 
+/// Returns `true` when `value`'s JSON encoding exceeds `limit` bytes, stopping
+/// as soon as the limit is crossed instead of buffering the payload.
+pub(crate) fn exceeds_json_limit(value: &impl serde::Serialize, limit: usize) -> bool {
+    let mut counter = BoundedCounter { len: 0, limit };
+    serde_json::to_writer(&mut counter, value).is_err()
+}
+
 fn exceeds_command_limit(command: &impl serde::Serialize) -> bool {
-    let mut counter = BoundedCounter {
-        len: 0,
-        limit: MAX_COMMAND_BYTES,
-    };
-    serde_json::to_writer(&mut counter, command).is_err()
+    exceeds_json_limit(command, MAX_COMMAND_BYTES)
 }
 
 /// In-process wrapper over [`RoutineSessions`] that enforces per-operation
@@ -131,6 +134,40 @@ impl<S: RoutineSessions> RoutineSessions for BoundedRoutineSessions<S> {
             REQUEST_TIMEOUT,
             RoutineSessionError::PromptDeliveryUnknown,
             self.inner.prompt(command),
+        )
+        .await
+    }
+
+    async fn prompt_with_reasoning_effort(
+        &self,
+        command: PromptRoutineSession,
+        reasoning_effort: Option<String>,
+    ) -> Result<RoutinePromptAccepted, RoutineSessionError> {
+        if command.prompt.len() >= MAX_COMMAND_BYTES || exceeds_command_limit(&command) {
+            return Err(RoutineSessionError::InvalidCommand);
+        }
+        Self::run(
+            "prompt",
+            REQUEST_TIMEOUT,
+            RoutineSessionError::PromptDeliveryUnknown,
+            self.inner
+                .prompt_with_reasoning_effort(command, reasoning_effort),
+        )
+        .await
+    }
+
+    async fn follow_up(
+        &self,
+        command: PromptRoutineSession,
+    ) -> Result<RoutinePromptAccepted, RoutineSessionError> {
+        if command.prompt.len() >= MAX_COMMAND_BYTES || exceeds_command_limit(&command) {
+            return Err(RoutineSessionError::InvalidCommand);
+        }
+        Self::run(
+            "follow_up",
+            REQUEST_TIMEOUT,
+            RoutineSessionError::PromptDeliveryUnknown,
+            self.inner.follow_up(command),
         )
         .await
     }
@@ -210,7 +247,7 @@ where
     async fn usable(&self, user: &MacroUserIdStr<'static>) -> anyhow::Result<Vec<AgentMcpServer>> {
         let connections = self
             .connectors
-            .connections(user)
+            .connections(user, Actor::User)
             .await
             .map_err(|error| anyhow::anyhow!("could not list connections: {error:?}"))?;
         Ok(connections
@@ -249,8 +286,9 @@ where
     S: McpConnectionsService + ConnectionManagementService,
 {
     /// Compared as apps, not strings: a routine saved with an alias
-    /// (`slack_v2`) requires the app the connections answer under (`slack`).
-    /// A slug that names no app is never connected.
+    /// (`slack_v2`) requires the app the connections answer under (`slack`),
+    /// and one saved with a legacy product id (`google_drive`) requires its
+    /// integration (`google`). A slug that names no app is never connected.
     async fn all_connected(
         &self,
         user: &MacroUserIdStr<'static>,
@@ -265,7 +303,7 @@ where
 
         Ok(apps
             .iter()
-            .all(|slug| ConnectorId::parse(slug).is_ok_and(|app| connected.contains(&app))))
+            .all(|slug| ConnectorId::from_legacy(slug).is_ok_and(|app| connected.contains(&app))))
     }
 }
 
@@ -291,10 +329,19 @@ where
         apps: Vec<AgentMcpServer>,
     ) -> anyhow::Result<Vec<AgentMcpServer>> {
         let mut requirable = Vec::with_capacity(apps.len());
-        for app in apps {
-            let Ok(id) = ConnectorId::parse(&app.app_slug) else {
+        for mut app in apps {
+            // Required as its integration: a product is never connected on
+            // its own.
+            let Ok(id) = ConnectorId::from_legacy(&app.app_slug) else {
                 continue;
             };
+            if requirable
+                .iter()
+                .any(|kept: &AgentMcpServer| kept.app_slug == id.as_str())
+            {
+                continue;
+            }
+            app.app_slug = id.as_str().to_owned();
             let connectable = self
                 .connectors
                 .connectable(&id)

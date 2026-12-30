@@ -5,11 +5,19 @@
 #[cfg(feature = "document_create")]
 pub mod create;
 pub mod editing;
+#[cfg(feature = "live_presentation")]
+pub mod live_presentation;
 pub mod markdown;
 pub mod mentions;
 pub mod sync;
 #[cfg(test)]
 mod test;
+
+#[cfg(feature = "live_presentation")]
+pub use live_presentation::{
+    BoxedPresentationFuture, LivePresentationEdit, LivePresentationError, LivePresentationStore,
+    NoLivePresentations,
+};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -423,6 +431,22 @@ pub trait PresignedUploadUrlPort: Send + Sync + 'static {
         document_id: &str,
         bytes: Vec<u8>,
     ) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    /// Copies all private document-scoped Office binary assets
+    /// (`office-assets/{source_document_id}/*` -> `office-assets/{destination_document_id}/*`)
+    /// when duplicating a `SyncService`-backed Office document.
+    fn copy_office_assets(
+        &self,
+        source_document_id: &str,
+        destination_document_id: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    /// Removes any copied private document-scoped Office binary assets under
+    /// `office-assets/{document_id}/` when a multi-step document copy rolls back.
+    fn delete_office_assets(
+        &self,
+        document_id: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
 /// Port for attaching task system properties.
@@ -544,20 +568,52 @@ pub async fn credited_task_edit_receipt<A: EntityAccessService>(
         .unwrap_or_else(|_| access.clone())
 }
 
-/// Whether a Word document's server readers (export, copy, text) read its
-/// collaborative room rather than the upload: the rollout flag
-/// [`crate::docx_export::DOCX_LIVE_EXPORT_FLAG`], decided by the
-/// document's owner so every reader of one document agrees.
+/// Boxed future returned by object-safe Word document ports.
+pub type BoxedWordFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'a>>;
+
+/// Reads a Word document's live collaborative room via `office_runtime` (text projection and
+/// full-parity `.docx` export with offloaded `opcAssets`).
 ///
-/// Object-safe, with a boxed future, so the service can hold one as an
-/// optional `Arc<dyn DocxLiveFlag>`; without one, readers use the upload.
-pub trait DocxLiveFlag: Send + Sync + 'static {
-    /// Whether the flag is on for documents `owner` owns. A flag that cannot
-    /// be read is off.
-    fn enabled<'a>(
+/// Object-safe, with boxed futures, so [`crate::service::DocumentServiceImpl`] can hold one as
+/// an optional `Arc<dyn LiveWordReader>` without depending on `office_runtime_core`.
+pub trait LiveWordReader: Send + Sync + 'static {
+    /// Returns the live plain text of a `.docx` document when it already has a live room, or
+    /// `None` when the document is not a `.docx` or has no live room yet.
+    fn plain_text<'a>(
         &'a self,
-        owner: &'a Owner,
-    ) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+    ) -> BoxedWordFuture<'a, Option<String>>;
+
+    /// Exports the full-parity `.docx` bytes of a live `.docx` room when one exists, or `None`
+    /// when the document is not a `.docx` or has no live room yet.
+    fn export_docx<'a>(
+        &'a self,
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+    ) -> BoxedWordFuture<'a, Option<Vec<u8>>>;
+}
+
+/// A Word document request the caller can fix: the wrong file type, a bad
+/// batch, an upload still being extracted, or operations the editor refused.
+/// Nothing changed.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct WordDocumentRejected(pub String);
+
+/// Ensures an uploaded Word document is lazily upgraded/migrated into its canonical v3 Loro room
+/// (delegated to `office_runtime.ensure_upgraded`).
+///
+/// Object-safe, with boxed futures, so hosts can wire a runtime into `WordDocumentService`
+/// without `documents_core` depending on `office_runtime_core`.
+pub trait WordDocumentUpgrader: Send + Sync + 'static {
+    /// Ensures the document identified by `access` has an upgraded v3 collaborative room.
+    ///
+    /// Return [`WordDocumentRejected`] for user-actionable states (for example upload still
+    /// processing or archive missing).
+    fn ensure_upgraded<'a>(
+        &'a self,
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+    ) -> BoxedWordFuture<'a, ()>;
 }
 
 /// Renders a Word file to PDF the way uploads are rendered (LibreOffice in

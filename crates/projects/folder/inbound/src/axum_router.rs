@@ -115,7 +115,8 @@ impl IntoResponse for ProjectApiError {
             ProjectError::BadRequest(_)
             | ProjectError::NameTooLong { .. }
             | ProjectError::CannotModifyDeleted
-            | ProjectError::RecursiveNesting => StatusCode::BAD_REQUEST,
+            | ProjectError::RecursiveNesting
+            | ProjectError::NestingTooDeep { .. } => StatusCode::BAD_REQUEST,
             ProjectError::Conflict(_) => StatusCode::CONFLICT,
             ProjectError::PermanentDeletionUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ProjectError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,

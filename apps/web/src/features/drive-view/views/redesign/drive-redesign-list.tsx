@@ -654,7 +654,7 @@ function DriveListRowItem(props: {
               <Show when={canMutate()}>
                 <Dropdown.Separator />
                 <Dropdown.Item
-                  class="text-failure-ink"
+                  class="text-failure-ink data-highlighted:text-failure-ink"
                   onSelect={() => {
                     const initId = initiativeId();
                     if (initId && host.deleteProject) {
@@ -1037,7 +1037,7 @@ export function DriveRedesignList(props: { onStartInlineFolder: () => void }) {
               <MenuItem
                 text={t('drive.deleteProject')}
                 icon={TrashIcon}
-                class="text-failure-ink"
+                class="text-failure-ink data-highlighted:text-failure-ink"
                 onClick={() =>
                   fireAndForget(
                     host.deleteProject!(initId, entity.name),
@@ -1090,7 +1090,7 @@ export function DriveRedesignList(props: { onStartInlineFolder: () => void }) {
       <div
         ref={setGridRef}
         role="grid"
-        aria-label="Drive files"
+        aria-label={t('drive.driveFilesLabel')}
         aria-multiselectable="true"
         tabIndex={0}
         class="@container/drive-list relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden outline-none"

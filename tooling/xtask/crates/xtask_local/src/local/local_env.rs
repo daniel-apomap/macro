@@ -283,13 +283,19 @@ impl InfraEnv {
         );
         // Document GET URLs skip CloudFront signing locally. Keep their base
         // on this instance's published S3 endpoint, above the Doppler layer.
+        let document_content = format!(
+            "{}/{}",
+            self.local_aws_public_url,
+            resources::DOC_STORAGE_BUCKET
+        );
         env.insert(
             "DOCUMENT_STORAGE_SERVICE_CLOUDFRONT_DISTRIBUTION_URL".into(),
-            format!(
-                "{}/{}",
-                self.local_aws_public_url,
-                resources::DOC_STORAGE_BUCKET
-            ),
+            document_content.clone(),
+        );
+        // Code mode's SDK reaches the same base (`DocumentContentPublicUrl`).
+        env.insert(
+            "OVERRIDE_DOCUMENT_CONTENT_PUBLIC_URL".into(),
+            document_content,
         );
         // Received email attachments are downloaded from the same endpoint.
         env.insert(
@@ -336,16 +342,29 @@ impl InfraEnv {
             "OVERRIDE_DOCUMENT_STORAGE_SERVICE_URL".into(),
             "http://document-storage-service:8080".into(),
         );
+        // The live event streams moved out of document storage; their callers
+        // (the MCP server's push mode) reach the event stream service the
+        // same way.
+        env.insert(
+            "OVERRIDE_EVENT_STREAM_SERVICE_URL".into(),
+            "http://event-stream-service:8080".into(),
+        );
+        // The authentication service (cleanup) and agent harness (search) reach
+        // document storage's internal gRPC listener over mTLS.
+        env.insert(
+            "OVERRIDE_DOCUMENT_STORAGE_SERVICE_RPC_URL".into(),
+            "https://document-storage-service:8447".into(),
+        );
         // Shared AI tools call cognition from other service containers.
         env.insert(
             "OVERRIDE_DOCUMENT_COGNITION_SERVICE_URL".into(),
             "http://agent-harness-service:8080/cognition".into(),
         );
-        // Historical indexing calls the processing service's scoped backfill API,
-        // not the search query service. Both run on the local Compose network.
+        // The import worker reaches the search processing service's internal
+        // gRPC backfill listener over mTLS.
         env.insert(
-            "OVERRIDE_SEARCH_PROCESSING_SERVICE_URL".into(),
-            "http://search-processing-service:8080".into(),
+            "OVERRIDE_SEARCH_PROCESSING_SERVICE_RPC_URL".into(),
+            "https://search-processing-service:8446".into(),
         );
         // The SDK also reaches these APIs from inside service containers.
         env.insert(
@@ -359,6 +378,10 @@ impl InfraEnv {
         env.insert(
             "OVERRIDE_UNFURL_SERVICE_URL".into(),
             "http://unfurl-service:8080".into(),
+        );
+        env.insert(
+            "OVERRIDE_IMAGE_PROXY_SERVICE_URL".into(),
+            "http://image-proxy-service:8080".into(),
         );
         // Account deletion awaits both owning services from the auth container.
         env.insert(
@@ -382,9 +405,8 @@ impl InfraEnv {
             "http://static-file-service:8080".into(),
         );
         // Same failure mode for the email connect flows: without these,
-        // first-inbox provisioning (auth-service → `/email/init`) and Gmail
-        // token fetches (email-service → `/internal/google_access_token`)
-        // fail with connection errors. (Plain `EMAIL_SERVICE_URL` in Doppler
+        // first-inbox provisioning (auth-service → `/email/init`) fails with
+        // connection errors. (Plain `EMAIL_SERVICE_URL` in Doppler
         // is ignored — service_urls only honors the `OVERRIDE_` prefix.)
         env.insert(
             "OVERRIDE_EMAIL_SERVICE_URL".into(),
@@ -401,6 +423,26 @@ impl InfraEnv {
         env.insert(
             "OVERRIDE_AUTH_SERVICE_URL".into(),
             "http://authentication-service:8080".into(),
+        );
+        // The authentication service's internal gRPC listener, which the
+        // email, calendar, document storage and harness containers call
+        // with their `internal_rpc` leaves.
+        env.insert(
+            "OVERRIDE_AUTH_SERVICE_RPC_URL".into(),
+            "https://authentication-service:8445".into(),
+        );
+        // The email service's internal gRPC listener, which the
+        // authentication, document storage and harness containers and the
+        // email stack's own workers call with their `internal_rpc` leaves.
+        env.insert(
+            "OVERRIDE_EMAIL_SERVICE_RPC_URL".into(),
+            "https://email-service:8448".into(),
+        );
+        // The code execution service's internal gRPC listener, where the
+        // harness's code mode runs every program (in a bubblewrap sandbox).
+        env.insert(
+            "OVERRIDE_CODE_EXECUTION_SERVICE_RPC_URL".into(),
+            "https://code-execution-service:8449".into(),
         );
         // `AgentGitServiceUrl`'s Local default is the harness's host port,
         // which inside a container is the caller itself. The harness builds
@@ -771,7 +813,6 @@ impl BootStubEnv {
         // The worker is opt-in and ships paused; an explicit env-file can enable it.
         env.insert("SLACK_IMPORT_ENABLED".into(), "false".into());
         env.insert("SLACK_IMPORT_CONCURRENCY".into(), "1".into());
-        env.insert("ENABLE_GEMINI_4_MODELS".into(), "false".into());
         env.insert("GOOGLE_GEMINI_FRONTIER_API_KEY".into(), String::new());
         // connection_gateway config reads `REDIS_HOST` (a Redis URL, not a
         // hostname — see `redis::Client::open`).
@@ -810,6 +851,10 @@ impl BootStubEnv {
             "http://localhost:8080/pipedream/mcp/webhook?secret=local".into(),
         );
         env.insert("PIPEDREAM_WEBHOOK_SECRET".into(), "local".into());
+        // No NANGO_SECRET_KEY here: Nango stays off locally unless a developer
+        // puts a Nango `dev` environment key in `local/lcl_personal`.
+        // No COMPOSIO_API_KEY either, for the same reason: Composio stays off
+        // locally unless a developer puts a Composio project key there.
         // search_processing_service; the local cluster has the security plugin
         // disabled so these are accepted but ignored (same as opensearch.rs).
         env.insert("OPENSEARCH_USERNAME".into(), "macrouser".into());

@@ -1,27 +1,31 @@
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
-import {
-  autoUpdate,
-  computePosition,
-  flip,
-  offset,
-  shift,
-  size,
-} from '@floating-ui/dom';
+import { autoUpdate, computePosition } from '@floating-ui/dom';
 import { cn } from '@ui';
 import { type JSX, onCleanup, onMount } from 'solid-js';
+import {
+  type HoverActionsPlacement,
+  hoverActionsMiddleware,
+  VIEWPORT_PADDING,
+} from './hover-actions-position';
+
+const ROW_INSET = 16;
 
 type HoverActionsProps = {
   class?: string;
   children: JSX.Element;
   persistentVisible?: boolean;
+  /** The width the toolbar may use: the channel scroll area less its margins. */
+  onAvailableWidth?: (width: number) => void;
   /**
    * 'straddle' (default) centers the toolbar on the row's top edge — fine
    * for header rows, whose right side is empty. 'above' places it fully
-   * above the row so it never covers the row's own content — needed for
-   * grouped rows, where text starts at the very top.
+   * above the row so it doesn't cover the row's own content — needed for
+   * grouped rows, where text starts at the very top. Either way, while the
+   * row's top is scrolled out of the list the toolbar slides down onto the
+   * row (never past it; see `hover-actions-position.ts`).
    */
-  position?: 'straddle' | 'above';
+  position?: HoverActionsPlacement;
 };
 
 export function HoverActions(props: HoverActionsProps) {
@@ -30,6 +34,22 @@ export function HoverActions(props: HoverActionsProps) {
   onMount(() => {
     const row = toolbar.closest<HTMLElement>('[data-message]');
     const viewport = toolbar.closest<HTMLElement>('[data-channel-scroll]');
+
+    // Hosts without a channel scroll area leave the toolbar to its CSS
+    // position, `right-4` of the row, so the row is what bounds it.
+    const bound = viewport ?? row;
+    if (bound) {
+      const reportWidth = () =>
+        props.onAvailableWidth?.(
+          viewport
+            ? viewport.clientWidth - VIEWPORT_PADDING * 2
+            : bound.clientWidth - ROW_INSET * 2
+        );
+      reportWidth();
+      const boundObserver = new ResizeObserver(reportWidth);
+      boundObserver.observe(bound);
+      onCleanup(() => boundObserver.disconnect());
+    }
     if (!row || !viewport) return;
 
     let revision = 0;
@@ -37,21 +57,13 @@ export function HoverActions(props: HoverActionsProps) {
       const current = ++revision;
       const position = await computePosition(row, toolbar, {
         placement: 'top-end',
-        middleware: [
-          offset(() =>
-            props.position === 'above' ? 0 : -toolbar.offsetHeight / 2
-          ),
-          flip({ boundary: viewport, padding: 8 }),
-          shift({ boundary: viewport, padding: 8, crossAxis: true }),
-          size({
-            boundary: viewport,
-            padding: 8,
-            apply({ availableWidth, elements }) {
-              if (current !== revision) return;
-              elements.floating.style.maxWidth = `${Math.max(0, availableWidth)}px`;
-            },
-          }),
-        ],
+        middleware: hoverActionsMiddleware(
+          props.position ?? 'straddle',
+          viewport,
+          (width) => {
+            if (current === revision) toolbar.style.maxWidth = `${width}px`;
+          }
+        ),
       });
       if (current !== revision) return;
       Object.assign(toolbar.style, {

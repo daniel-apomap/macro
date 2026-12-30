@@ -1,5 +1,5 @@
 import { t } from '@app/lib/i18n';
-import { Select } from '@ui';
+import { Select, SelectFieldTrigger, TruncatedText } from '@ui';
 import { inputClasses } from '@ui/components/Input';
 import { createMemo, type JSX } from 'solid-js';
 
@@ -26,9 +26,9 @@ export function InspectorSelect<T extends string>(props: {
     equals: sameOptions,
   });
   const optionLabel = (option: Option) => (
-    <span class="flex min-w-0 items-center gap-1.5" title={option.label}>
+    <span class="flex min-w-0 items-center gap-1.5">
       {props.renderIcon?.(option.value)}
-      <span class="truncate">{option.label}</span>
+      <TruncatedText text={option.label} />
     </span>
   );
   return (
@@ -50,6 +50,7 @@ export function InspectorSelect<T extends string>(props: {
       )}
     >
       <Select.Trigger
+        as={SelectFieldTrigger}
         aria-label={props.label}
         class={inputClasses({
           size: 'sm',

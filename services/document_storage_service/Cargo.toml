@@ -55,6 +55,9 @@ agent_approval_events = { workspace = true }
 agent_approvals_core = { workspace = true }
 agent_approvals_inbound = { workspace = true }
 agent_approvals_outbound = { workspace = true }
+agent_permissions_core = { workspace = true }
+agent_permissions_inbound = { workspace = true }
+agent_permissions_outbound = { workspace = true }
 async-trait = { workspace = true }
 agent_credentials = { workspace = true, features = ["postgres"] }
 initiative_description = { workspace = true }
@@ -65,6 +68,15 @@ async-graphql = { workspace = true }
 graphql_ai_usage = { workspace = true }
 async-graphql-axum = "7.0.17"
 aws-sdk-dynamodb = { workspace = true }
+artifacts_core = { workspace = true }
+artifacts_inbound = { workspace = true }
+artifacts_outbound = { workspace = true }
+office_assets_core = { workspace = true }
+office_assets_outbound = { workspace = true }
+office_runtime_core = { workspace = true }
+office_runtime_inbound = { workspace = true }
+office_runtime_outbound = { workspace = true }
+opc_core = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-sdk-secretsmanager = { workspace = true }
 aws-sdk-sns = { workspace = true }
@@ -80,21 +92,21 @@ base64 = { workspace = true }
 bot_id = { workspace = true }
 event_stream_core = { workspace = true }
 event_stream_inbound = { workspace = true }
-event_stream_outbound = { workspace = true }
 # Thread-share query records decode the shared ChannelType through SQLx.
 channels_inbound = { workspace = true, features = ["kafka_consumer", "list"] }
 channels_outbound = { workspace = true, default-features = true }
 chrono = { workspace = true }
 chrono-tz = { workspace = true }
 cloudfront_sign = { workspace = true }
-comms_db_client = { workspace = true }
 complete_graph = { workspace = true }
 connection_gateway_client = { workspace = true }
 document_sub_type = { workspace = true, default-features = true }
 doppler-config = { workspace = true }
 dynamodb_client = { workspace = true }
 gmail_client = { workspace = true }
-authentication_service_client = { workspace = true }
+authentication_service_rpc = { workspace = true }
+document_storage_rpc = { workspace = true }
+email_service_rpc = { workspace = true }
 embedding = { workspace = true }
 entity_access_outbound = { workspace = true, default-features = true }
 entity_mutation_core = { workspace = true }
@@ -116,7 +128,6 @@ hyper-util = { workspace = true }
 jsonwebtoken = { workspace = true }
 lexical_client = { workspace = true }
 lexical_mention_extractor = { workspace = true }
-lru = { workspace = true }
 macro_auth = { workspace = true }
 macro_aws_config = { workspace = true, features = ["s3"] }
 macro_axum_utils = { workspace = true }
@@ -126,10 +137,12 @@ macro_db_client = { workspace = true, default-features = true }
 macro_entrypoint = { workspace = true }
 macro_env = { workspace = true }
 macro_env_var = { workspace = true }
+macro_kms = { workspace = true }
 macro_middleware = { workspace = true, features = [
   "cloud_storage",
 ] }
 macro_queues = { workspace = true }
+macro_rpc = { workspace = true }
 macro_sha_count_client = { workspace = true }
 macro_sync_service_jwt = { workspace = true }
 opentelemetry = { workspace = true }
@@ -143,8 +156,13 @@ mockall = { workspace = true }
 shared_types = { workspace = true, default-features = true, features = ["axum"] }
 entity_kind = { workspace = true }
 model_notifications = { workspace = true }
+model_user = { workspace = true }
+name_search = { workspace = true }
+search_types = { workspace = true }
 model_owner = { workspace = true }
 email_types = { workspace = true }
+email_thread_summary_core = { workspace = true }
+email_thread_summary_outbound = { workspace = true }
 databases_types = { workspace = true }
 dcs_types = { workspace = true }
 pagination_types = { workspace = true, features = [
@@ -215,7 +233,7 @@ ai_billing_core = {workspace = true, default-features = false}
 teams_core = {workspace = true,  default-features = false}
 teams_outbound = {workspace = true,  default-features = false}
 team_agents_core = {workspace = true,  default-features = false}
-team_agents_outbound = {workspace = true,  default-features = false}
+team_agents_outbound = {workspace = true, default-features = false, features = ["email-rpc"]}
 agent_changes_core = {workspace = true, default-features = false}
 agent_changes_outbound = {workspace = true, default-features = false}
 dictation_core = {workspace = true, default-features = false}
@@ -310,7 +328,8 @@ macro_authorization_inbound = {workspace = true, default-features = false}
 macro_authorization_outbound = {workspace = true, features = ["postgres"], default-features = true}
 macro_event_broker_core = {workspace = true, default-features = false}
 macro_event_broker_outbound = {workspace = true,  default-features = true}
-connectors_outbound = {workspace = true, features = ["macro_env_var", "providers"], default-features = true}
+integration_catalog = { workspace = true }
+integrations_core = { workspace = true }
 notification_core = {workspace = true, default-features = false}
 notification_inbox_core = {workspace = true, default-features = false}
 notification_inbox_outbound = {workspace = true, default-features = false}
@@ -356,13 +375,13 @@ time_tracking_inbound = { workspace = true, default-features = false, features =
 time_tracking_outbound = {workspace = true, default-features = false}
 account_manager_core = {workspace = true,  default-features = false}
 account_manager_inbound = {workspace = true, default-features = false}
-account_manager_outbound = {workspace = true, features = ["postgres"], default-features = false}
+account_manager_outbound = {workspace = true, features = ["postgres", "notifications"], default-features = false}
 user_api_key_core = {workspace = true,  default-features = false}
 user_api_key_inbound = {workspace = true, default-features = false}
 user_api_key_outbound = {workspace = true, features = ["postgres"], default-features = false}
 webhook_core = {workspace = true, features = ["schema"], default-features = false}
 webhook_inbound = {workspace = true, features = ["worker"], default-features = false}
-webhook_outbound = {workspace = true,  default-features = false}
+webhook_outbound = {workspace = true,  default-features = false, features = ["flags", "kms"]}
 work_feed_core = {workspace = true, default-features = false}
 agent_session_core = {workspace = true, features = ["admission", "schema"], default-features = true}
 agent_session_outbound = {workspace = true, features = ["schema"], default-features = true}
@@ -381,10 +400,17 @@ task_dedup_core = {workspace = true, default-features = false}
 task_dedup_outbound = {workspace = true, default-features = false}
 
 [dev-dependencies]
+agent_correlation_core = { workspace = true }
+bots_core = { workspace = true, default-features = true, features = ["test-utils"] }
+http-body-util = { workspace = true }
+loro = { workspace = true }
+model_user = { workspace = true }
 item_filters = { workspace = true, default-features = true }
 macro_db_migrator = { workspace = true }
+office_conformance = { workspace = true }
 search_service_core = { workspace = true, default-features = false, features = ["test-utils"] }
-search_types = { workspace = true }
+sheets_core = { workspace = true }
+slides_core = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 bebop = { workspace = true }
 sync_service_bebop_schema = { workspace = true }
@@ -393,6 +419,7 @@ flate2 = "1"
 macro_auth = { workspace = true, features = ["testing"] }
 opentelemetry = { workspace = true, features = ["trace"] }
 opentelemetry_sdk = { workspace = true, features = ["testing", "trace"] }
+word_core = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }

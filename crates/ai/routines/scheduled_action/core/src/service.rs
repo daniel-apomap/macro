@@ -520,8 +520,8 @@ impl<Rpo: ScheduledActionRepo, Exe, Grants, Targets, Github, Code, Upgrades, Rol
         Rollout: EventRoutineRollout,
         Plans: RoutinePlans,
     {
-        if requester == Requester::Program && writes_as_owner(&input.task) {
-            return Err(ActionPolicyError::OwnerIdentityNeedsPerson.into());
+        if requester != Requester::Person && writes_as_owner(&input.task) {
+            return Err(owner_identity_refusal(requester).into());
         }
         refuse_nul(&input)?;
         let owner = principal.owner();
@@ -791,7 +791,17 @@ impl<Rpo: ScheduledActionRepo, Exe, Grants, Targets, Github, Code, Upgrades, Rol
         Rollout: EventRoutineRollout,
         Plans: RoutinePlans,
     {
-        if requester == Requester::Program
+        // An account manager may only switch off a routine that writes as
+        // the owner: it may not edit, switch on or create one.
+        if requester == Requester::AccountManager
+            && (writes_as_owner(&input.task) || writes_as_owner(&action.task))
+            && !(!input.enabled
+                && same_task(&action.task, &named_steps(&input.task))
+                && same_trigger(&action.trigger, &input.trigger))
+        {
+            return Err(ActionPolicyError::OwnerIdentityNeedsAccountHolder.into());
+        }
+        if requester != Requester::Person
             && writes_as_owner(&input.task)
             && (!writes_as_owner(&action.task)
                 || !same_task(&action.task, &named_steps(&input.task))
@@ -1078,7 +1088,8 @@ pub(crate) fn missing_apps(
 ) -> Vec<AgentMcpServer> {
     let mut kept: Vec<AgentMcpServer> = Vec::new();
     for app in apps {
-        let slug = app.app_slug.trim();
+        // A legacy product id is required as its integration.
+        let slug = integrations_core::models::integration_slug(app.app_slug.trim());
         let name = app.server_name.trim();
         let shaped = !slug.is_empty()
             && slug.len() <= MAX_APP_TEXT
@@ -1338,9 +1349,9 @@ where
         key: Option<SubRoutineKey>,
     ) -> Result<SavedAction> {
         let span = tracing::Span::current();
-        if caller.requester == Requester::Program && writes_as_owner(&input.task) {
+        if caller.requester != Requester::Person && writes_as_owner(&input.task) {
             span.record("routine.create.outcome", "refused_owner_identity");
-            return Err(ActionPolicyError::OwnerIdentityNeedsPerson.into());
+            return Err(owner_identity_refusal(caller.requester).into());
         }
         let saved = match self.creating_run(principal, caller).await? {
             Some(run) => {
@@ -1671,6 +1682,15 @@ where
 }
 
 /// Whether `task` is a routine whose code writes as its owner.
+/// Why a requester other than the person may not make a routine write as
+/// its owner.
+fn owner_identity_refusal(requester: Requester) -> ActionPolicyError {
+    match requester {
+        Requester::AccountManager => ActionPolicyError::OwnerIdentityNeedsAccountHolder,
+        Requester::Person | Requester::Program => ActionPolicyError::OwnerIdentityNeedsPerson,
+    }
+}
+
 fn writes_as_owner(task: &serde_json::Value) -> bool {
     RoutineProgram::from_task(task)
         .is_ok_and(|program| program.code_identity() == CodeIdentity::Owner)

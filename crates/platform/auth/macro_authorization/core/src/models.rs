@@ -38,10 +38,24 @@ impl MacroUserAuthentication {
         self.origin == CredentialOrigin::Session && self.agent_id.is_none()
     }
 
-    /// Who the signed claims say this credential acts for: the person, or a
-    /// program running with their access.
+    /// The grant behind this credential when an account manager holds it,
+    /// rather than the account holder.
+    #[must_use]
+    pub fn account_manager(&self) -> Option<&AccountManagerCredential> {
+        match &self.origin {
+            CredentialOrigin::AccountManager(credential) => Some(credential),
+            _ => None,
+        }
+    }
+
+    /// Who this credential acts for: the person, or a program running with
+    /// their access. An account manager's credential is never the person,
+    /// whatever it signs: another account's agent holds it.
     #[must_use]
     pub fn attribution(&self) -> CredentialAttribution {
+        if matches!(self.origin, CredentialOrigin::AccountManager(_)) {
+            return CredentialAttribution::AccountManager;
+        }
         if self.artifact_id.is_some() {
             return CredentialAttribution::Artifact;
         }
@@ -53,10 +67,10 @@ impl MacroUserAuthentication {
     }
 }
 
-/// Whose program, if any, a user credential was signed for. Routes where only
-/// a person may decide refuse every variant but `Person` (`is_program_run`);
-/// routes that ask a program to confirm refuse `Agent` and `Artifact`
-/// (`is_agent_run`), never a signed `Routine`.
+/// Whose program, if any, a user credential acts for. Routes where only a
+/// person may decide refuse every variant but `Person` (`is_program_run`);
+/// routes that ask a program to confirm refuse `Agent`, `Artifact` and
+/// `AccountManager` (`is_agent_run`), never a signed `Routine`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CredentialAttribution {
     /// No signed program attribution.
@@ -69,6 +83,9 @@ pub enum CredentialAttribution {
     /// Signed for an artifact's page (`artifact_id`): code its editor wrote,
     /// running as the person viewing it.
     Artifact,
+    /// An account manager's credential (`CredentialOrigin::AccountManager`):
+    /// another account's agent acting in this one.
+    AccountManager,
 }
 
 /// The kind of credential that authenticated a user, set where the credential
@@ -97,6 +114,8 @@ pub enum CredentialOrigin {
     Internal,
 }
 
+pub use account_manager_scope::{AccountManagerScope, ScopeSet};
+
 /// Who holds an account manager credential, and through which grant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountManagerCredential {
@@ -104,6 +123,33 @@ pub struct AccountManagerCredential {
     pub grant_id: Uuid,
     /// The agent account holding the credential.
     pub manager_user_id: MacroUserIdStr<'static>,
+    /// What the grant reaches. Every request outside it is refused where the
+    /// credential is verified.
+    pub scopes: ScopeSet,
+    /// How the manager presented it.
+    pub via: AccountManagerVia,
+}
+
+/// How an account manager's request authenticated. Either way it is the same
+/// [`CredentialOrigin::AccountManager`], so every refusal and redaction that
+/// holds for one holds for the other.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccountManagerVia {
+    /// The agent's own user API key beside the grant id
+    /// (`x-macro-account-manager-grant`).
+    Delegated,
+    /// A `mak_` key issued for the grant itself, from before delegation.
+    LegacyKey,
+}
+
+impl AccountManagerVia {
+    /// The span attribute value (`account_manager.via`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Delegated => "delegated",
+            Self::LegacyKey => "legacy_key",
+        }
+    }
 }
 
 /// The access scope selected for a bot-authorized request.
@@ -195,6 +241,16 @@ impl MacroAuthorization {
             Self::Bot(bot) => bot.acting_user.as_ref(),
             Self::Harness(harness) => Some(&harness.acting_user),
             Self::Internal(user) => user.as_ref(),
+        }
+    }
+
+    /// The grant behind the request's credential when an account manager
+    /// sent it. Only a user principal carries one: bots and harnesses verify
+    /// their acting user from their own credential.
+    pub fn account_manager(&self) -> Option<&AccountManagerCredential> {
+        match self {
+            Self::User(user) => user.account_manager(),
+            Self::Bot(_) | Self::Harness(_) | Self::Internal(_) => None,
         }
     }
 
@@ -307,6 +363,25 @@ pub struct AuthorizedUserApiKey {
     pub user_context: UserContext,
     /// Set when the key is an account manager's credential, not the user's own.
     pub account_manager: Option<AccountManagerCredential>,
+}
+
+/// One request made with an account manager credential: what the managed
+/// person can later review as the grant's activity. Holds the route template,
+/// never the URL, and no address, agent or content of the request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AccountManagerRequest {
+    /// The grant whose credential made the request.
+    pub grant_id: Uuid,
+    /// The HTTP method.
+    pub method: String,
+    /// The matched route template (`/documents/{id}`); `None` when the request
+    /// matched no route.
+    pub route: Option<String>,
+    /// The response status; `None` when the request ended without one (the
+    /// client went away) or the service has no response hooks.
+    pub status_code: Option<u16>,
+    /// When the request arrived.
+    pub occurred_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// Unverified acting-user claims presented by a bot.

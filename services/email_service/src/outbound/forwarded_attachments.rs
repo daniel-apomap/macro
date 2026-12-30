@@ -1,4 +1,5 @@
 //! PostgreSQL facts for forwarded-attachment authorization and source selection.
+use email_links_core::ports::InboxDirectory;
 use macro_user_id::user_id::MacroUserIdStr;
 use uuid::Uuid;
 use {
@@ -21,21 +22,18 @@ impl ForwardedAttachmentRepo for PgForwardedAttachmentRepo {
 
     #[tracing::instrument(skip(self, actor), err)]
     async fn accessible_inboxes(&self, actor: &MacroUserIdStr<'_>) -> Result<Vec<Uuid>, Self::Err> {
-        Ok(
-            email_db_client::links::get::fetch_inboxes_for_macro_id(&self.0, actor.as_ref())
-                .await?
-                .into_iter()
-                .map(|link| link.id)
-                .collect(),
-        )
+        Ok(email_links_outbound::PgEmailLinks::new(self.0.clone())
+            .accessible_inboxes(actor.as_ref())
+            .await
+            .map_err(anyhow::Error::from)?
+            .into_iter()
+            .map(|link| link.id)
+            .collect())
     }
 
     #[tracing::instrument(skip(self), err)]
     async fn draft_exists(&self, link_id: Uuid, draft_id: Uuid) -> Result<bool, Self::Err> {
-        Ok(
-            email_db_client::messages::get::draft_exists_with_id(&self.0, link_id, draft_id)
-                .await?,
-        )
+        Ok(email_messages_outbound::get::draft_exists_with_id(&self.0, link_id, draft_id).await?)
     }
 
     #[tracing::instrument(skip(self), err)]
@@ -44,7 +42,7 @@ impl ForwardedAttachmentRepo for PgForwardedAttachmentRepo {
         attachment_id: Uuid,
     ) -> Result<Option<(Uuid, MessageAttachment)>, Self::Err> {
         let Some((_, source_link_id)) =
-            email_db_client::attachments::provider::get_thread_id_for_attachment(
+            email_attachments_outbound::provider::get_thread_id_for_attachment(
                 &self.0,
                 attachment_id,
             )
@@ -53,7 +51,7 @@ impl ForwardedAttachmentRepo for PgForwardedAttachmentRepo {
             return Ok(None);
         };
         Ok(
-            email_db_client::attachments::provider::fetch_attachment_by_id(
+            email_attachments_outbound::provider::fetch_attachment_by_id(
                 &self.0,
                 attachment_id,
                 source_link_id,
@@ -85,7 +83,7 @@ impl ForwardedAttachmentRepo for PgForwardedAttachmentRepo {
         attachment_id: Uuid,
     ) -> Result<(), Self::Err> {
         Ok(
-            email_db_client::attachments::forwarded::insert_forwarded_attachment(
+            email_attachments_outbound::forwarded::insert_forwarded_attachment(
                 &self.0,
                 link_id,
                 draft_id,
@@ -102,7 +100,7 @@ impl ForwardedAttachmentRepo for PgForwardedAttachmentRepo {
         draft_id: Uuid,
     ) -> Result<Vec<ForwardedAttachmentSource>, Self::Err> {
         Ok(
-            email_db_client::attachments::forwarded::fetch_forwarded_attachments_by_draft_id(
+            email_attachments_outbound::forwarded::fetch_forwarded_attachments_by_draft_id(
                 &self.0, link_id, draft_id,
             )
             .await?

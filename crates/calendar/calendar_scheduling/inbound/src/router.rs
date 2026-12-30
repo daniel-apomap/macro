@@ -79,6 +79,7 @@ pub fn router<
         .route("/bookings/{id}/cancel", post(cancel::<R, C, D, A>))
         .route("/public/{profile}", get(public_profile::<R, C, D, A>))
         .route("/public/{profile}/{event}/slots", get(slots::<R, C, D, A>))
+        .route("/public/{profile}/{event}/days", get(days::<R, C, D, A>))
         .route("/public/{profile}/{event}/book", post(book::<R, C, D, A>))
         .route("/public/bookings/{id}", get(receipt::<R, C, D, A>))
         .route(
@@ -157,6 +158,13 @@ struct SlotQuery {
     date: chrono::NaiveDate,
     time_zone: Option<chrono_tz::Tz>,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DaysQuery {
+    from: chrono::NaiveDate,
+    to: chrono::NaiveDate,
+    time_zone: Option<chrono_tz::Tz>,
+}
 /// One local date of replacement times.
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -233,15 +241,15 @@ impl IntoResponse for ApiError {
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Forbidden => StatusCode::FORBIDDEN,
             Error::Conflict => StatusCode::CONFLICT,
-            Error::Invalid(_) => StatusCode::BAD_REQUEST,
+            Error::Invalid(_) | Error::InvalidSetting(_) => StatusCode::BAD_REQUEST,
             Error::CalendarUnavailable | Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Error::CalendarRejected => StatusCode::UNPROCESSABLE_ENTITY,
         };
-        let mut response = (
-            status,
-            Json(serde_json::json!({"message": self.0.to_string()})),
-        )
-            .into_response();
+        let mut body = serde_json::json!({"message": self.0.to_string()});
+        if let Error::InvalidSetting(rule) = &self.0 {
+            body["rule"] = rule.as_ref().into();
+        }
+        let mut response = (status, Json(body)).into_response();
         if status == StatusCode::TOO_MANY_REQUESTS {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
@@ -370,6 +378,23 @@ async fn slots<R: Repository, C: Calendars, D: Directory, A: MacroAuthorizationS
             )
             .await?,
     }))
+}
+async fn days<R: Repository, C: Calendars, D: Directory, A: MacroAuthorizationService>(
+    State(s): State<RouterState<R, C, D, A>>,
+    Path((profile, event)): Path<(Uuid, Uuid)>,
+    Query(q): Query<DaysQuery>,
+) -> Result<Json<AvailableDays>, ApiError> {
+    Ok(Json(
+        s.service
+            .available_days(
+                profile,
+                event,
+                q.from,
+                q.to,
+                q.time_zone.unwrap_or(chrono_tz::UTC),
+            )
+            .await?,
+    ))
 }
 async fn book<R: Repository, C: Calendars, D: Directory, A: MacroAuthorizationService>(
     State(s): State<RouterState<R, C, D, A>>,

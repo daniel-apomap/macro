@@ -107,6 +107,25 @@ async fn thread_access(
     public_links: PublicLinks,
 ) -> Result<Option<DomainAccessLevel>, sqlx::Error> {
     let user_id_str = user_id.map(AsRef::as_ref).unwrap_or("");
+    // Type-erase the transaction future so callers' async state machines
+    // (such as connection_gateway) stay within Rust's default layout depth.
+    let crm_fut: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<bool, sqlx::Error>> + Send + '_>,
+    > = Box::pin(crm_thread_access_grant(pool, thread_id, user_id_str));
+    thread_access_with_crm(pool, thread_id, source_ids, user_id, public_links, crm_fut).await
+}
+
+async fn thread_access_with_crm(
+    pool: &PgPool,
+    thread_id: &Uuid,
+    source_ids: &SourceIds,
+    user_id: Option<&MacroUserId<Lowercase<'_>>>,
+    public_links: PublicLinks,
+    crm_fut: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<bool, sqlx::Error>> + Send + '_>,
+    >,
+) -> Result<Option<DomainAccessLevel>, sqlx::Error> {
+    let user_id_str = user_id.map(AsRef::as_ref).unwrap_or("");
 
     // Thread-specific: the caller owns the thread's inbox, or a macro_user_links
     // edge delegates that inbox to the caller (the caller is its primary).
@@ -221,47 +240,117 @@ async fn thread_access(
     )
     .fetch_all(pool);
 
-    // Team CRM access: a teammate of the thread owner gets Comment access when
-    // they share a team with the owner, that mailbox has explicit consent,
-    // the thread has an external participant, and no participant is excluded
-    // by the team's or the contributor's domain blocks.
-    //
-    // Opt-out signals are role-aware:
-    //   * email_sync=false on a tracked company is a HARD opt-out — the
-    //     team explicitly suppressed CRM email sync for that company, and
-    //     no role (member, admin, or owner) can see threads through CRM
-    //     grant for participants tracked there.
-    //   * contact.hidden or company.hidden is a SOFT opt-out — admins and
-    //     owners see hidden CRM rows; only plain members are blocked. A
-    //     contact without a company opts out through its own hidden flag.
-    //
-    // Untracked external addresses remain subject to both domain blocklists.
-    let crm_fut = sqlx::query_scalar!(
+    let (share_rows, crm_granted) = tokio::join!(share_fut, crm_fut);
+
+    let highest_level = share_rows?
+        .iter()
+        .filter_map(|opt| {
+            opt.as_ref()
+                .and_then(|s| DomainAccessLevel::from_str(s).ok())
+        })
+        .max();
+
+    let crm_level = match crm_granted {
+        Ok(true) => Some(DomainAccessLevel::Comment),
+        Ok(false) => None,
+        Err(error)
+            if error
+                .as_database_error()
+                .and_then(|db| db.code())
+                .as_deref()
+                == Some("57014") =>
+        {
+            // A timed-out CRM check denies only the CRM grant; share-link,
+            // direct, and project grants resolved in parallel still stand.
+            tracing::warn!(
+                %thread_id,
+                error = %error,
+                "single-thread CRM access check timed out; denying CRM grant only"
+            );
+            None
+        }
+        Err(error) => return Err(error),
+    };
+
+    Ok([highest_level, crm_level].into_iter().flatten().max())
+}
+
+// Team CRM access: a teammate of the thread owner gets Comment access when
+// they share a team with the owner, that mailbox has explicit consent,
+// the thread has an external participant, and no participant is excluded
+// by the team's or the contributor's domain blocks. A thread flagged by
+// `email_threads.hidden_reason` (Macro's sign-in mail) is never shared:
+// `crm_email_thread_allowed` refuses it.
+//
+// Opt-out signals are role-aware:
+//   * email_sync=false on a tracked company is a HARD opt-out — the
+//     team explicitly suppressed CRM email sync for that company, and
+//     no role (member, admin, or owner) can see threads through CRM
+//     grant for participants tracked there.
+//   * contact.hidden or company.hidden is a SOFT opt-out — admins and
+//     owners see hidden CRM rows; only plain members are blocked. A
+//     contact without a company opts out through its own hidden flag.
+//
+// Untracked external addresses remain subject to both domain blocklists.
+async fn crm_thread_access_grant(
+    pool: &PgPool,
+    thread_id: &Uuid,
+    user_id_str: &str,
+) -> Result<bool, sqlx::Error> {
+    // Pools are supplied by multiple services, without a shared timeout.
+    // Bound participant-dependent CRM checks even if the caller disconnects.
+    let mut tx = pool.begin().await?;
+    sqlx::query!("SET LOCAL statement_timeout = '15s'")
+        .execute(&mut *tx)
+        .await?;
+    let granted = sqlx::query_scalar!(
         r#"
         WITH thread_owner AS (
-            SELECT el.macro_id
+            SELECT el.id AS link_id,
+                   el.macro_id,
+                   LOWER(el.email_address) AS owner_email,
+                   LOWER(split_part(el.email_address, '@', 2)) AS owner_domain
             FROM email_threads t
             JOIN email_links el ON el.id = t.link_id
             WHERE t.id = $1::uuid
         ),
-        shared_teams AS (
-            -- Shared teams with an eligible contribution from this mailbox.
+        candidate_teams AS MATERIALIZED (
+            -- Materialize team-match before evaluating crm_email_thread_allowed
+            -- so foreign-team threads short-circuit without invoking the function.
             SELECT requester.team_id, requester.team_role
             FROM team_user requester
-            JOIN team_user owner_member ON owner_member.team_id = requester.team_id
-            JOIN thread_owner o ON o.macro_id = owner_member.user_id
+            JOIN thread_owner o ON TRUE
             WHERE requester.user_id = $2
               AND (requester.crm_access OR requester.team_role <> 'member')
-              AND crm_email_thread_allowed(requester.team_id, $1::uuid)
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM team_user owner_member
+                      WHERE owner_member.team_id = requester.team_id
+                        AND owner_member.user_id = o.macro_id
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM crm_email_consent sc
+                      WHERE sc.team_id = requester.team_id
+                        AND sc.link_id = o.link_id
+                        AND sc.user_id = o.macro_id
+                        AND sc.owner_kind = 'shared'
+                        AND (sc.enabled OR sc.selected_enabled)
+                  )
+              )
+        ),
+        shared_teams AS (
+            SELECT ct.team_id, ct.team_role
+            FROM candidate_teams ct
+            WHERE crm_email_thread_allowed(ct.team_id, $1::uuid, ct.team_role)
         ),
         participants AS (
             -- Distinct addresses across from + to/cc/bcc on the thread.
-            SELECT DISTINCT LOWER(ec.email_address) AS email
+            SELECT DISTINCT LOWER(ec.email_address) AS email, m.is_draft
             FROM email_messages m
             JOIN email_contacts ec ON ec.id = m.from_contact_id
             WHERE m.thread_id = $1::uuid
             UNION
-            SELECT DISTINCT LOWER(ec.email_address)
+            SELECT DISTINCT LOWER(ec.email_address), m.is_draft
             FROM email_messages m
             JOIN email_message_recipients r ON r.message_id = m.id
             JOIN email_contacts ec ON ec.id = r.contact_id
@@ -270,13 +359,53 @@ async fn thread_access(
         SELECT EXISTS (
             SELECT 1
             FROM shared_teams st
-            -- Require at least one *external* participant (outside the
-            -- requester's own email domain). A purely-internal thread
-            -- shouldn't grant CRM access.
+            -- Require at least one *external* participant outside both the
+            -- requester's own email domain and the contributing mailbox's own
+            -- non-personal corporate domain(s). Purely internal threads never
+            -- grant CRM access.
+            -- An unsent draft's addresses don't make a thread external, but
+            -- they still count toward the opt-outs below, as the Team reads'
+            -- hidden veto does.
             WHERE EXISTS (
                 SELECT 1
                 FROM participants p
-                WHERE split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+                CROSS JOIN thread_owner o
+                WHERE NOT p.is_draft
+                  AND split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+                  AND p.email <> o.owner_email
+                  AND (
+                      crm_is_personal_email_domain(o.owner_domain)
+                      OR split_part(p.email, '@', 2) <> o.owner_domain
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM email_links own
+                      WHERE own.macro_id = o.macro_id
+                        AND own.deleting_at IS NULL
+                        AND own.disconnect_requested_at IS NULL
+                        AND (own.is_primary OR NOT own.needs_reauth)
+                        AND (
+                            LOWER(own.email_address) = p.email
+                            OR (
+                                NOT crm_is_personal_email_domain(
+                                    LOWER(split_part(own.email_address, '@', 2))
+                                )
+                                AND LOWER(split_part(own.email_address, '@', 2))
+                                    = split_part(p.email, '@', 2)
+                                AND (
+                                    own.id = o.link_id
+                                    OR own.is_primary
+                                    OR EXISTS (
+                                        SELECT 1
+                                        FROM crm_email_consent c_own
+                                        WHERE c_own.team_id = st.team_id
+                                          AND c_own.link_id = own.id
+                                          AND (c_own.enabled OR c_own.selected_enabled)
+                                    )
+                                )
+                            )
+                        )
+                  )
             )
               AND NOT EXISTS (
                   -- An external participant flagged for opt-out on this
@@ -321,21 +450,10 @@ async fn thread_access(
         thread_id,
         user_id_str
     )
-    .fetch_one(pool);
-
-    let (share_rows, crm_granted) = tokio::join!(share_fut, crm_fut);
-
-    let highest_level = share_rows?
-        .iter()
-        .filter_map(|opt| {
-            opt.as_ref()
-                .and_then(|s| DomainAccessLevel::from_str(s).ok())
-        })
-        .max();
-
-    let crm_level = crm_granted?.then_some(DomainAccessLevel::Comment);
-
-    Ok([highest_level, crm_level].into_iter().flatten().max())
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(granted)
 }
 
 /// How many statements, on separate connections, a batched check splits its
@@ -654,27 +772,48 @@ async fn threads_crm_granted(
         FROM unnest($1::uuid[]) AS ids(thread_id)
         WHERE (
             WITH thread_owner AS (
-                SELECT el.macro_id
+                SELECT el.id AS link_id,
+                       el.macro_id,
+                       LOWER(el.email_address) AS owner_email,
+                       LOWER(split_part(el.email_address, '@', 2)) AS owner_domain
                 FROM email_threads t
                 JOIN email_links el ON el.id = t.link_id
                 WHERE t.id = ids.thread_id
             ),
-            shared_teams AS (
+            candidate_teams AS MATERIALIZED (
                 SELECT requester.team_id, requester.team_role
                 FROM team_user requester
-                JOIN team_user owner_member ON owner_member.team_id = requester.team_id
-                JOIN thread_owner o ON o.macro_id = owner_member.user_id
+                JOIN thread_owner o ON TRUE
                 WHERE requester.user_id = $2
                   AND (requester.crm_access OR requester.team_role <> 'member')
-                  AND crm_email_thread_allowed(requester.team_id, ids.thread_id)
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM team_user owner_member
+                          WHERE owner_member.team_id = requester.team_id
+                            AND owner_member.user_id = o.macro_id
+                      )
+                      OR EXISTS (
+                          SELECT 1 FROM crm_email_consent sc
+                          WHERE sc.team_id = requester.team_id
+                            AND sc.link_id = o.link_id
+                            AND sc.user_id = o.macro_id
+                            AND sc.owner_kind = 'shared'
+                            AND (sc.enabled OR sc.selected_enabled)
+                      )
+                  )
+            ),
+            shared_teams AS (
+                SELECT ct.team_id, ct.team_role
+                FROM candidate_teams ct
+                WHERE crm_email_thread_allowed(ct.team_id, ids.thread_id, ct.team_role)
             ),
             participants AS (
-                SELECT DISTINCT LOWER(ec.email_address) AS email
+                SELECT DISTINCT LOWER(ec.email_address) AS email, m.is_draft
                 FROM email_messages m
                 JOIN email_contacts ec ON ec.id = m.from_contact_id
                 WHERE m.thread_id = ids.thread_id
                 UNION
-                SELECT DISTINCT LOWER(ec.email_address)
+                SELECT DISTINCT LOWER(ec.email_address), m.is_draft
                 FROM email_messages m
                 JOIN email_message_recipients r ON r.message_id = m.id
                 JOIN email_contacts ec ON ec.id = r.contact_id
@@ -686,7 +825,43 @@ async fn threads_crm_granted(
                 WHERE EXISTS (
                     SELECT 1
                     FROM participants p
-                    WHERE split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+                    CROSS JOIN thread_owner o
+                    WHERE NOT p.is_draft
+                      AND split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+                      AND p.email <> o.owner_email
+                      AND (
+                          crm_is_personal_email_domain(o.owner_domain)
+                          OR split_part(p.email, '@', 2) <> o.owner_domain
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM email_links own
+                          WHERE own.macro_id = o.macro_id
+                            AND own.deleting_at IS NULL
+                            AND own.disconnect_requested_at IS NULL
+                            AND (own.is_primary OR NOT own.needs_reauth)
+                            AND (
+                                LOWER(own.email_address) = p.email
+                                OR (
+                                    NOT crm_is_personal_email_domain(
+                                        LOWER(split_part(own.email_address, '@', 2))
+                                    )
+                                    AND LOWER(split_part(own.email_address, '@', 2))
+                                        = split_part(p.email, '@', 2)
+                                    AND (
+                                        own.id = o.link_id
+                                        OR own.is_primary
+                                        OR EXISTS (
+                                            SELECT 1
+                                            FROM crm_email_consent c_own
+                                            WHERE c_own.team_id = st.team_id
+                                              AND c_own.link_id = own.id
+                                              AND (c_own.enabled OR c_own.selected_enabled)
+                                        )
+                                    )
+                                )
+                            )
+                      )
                 )
                   AND NOT EXISTS (
                       SELECT 1
@@ -915,27 +1090,48 @@ async fn explain_thread_crm(
     let rows = sqlx::query!(
         r#"
         WITH thread_owner AS (
-            SELECT el.macro_id
+            SELECT el.id AS link_id,
+                   el.macro_id,
+                   LOWER(el.email_address) AS owner_email,
+                   LOWER(split_part(el.email_address, '@', 2)) AS owner_domain
             FROM email_threads t
             JOIN email_links el ON el.id = t.link_id
             WHERE t.id = $1::uuid
         ),
-        shared_teams AS (
+        candidate_teams AS MATERIALIZED (
             SELECT requester.team_id, requester.team_role
             FROM team_user requester
-            JOIN team_user owner_member ON owner_member.team_id = requester.team_id
-            JOIN thread_owner o ON o.macro_id = owner_member.user_id
+            JOIN thread_owner o ON TRUE
             WHERE requester.user_id = $2
               AND (requester.crm_access OR requester.team_role <> 'member')
-              AND crm_email_thread_allowed(requester.team_id, $1::uuid)
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM team_user owner_member
+                      WHERE owner_member.team_id = requester.team_id
+                        AND owner_member.user_id = o.macro_id
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM crm_email_consent sc
+                      WHERE sc.team_id = requester.team_id
+                        AND sc.link_id = o.link_id
+                        AND sc.user_id = o.macro_id
+                        AND sc.owner_kind = 'shared'
+                        AND (sc.enabled OR sc.selected_enabled)
+                  )
+              )
+        ),
+        shared_teams AS (
+            SELECT ct.team_id, ct.team_role
+            FROM candidate_teams ct
+            WHERE crm_email_thread_allowed(ct.team_id, $1::uuid, ct.team_role)
         ),
         participants AS (
-            SELECT DISTINCT LOWER(ec.email_address) AS email
+            SELECT DISTINCT LOWER(ec.email_address) AS email, m.is_draft
             FROM email_messages m
             JOIN email_contacts ec ON ec.id = m.from_contact_id
             WHERE m.thread_id = $1::uuid
             UNION
-            SELECT DISTINCT LOWER(ec.email_address)
+            SELECT DISTINCT LOWER(ec.email_address), m.is_draft
             FROM email_messages m
             JOIN email_message_recipients r ON r.message_id = m.id
             JOIN email_contacts ec ON ec.id = r.contact_id
@@ -946,7 +1142,43 @@ async fn explain_thread_crm(
         WHERE EXISTS (
             SELECT 1
             FROM participants p
-            WHERE split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+            CROSS JOIN thread_owner o
+            WHERE NOT p.is_draft
+              AND split_part(p.email, '@', 2) <> split_part(LOWER($2), '@', 2)
+              AND p.email <> o.owner_email
+              AND (
+                  crm_is_personal_email_domain(o.owner_domain)
+                  OR split_part(p.email, '@', 2) <> o.owner_domain
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM email_links own
+                  WHERE own.macro_id = o.macro_id
+                    AND own.deleting_at IS NULL
+                    AND own.disconnect_requested_at IS NULL
+                    AND (own.is_primary OR NOT own.needs_reauth)
+                    AND (
+                        LOWER(own.email_address) = p.email
+                        OR (
+                            NOT crm_is_personal_email_domain(
+                                LOWER(split_part(own.email_address, '@', 2))
+                            )
+                            AND LOWER(split_part(own.email_address, '@', 2))
+                                = split_part(p.email, '@', 2)
+                            AND (
+                                own.id = o.link_id
+                                OR own.is_primary
+                                OR EXISTS (
+                                    SELECT 1
+                                    FROM crm_email_consent c_own
+                                    WHERE c_own.team_id = st.team_id
+                                      AND c_own.link_id = own.id
+                                      AND (c_own.enabled OR c_own.selected_enabled)
+                                )
+                            )
+                        )
+                    )
+              )
         )
           AND NOT EXISTS (
               SELECT 1

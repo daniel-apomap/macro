@@ -2,8 +2,9 @@
 
 Composition root for `crates/platform/events/event_stream` (the live SSE
 streams and their ungrouped Kafka consumer) and the webhook ingestion
-consumer of `crates/integrations/webhook`. Logic lives in those crates; how
-streams work is `docs/architecture/event-streams.md`.
+consumer of `crates/integrations/webhook`, which also matches MCP Events
+subscriptions. Logic lives in those crates; how streams work is
+`docs/architecture/event-streams.md`.
 
 ## Gotchas
 
@@ -21,5 +22,5 @@ streams work is `docs/architecture/event-streams.md`.
 
 ## Checks
 
-- `cargo build -p event_stream_service`; stream and ingestion tests live in
+- `just build -p event_stream_service`; stream and ingestion tests live in
   their crates (`crates/platform/events/event_stream/AGENTS.md`).

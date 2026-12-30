@@ -27,7 +27,7 @@ rule:
   all:
     - any:
         - all:
-            - regex: ^(::\s*)?(?:(?:email_outbound|calendar_events_outbound|email_api_client_outbound|email_db_client|sqlx(?:_core)?|sqs_client|redis|reqwest|gmail_client|s3_client|aws_config|aws_sdk_\w+|rdkafka|opensearch|static_file_service_client|document_storage_service_client|authentication_service_client|connection_gateway_client)\b|crate\s*::\s*outbound\b|crate\s*::\s*util\s*::\s*redis\b|crate\s*::\s*(?:calendar_tokens|calendar_request_gate)\b|std\s*::\s*(?:env|fs)\b|tokio\s*::\s*fs\b)
+            - regex: ^(::\s*)?(?:(?:email_outbound|calendar_events_outbound|email_api_client_outbound|email_\w+_outbound|sqlx(?:_core)?|sqs_client|redis|reqwest|gmail_client|s3_client|aws_config|aws_sdk_\w+|rdkafka|opensearch|static_file_service_client|document_storage_service_client|authentication_service_rpc|connection_gateway_client)\b|crate\s*::\s*outbound\b|crate\s*::\s*util\s*::\s*redis\b|crate\s*::\s*(?:calendar_tokens|calendar_request_gate)\b|std\s*::\s*(?:env|fs)\b|tokio\s*::\s*fs\b)
             - any:
                 - any:
                     - kind: scoped_identifier
@@ -112,11 +112,11 @@ rule:
                   regex: ^fs\b|^\*
     - not:
         any:
-          - regex: ^(::\s*)?(?:sqlx\s*::\s*types\s*::\s*Uuid|sqlx_core\s*::\s*types\s*::\s*chrono\s*::\s*(?:DateTime|Utc)|aws_sdk_sqs\s*::\s*types\s*::\s*Message|sqs_client\s*::\s*email\s*::\s*(?:SFSDeleteMessage|BACKFILL_DEFERRALS_ATTRIBUTE|trace_context\s*::\s*(?:adopt|ATTRIBUTE))|crate\s*::\s*outbound\s*::\s*persistence_error\s*::\s*InboxPersistenceError)(?:\s+as\s+\w+)?$
+          - regex: ^(::\s*)?(?:sqlx\s*::\s*types\s*::\s*Uuid|sqlx_core\s*::\s*types\s*::\s*chrono\s*::\s*(?:DateTime|Utc)|aws_sdk_sqs\s*::\s*types\s*::\s*Message|sqs_client\s*::\s*email\s*::\s*(?:SFSDeleteMessage|BACKFILL_DEFERRALS_ATTRIBUTE|trace_context\s*::\s*(?:adopt|link|ATTRIBUTE|LINK_ATTRIBUTE))|crate\s*::\s*outbound\s*::\s*persistence_error\s*::\s*InboxPersistenceError)(?:\s+as\s+\w+)?$
           - regex: ^(::\s*)?aws_sdk_sqs\s*::\s*types\s*::\s*\{\s*(?:Message)(?:\s+as\s+\w+)?(?:\s*,\s*(?:Message)(?:\s+as\s+\w+)?)*\s*,?\s*\}$
           - regex: ^(::\s*)?sqlx\s*::\s*types\s*::\s*\{\s*(?:Uuid)(?:\s+as\s+\w+)?(?:\s*,\s*(?:Uuid)(?:\s+as\s+\w+)?)*\s*,?\s*\}$
           - regex: ^(::\s*)?sqlx_core\s*::\s*types\s*::\s*chrono\s*::\s*\{\s*(?:DateTime|Utc)(?:\s+as\s+\w+)?(?:\s*,\s*(?:DateTime|Utc)(?:\s+as\s+\w+)?)*\s*,?\s*\}$
-          - regex: ^(::\s*)?sqs_client\s*::\s*email\s*::\s*trace_context\s*::\s*\{\s*(?:adopt|ATTRIBUTE)(?:\s+as\s+\w+)?(?:\s*,\s*(?:adopt|ATTRIBUTE)(?:\s+as\s+\w+)?)*\s*,?\s*\}$
+          - regex: ^(::\s*)?sqs_client\s*::\s*email\s*::\s*trace_context\s*::\s*\{\s*(?:adopt|link|ATTRIBUTE|LINK_ATTRIBUTE)(?:\s+as\s+\w+)?(?:\s*,\s*(?:adopt|link|ATTRIBUTE|LINK_ATTRIBUTE)(?:\s+as\s+\w+)?)*\s*,?\s*\}$
           - kind: scoped_type_identifier
             regex: ^(::\s*)?sqlx\s*::\s*Error$
             inside:

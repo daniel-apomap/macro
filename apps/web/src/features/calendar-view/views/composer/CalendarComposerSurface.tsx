@@ -5,6 +5,10 @@ import { useCalendarSessionsFlag } from '@app/features/calendar/hooks/use-calend
 import type { CalendarComposerSession } from '@app/features/calendar/primitives/create-calendar-composer-session';
 import { createCalendarPanelPlacement } from '@app/features/calendar/primitives/create-calendar-panel-placement';
 import {
+  leaveSurfaceByTab,
+  resolveComposerReturnFocus,
+} from '@app/features/calendar/utils/composer-focus';
+import {
   classifyOpenEventOutsidePress,
   handleOpenEventOutsidePress,
 } from '@app/features/calendar/utils/open-event-outside-press';
@@ -40,7 +44,7 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
   const session = props.session;
   const previewOwner = Symbol('composer-preview');
   const pinned = host.composerPinned;
-  let content: HTMLDivElement | undefined;
+  const [content, setContent] = createSignal<HTMLDivElement>();
   let lastPreviewAnchor: DOMRectReadOnly | undefined;
   const [positioner, setPositioner] = createSignal<HTMLElement>();
   const [readyToMove, setReadyToMove] = createSignal(false);
@@ -71,7 +75,7 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
       kind: 'composer',
       boundary: host.boundary,
       dock: host.dock,
-      surface: () => content,
+      surface: content,
       anchorVersion: () => [previewRange(), anchorRevision()],
       anchor: () => {
         if (!host.preview()) return session.request.anchorRect?.();
@@ -146,7 +150,10 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
     });
     // Let the creation menu finish its focus handoff before focusing the editor.
     const openingFrame = requestAnimationFrame(() => {
-      const target = content?.querySelector<HTMLElement>('textarea') ?? content;
+      const surface = content();
+      const target =
+        surface?.querySelector<HTMLElement>('textarea:not(:disabled)') ??
+        surface;
       target?.focus({ preventScroll: true });
     });
     onCleanup(() => cancelAnimationFrame(openingFrame));
@@ -182,7 +189,7 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
           <Popover.Content
             data-calendar-composer-surface
             ref={(element) => {
-              content = element;
+              setContent(element);
               onElementConnect(element, () => {
                 const wrapper = element.parentElement;
                 if (wrapper) {
@@ -191,7 +198,7 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
                 }
               });
             }}
-            class="portal-scope menu-surface z-modal flex min-h-0 flex-col overflow-visible outline-none"
+            class="portal-scope menu-surface z-modal flex min-h-0 flex-col overflow-visible outline-none keyboard:focus-visible:ring-2 keyboard:focus-visible:ring-edge-muted"
             classList={{
               'rounded-3xl': !docked(),
               'rounded-none border-r border-edge shadow-none': docked(),
@@ -205,15 +212,29 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
               'max-height': `${maxHeight()}px`,
             }}
             onOpenAutoFocus={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              const surface = content();
+              if (!surface) return;
+              leaveSurfaceByTab(event, surface, () =>
+                resolveComposerReturnFocus(
+                  session.request.returnFocus,
+                  host.boundary()
+                )
+              );
+            }}
             onEscapeKeyDown={(event) => {
               event.preventDefault();
               close();
             }}
             onCloseAutoFocus={(event) => {
+              const shouldRestoreFocus = !event.defaultPrevented;
               event.preventDefault();
-              const target = session.request.returnFocus;
-              if (target?.isConnected) target.focus({ preventScroll: true });
-              else host.boundary()?.focus({ preventScroll: true });
+              if (!shouldRestoreFocus) return;
+              const target = resolveComposerReturnFocus(
+                session.request.returnFocus,
+                host.boundary()
+              );
+              target?.focus({ preventScroll: true });
             }}
             onInteractOutside={(event) => {
               if (pinned()) {
@@ -238,6 +259,7 @@ export function CalendarComposerSurface(props: { session: ComposerSession }) {
             </Popover.Title>
             <CalendarComposerEditor
               {...session.request}
+              calendarBoundary={host.boundary}
               onPreviewReady={(read) =>
                 host.bindPreview(previewOwner, read, session.request.event)
               }

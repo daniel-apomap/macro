@@ -1,13 +1,32 @@
-import { type Entry, usePane, useSplitRouter } from '@app/lib/split-router';
+import {
+  type Entry,
+  type SplitLocation,
+  usePane,
+  useSplitRouter,
+} from '@app/lib/split-router';
 import { createComputed, on, onCleanup, useContext } from 'solid-js';
 import { SplitLayoutContext } from './context';
+import type { EntryState, SplitContent } from './layoutManager';
 import { useSplitPanelOrThrow } from './layoutUtils';
 import { splitContentFromLocation } from './split-router/legacy-route';
 import { viewRestorationKey } from './view-restoration-key';
 import type { RetainedViewState } from './view-state';
 
 /** Opt this view into resuming its last location and captured entry-state slices. */
-export function useViewRestoration(key?: string): void {
+export function useViewRestoration(
+  key?: string,
+  options?: {
+    shouldCapture?: (content: SplitContent) => boolean;
+    /**
+     * The entry state a resume restores, from the one captured at `location`.
+     * Return a new object: `state` is the history entry's own.
+     */
+    resumeState?: (
+      state: EntryState | undefined,
+      location: SplitLocation
+    ) => EntryState | undefined;
+  }
+): void {
   const layout = useContext(SplitLayoutContext);
   if (!layout) throw new Error('View restoration requires SplitLayoutProvider');
   const { handle } = useSplitPanelOrThrow();
@@ -18,11 +37,15 @@ export function useViewRestoration(key?: string): void {
   function capture(entry: Entry): RetainedViewState | undefined {
     const content = handle.content();
     if (content.type !== 'component') return;
+    if (options?.shouldCapture && !options.shouldCapture(content)) return;
     handle.captureEntryState();
+    const entryState = handle.currentEntryState();
     return {
       location: entry.location,
       routeState: entry.state,
-      entryState: handle.currentEntryState(),
+      entryState: options?.resumeState
+        ? options.resumeState(entryState, entry.location)
+        : entryState,
       params: content.preserveParams ? content.params : undefined,
       preserveParams: content.preserveParams,
     };

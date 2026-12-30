@@ -19,7 +19,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function setup(initial: EmailFormRecipients) {
+function setup(initial: EmailFormRecipients, disabled = false) {
   const container = document.createElement('div');
   document.body.append(container);
   return createRoot((dispose) => {
@@ -29,7 +29,7 @@ function setup(initial: EmailFormRecipients) {
     const fields = createReplyRecipientFields({
       values,
       container: () => container,
-      disabled: () => false,
+      disabled: () => disabled,
       onChange,
       setValues: (field, recipients) =>
         setValues((prev) => ({ ...prev, [field]: recipients })),
@@ -70,6 +70,79 @@ describe('reply recipient fields', () => {
     state.fields.setShowExpandedRecipients(true);
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(state.fields.showExpandedRecipients()).toBe(true);
+  });
+
+  it('reports Cc and Bcc as visible whenever those rows already hold recipients', () => {
+    const replyAll = setup({ to: [alice], cc: [alice], bcc: [] });
+    expect(replyAll.fields.showCc()).toBeUndefined();
+    expect(replyAll.fields.isCcVisible()).toBe(true);
+    expect(replyAll.fields.isBccVisible()).toBe(false);
+
+    replyAll.fields.setRecipients('bcc', [alice]);
+    expect(replyAll.fields.isBccVisible()).toBe(true);
+
+    replyAll.fields.setRecipients('cc', []);
+    expect(replyAll.fields.isCcVisible()).toBe(false);
+  });
+
+  it("puts the cursor in Cc when the phone's arrow opens Cc and Bcc", async () => {
+    const state = setup({ to: [alice], cc: [], bcc: [] });
+    // jsdom lays nothing out.
+    const field = () => {
+      const input = document.createElement('input');
+      input.getBoundingClientRect = () => new DOMRect(0, 0, 200, 24);
+      return input;
+    };
+    // The Cc row an earlier tap closed left its field behind.
+    state.fields.setCcRef(field());
+    const arrow = document.createElement('button');
+    state.container.append(arrow);
+    arrow.focus();
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isCcVisible()).toBe(true);
+    expect(state.fields.isBccVisible()).toBe(true);
+    // The view mounts the rows it shows.
+    const cc = field();
+    state.fields.setCcRef(cc);
+    state.container.append(cc);
+    await vi.waitFor(() => expect(document.activeElement).toBe(cc));
+
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isCcVisible()).toBe(false);
+    expect(document.activeElement).toBe(cc);
+  });
+
+  it("shows a reply-all's hidden Bcc from the phone's arrow, with the cursor in it", async () => {
+    const state = setup({ to: [alice], cc: [alice], bcc: [] });
+    expect(state.fields.mobileDrawerCcBccOpen()).toBe(false);
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isBccVisible()).toBe(true);
+    expect(state.fields.mobileDrawerCcBccOpen()).toBe(true);
+    const bcc = document.createElement('input');
+    bcc.getBoundingClientRect = () => new DOMRect(0, 0, 200, 24);
+    state.fields.setBccRef(bcc);
+    state.container.append(bcc);
+    await vi.waitFor(() => expect(document.activeElement).toBe(bcc));
+
+    // Closing hides only the empty row; the next tap shows it again.
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isCcVisible()).toBe(true);
+    expect(state.fields.isBccVisible()).toBe(false);
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isBccVisible()).toBe(true);
+  });
+
+  it("shows Cc from the phone's arrow when only Bcc holds people", () => {
+    const state = setup({ to: [alice], cc: [], bcc: [alice] });
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isCcVisible()).toBe(true);
+  });
+
+  it("leaves the rows alone while the composer can't be edited", () => {
+    const state = setup({ to: [alice], cc: [], bcc: [] }, true);
+    state.fields.toggleMobileDrawerCcBcc();
+    expect(state.fields.isCcVisible()).toBe(false);
+    expect(state.fields.isBccVisible()).toBe(false);
   });
 });
 

@@ -190,6 +190,8 @@ pub(super) fn draft_span(lease: &DraftLease) -> Span {
         draft.revision = lease.revision,
         draft.delete_requested = lease.delete_requested,
         draft.error_code = tracing::field::Empty,
+        draft.provider_error = tracing::field::Empty,
+        draft.upload_restarts = tracing::field::Empty,
         draft.local_contention_retries = tracing::field::Empty,
         draft.send_due_lag_ms = tracing::field::Empty,
         retry.seconds = tracing::field::Empty,
@@ -215,6 +217,12 @@ pub(super) fn record_draft_deferred(span: &Span, error: &MailboxError) {
     span.record("otel.status_description", tracing::field::display(error));
 }
 
+/// How many upload sessions the step's file has abandoned for a fresh one,
+/// recorded when the step abandons one or refuses to abandon another.
+pub(super) fn upload_restarts(restarts: u8) {
+    Span::current().record("draft.upload_restarts", i64::from(restarts));
+}
+
 /// The draft's version moved with no edit, so the step goes on with the moved
 /// draft. Shows which mailboxes change drafts on their own.
 pub(super) fn draft_version_moved(lease: &DraftLease) {
@@ -228,7 +236,9 @@ pub(super) fn draft_version_moved(lease: &DraftLease) {
 }
 
 /// The draft stopped with `failure`, so every send attempt waiting on it
-/// reads as failed or unconfirmed. Logs ids and field names, never content.
+/// reads as failed or unconfirmed. Logs ids, field names and the provider's
+/// sanitized failure (such as the HTTP status and Graph error code), never
+/// content.
 pub(super) fn draft_failed(
     lease: &DraftLease,
     failure: DraftFailure,
@@ -236,7 +246,13 @@ pub(super) fn draft_failed(
     attempts: &[Uuid],
 ) {
     let code = failure.code();
-    Span::current().record("draft.error_code", code);
+    let span = Span::current();
+    span.record("draft.error_code", code);
+    let provider_error = match error {
+        Some(MailboxError::Provider(error)) => Some(error.to_string()),
+        _ => None,
+    };
+    span.record("draft.provider_error", provider_error.as_deref());
     let (change, changed_fields) = match error {
         Some(MailboxError::DraftChanged(DraftChange::Content(fields))) => {
             (Some("content"), Some(fields.join(",")))
@@ -261,6 +277,7 @@ pub(super) fn draft_failed(
         change,
         changed_fields,
         reason = error.map(defer_reason),
+        provider_error,
         "outlook draft failed"
     );
 }

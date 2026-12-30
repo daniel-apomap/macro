@@ -7,19 +7,18 @@ Grant writes: `entity_access_management`; raw queries: `entity_access_db_utils`.
 - New kind: `AccessRepository::get_<entity>_access` →
   `core/src/service.rs` → `outbound/src/pg_access_repo.rs`. If its users are exactly
   its `entity_access` grants, list it in `GRANT_AUDIENCE_KINDS` for bulk lookups.
-- Debug: `cargo run -p entity_access_outbound --bin explain_access --features explain_binary`.
+- Debug: `cargo run -p entity_access_cli --bin explain_access` ([`cli`](cli/AGENTS.md)).
 
 ## Checks
 
-- `cargo test -p 'entity_access_[cio]*'` (`SQLX_OFFLINE` unset, `just setup_macrodb`)
+- `just rust-test -p 'entity_access_[cio]*'` (`just setup_macrodb`)
 
 ## Gotchas
 - Downstream code takes an `EntityAccessReceipt<R>`, never a raw boolean or level.
 - Event routines check only `generate_relationship_access_receipt`.
 - Batch checks must match single-entity checks per id; change both SQL paths and
-  extend the comparison test (documents
-  `pg_access_repo/test/documents_access.rs`, threads
-  `queries/thread_access/test/batch.rs`, CRM imports `test/import_access.rs`).
+  extend the comparison test beside the batch query (its `test.rs` or `test/`;
+  documents: `pg_access_repo/test/documents_access.rs`).
 - Authorize and lock writes outside read-only `resolve_task_access_scope`.
 - A failed chunk of a batched thread check marks only its own threads failed
   (`Unavailable`/`Internal`); never answer them from the statements that ran.

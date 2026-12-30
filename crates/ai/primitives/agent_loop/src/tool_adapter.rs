@@ -277,22 +277,36 @@ impl DynToolSetAdapter {
                 let request_context = request_context.clone();
                 let tool_name = tool_name.clone();
                 Box::pin(async move {
-                    let ctx = (*context).clone();
-                    let req_ctx = request_context
-                        .read()
-                        .expect("request_context lock poisoned")
-                        .clone();
-                    match toolset.try_tool_call(ctx, req_ctx, &tool_name, &args).await {
-                        Ok(Ok(value)) => crate::tool_media::model_output(value),
-                        Ok(Err(e)) => {
-                            log_tool_error("tool error", &e.internal_error);
-                            Err(ToolExecutionError::other(e.description))
-                        }
-                        Err(e) => Err(ToolExecutionError::other(e.to_string())),
-                    }
+                    call_toolset(&toolset, &context, &request_context, &tool_name, &args).await
                 })
             },
         )
+    }
+}
+
+/// Runs the tool `tool_name` of `toolset` with `args`, as the model reads it.
+pub(crate) async fn call_toolset<Context>(
+    toolset: &Arc<dyn AiToolSet<Context> + Send + Sync>,
+    context: &Arc<Context>,
+    request_context: &Arc<RwLock<RequestContext>>,
+    tool_name: &str,
+    args: &serde_json::Value,
+) -> Result<rig_agent::tool::ToolOutput, ToolExecutionError>
+where
+    Context: Clone + Send + Sync + 'static,
+{
+    let ctx = (**context).clone();
+    let req_ctx = request_context
+        .read()
+        .expect("request_context lock poisoned")
+        .clone();
+    match toolset.try_tool_call(ctx, req_ctx, tool_name, args).await {
+        Ok(Ok(value)) => crate::tool_media::model_output(value),
+        Ok(Err(e)) => {
+            log_tool_error("tool error", &e.internal_error);
+            Err(ToolExecutionError::other(e.description))
+        }
+        Err(e) => Err(ToolExecutionError::other(e.to_string())),
     }
 }
 
@@ -300,8 +314,14 @@ impl DynToolSetAdapter {
 /// tool's error is its result), and the event lands on the turn's span too,
 /// so inside `genai_telemetry::withhold_content` it says only that the tool
 /// failed.
+///
+/// An access refusal (the model named an id that does not exist or the user
+/// cannot reach) is the tool's answer, not a fault: it logs at INFO with its
+/// kind only. The span still records the failure.
 fn log_tool_error(message: &'static str, error: &anyhow::Error) {
-    if genai_telemetry::content_withheld() {
+    if let Some(refusal) = access_refusal(error) {
+        tracing::info!(refusal = %refusal, "{message}: access refused");
+    } else if genai_telemetry::content_withheld() {
         tracing::error!(
             error = "the tool failed; its text is withheld with the call's content",
             "{message}"
@@ -309,6 +329,15 @@ fn log_tool_error(message: &'static str, error: &anyhow::Error) {
     } else {
         tracing::error!(error = ?error, "{message}");
     }
+}
+
+/// The access refusal a tool's error carries, if that is what it is.
+fn access_refusal(error: &anyhow::Error) -> Option<&entity_access_core::models::AccessError> {
+    error
+        .downcast_ref::<entity_access_core::models::AccessError>()
+        .into_iter()
+        .chain(error.chain().filter_map(|cause| cause.downcast_ref()))
+        .find(|access| access.is_refusal())
 }
 
 /// Deserialization failures are invalid model-supplied arguments.

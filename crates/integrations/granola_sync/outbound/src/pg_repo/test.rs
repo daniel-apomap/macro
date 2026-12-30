@@ -62,7 +62,7 @@ async fn durable_deduplication_leases_and_stop(pool: PgPool) {
     repo.enqueue(connection.id, event.clone()).await.unwrap();
     let job = repo.claim().await.unwrap().unwrap();
     assert!(repo.claim().await.unwrap().is_none());
-    repo.finish(&job, false, None).await.unwrap();
+    repo.finish(&job, EventOutcome::Retry).await.unwrap();
     assert!(repo.claim().await.unwrap().is_none());
     sqlx::query!(
         "UPDATE granola_sync_events SET available_at = now() WHERE connection_id = $1",
@@ -73,7 +73,7 @@ async fn durable_deduplication_leases_and_stop(pool: PgPool) {
     .unwrap();
     let retry = repo.claim().await.unwrap().unwrap();
     assert_ne!(job.lease_id, retry.lease_id);
-    repo.finish(&job, true, None).await.unwrap(); // expired worker cannot complete a newer lease
+    repo.finish(&job, EventOutcome::Synced).await.unwrap(); // expired worker cannot complete a newer lease
     let state = sqlx::query!(
         "SELECT completed_at FROM granola_sync_events WHERE connection_id = $1",
         connection.id
@@ -82,7 +82,7 @@ async fn durable_deduplication_leases_and_stop(pool: PgPool) {
     .await
     .unwrap();
     assert!(state.completed_at.is_none());
-    repo.finish(&retry, true, None).await.unwrap();
+    repo.finish(&retry, EventOutcome::Synced).await.unwrap();
     repo.enqueue(connection.id, event).await.unwrap();
     assert!(repo.claim().await.unwrap().is_none());
     repo.enqueue(connection.id, super::test::event())
@@ -90,6 +90,52 @@ async fn durable_deduplication_leases_and_stop(pool: PgPool) {
         .unwrap();
     repo.stop(connection.id).await.unwrap();
     assert!(repo.claim().await.unwrap().is_none());
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../fixtures", scripts("users"))
+)]
+async fn a_given_up_event_is_never_claimed_again(pool: PgPool) {
+    let repo = PgSyncRepository::new(pool.clone(), &[7; 32]);
+    let connection = connection();
+    assert!(repo.reserve(&connection).await.unwrap());
+    assert!(
+        repo.activate(
+            connection.id,
+            Webhook {
+                id: "whe_test".into(),
+                secret: SigningSecret("secret".into())
+            },
+            Scope::All,
+        )
+        .await
+        .unwrap()
+    );
+    repo.enqueue(connection.id, event()).await.unwrap();
+    let job = repo.claim().await.unwrap().unwrap();
+    repo.finish(&job, EventOutcome::GaveUp).await.unwrap();
+    // Even once its backoff would have passed, the event stays done.
+    sqlx::query!(
+        "UPDATE granola_sync_events SET available_at = now() WHERE connection_id = $1",
+        connection.id
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(repo.claim().await.unwrap().is_none());
+    let state = sqlx::query!(
+        "SELECT completed_at, attempts FROM granola_sync_events WHERE connection_id = $1",
+        connection.id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(state.completed_at.is_some());
+    assert_eq!(state.attempts, 1);
+    let current = repo.by_id(connection.id).await.unwrap().unwrap();
+    assert_eq!(current.last_error, Some(SyncIssue::MeetingSyncFailed));
+    assert!(current.enabled);
 }
 
 #[tokio::test]
@@ -108,19 +154,19 @@ async fn encryption_is_bound_to_the_connection() {
 }
 
 use crate::{accounts::ConnectedAccounts, api::GranolaApi};
-use connectors_outbound::composition::Connectors;
 use granola_sync_core::service::{Service, SyncService};
+use integrations_core::mcp_runtime::Connectors;
 use std::sync::Arc;
 use {
     call_core::imports::CallImportService, call_core::imports::ImportedCall,
     call_core::imports::ImportedCallPreview, call_core::imports::ImportedCallRecord,
     call_core::records::CallEntityRecord, call_core::records::CallProvider,
 };
+use {integration_catalog::fake::FakeConnection, integration_catalog::fake::FakeConnectors};
 use {
-    connectors_core::models::ConnectorId, connectors_core::models::ConnectorKey,
-    connectors_core::service::ConnectionManagementService,
+    integrations_core::models::ConnectorId, integrations_core::models::ConnectorKey,
+    integrations_core::service::ConnectionManagementService,
 };
-use {connectors_outbound::fake::FakeConnection, connectors_outbound::fake::FakeConnectors};
 
 /// Granola's answer to every call: a webhook registered for a personal key.
 const REGISTERED: &str = r#"{"id":"whe_test","signing_secret":"whsec_c2VjcmV0"}"#;
@@ -224,7 +270,11 @@ async fn connecting_starts_sync_and_disconnecting_stops_it_without_leaking_deliv
     );
     let job = service.repo.claim().await.unwrap().unwrap();
     assert_eq!(job.event.event_id.to_string(), id); // accepted despite provider clock skew
-    service.repo.finish(&job, true, None).await.unwrap();
+    service
+        .repo
+        .finish(&job, EventOutcome::Synced)
+        .await
+        .unwrap();
     let invalid = Delivery {
         signature: "v1,invalid",
         ..delivery()

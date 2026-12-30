@@ -1,19 +1,30 @@
 //! One HTTP server standing in for the other Macro services the email
-//! services call.
+//! services call, and a gRPC server standing in for the authentication
+//! service's internal API.
 //!
-//! The authentication service's token routes are answered by the provider
-//! emulators' own stand-ins: `email_service` has one authentication service
-//! URL, and a stack runs both providers, so this server sends each token
-//! request to the emulator that owns it. Every other service
+//! The authentication service is the Outlook emulator's stand-in
+//! (`outlook_emulator::authentication`), served here as the real one is:
+//! CA-signed mTLS under a CA generated for the run, the stand-in naming the
+//! authentication service and each service it starts naming itself, so
+//! every call is authorized by its caller. `email_service` has one
+//! authentication service address, and a stack runs both providers, so
+//! Google access tokens are asked of the Gmail emulator's own stand-in.
+//! Every other service
 //! (static files, document storage, the connection gateway, notifications)
 //! answers `200 {}` and records the request, so a scenario can assert on what
 //! the email services told them. On a stack that runs the real
 //! `document_storage_service`, its requests are recorded and passed on to it.
-//! It also answers PostHog's flag evaluation (`/flags/`), for a stack whose
-//! email services are pointed here with the Outlook import live pass on.
+//! It also answers PostHog's flag evaluation (`/flags/`) for every stack's
+//! email services (see `flags`).
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+
+use authentication_service_rpc::caller::CallerService;
+use authentication_service_rpc::client::InternalRpcCredentials;
+use outlook_emulator::OutlookEmulator;
+use outlook_emulator::authentication::authority::{self, InternalRpcAuthority};
+use outlook_emulator::authentication::{ErrorCode, ErrorResponse, GoogleTokenSource};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -29,17 +40,17 @@ use tokio_util::task::TaskTracker;
 #[cfg(test)]
 mod test;
 
-/// The path prefix of the authentication service stand-in.
-const AUTHENTICATION: &str = "authentication";
-/// Where both emulators serve their authentication service stand-in.
-const EMULATOR_AUTHENTICATION_PATH: &str = "/_emulator/authentication-service";
+/// Where the Gmail emulator answers the authentication service's Google
+/// access token requests.
+const GMAIL_TOKEN_PATH: &str = "/_emulator/authentication-service/internal/google_access_token";
 /// How long a request passed on to an emulator may take.
 const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// The largest request body the stand-ins read.
 const BODY_LIMIT: usize = 32 * 1024 * 1024;
 /// The PostHog flag that turns the Outlook import live pass on, as
 /// `email_service::outlook_flags::LIVE_IMPORT_PASS_FLAG` names it.
-const LIVE_IMPORT_PASS_FLAG: &str = "enable-outlook-import-live-pass";
+const LIVE_IMPORT_PASS_FLAG: feature_flags_core::Flag =
+    feature_flags_core::flags::ENABLE_OUTLOOK_IMPORT_LIVE_PASS;
 
 /// A request one of the email services made to another Macro service.
 #[derive(Clone, Debug)]
@@ -120,14 +131,12 @@ impl ServiceRequest {
 #[derive(Clone)]
 struct Routes {
     imap: bool,
+    live_import_pass: bool,
     http: reqwest::Client,
-    gmail_authentication: String,
-    outlook_authentication: String,
     /// Where the stand-ins tell callers to upload bytes: a bucket of the
     /// scenario's object storage.
     uploads_url: String,
     requests: Arc<Mutex<Vec<ServiceRequest>>>,
-    gmail_token_requests: GmailTokenRequests,
     failures: Failures,
     holds: Holds,
     /// Cancelled when the stand-in stops, so a request still held then is
@@ -196,6 +205,8 @@ impl HeldRequest {
 /// The running stand-in server.
 pub(crate) struct MacroServices {
     address: SocketAddr,
+    authentication_rpc: SocketAddr,
+    rpc_credentials: RpcCredentials,
     requests: Arc<Mutex<Vec<ServiceRequest>>>,
     gmail_token_requests: GmailTokenRequests,
     failures: Failures,
@@ -206,13 +217,16 @@ pub(crate) struct MacroServices {
 }
 
 impl MacroServices {
-    /// Starts the server. `gmail_url` and `outlook_url` are the emulators'
-    /// base URLs.
+    /// Starts the servers. `gmail_url` is the Gmail emulator's base URL;
+    /// `outlook` answers the authentication service's internal API. Its flag
+    /// evaluation turns on the Outlook live import pass with
+    /// `live_import_pass` and IMAP enrollment with `imap`.
     pub(crate) async fn start(
         gmail_url: &str,
-        outlook_url: &str,
+        outlook: &OutlookEmulator,
         uploads_url: &str,
         imap: bool,
+        live_import_pass: bool,
     ) -> Result<Self, Report> {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let gmail_token_requests = GmailTokenRequests::default();
@@ -220,17 +234,16 @@ impl MacroServices {
         let holds = Holds::default();
         let document_storage = RealService::default();
         let cancel = CancellationToken::new();
+        let http = reqwest::Client::builder()
+            .timeout(FORWARD_TIMEOUT)
+            .build()
+            .context("could not build the stand-in's HTTP client")?;
         let routes = Routes {
             imap,
-            http: reqwest::Client::builder()
-                .timeout(FORWARD_TIMEOUT)
-                .build()
-                .context("could not build the stand-in's HTTP client")?,
-            gmail_authentication: format!("{gmail_url}{EMULATOR_AUTHENTICATION_PATH}"),
-            outlook_authentication: format!("{outlook_url}{EMULATOR_AUTHENTICATION_PATH}"),
+            live_import_pass,
+            http: http.clone(),
             uploads_url: uploads_url.to_owned(),
             requests: requests.clone(),
-            gmail_token_requests: gmail_token_requests.clone(),
             failures: failures.clone(),
             holds: holds.clone(),
             stopping: cancel.clone(),
@@ -257,8 +270,53 @@ impl MacroServices {
             }
         });
 
+        let authentication_rpc = outlook
+            .authentication_rpc_server(GmailTokens {
+                http,
+                url: format!("{gmail_url}{GMAIL_TOKEN_PATH}"),
+                requests: gmail_token_requests.clone(),
+            })
+            .await
+            .context("could not build the authentication service stand-in")?;
+        let authority = InternalRpcAuthority::generate()
+            .context("could not generate the internal RPC certificate authority")?;
+        let issue = |caller| {
+            authority::caller(&authority, caller)
+                .context("could not issue a caller's internal RPC certificate")
+        };
+        let rpc_credentials = RpcCredentials {
+            ca_bundle_pem: authority.ca_bundle_pem().to_owned(),
+            email: issue(CallerService::EmailService)?,
+            calendar: issue(CallerService::CalendarService)?,
+            document_storage: issue(CallerService::DocumentStorageService)?,
+            search_processing: authority
+                .issue("spiffe://macro.com/local/search-processing-service")
+                .context("could not issue search processing's internal RPC certificate")?,
+            harness: issue(CallerService::AgentHarnessService)?,
+        };
+        let stand_in = authority::stand_in(&authority)
+            .context("could not issue the stand-in's internal RPC certificate")?;
+        let rpc_tls = macro_rpc::tls::server_config(
+            authority.ca_bundle_pem(),
+            &stand_in.certificate_pem,
+            &stand_in.private_key_pem,
+        )
+        .context("could not build the authentication service stand-in's TLS")?;
+        let rpc_listener = crate::host::local_listener()
+            .await
+            .context("could not bind the authentication service stand-in")?;
+        let authentication_rpc_address = rpc_listener.local_addr()?;
+        tracker.spawn(authentication_rpc.serve_tls(
+            rpc_listener,
+            Arc::new(rpc_tls),
+            tracker.clone(),
+            cancel.clone(),
+        ));
+
         Ok(Self {
             address,
+            authentication_rpc: authentication_rpc_address,
+            rpc_credentials,
             requests,
             gmail_token_requests,
             failures,
@@ -274,9 +332,38 @@ impl MacroServices {
         format!("http://{}/{service}", self.address)
     }
 
-    /// The authentication service stand-in's base URL.
-    pub(crate) fn authentication_url(&self) -> String {
-        self.url(AUTHENTICATION)
+    /// The authentication service stand-in's gRPC address.
+    pub(crate) fn authentication_rpc_url(&self) -> String {
+        format!("https://{}", self.authentication_rpc)
+    }
+
+    /// What `email_service` and `pubsub_workers` present to the
+    /// authentication service stand-in, as environment variables.
+    pub(crate) fn email_rpc_credentials(&self) -> [(&'static str, String); 3] {
+        self.rpc_credentials.env(&self.rpc_credentials.email)
+    }
+
+    /// What `calendar_service` presents to the stand-in.
+    pub(crate) fn calendar_rpc_credentials(&self) -> [(&'static str, String); 3] {
+        self.rpc_credentials.env(&self.rpc_credentials.calendar)
+    }
+
+    /// What `document_storage_service` presents to the stand-in.
+    pub(crate) fn document_storage_rpc_credentials(&self) -> [(&'static str, String); 3] {
+        self.rpc_credentials
+            .env(&self.rpc_credentials.document_storage)
+    }
+
+    /// What `search_processing_service` serves on its internal gRPC listener.
+    pub(crate) fn search_processing_rpc_credentials(&self) -> [(&'static str, String); 3] {
+        self.rpc_credentials
+            .env(&self.rpc_credentials.search_processing)
+    }
+
+    /// What `agent_harness_service` presents to the email service's internal
+    /// gRPC API, under the CA the stack's services trust.
+    pub(crate) fn harness_rpc_credentials(&self) -> &InternalRpcCredentials {
+        &self.rpc_credentials.harness
     }
 
     /// The PostHog host the stand-in answers flag evaluations as: an origin,
@@ -379,9 +466,6 @@ async fn answer(State(routes): State<Routes>, request: Request) -> Response {
 
     let trimmed = path_and_query.trim_start_matches('/');
     let (service, rest) = trimmed.split_once('/').unwrap_or((trimmed, ""));
-    if service == AUTHENTICATION {
-        return forward_token_request(&routes, method, &headers, rest, body).await;
-    }
 
     routes
         .requests
@@ -465,45 +549,101 @@ async fn answer(State(routes): State<Routes>, request: Request) -> Response {
     .into_response()
 }
 
-/// Sends an authentication service request to the emulator of the provider
-/// its route names, and answers what the emulator answered.
-async fn forward_token_request(
-    routes: &Routes,
-    method: Method,
-    headers: &HeaderMap,
-    rest: &str,
-    body: Bytes,
-) -> Response {
-    let emulator = if rest.contains("microsoft") {
-        &routes.outlook_authentication
-    } else {
-        &routes.gmail_authentication
-    };
+/// The leaves the services the stack starts present to the authentication
+/// service stand-in, and the CA bundle that trusts it; and the agent
+/// harness's, which scenarios call the email service's internal gRPC API
+/// with.
+struct RpcCredentials {
+    ca_bundle_pem: String,
+    email: InternalRpcCredentials,
+    calendar: InternalRpcCredentials,
+    document_storage: InternalRpcCredentials,
+    search_processing: InternalRpcCredentials,
+    harness: InternalRpcCredentials,
+}
 
-    let mut passed_on = HeaderMap::new();
-    if let Some(content_type) = headers.get(axum::http::header::CONTENT_TYPE) {
-        passed_on.insert(axum::http::header::CONTENT_TYPE, content_type.clone());
+impl RpcCredentials {
+    fn env(&self, leaf: &InternalRpcCredentials) -> [(&'static str, String); 3] {
+        [
+            ("INTERNAL_RPC_CERTIFICATE", leaf.certificate_pem.clone()),
+            (
+                "INTERNAL_RPC_PRIVATE_KEY",
+                leaf.private_key_pem.as_str().to_owned(),
+            ),
+            ("INTERNAL_RPC_CA_BUNDLE", self.ca_bundle_pem.clone()),
+        ]
     }
-    // The route of the authentication service that refreshes a Gmail grant.
-    let gmail_token = rest
-        .starts_with("internal/google_access_token")
-        .then(|| method.to_string());
-    let answered = forward(
-        &routes.http,
-        method,
-        passed_on,
-        format!("{emulator}/{rest}"),
-        body,
-    )
-    .await;
-    if let Some(method) = gmail_token {
-        routes
-            .gmail_token_requests
+}
+
+/// Google access tokens, from the Gmail emulator's stand-in for the
+/// authentication service's Google token route. Every request is recorded
+/// with the status the emulator answered.
+struct GmailTokens {
+    http: reqwest::Client,
+    url: String,
+    requests: GmailTokenRequests,
+}
+
+impl GmailTokens {
+    fn record(&self, status: u16) {
+        self.requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((method, answered.status().as_u16()));
+            .push((Method::GET.to_string(), status));
     }
-    answered
+}
+
+/// The code the authentication service answers a Google token status with.
+fn google_token_error(status: StatusCode) -> ErrorResponse {
+    let code = match status {
+        StatusCode::UNAUTHORIZED => ErrorCode::ReauthorizationRequired,
+        StatusCode::FORBIDDEN => ErrorCode::Forbidden,
+        StatusCode::NOT_FOUND => ErrorCode::NotFound,
+        StatusCode::TOO_MANY_REQUESTS
+        | StatusCode::BAD_GATEWAY
+        | StatusCode::SERVICE_UNAVAILABLE
+        | StatusCode::GATEWAY_TIMEOUT => ErrorCode::Unavailable,
+        _ => ErrorCode::Internal,
+    };
+    ErrorResponse::new(code, format!("the Gmail emulator answered {status}"))
+}
+
+impl GoogleTokenSource for GmailTokens {
+    async fn google_access_token(
+        &self,
+        fusionauth_user_id: &str,
+        email: &str,
+    ) -> Result<String, ErrorResponse> {
+        let answered = self
+            .http
+            .get(&self.url)
+            .query(&[("fusionauth_user_id", fusionauth_user_id), ("email", email)])
+            .send()
+            .await;
+        let answered = match answered {
+            Ok(answered) => answered,
+            Err(error) => {
+                tracing::error!(error = ?error.without_url(), "could not ask the Gmail emulator for a token");
+                self.record(StatusCode::BAD_GATEWAY.as_u16());
+                return Err(google_token_error(StatusCode::BAD_GATEWAY));
+            }
+        };
+        let status = answered.status();
+        self.record(status.as_u16());
+        if !status.is_success() {
+            return Err(google_token_error(status));
+        }
+        let body = answered
+            .bytes()
+            .await
+            .map_err(|_| google_token_error(StatusCode::BAD_GATEWAY))?;
+        let body: Value = serde_json::from_slice(&body)
+            .map_err(|_| google_token_error(StatusCode::INTERNAL_SERVER_ERROR))?;
+        body["access_token"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| google_token_error(StatusCode::INTERNAL_SERVER_ERROR))
+    }
 }
 
 /// Makes the request at `url` and answers its status, content type and body.
@@ -584,15 +724,30 @@ fn stand_in_answer(
 }
 
 /// PostHog's flag evaluation, in the shape `feature_flags_outbound::posthog`
-/// reads. IMAP enrollment is active only for stacks running the IMAP lab.
+/// reads. Label management is on, for the label journeys' renames, and so are
+/// the reads of Gmail's labels for a push that records no message change. IMAP
+/// enrollment is active only for stacks running the IMAP lab, and the live
+/// import pass only for stacks that ask for it; every other flag is off.
 async fn flags(State(routes): State<Routes>) -> axum::Json<Value> {
     let mut flags = serde_json::Map::new();
+    let label_management = feature_flags_core::flags::ENABLE_EMAIL_LABEL_MANAGEMENT.key();
     flags.insert(
-        LIVE_IMPORT_PASS_FLAG.to_owned(),
-        serde_json::json!({ "key": LIVE_IMPORT_PASS_FLAG, "enabled": true }),
+        label_management.to_owned(),
+        serde_json::json!({ "key": label_management, "enabled": true }),
     );
+    let label_change_reads = feature_flags_core::flags::ENABLE_GMAIL_LABEL_CHANGE_READS.key();
+    flags.insert(
+        label_change_reads.to_owned(),
+        serde_json::json!({ "key": label_change_reads, "enabled": true }),
+    );
+    if routes.live_import_pass {
+        flags.insert(
+            LIVE_IMPORT_PASS_FLAG.into(),
+            serde_json::json!({ "key": LIVE_IMPORT_PASS_FLAG.key(), "enabled": true }),
+        );
+    }
     if routes.imap {
-        let key = "enable-imap-connections";
+        let key = feature_flags_core::flags::ENABLE_IMAP_CONNECTIONS.key();
         flags.insert(
             key.to_owned(),
             serde_json::json!({ "key": key, "enabled": true }),

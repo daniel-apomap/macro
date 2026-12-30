@@ -57,6 +57,10 @@ export function optionRecord(
     displayOrder: rest ? option.display_order : option.displayOrder,
     value: valueRecord(option.value),
     color: option.color ?? null,
+    group: null,
+    owner: null,
+    sourceOptionId: null,
+    archived: false,
     createdAt: (rest && option.created_at) || new Date(0).toISOString(),
     updatedAt: (rest && option.updated_at) || new Date(0).toISOString(),
   };

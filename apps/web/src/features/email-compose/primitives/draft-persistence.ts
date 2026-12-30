@@ -11,7 +11,7 @@ import {
   type SentWorkingCopy,
 } from '../context/compose-capabilities';
 import type { EmailDraft } from '../core/email-draft';
-import type { LocalDraft } from '../core/local-draft';
+import { type LocalDraft, LocalDraftRemoved } from '../core/local-draft';
 import type { DraftSession } from './draft-session';
 import type { DraftFormAttachment } from './email-form-state';
 
@@ -139,6 +139,67 @@ export function createAlreadySentSettlement(options: {
   };
 }
 
+// Leaving waits on the refused write, so a stalled read must not hold it.
+const REMOVED_COPY_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * Settles a draft whose working copy the store refused because another tab
+ * discarded or removed it, as a read that finds the draft gone is settled.
+ * A discard the queue admitted has decided the draft's fate, so it settles
+ * at once; a removed copy can also mean a send, which the server tells
+ * apart. Resolves true once the composer has moved on from the draft the
+ * write was for, here or before: the refused write is then not a failure.
+ */
+export function createRemovedCopySettlement(options: {
+  session: DraftSession;
+  read: ReadDraftLifecycle | undefined;
+  /** The composer's draft identity; every settle, reset or send changes it. */
+  identity(): number;
+  /** The composer is gone, or an operation under way owns the draft. */
+  superseded(): boolean;
+  settle(state: SentDraft | { type: 'missing' }): boolean;
+}) {
+  const { session } = options;
+  const readGone = async (
+    identity: Parameters<ReadDraftLifecycle>[0]
+  ): Promise<SentDraft | { type: 'missing' } | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = await ResultAsync.fromPromise(
+      Promise.race([
+        options.read!(identity),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(
+            () => resolve(undefined),
+            REMOVED_COPY_READ_TIMEOUT_MS
+          );
+        }),
+      ]),
+      (readError) => readError
+    );
+    clearTimeout(timer);
+    const state = read.isOk() ? read.value : undefined;
+    return state?.type === 'missing' || state?.type === 'sent'
+      ? state
+      : undefined;
+  };
+  /** `identity` is the composer identity the refused write was made under. */
+  return async (error: unknown, identity: number): Promise<boolean> => {
+    if (!(error instanceof LocalDraftRemoved)) return false;
+    if (identity !== options.identity()) return true;
+    const draftId = session.draftId();
+    const threadId = session.threadId();
+    if (!draftId || options.superseded()) return false;
+    let gone: SentDraft | { type: 'missing' } | undefined;
+    if (error.discarding) gone = { type: 'missing' };
+    else if (options.read && threadId && session.serverConfirmed())
+      gone = await readGone({ draftId, threadId, inboxId: session.inboxId() });
+    if (identity !== options.identity()) return true;
+    if (!gone || options.superseded()) return false;
+    options.settle(gone);
+    return true;
+  };
+}
+
 /**
  * One draft's save/delete workflow against its session, shared by the reply
  * and standalone controllers.
@@ -175,6 +236,8 @@ export function createDraftPersistence(options: {
   const { session } = options;
   let localRevision = options.localDraft?.revision;
   let localGeneration = options.localDraft?.generation;
+  /** This composer, as the writer of its edits and the asker of its discards. */
+  const writer = crypto.randomUUID();
   // Edits are counted by the caller. The newest local write records which edit
   // its working-copy revision holds, so a server acknowledgement or a send of
   // that revision can tell which edits it carried.
@@ -184,6 +247,7 @@ export function createDraftPersistence(options: {
   // The newest edit a committed save put on the server.
   let savedEdit = 0;
   let removal: Promise<void> = Promise.resolve();
+  let removing = false;
   const mint = (draft: EmailDraft) => {
     if (session.draftId()) return;
     localRevision = undefined;
@@ -214,6 +278,7 @@ export function createDraftPersistence(options: {
   };
 
   return {
+    writer,
     localVersion(): Pick<LocalDraft, 'generation' | 'revision'> | undefined {
       return localGeneration !== undefined && localRevision !== undefined
         ? { generation: localGeneration, revision: localRevision }
@@ -296,6 +361,7 @@ export function createDraftPersistence(options: {
       if (identity.kind === 'none') return;
       const epoch = session.epoch();
       const local = await options.drafts.saveLocalDraft({
+        writer,
         // A composer that opened no working copy expects none: overwriting one
         // another composer wrote would drop text it never saw.
         expectedRevision: localRevision ?? 0,
@@ -339,12 +405,15 @@ export function createDraftPersistence(options: {
       await options.drafts.retryDraft(id);
       session.dispatch({ type: 'retry' });
     },
+    /** The composer is deleting its emptied draft. */
+    removing: () => removing,
     /** The draft has no content left: delete its row and drop its identity. */
     async remove(input: { inboxId?: string; completingThread?: boolean }) {
       let removed!: () => void;
       removal = new Promise<void>((resolve) => {
         removed = resolve;
       });
+      removing = true;
       try {
         const draftId = session.draftId();
         const epoch = session.epoch();
@@ -354,6 +423,7 @@ export function createDraftPersistence(options: {
               draftId,
               draftGeneration: options.draftGeneration?.() ?? 0,
               threadId: session.threadId(),
+              requestedBy: writer,
               ...input,
             });
           } catch (error) {
@@ -364,6 +434,7 @@ export function createDraftPersistence(options: {
         if (session.isStale(epoch)) return;
         session.dispatch({ type: 'emptied' });
       } finally {
+        removing = false;
         removed();
       }
     },

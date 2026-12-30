@@ -1,4 +1,5 @@
 import { markdownEntityFromMetadata } from '@app/features/entity-appearance/queries/document-appearance';
+import { t } from '@app/lib/i18n';
 import { FindAndReplace } from '@block-md/component/FindAndReplace';
 import { HostedMarkdownHeader } from '@block-md/component/HostedMarkdownHeader';
 import {
@@ -16,6 +17,7 @@ import {
 import { loadMarkdownCachedSnapshot } from '@block-md/queries/markdown-document-operations';
 import type { MarkdownDocumentKind } from '@block-md/types';
 import { MarkdownHeaderActions } from '@block-md/views/markdown-header-parts';
+import { isMarkdownWide } from '@block-md/wide-mode';
 import {
   useGlobalBlockOrchestrator,
   useGlobalNotificationSource,
@@ -23,6 +25,10 @@ import {
 import { useSplitHeaderScope } from '@components/app/SplitHeaderScope';
 import { SidePanel } from '@components/app/side-panel';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
+import {
+  fileDisplayFailedMessage,
+  fileLoadingLabel,
+} from '@core/component/file-display-copy';
 import { blockNameToDefaultFile } from '@core/constant/allBlocks';
 import { ENABLE_MARKDOWN_SIDE_PANEL } from '@core/constant/featureFlags';
 import { createMethodRegistration } from '@core/orchestrator';
@@ -56,23 +62,28 @@ export type MarkdownDetailProps = {
 };
 
 export function MarkdownDetailBodyState(props: {
-  entityLabel?: string;
+  kind?: 'document' | 'task';
   error?: unknown;
   actionLabel?: string;
   onAction?: () => void;
 }) {
-  const entityLabel = () => props.entityLabel ?? 'document';
+  const kind = () => props.kind ?? 'document';
 
   return (
     <Show
       when={props.error !== undefined}
-      fallback={<Skeleton.DocPage label={`Loading ${entityLabel()}`} />}
+      fallback={
+        <Skeleton.DocPage
+          label={fileLoadingLabel(kind())}
+          wide={isMarkdownWide()}
+        />
+      }
     >
       <div class="grid size-full place-items-center text-ink-muted">
         <div class="flex max-w-xl flex-col items-center gap-3 px-6 text-center">
-          <span>This {entityLabel()} couldn’t be displayed.</span>
+          <span>{fileDisplayFailedMessage(kind())}</span>
           <Button variant="secondary" size="sm" onClick={props.onAction}>
-            {props.actionLabel ?? 'Reset'}
+            {props.actionLabel ?? t('drive.reset')}
           </Button>
         </div>
       </div>
@@ -98,7 +109,7 @@ export function DetailErrorBoundary(
         return (
           <MarkdownDetailBodyState
             error={error}
-            actionLabel="Try again"
+            actionLabel={t('drive.tryAgain')}
             onAction={reset}
           />
         );
@@ -211,7 +222,7 @@ export function MarkdownDetail(props: MarkdownDetailProps) {
       recover={invalidateDocumentLoadBundle}
       documentId={props.documentId}
       entityType="md"
-      label={props.kind === 'task' ? 'task' : 'document'}
+      kind={props.kind === 'task' ? 'task' : 'document'}
       load={loadMarkdownDocument}
       dispose={(data) => data.source.cleanup()}
     >

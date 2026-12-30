@@ -82,6 +82,9 @@ pub(crate) enum LaneSpec {
 pub(crate) struct SoupLaneSpec {
     pub(crate) id: &'static str,
     pub(crate) query: &'static LaneQuery,
+    /// What the lane runs for a client that sends no document for `query`:
+    /// the operation builds before `query` existed send instead.
+    pub(crate) older_query: Option<&'static LaneQuery>,
     /// The first page's `initial` input of a pass started at the given time.
     pub(crate) input: fn(DateTime<Utc>) -> LaneInput,
     pub(crate) kind: SoupLaneKind,
@@ -197,6 +200,10 @@ impl LaneQuery {
 }
 
 const CHANNELS_QUERY: LaneQuery = LaneQuery::new("SoupBackfillSyncChannels").complete_rows();
+/// The channel list with each channel's outside members, which channel name
+/// search reads.
+const CHANNELS_WITH_MEMBERS_QUERY: LaneQuery =
+    LaneQuery::new("SoupBackfillSyncChannelsWithMembers").complete_rows();
 /// Task and document rows with only what lists render, filter, sort and
 /// group by ("Minimal fields").
 const MINIMAL_ROWS_QUERY: LaneQuery = LaneQuery::new("SoupBackfillSyncMinimalRows").complete_rows();
@@ -214,6 +221,7 @@ pub(crate) const CALENDAR_QUERY: LaneQuery = LaneQuery::new("CalendarOccurrences
 /// Every query a lane runs.
 pub const LANE_QUERIES: &[&LaneQuery] = &[
     &CHANNELS_QUERY,
+    &CHANNELS_WITH_MEMBERS_QUERY,
     &MINIMAL_ROWS_QUERY,
     &SOUP_BACKFILL_QUERY,
     &SOUP_MAIL_BACKFILL_QUERY,
@@ -230,6 +238,8 @@ const DOCUMENTS_REST: &str = "documents-rest";
 const TASKS_DETAILS: &str = "tasks-details";
 const DOCUMENTS_DETAILS: &str = "documents-details";
 const EMAIL_SHARED: &str = "email-shared";
+const CRM_COMPANIES: &str = "crm-companies";
+const CRM_CONTACTS: &str = "crm-contacts";
 
 /// The pass's lanes, in load order.
 pub(crate) fn lane_specs(pass: Pass) -> Vec<LaneSpec> {
@@ -248,6 +258,7 @@ fn soup_hydrate(
         id,
         query,
         input,
+        older_query: None,
         kind: SoupLaneKind::Hydrate,
         max_items: None,
         budget: PageBudget::Operation,
@@ -282,7 +293,8 @@ fn first_pass() -> Vec<LaneSpec> {
         // are not a lane: the app's contact directory backfill keeps them.
         LaneSpec::Soup(SoupLaneSpec {
             kind: SoupLaneKind::HydrateWhole,
-            ..soup_hydrate(CHANNELS, &CHANNELS_QUERY, |_| channels_input())
+            older_query: Some(&CHANNELS_QUERY),
+            ..soup_hydrate(CHANNELS, &CHANNELS_WITH_MEMBERS_QUERY, |_| channels_input())
         }),
         // Project chips answer from these records once the lane completed.
         hydrate_lane(TASK_PROJECTS, &SOUP_BACKFILL_QUERY, |_| {
@@ -350,6 +362,22 @@ fn first_pass() -> Vec<LaneSpec> {
             |_| rows(document_filters(), Sort::CreatedAt, MEMBERSHIP_PAGE),
             &[DOCUMENTS_RECENT, DOCUMENTS_REST, DOCUMENTS_DETAILS],
         ),
+        // CRM's creation order is a record's first interaction, which only
+        // ever moves earlier, so a newest-first scan cannot miss a record
+        // either. A company or person made private, archived or merged away
+        // leaves a teammate's cache here when its realtime removal was missed.
+        ids_lane(
+            "crm-companies-ids",
+            &IDS_QUERY,
+            |_| rows(crm_company_filters(), Sort::CreatedAt, MEMBERSHIP_PAGE),
+            &[CRM_COMPANIES],
+        ),
+        ids_lane(
+            "crm-contacts-ids",
+            &IDS_QUERY,
+            |_| crm_contacts_input(Sort::CreatedAt, MEMBERSHIP_PAGE),
+            &[CRM_CONTACTS],
+        ),
         // Every shared thread, not only the windows: a delivered thread is
         // deleted only once it is no longer shared with the viewer.
         ids_lane(
@@ -364,9 +392,12 @@ fn first_pass() -> Vec<LaneSpec> {
 fn second_pass() -> Vec<LaneSpec> {
     vec![
         // Core entities except documents and tasks (their own lanes), plus
-        // CRM companies and foreign entities.
+        // foreign entities.
         hydrate_lane("core-rest", &SOUP_BACKFILL_QUERY, |_| {
             rows(core_rest_filters(), Sort::ViewedUpdated, HYDRATE_PAGE)
+        }),
+        hydrate_lane(CRM_COMPANIES, &SOUP_BACKFILL_QUERY, |_| {
+            rows(crm_company_filters(), Sort::ViewedUpdated, HYDRATE_PAGE)
         }),
         hydrate_lane(DOCUMENTS_REST, &MINIMAL_ROWS_QUERY, |_| {
             rows(document_filters(), Sort::ViewedUpdated, HYDRATE_PAGE)
@@ -381,8 +412,8 @@ fn second_pass() -> Vec<LaneSpec> {
                 mail_rows(EMAIL_OLDER_DAYS, HYDRATE_PAGE, now)
             })
         }),
-        hydrate_lane("crm-contacts", &CRM_CONTACTS_QUERY, |_| {
-            crm_contacts_input()
+        hydrate_lane(CRM_CONTACTS, &CRM_CONTACTS_QUERY, |_| {
+            crm_contacts_input(Sort::UpdatedAt, HYDRATE_PAGE)
         }),
         hydrate_lane(TASKS_DETAILS, &SOUP_BACKFILL_QUERY, |_| {
             rows(task_filters(), Sort::UpdatedAt, HYDRATE_PAGE)
@@ -569,6 +600,14 @@ fn shared_email_filters() -> Filters {
     }
 }
 
+/// Visible CRM companies of the viewer's current team.
+fn crm_company_filters() -> Filters {
+    Filters {
+        crm_company_filter: Some(GraphqlCrmCompanyLiteral::Hidden(false).into()),
+        ..excluded_filters()
+    }
+}
+
 /// Visible CRM contacts.
 fn crm_contact_filters() -> Filters {
     Filters {
@@ -594,7 +633,7 @@ fn core_rest_filters() -> Filters {
         channel_filter: None,
         channel_thread_filter: Some(GraphqlChannelThreadLiteral::ThreadId(excluded_id()).into()),
         call_filter: Some(GraphqlCallLiteral::CallId(excluded_id()).into()),
-        crm_company_filter: None,
+        crm_company_filter: Some(GraphqlCrmCompanyLiteral::Id(excluded_id()).into()),
         crm_contact_filter: None,
         foreign_entity_filter: None,
         github_pull_request_filter: None,
@@ -629,11 +668,11 @@ fn channels_input() -> LaneInput {
     }
 }
 
-fn crm_contacts_input() -> LaneInput {
+fn crm_contacts_input(sort_method: Sort, limit: u32) -> LaneInput {
     LaneInput {
-        limit: HYDRATE_PAGE,
+        limit,
         expand: None,
-        sort_method: Sort::UpdatedAt,
+        sort_method,
         email_view: None,
         filters: crm_contact_filters(),
     }

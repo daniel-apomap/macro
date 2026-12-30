@@ -60,6 +60,21 @@ pub struct PropertyOptionResponse {
     pub display_order: i32,
     pub value: PropertyOptionValue,
     pub color: Option<String>,
+    /// The option's group; each property defines its values (Status: its
+    /// category).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The user or team the option belongs to; absent when it belongs to its
+    /// definition (for Status, the system catalog).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<PropertyOwner>,
+    /// The option this owned copy was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_option_id: Option<Uuid>,
+    /// An archived option stays on the values that hold it but is no longer
+    /// offered for new ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 // ===== Entity Property Responses =====

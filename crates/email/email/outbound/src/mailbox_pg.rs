@@ -1,13 +1,13 @@
 //! Postgres implementation of durable mailbox stream and reconciliation leases.
 
 use email_api_client_core::models::{
-    IMPORT_CONCURRENT_REQUESTS, MailFolder, MailboxChangePage, ProviderId, StreamPosition,
-    StreamToken,
+    FolderRole, IMPORT_CONCURRENT_REQUESTS, MailFolder, MailboxChangePage, ProviderId,
+    StreamPosition, StreamToken,
 };
 use email_core::mailbox::claim::{MessageClaim, NEW_IMPORT_FIRST_SECONDS, StreamClaim};
 use email_core::mailbox::live_pass::{FolderPass, StreamKind};
 use email_core::mailbox::progress::ImportCompleted;
-use email_core::mailbox::schedule::PollIntervals;
+use email_core::mailbox::schedule::PollSchedule;
 use email_core::mailbox::*;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -21,6 +21,7 @@ mod drafts;
 mod gmail_history;
 mod imap_notifications;
 mod ingest;
+mod label_refresh;
 mod leases;
 mod lifecycle;
 mod mutation_claims;
@@ -34,6 +35,7 @@ mod settings;
 mod settle;
 #[cfg(test)]
 mod test;
+mod unlisted_recheck;
 mod watches;
 
 #[derive(Clone)]
@@ -53,6 +55,26 @@ impl PgMailboxSync {
             provider,
             recovery_page_budget: std::time::Duration::from_secs(2),
         }
+    }
+
+    /// The role of the folder `lease` reads, if the catalog lists it.
+    async fn folder_role(
+        tx: &mut sqlx::PgConnection,
+        lease: &StreamLease,
+    ) -> Result<Option<FolderRole>, MailboxError> {
+        sqlx::query_scalar!(
+            "SELECT role FROM email_mailbox_folders WHERE link_id = $1 AND provider_id = $2",
+            lease.mailbox.link_id,
+            lease.folder.as_str()
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .map(|role| {
+            serde_json::from_value(serde_json::Value::String(role))
+                .map_err(|_| MailboxError::Persistence)
+        })
+        .transpose()
     }
 
     #[cfg(test)]
@@ -128,7 +150,8 @@ pub(super) fn db_error(error: sqlx::Error) -> MailboxError {
     MailboxError::database(database_failure(&error))
 }
 
-/// For `email_db_client` calls, which wrap their `sqlx` errors in `anyhow`.
+/// For `email_messages_outbound` and `email_threads_outbound` calls, which wrap their
+/// `sqlx` errors in `anyhow`.
 fn wrapped_db_error(error: anyhow::Error) -> MailboxError {
     error
         .chain()
@@ -186,8 +209,9 @@ impl MailboxSyncRepository for PgMailboxSync {
         &self,
         lease: &CatalogLease,
         folders: &[MailFolder],
+        recoverable: Option<&[ProviderId]>,
     ) -> Result<Option<ImportCompleted>, MailboxError> {
-        self.commit_catalog_lease(lease, folders).await
+        self.commit_catalog_lease(lease, folders, recoverable).await
     }
     async fn release_catalog(
         &self,
@@ -214,7 +238,7 @@ impl MailboxSyncRepository for PgMailboxSync {
         &self,
         lease: &StreamLease,
         page: &MailboxChangePage,
-        polls: PollIntervals,
+        schedule: PollSchedule,
     ) -> Result<CommittedPage, MailboxError> {
         let (position, complete) = match &page.position {
             StreamPosition::Continue(position) => (position, false),
@@ -230,6 +254,12 @@ impl MailboxSyncRepository for PgMailboxSync {
         ids.dedup();
         let mut tx = self.begin().await.map_err(db_error)?;
         Self::lock_attachment_completion(&mut tx, lease.mailbox).await?;
+        // IMAP has no subscription, and polls every folder as an Inbox.
+        let polls = if self.provider == email_core::models::UserProvider::Imap {
+            schedule.inbox
+        } else {
+            schedule.for_role(Self::folder_role(&mut tx, lease).await?)
+        };
         // A working subscription passes the webhook's test
         // (`notification_binding`: the mailbox's current generation, not
         // expired), was registered with Graph, and its upkeep has not failed
@@ -538,6 +568,68 @@ impl MailboxSyncRepository for PgMailboxSync {
                 })
             })
             .collect()
+    }
+
+    async fn recoverable_folders(
+        &self,
+        mailbox: MailboxKey,
+    ) -> Result<Vec<ProviderId>, MailboxError> {
+        let ids = sqlx::query_scalar!(
+            r#"
+            SELECT COALESCE(recoverable_folder_ids, '{}') AS "ids!"
+            FROM email_sync_streams
+            WHERE link_id = $1 AND generation = $2 AND kind = 'folder_catalog'
+            "#,
+            mailbox.link_id,
+            mailbox.sync_generation,
+        )
+        .fetch_optional(&self.db)
+        .await
+        .map_err(db_error)?
+        .unwrap_or_default();
+        ids.into_iter().map(|id| Ok(ProviderId::new(id)?)).collect()
+    }
+
+    async fn wake_catalog(&self, mailbox: MailboxKey) -> Result<(), MailboxError> {
+        // As the webhook wakes it, keeping a catalog already due in its place.
+        sqlx::query!(
+            r#"
+            UPDATE email_sync_streams
+            SET notified_at = clock_timestamp(), notified_traceparent = $3,
+                next_run_at = GREATEST(LEAST(next_run_at, now()), provider_retry_at)
+            WHERE link_id = $1 AND generation = $2 AND kind = 'folder_catalog'
+        "#,
+            mailbox.link_id,
+            mailbox.sync_generation,
+            email_core::trace_context::current(),
+        )
+        .execute(&self.db)
+        .await
+        .map_err(db_error)?;
+        Ok(())
+    }
+
+    async fn import_round_started(
+        &self,
+        mailbox: MailboxKey,
+        folder: &ProviderId,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, MailboxError> {
+        // As `open_live_pass` dates the round its pass runs beside. Reads
+        // `email_sync_streams_link_import_rounds`, whose predicate it repeats.
+        sqlx::query_scalar!(
+            r#"
+            SELECT COALESCE(s.round_started_at, s.lease_started_at, now()) AS "started!"
+            FROM email_sync_streams s
+            WHERE s.link_id = $1 AND s.generation = $2 AND s.kind = 'mail_folder'
+                AND s.scope_id = $3 AND NOT s.initial_complete
+        "#,
+            mailbox.link_id,
+            mailbox.sync_generation,
+            folder.as_str()
+        )
+        .fetch_optional(&self.db)
+        .await
+        .map_err(db_error)
     }
 
     async fn complete_message(

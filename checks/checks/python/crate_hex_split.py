@@ -18,8 +18,6 @@ from crate_layout import LAYERS, dependency_tables, member_shape, workspace_memb
 SIDES = ("inbound", "outbound")
 LAYER_FEATURES = {"domain", "inbound", "outbound", "ports", "sqlx"}
 
-# This operational target already belonged to a layer before the facade removal.
-EXISTING_LAYER_BINARIES = {("entity_access_outbound", "explain_access")}
 COMPOSITION_ALLOWLIST = {
     "crates/ai/primitives/agent_tools": "composition",
     "crates/databases/properties_service": "composition",
@@ -46,8 +44,6 @@ UNSPLIT_REASONS = set(REASONS) - {"no_inbound", "no_outbound"}
 ADAPTER_CRATES = {"sqlx", "axum", "reqwest", "rdkafka", "redis", "opensearch"}
 
 EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
-    "crates/accounts/microsoft_oauth_grant_db_utils": "not_hexagonal",
-    "crates/accounts/mobile_welcome_email_db_client": "not_hexagonal",
     "crates/passwords/password_events": "not_hexagonal",
     "crates/passwords/password_realtime": "no_outbound",
     "crates/passwords/import/password_import": "not_hexagonal",
@@ -64,7 +60,11 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/ai/sessions/agent_session_realtime": "no_inbound",
     "crates/ai/sessions/agent_trigger": "no_inbound",
     "crates/ai/folds/claude_fold": "not_hexagonal",
+    "crates/ai/code_mode/agent_language": "not_hexagonal",
     "crates/ai/code_mode/code_execution": "no_inbound",
+    "crates/ai/code_mode/code_execution_environment": "no_inbound",
+    "crates/ai/code_mode/code_execution_rpc": "client",
+    "crates/ai/code_mode/code_execution_sandbox": "not_hexagonal",
     "crates/ai/code_mode/code_mode_assets": "not_hexagonal",
     "crates/ai/cloud_agents/codex_connection": "no_inbound",
     "crates/ai/folds/codex_fold": "not_hexagonal",
@@ -75,9 +75,10 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/ai/teammates/harnessd_protocol": "types",
     "crates/ai/teammates/teammate_events": "no_inbound",
     "crates/ai/teammates/teammate_guest_protocol": "types",
-    "crates/ai/teammates/macrod": "binary",
+    "crates/ai/macrod": ("no_inbound", "no_outbound"),
     "crates/ai/routines/routine_program": "not_hexagonal",
     "crates/ai/suggestions/suggestions_db_utils": "not_hexagonal",
+    "crates/ai/code_mode/sdk_catalog": "types",
     "crates/ai/code_mode/system_skills": "not_hexagonal",
     "crates/ai/teammates/teammate_work_log": "no_inbound",
     "crates/ai/primitives/agent_loop": "not_hexagonal",
@@ -102,17 +103,18 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/billing/teammate_billing": "no_inbound",
     "crates/clients/vendors/analytics_client": "client",
     "crates/clients/vendors/anthropic": "client",
-    "crates/clients/services/authentication_service_client": "client",
+    "crates/clients/services/authentication_service_rpc": "client",
     "crates/local_cache/cache_bench": "testing",
     "crates/local_cache/cache_core": "not_hexagonal",
     "crates/local_cache/cache_diff_fuzz": "testing",
     "crates/local_cache/cache_schema": "not_hexagonal",
     "crates/local_cache/cache_turso": "not_hexagonal",
     "crates/local_cache/cache_wasm": "wasm",
-    "crates/clients/services/computer_wake_client": "client",
+    "crates/clients/services/agent_harness_rpc": "client",
     "crates/clients/services/connection_gateway_client": "client",
+    "crates/clients/services/document_storage_rpc": "client",
     "crates/clients/services/document_storage_service_client": "client",
-    "crates/clients/services/email_service_client": "client",
+    "crates/clients/services/email_service_rpc": "client",
     "crates/clients/services/firecracker_host_api": "client",
     "crates/clients/vendors/fusionauth": "client",
     "crates/clients/vendors/gmail_client": "client",
@@ -125,12 +127,11 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/clients/vendors/opensearch_client": "client",
     "crates/clients/vendors/opensearch_query_builder": "client",
     "crates/local_cache/predicate_index": "not_hexagonal",
-    "crates/clients/services/search_service_client": "client",
+    "crates/clients/services/search_processing_rpc": "client",
     "crates/clients/services/static_file_service_client": "client",
     "crates/clients/vendors/stripe_sdk_types": "types",
     "crates/clients/services/sync_service_client": "client",
     "crates/local_cache/turso_opfs": "not_hexagonal",
-    "crates/comms/comms_db_client": "not_hexagonal",
     "crates/comms/connection": "no_inbound",
     "crates/comms/media_shape": "not_hexagonal",
     "crates/comms/mention_utils": "not_hexagonal",
@@ -143,8 +144,17 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/documents/document_sync": "no_outbound",
     "crates/documents/lexical_mention_extractor": "not_hexagonal",
     "crates/email/email_api_client": "no_inbound",
-    "crates/email/email_db_client": "not_hexagonal",
+    "crates/email/email_attachments": "no_inbound",
+    "crates/email/email_backfill": "no_inbound",
+    "crates/email/email_contacts": "no_inbound",
+    "crates/email/email_links": "no_inbound",
+    "crates/email/email_messages": "no_inbound",
     "crates/email/email_formatting": "not_hexagonal",
+    "crates/email/email_inbox_state": "no_inbound",
+    "crates/email/email_labels": "no_inbound",
+    "crates/email/email_sfs_mappings": "no_inbound",
+    "crates/email/email_thread_summary": "no_inbound",
+    "crates/email/email_threads": "no_inbound",
     "crates/email/email_utils": "not_hexagonal",
     "crates/email/email_validator": "not_hexagonal",
     "crates/email/generic_email_domains": "not_hexagonal",
@@ -199,6 +209,14 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/graphql/soup_sync_stream": "not_hexagonal",
     "crates/integrations/connector_client": "client",
     "crates/integrations/git_patch": "not_hexagonal",
+    # The connector catalog: its composition crate and one adapter crate per source.
+    "crates/integrations/integration_catalog": "not_hexagonal",
+    "crates/integrations/sources/source_composio": "not_hexagonal",
+    "crates/integrations/sources/source_custom": "not_hexagonal",
+    "crates/integrations/sources/source_macro_connect": "not_hexagonal",
+    "crates/integrations/sources/source_nango": "not_hexagonal",
+    "crates/integrations/sources/source_native": "not_hexagonal",
+    "crates/integrations/sources/source_pipedream": "not_hexagonal",
     "crates/importers/import_asana": "client",
     "crates/importers/import_attio": "no_inbound",
     "crates/importers/import_clickup": "client",
@@ -211,10 +229,16 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/integrations/webhook_signature": "not_hexagonal",
     "crates/macro_db/macro_db_client": "platform",
     "crates/macro_db/macro_db_migrator": "platform",
+    "crates/macro_db/macro_db_operator": "platform",
     "crates/notifications/github_pr_notification_types": "types",
     "crates/notifications/model_notifications": "types",
-    "crates/notifications/notification_db_client": "not_hexagonal",
     "crates/notifications/notification_inbox": "no_inbound",
+    "crates/office/conformance": "testing",
+    "crates/office/office_assets": "no_inbound",
+    "crates/office/opc_core": "not_hexagonal",
+    "crates/office/sheets": ("no_inbound", "no_outbound"),
+    "crates/office/slides": ("no_inbound", "no_outbound"),
+    "crates/office/word": ("no_inbound", "no_outbound"),
     "crates/platform/events/broadcast": "platform",
     "crates/platform/config/datastore_env_vars": "platform",
     "crates/platform/auth/decode_jwt": "platform",
@@ -240,6 +264,7 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/platform/http/macro_rpc_build": "platform",
     "crates/platform/http/macro_tower_layers": "platform",
     "crates/platform/http/pinned_tls": "platform",
+    "crates/platform/http/public_address": "platform",
     "crates/platform/db/pg_conflict_retry": "platform",
     "crates/platform/db/readonly_pool": "platform",
     "crates/platform/config/remote_env_var": "platform",
@@ -273,11 +298,13 @@ EXCLUSIONS: dict[str, str | tuple[str, ...]] = {
     "crates/testing/capsolver_emulator": "testing",
     "crates/testing/connectors_e2e": "testing",
     "crates/testing/email_e2e": "testing",
+    "crates/testing/email_rpc_stand_in": "testing",
     "crates/testing/gmail_emulator": "testing",
     "crates/testing/local_e2e": "testing",
     "crates/testing/local_e2e_test_support": "testing",
     "crates/testing/model_emulator": "types",
     "crates/testing/outlook_emulator": "testing",
+    "crates/types/models/account_manager_scope": "types",
     "crates/types/models/agent_attribution": "types",
     "crates/types/ids/agent_session_id": "types",
     "crates/types/models/agent_wake": "types",
@@ -467,8 +494,7 @@ def family_problems(root: Path, family: str, layers: dict[str, str], manifests: 
             if has_lib(root / member, manifest) or not bins:
                 found.append(f"{member}: cli must have bin targets and no library")
         for bin_name in sorted(bins):
-            if (layer != "cli" and not is_exporter(bin_name)
-                    and (package, bin_name) not in EXISTING_LAYER_BINARIES):
+            if layer != "cli" and not is_exporter(bin_name):
                 found.append(f"{member}: move operational binary {bin_name} to {family}/cli")
             if layer == "cli" and is_exporter(bin_name):
                 found.append(f"{member}: move schema exporter {bin_name} to its owning layer")
@@ -519,8 +545,11 @@ def required_features(manifest: dict) -> set[str]:
     }
 
 
+# Raw Cargo commands, and the root `just` recipes that pass their arguments
+# to one (tooling/just/rust.just).
 CARGO_COMMAND = re.compile(
-    r"\bcargo\s+(?:\+\S+\s+)?(?:build|check|clippy|doc|nextest\s+run|run|test)"
+    r"\b(?:cargo\s+(?:\+\S+\s+)?(?:build|check|clippy|doc|nextest\s+run|run|test)"
+    r"|just\s+(?:build|rust-check|clippy|rust-test|rust-nextest))"
     r"\s+([^\n`;&|<>]+)"
 )
 
@@ -664,7 +693,7 @@ def implicit_features(features: dict, deps: list[Dependency]) -> set[str]:
 # a feature predicate does not make an empty feature look useful.
 RUST_FEATURE_TOKEN = re.compile(
     r'(?P<comment>/\*)|//[^\n]*|r(?P<hashes>#*)"(?s:.*?)"(?P=hashes)(?!#)'
-    r'|\bfeature\s*=\s*"(?P<feature>[^"]+)"|"(?:[^"\\]|\\.)*"'
+    r'|\bfeature\s*=\s*"(?P<feature>[^"]+)"|"(?:[^"\\]|\\[\s\S])*"'
 )
 BLOCK_COMMENT_TOKEN = re.compile(r"/\*|\*/")
 

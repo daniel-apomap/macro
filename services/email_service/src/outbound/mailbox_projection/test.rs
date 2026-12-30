@@ -2,7 +2,7 @@ use super::*;
 use crate::outbound::inbox_source::recording::{Recorded, RecordingContactLists};
 use contacts_core::models::list::InboxProvider;
 use email_api_client_core::models::{EmailApiError, RateLimitOrigin};
-use email_db_client::attachments::provider::upload::new_email_media_atts;
+use email_attachments_outbound::provider::upload::new_email_media_atts;
 use email_types::service::link::UserProvider;
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use sqlx::PgPool;
@@ -132,6 +132,9 @@ const LINK_ID: Uuid = Uuid::from_u128(0xc01);
 const MESSAGE_ID: Uuid = Uuid::from_u128(0xec201);
 const IMAGE_ID: Uuid = Uuid::from_u128(0xc2a0201);
 const VIDEO_ID: Uuid = Uuid::from_u128(0xc2a0202);
+const DOCUMENT_MESSAGE_ID: Uuid = Uuid::from_u128(0xec101);
+const PDF_ID: Uuid = Uuid::from_u128(0xc1a0101);
+const SECOND_PDF_ID: Uuid = Uuid::from_u128(0xc1a0102);
 
 const MAILBOX: MailboxKey = MailboxKey {
     link_id: LINK_ID,
@@ -141,11 +144,30 @@ const MAILBOX: MailboxKey = MailboxKey {
 
 /// The fixture's media message, as the projection reads it.
 fn context() -> ProjectionContext {
+    context_for(
+        MESSAGE_ID,
+        Uuid::from_u128(0xc201),
+        "claim-test-media-msg",
+        false,
+    )
+}
+
+/// The fixture's sent message with two PDF attachments, as the projection reads it.
+fn document_context() -> ProjectionContext {
+    context_for(
+        DOCUMENT_MESSAGE_ID,
+        Uuid::from_u128(0xc101),
+        "claim-test-doc-msg",
+        true,
+    )
+}
+
+fn context_for(message: Uuid, thread: Uuid, provider_id: &str, is_sent: bool) -> ProjectionContext {
     let now = chrono::Utc::now();
     let message = serde_json::from_value(serde_json::json!({
-        "db_id":MESSAGE_ID,"thread_db_id":Uuid::from_u128(0xc201),"link_id":LINK_ID,
-        "provider_id":"claim-test-media-msg","provider_thread_id":"conversation",
-        "is_read":false,"is_starred":false,"is_draft":false,"is_sent":false,"has_attachments":true,
+        "db_id":message,"thread_db_id":thread,"link_id":LINK_ID,
+        "provider_id":provider_id,"provider_thread_id":"conversation",
+        "is_read":false,"is_starred":false,"is_draft":false,"is_sent":is_sent,"has_attachments":true,
         "to":[],"cc":[],"bcc":[],"labels":[],"attachments":[],"attachments_draft":[],
         "attachments_forwarded":[],"created_at":now,"updated_at":now
     }))
@@ -176,6 +198,7 @@ fn context() -> ProjectionContext {
             thread_inbox_visible: true,
             is_signal: false,
             version: None,
+            provider_is_draft: false,
         }),
         viewers: HashSet::new(),
     }
@@ -208,7 +231,7 @@ async fn upload_state(db: &PgPool) -> UploadState {
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -260,7 +283,7 @@ async fn an_attachment_whose_download_keeps_being_interrupted_is_abandoned(db: P
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -319,14 +342,7 @@ impl MailboxAttachmentAccess for RefusedFirst {
     }
 }
 
-#[sqlx::test(
-    migrator = "MACRO_DB_MIGRATIONS",
-    fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
-        scripts("upload_claim_tests")
-    )
-)]
-async fn a_pass_stopped_by_a_refused_download_leaves_its_other_attachments_unclaimed(db: PgPool) {
+async fn media_storage() -> wiremock::MockServer {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -345,6 +361,68 @@ async fn a_pass_stopped_by_a_refused_download_leaves_its_other_attachments_uncla
         .respond_with(ResponseTemplate::new(200))
         .mount(&storage)
         .await;
+    storage
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../crates/email/email_attachments/fixtures",
+        scripts("upload_claim_tests")
+    )
+)]
+async fn projection_stores_media_before_retrying_a_failed_document_claim(db: PgPool) {
+    sqlx::query!(
+        "UPDATE email_attachments SET message_id = $1 WHERE id = $2",
+        DOCUMENT_MESSAGE_ID,
+        IMAGE_ID
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse_document_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'claim resource limit' USING ERRCODE='53400'; END $$;
+        CREATE TRIGGER refuse_document_claim BEFORE UPDATE OF upload_claimed_at ON email_attachments
+        FOR EACH ROW WHEN (NEW.mime_type='application/pdf' AND NEW.upload_claimed_at IS NOT NULL)
+        EXECUTE FUNCTION refuse_document_claim()",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let storage = media_storage().await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let effects = effects(
+        db.clone(),
+        Downloads {
+            answer: Ok(b"image".to_vec()),
+            count: count.clone(),
+        },
+        &storage.uri(),
+    );
+    for _ in 0..2 {
+        let error = effects
+            .attachments(MAILBOX, &document_context(), true)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, MailboxError::Database(email_core::mailbox::DatabaseFailure::Sqlstate(ref code)) if code == "53400")
+        );
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert!(sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM email_attachments_sfs WHERE attachment_id = $1) AS "stored!""#, IMAGE_ID)
+        .fetch_one(&db).await.unwrap());
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../crates/email/email_attachments/fixtures",
+        scripts("upload_claim_tests")
+    )
+)]
+async fn a_pass_stopped_by_a_refused_download_leaves_its_other_attachments_unclaimed(db: PgPool) {
+    let storage = media_storage().await;
     let effects = effects(db.clone(), RefusedFirst::default(), &storage.uri());
 
     // The message has two attachments; the first download is refused.
@@ -420,7 +498,7 @@ impl<E: MailboxProjectionEffects> MailboxAttachmentAccess for OvertakenDownload<
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -472,7 +550,7 @@ async fn a_pass_that_lost_its_claim_leaves_the_next_pass_abandonment_alone(db: P
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -571,7 +649,7 @@ impl Logs {
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -633,7 +711,7 @@ async fn a_failed_upload_logs_no_part_of_its_presigned_url(db: PgPool) {
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -697,7 +775,7 @@ impl MailboxAttachmentAccess for LockedRowDownload {
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../crates/email/email_attachments/fixtures",
         scripts("upload_claim_tests")
     )
 )]
@@ -865,4 +943,76 @@ async fn a_failed_contacts_publish_defers_the_projection() {
         error,
         MailboxError::Effect(EffectFailure::Downstream)
     ));
+}
+
+/// A person deleted the document imported from one of the message's
+/// attachments. Its link went with it, so its finished claim looked like one
+/// a terminated worker left, and the next change to the message imported the
+/// attachment again. The deletion sticks; the other import is left alone.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../crates/email/email_attachments/fixtures",
+        scripts("upload_claim_tests")
+    )
+)]
+async fn a_change_to_the_message_never_imports_a_deleted_document_again(db: PgPool) {
+    sqlx::query!(
+        "UPDATE email_attachments SET upload_claimed_at = now() - interval '1 hour'
+         WHERE message_id = $1",
+        DOCUMENT_MESSAGE_ID
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    for (document, attachment) in [("imported-pdf", PDF_ID), ("imported-pdf-2", SECOND_PDF_ID)] {
+        sqlx::query!(
+            r#"INSERT INTO "Document" (id, name, owner) VALUES ($1, $1, 'macro|claim_test@example.com')"#,
+            document
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "INSERT INTO document_email (document_id, email_attachment_id) VALUES ($1, $2)",
+            document,
+            attachment
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    sqlx::query!(r#"DELETE FROM "Document" WHERE id = 'imported-pdf'"#)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let downloads = Downloads::failing(interrupted());
+    let count = downloads.count.clone();
+    let effects = effects(db.clone(), downloads, UNUSED_URL);
+
+    effects
+        .attachments(MAILBOX, &document_context(), false)
+        .await
+        .unwrap();
+
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    let deleted = sqlx::query!(
+        r#"SELECT upload_claimed_at < now() - interval '30 minutes' AS "still_claimed!",
+            EXISTS(SELECT 1 FROM document_email WHERE email_attachment_id = $1) AS "linked!"
+        FROM email_attachments WHERE id = $1"#,
+        PDF_ID
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(deleted.still_claimed && !deleted.linked);
+    let kept = sqlx::query_scalar!(
+        r#"SELECT document_id FROM document_email WHERE email_attachment_id = $1"#,
+        SECOND_PDF_ID
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(kept, ["imported-pdf-2"]);
 }

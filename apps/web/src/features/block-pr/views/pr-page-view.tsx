@@ -28,6 +28,10 @@ import {
   PrHeaderSkeleton,
   PrOverviewSkeleton,
 } from './shared/pr-overview-skeleton';
+import {
+  PR_HEADER_BAND_CLASS,
+  PR_MAIN_COLUMN_CLASS,
+} from './shared/pr-page-classes';
 import { PrPageContent } from './shared/pr-page-content';
 import type { PrPageViewProps } from './shared/pr-page-view-props';
 import { PrCommentForm } from './shared/pr-review';
@@ -77,6 +81,7 @@ export function PrPageView(props: PrPageViewProps) {
           onTask={props.onTask}
           checksOpen={panels.sectionOpen}
           agentSessions={props.agentSessions}
+          references={props.references}
           onChecksOpenChange={(open) => setPanels('sectionOpen', open)}
         />
       )}
@@ -146,10 +151,10 @@ export function PrPageView(props: PrPageViewProps) {
         bandRef={setBand}
         page={page()}
         header={
-          <div class="relative flex flex-col gap-4 px-6 pb-3 pt-5 @max-[719px]/pr-page:px-4 @min-[720px]/pr-page:pt-6 @min-[1224px]/pr-page:pt-7 @min-[1441px]/pr-page:pt-8">
+          <div class={PR_HEADER_BAND_CLASS}>
             <Show
               when={page()}
-              fallback={<PrHeaderSkeleton metadataClass="pl-[34px]" />}
+              fallback={<PrHeaderSkeleton metadataClass="pl-8.5" />}
             >
               {(current) => (
                 <>
@@ -158,7 +163,7 @@ export function PrPageView(props: PrPageViewProps) {
                     onChecks={openChecks}
                     stack={<PrStackPopover page={current()} />}
                   />
-                  <div class="pl-[34px]">
+                  <div class="pl-8.5">
                     <PrMetadataPills
                       page={current()}
                       branch={<PrBranchPopover page={current()} />}
@@ -186,8 +191,8 @@ export function PrPageView(props: PrPageViewProps) {
           class="flex min-w-0"
           classList={{ hidden: layout.changesVisible() }}
         >
-          <main class="min-w-0 flex-1 px-4 pb-24 @min-[720px]/pr-page:pl-[58px] @min-[720px]/pr-page:pr-6">
-            <div class="w-full max-w-[680px]">
+          <main class={PR_MAIN_COLUMN_CLASS}>
+            <div class="w-full max-w-170">
               <Switch>
                 <Match when={page()}>
                   {(current) => (
@@ -222,7 +227,7 @@ export function PrPageView(props: PrPageViewProps) {
               aria-label={t('prPage.details')}
               aria-hidden={!dockedDetails()}
               inert={!dockedDetails()}
-              class="sticky flex w-[360px] shrink-0 flex-col self-start overflow-hidden"
+              class="sticky flex w-90 shrink-0 flex-col self-start overflow-hidden"
               style={{
                 top: 'var(--pr-tabs-height)',
                 'max-height':
@@ -250,7 +255,7 @@ export function PrPageView(props: PrPageViewProps) {
                     onAfterExit={finishDockedExit}
                   >
                     <Show when={dockedDetails()}>
-                      <div class="w-[360px] shrink-0">
+                      <div class="w-90 shrink-0">
                         <Details />
                       </div>
                     </Show>
@@ -285,7 +290,7 @@ function PrStackPopover(props: { page: PrPageReadModel; class?: string }) {
       <Popover.Trigger as={PrStackPill} page={props.page} class={props.class} />
       <Popover.Portal>
         <Popover.Content
-          class="menu-surface z-modal min-w-64 max-w-[min(400px,90vw)] rounded-xl p-3"
+          class="menu-surface z-modal min-w-64 max-w-[min(--spacing(100),90vw)] rounded-xl p-3"
           aria-label={t('prPage.stack')}
         >
           <PrStackList page={props.page} onOpen={() => setOpen(false)} />

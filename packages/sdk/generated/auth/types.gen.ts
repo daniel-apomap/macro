@@ -7,9 +7,9 @@ export type ClientOptions = {
 export type AbGroup = 'A' | 'B';
 
 /**
- * Whether an account is active or deactivated.
+ * Whether an account is active or deactivated, or doesn't exist yet.
  */
-export type AccountStatus = 'active' | 'deactivated';
+export type AccountStatus = 'active' | 'deactivated' | 'no_account';
 
 /**
  * An agent's API key, and whether its turns can run on it.
@@ -1724,6 +1724,11 @@ export type PasswordlessRequest = {
      * The email to initiate passwordless authentication for
      */
     email: string;
+    /**
+     * Email a code only if this address already has an account, and never
+     * create one. The answer is the same whether or not it has one.
+     */
+    existing_account_only?: boolean;
     /**
      * Create an agent account if this address has no account yet. Otherwise
      * `true` has no effect, and `false` reverts an agent flag nobody has proven:
@@ -4762,6 +4767,7 @@ export type PasswordlessLoginData = {
 export type PasswordlessLoginErrors = {
     400: string;
     403: string;
+    429: string;
     500: string;
 };
 

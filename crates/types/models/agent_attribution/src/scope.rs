@@ -129,6 +129,8 @@ const SENDS: &[(&str, &str)] = &[
     ("POST", "/agent-sessions/{id}/tool-approvals/{id}"),
     ("POST", "/agent-sessions/{id}/reviews/{id}"),
     ("PATCH", "/agent-sessions/{id}/permissions"),
+    ("PUT", "/agent-permissions/agents/{id}/policy"),
+    ("PUT", "/agent-permissions/policies/{id}/entries"),
     ("POST", "/chats/{id}/tool/call"),
     ("POST", "/chats/{id}/tool/update"),
     ("POST", "/chats/{id}/tool/response/update"),
@@ -255,9 +257,11 @@ const SENDS: &[(&str, &str)] = &[
 /// views, task and project templates, time entries and planned sessions,
 /// drafts, messages, external chats,
 /// connected inboxes, stored API keys and Codex sign-ins, the team's CRM
-/// stages, the account, the team and its agents), and removing a mailbox's
-/// CRM records, which the CRM Trash purges and which can stop the mailbox
-/// sharing and tell its owner, and disconnecting a connector, which revokes
+/// stages, the account, the team and its agents), removing a mailbox's CRM
+/// records, which the CRM Trash purges and which can stop the mailbox sharing
+/// and tell its owner, deleting CRM records, which the CRM Trash purges and
+/// which can block a domain's mail for the whole team, and disconnecting a
+/// connector, which revokes
 /// the provider's grant to the account. A page at "Can use" may
 /// move things to the trash but never makes these. Paths as the SDK sends
 /// them; the harness test `an_artifact_page_deletes_nothing_for_good` holds
@@ -280,6 +284,7 @@ const PERMANENT_DELETES: &[(&str, &str)] = &[
     ("DELETE", "/codex"),
     ("DELETE", "/crm/stages"),
     ("POST", "/crm/mailbox-removals"),
+    ("POST", "/crm/record-deletions"),
     ("DELETE", "/connectors/{kind}/{id}"),
     ("DELETE", "/properties/definitions/{id}"),
     ("DELETE", "/properties/definitions/{id}/options/{id}"),
@@ -314,6 +319,16 @@ const TEAM_MEMBERSHIP_CHANGES: &[(&str, &str)] = &[
     ("POST", "/team/invite-link/join"),
     ("DELETE", "/gtm-invite/links/{id}"),
     ("POST", "/gtm-invite/redeem"),
+];
+
+/// Changes to the code an artifact runs: making one, publishing or restoring
+/// a version. A page at "Can use" never makes them, since the code it would
+/// write runs later with the credentials of everyone who opens that artifact.
+/// Background runs are not held to this list: agents publish artifacts.
+const ARTIFACT_CODE_CHANGES: &[(&str, &str)] = &[
+    ("POST", "/artifacts"),
+    ("POST", "/artifacts/{id}/versions"),
+    ("POST", "/artifacts/{id}/versions/{id}/restore"),
 ];
 
 /// Requests that run any of a service's writes behind one path, outside
@@ -361,6 +376,7 @@ pub const POST_READS: &[(&str, &str)] = &[
     ("POST", "/v1/user_notifications/item/bulk"),
     ("POST", "/properties/entities/bulk"),
     ("POST", "/search"),
+    ("POST", "/search/email/correspondents"),
     ("POST", "/search/simple"),
     ("POST", "/scheduled-actions/check"),
     ("POST", "/scheduled-actions/{id}/runs/usage"),
@@ -372,6 +388,7 @@ pub const POST_READS: &[(&str, &str)] = &[
     ("POST", "/channels/preview"),
     ("POST", "/crm/pipelines/{id}/rows"),
     ("POST", "/crm/previews"),
+    ("POST", "/databases/query/read"),
     ("POST", "/documents/github_prs/tasks"),
     ("POST", "/documents/preview"),
     ("POST", "/documents/similarity_search"),
@@ -425,13 +442,20 @@ impl SessionScope {
         TEAM_MEMBERSHIP_CHANGES
     }
 
+    /// The changes to an artifact's code, which a page at "Can use" never
+    /// makes.
+    pub fn artifact_code_changes() -> &'static [(&'static str, &'static str)] {
+        ARTIFACT_CODE_CHANGES
+    }
+
     /// Whether a request with `method` to `path` is inside the scope. Reads
     /// by method are, unless the path runs writes too ([`ANY_WRITE`]). A
     /// generation session makes other requests only on its list or
     /// [`POST_READS`], and a dry run or a page at "Can view" only on
     /// [`POST_READS`]; a run that sends nothing makes any but the ones that
     /// reach someone else, and a page at "Can use" neither those nor
-    /// [`PERMANENT_DELETES`] nor [`TEAM_MEMBERSHIP_CHANGES`]. `path` may
+    /// [`PERMANENT_DELETES`], [`TEAM_MEMBERSHIP_CHANGES`] nor
+    /// [`ARTIFACT_CODE_CHANGES`]. `path` may
     /// carry one service prefix before the SDK's path. Credentials are not
     /// decided here: a scoped
     /// credential is a `ScopedMacroApiJwt`, which `AccountHolderOrInternal`
@@ -452,6 +476,7 @@ impl SessionScope {
                 !listed(SENDS, method, path)
                     && !listed(PERMANENT_DELETES, method, path)
                     && !listed(TEAM_MEMBERSHIP_CHANGES, method, path)
+                    && !listed(ARTIFACT_CODE_CHANGES, method, path)
             }
             Self::DryRun | Self::ArtifactView => listed(POST_READS, method, path),
         }
@@ -462,6 +487,22 @@ impl SessionScope {
     /// other fields check their body with
     /// [`crate::context::refuse_sharing`], since a path can't tell.
     pub fn allows_sharing(self) -> bool {
+        match self {
+            Self::Generation
+            | Self::NoSend
+            | Self::DryRun
+            | Self::ArtifactView
+            | Self::ArtifactUse => false,
+        }
+    }
+
+    /// Whether the scope may have a server fetch a URL the request names,
+    /// such as importing an image from a link. None may: the fetch carries
+    /// whatever the URL holds to a host the caller chooses, as a web fetch
+    /// ([`SENDS`]) does. Routes that fetch for one body field among others
+    /// check it with [`crate::context::may_fetch_urls`], since a path can't
+    /// tell.
+    pub fn allows_url_fetches(self) -> bool {
         match self {
             Self::Generation
             | Self::NoSend
@@ -546,35 +587,77 @@ const SERVICE_PREFIXES: &[&str] = &[
 /// percent-decoded, as routers decode the parameters they match, so
 /// `/%76%31` is a version too.
 pub fn matches(path: &str, template: &str) -> bool {
+    let Some(template) = template_segments(template) else {
+        return false;
+    };
+    path_forms(path)
+        .iter()
+        .any(|form| segments_match(form, &template))
+}
+
+/// The forms of `path` an SDK path template may match, as percent-decoded
+/// segments after the leading `/`: the path itself, then without one API
+/// version (`/v1`), without one service prefix ([`SERVICE_PREFIXES`]), and
+/// without both. Empty when `path` doesn't start with `/`. Shared with every
+/// matcher that holds a credential to SDK paths, so they normalize alike.
+pub fn path_forms(path: &str) -> Vec<Vec<std::borrow::Cow<'_, str>>> {
     let segments: Vec<std::borrow::Cow<'_, str>> = path
         .trim_end_matches('/')
         .split('/')
         .map(|segment| urlencoding::decode(segment).unwrap_or(segment.into()))
         .collect();
-    let template: Vec<&str> = template.trim_end_matches('/').split('/').collect();
-    let (Some((root, path)), Some((template_root, template))) =
-        (segments.split_first(), template.split_first())
-    else {
-        return false;
+    let Some((root, rest)) = segments.split_first() else {
+        return Vec::new();
     };
-    if !root.is_empty() || !template_root.is_empty() {
-        return false;
+    if !root.is_empty() {
+        return Vec::new();
     }
-    let exact = |path: &[std::borrow::Cow<'_, str>]| {
-        path.len() == template.len()
-            && path.iter().zip(template).all(|(segment, wanted)| {
-                (wanted.starts_with('{') && wanted.ends_with('}') && !segment.is_empty())
-                    || segment == wanted
-            })
-    };
-    let unversioned = |path: &[std::borrow::Cow<'_, str>]| {
-        exact(path)
-            || path.split_first().is_some_and(|(version, rest)| {
-                lazy_regex::regex_is_match!(r"^v[0-9]+$", version) && exact(rest)
-            })
-    };
-    unversioned(path)
-        || path.split_first().is_some_and(|(prefix, rest)| {
-            SERVICE_PREFIXES.contains(&format!("/{prefix}").as_str()) && unversioned(rest)
+    let mut forms = Vec::with_capacity(4);
+    push_unversioned(&mut forms, rest);
+    if let Some((prefix, rest)) = rest.split_first()
+        && SERVICE_PREFIXES
+            .iter()
+            .any(|known| known.strip_prefix('/') == Some(prefix.as_ref()))
+    {
+        push_unversioned(&mut forms, rest);
+    }
+    forms
+}
+
+/// Push `path`, and `path` without its leading API version if it has one.
+fn push_unversioned<'a>(
+    forms: &mut Vec<Vec<std::borrow::Cow<'a, str>>>,
+    path: &[std::borrow::Cow<'a, str>],
+) {
+    forms.push(path.to_vec());
+    if let Some((version, rest)) = path.split_first()
+        && lazy_regex::regex_is_match!(r"^v[0-9]+$", version)
+    {
+        forms.push(rest.to_vec());
+    }
+}
+
+/// A template's segments after its leading `/`, or `None` when it doesn't
+/// start with one.
+pub fn template_segments(template: &str) -> Option<Vec<&str>> {
+    let mut segments = template.trim_end_matches('/').split('/');
+    if segments.next() != Some("") {
+        return None;
+    }
+    Some(segments.collect())
+}
+
+/// Whether one form of a path ([`path_forms`]) is exactly `template`'s
+/// segments ([`template_segments`]), a `{…}` segment standing for any one
+/// non-empty segment.
+pub fn segments_match(path: &[std::borrow::Cow<'_, str>], template: &[&str]) -> bool {
+    path.len() == template.len()
+        && path.iter().zip(template).all(|(segment, wanted)| {
+            (is_parameter(wanted) && !segment.is_empty()) || segment == wanted
         })
+}
+
+/// Whether a template segment is a parameter (`{…}`).
+pub fn is_parameter(segment: &str) -> bool {
+    segment.starts_with('{') && segment.ends_with('}')
 }

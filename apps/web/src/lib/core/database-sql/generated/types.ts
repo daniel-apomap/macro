@@ -43,6 +43,32 @@ export type BoardLane = {
 };
 
 /**
+ *  What a footer calculates over the cells of one column, among the rows
+ *  the view shows.
+ */
+export type Calculation =
+  /**  How many rows the view shows. */
+  | 'count'
+  /**  How many different values the cells hold. */
+  | 'unique'
+  /**  The sum of the numbers. */
+  | 'sum'
+  /**  The mean of the numbers. */
+  | 'average'
+  /**  The smallest value. */
+  | 'min'
+  /**  The largest value. */
+  | 'max'
+  /**  How many boxes are checked. */
+  | 'countChecked'
+  /**  How many boxes are unchecked. */
+  | 'countUnchecked'
+  /**  The share of boxes checked, as a percent. */
+  | 'percentChecked'
+  /**  The share of boxes unchecked, as a percent. */
+  | 'percentUnchecked';
+
+/**
  *  Where one card sits on a board: its lane, and its fractional key there.
  *  A card whose row has since moved to another lane has no place until it is
  *  moved again.
@@ -141,6 +167,11 @@ export type Column = {
   kind: ColumnKind;
   /**  For a derived column, how its cells are computed: it stores none. */
   formula?: Formula | null;
+  /**
+   *  Whether the column's cells are projected live from another entity
+   *  rather than stored on `DATABASE_ROW` (read-only and excluded from Soup pushdown).
+   */
+  readOnly?: boolean;
 };
 
 /**  A change to one column. */
@@ -234,6 +265,17 @@ export type ColumnChange =
       formula: Formula;
     }
   /**
+   *  Retarget an entity-property column to a different source entity column
+   *  or target property.
+   */
+  | {
+      kind: 'set_entity_property';
+      /**  Another column placement on the same table (a single-valued stored Entity column). */
+      sourceColumn: ColumnId;
+      /**  Which property on the referenced entity to project. */
+      target: EntityPropertyTarget;
+    }
+  /**
    *  Remove one option of a select or tag column, and take it out of every
    *  cell holding it: a single-valued cell is emptied, a multi-valued one
    *  keeps its other options. Like [`ColumnChange::UpdateOption`], an
@@ -307,7 +349,9 @@ export type ColumnResult =
   /**  One of its options was removed. */
   | { kind: 'option_deleted' }
   /**  Its formula changed. */
-  | { kind: 'formula_set' };
+  | { kind: 'formula_set' }
+  /**  Its entity-property target changed. */
+  | { kind: 'entity_property_set' };
 
 /**  One column placement and the property definition behind it. */
 export type ColumnSchema = {
@@ -326,6 +370,11 @@ export type ColumnSchema = {
    *  formula yields.
    */
   formula?: Formula | null;
+  /**
+   *  Whether the column's cells are projected live from another entity
+   *  rather than stored on `DATABASE_ROW`.
+   */
+  readOnly?: boolean;
 };
 
 /**  How a group's conditions combine. */
@@ -455,6 +504,11 @@ export type DatabaseView = {
   query: ViewQuery;
   /**  How it draws them. */
   layout: ViewLayout;
+  /**
+   *  How a table view looks apart from its columns; the defaults when
+   *  unset.
+   */
+  display?: ViewDisplay | null;
   /**  When it was created. */
   createdAt: string;
   /**  When it last changed. */
@@ -547,6 +601,15 @@ export type EntityKind =
   | 'INITIATIVE'
   /**  Rows of another table: the column is a relation. */
   | 'DATABASE_ROW';
+
+/**  Which property or field on the referenced entity an entity-property column projects. */
+export type EntityPropertyTarget =
+  /**  A real `property_definitions` row (custom or system property). */
+  {
+    kind: 'property';
+    /**  The target property definition id. */
+    propertyId: PropertyId;
+  };
 
 /**  A reference to one Macro entity. */
 export type EntityRef = {
@@ -858,6 +921,19 @@ export type NewColumn =
       source: 'existing';
       /**  The property's definition. */
       property: PropertyId;
+    }
+  /**
+   *  A live column projecting a property from the entity referenced by
+   *  `source_column` on the same table.
+   */
+  | {
+      source: 'entity_property';
+      /**  The column's name, unique within the table ignoring case. */
+      name: string;
+      /**  Another column placement on the same table (a single-valued stored Entity column). */
+      sourceColumn: ColumnId;
+      /**  Which property on the referenced entity to project. */
+      target: EntityPropertyTarget;
     };
 
 /**  A select or tag option to create. */
@@ -885,6 +961,11 @@ export type NewView = {
    *  table's first column.
    */
   layout: RequestedLayout;
+  /**
+   *  How a table view looks apart from its columns; the defaults when
+   *  left out.
+   */
+  display?: ViewDisplay | null;
 };
 
 /**  How a number cell compares to a number. */
@@ -1082,7 +1163,9 @@ export type OpResultKind =
   /**  [`OpResult::ReorderTables`]. */
   | 'tablesReordered'
   /**  [`ColumnResult::FormulaSet`] of an [`OpResult::Column`]. */
-  | 'formulaSet';
+  | 'formulaSet'
+  /**  [`ColumnResult::EntityPropertySet`] of an [`OpResult::Column`]. */
+  | 'entityPropertySet';
 
 /**  An arithmetic operator. */
 export type Operator =
@@ -1505,6 +1588,12 @@ export type ResolveError =
       /**  The column. */
       column: string;
     }
+  /**  An `INSERT` or `UPDATE` writes a read-only column (such as an entity-property column). */
+  | {
+      kind: 'readOnlyColumn';
+      /**  The column. */
+      column: string;
+    }
   /**  Two tables of a `SELECT` share an alias. */
   | {
       kind: 'duplicateAlias';
@@ -1632,6 +1721,15 @@ export type RowChanges =
       /**  The rows and their cells, in order. */
       rows: RowChange[];
     };
+
+/**  How tall a table view's rows are. */
+export type RowHeight =
+  /**  One line of text. */
+  | 'compact'
+  /**  A little more than one line. */
+  | 'medium'
+  /**  Several lines. */
+  | 'tall';
 
 /**  Identifier of a row. */
 export type RowId = string;
@@ -2071,6 +2169,14 @@ export type RunError =
       what?: never;
     });
 
+/**  A calculation a table view's footer shows under one column. */
+export type SavedCalculation = {
+  /**  The column calculated over. */
+  column: ColumnId;
+  /**  What is calculated. */
+  calculation: Calculation;
+};
+
 /**
  *  What a catalog is built from: the viewer's databases, and the platform
  *  tables to add.
@@ -2327,7 +2433,10 @@ export type ViewChange =
       /**  What it shows and how. */
       view: NewView;
     }
-  /**  Change the view's name, query or layout; what is left out stays. */
+  /**
+   *  Change the view's name, query, layout or display settings; what is
+   *  left out stays.
+   */
   | {
       kind: 'update';
       /**  Its new name. */
@@ -2340,6 +2449,8 @@ export type ViewChange =
        *  it has, or takes the table's first column.
        */
       layout?: RequestedLayout | null;
+      /**  Its new display settings, replacing the stored ones whole. */
+      display?: ViewDisplay | null;
     }
   /**  Remove the view, with where its cards were. */
   | { kind: 'delete' }
@@ -2377,6 +2488,32 @@ export type ViewColumn = {
   column: ColumnId;
   /**  Its width in pixels; the default when unset. */
   width?: number | null;
+  /**
+   *  Whether its text cells wrap onto more lines instead of being cut off
+   *  at the column's width. Left out, text cells wrap.
+   */
+  wrap?: boolean | null;
+};
+
+/**
+ *  How a table view looks, apart from its columns: shared with everyone who
+ *  opens the view. Stored apart from the layout, so a client that rebuilds
+ *  the layout leaves it as it is.
+ */
+export type ViewDisplay = {
+  /**
+   *  How many columns stay pinned on the left while the rest scroll,
+   *  counted after the row number.
+   */
+  pinnedColumns?: number;
+  /**  The columns the view hides. */
+  hiddenColumns?: ColumnId[];
+  /**  How tall its rows are. */
+  rowHeight?: RowHeight;
+  /**  Whether every other row is shaded; the design's default when unset. */
+  stripes?: boolean | null;
+  /**  The calculations its footer shows, at most one per column. */
+  calculations?: SavedCalculation[];
 };
 
 /**  Identifier of a saved view of a table. */

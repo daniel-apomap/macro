@@ -11,6 +11,7 @@ import type { TaskEntity } from '../types/entity';
 
 const mocks = vi.hoisted(() => ({
   deleteItem: vi.fn(),
+  deleteAgentSession: vi.fn(),
   deleteCallGraphql: vi.fn(),
   deleteReminder: vi.fn(),
   deleteSchedule: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock('@queries/channel/directory', async (importOriginal) => ({
   refreshChannelDirectory: mocks.refreshDirectory,
 }));
 vi.mock('@queries/agent-session/entity-mutations', () => ({
-  deleteAgentSession: vi.fn(),
+  deleteAgentSession: mocks.deleteAgentSession,
 }));
 vi.mock('@queries/soup/cache', () => ({
   removeSearchEntities: mocks.removeSearch,
@@ -121,6 +122,9 @@ const forbidden = {
 };
 const entity = (id: string, type: EntityData['type'] = 'document') =>
   ({ id, type }) as EntityData;
+type MoveOutcome = typeof success | typeof forbidden;
+const sent = (results: MoveOutcome[], queued = false) => ({ results, queued });
+type Sent = ReturnType<typeof sent>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -166,7 +170,7 @@ beforeEach(() => {
   mocks.copyItem.mockResolvedValue('copied-task');
   mocks.duplicateDatabase.mockReturnValue(okAsync('copied-database'));
   mocks.moveEntities.mockImplementation((inputs: unknown[]) =>
-    Promise.resolve(inputs.map(() => success))
+    Promise.resolve(sent(inputs.map(() => success)))
   );
   mocks.duplicateEntities.mockImplementation((inputs: unknown[]) =>
     Promise.resolve({
@@ -247,6 +251,23 @@ describe('GraphQL Soup membership after list actions', () => {
       { entity: { type: 'DOCUMENT', id: 'task' }, projectId: 'destination' },
     ]);
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it('reports a move the durable queue still holds as queued', async () => {
+    mocks.moveEntities
+      .mockResolvedValueOnce(sent([success]))
+      .mockResolvedValueOnce(sent([success], true));
+    const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
+    const project = { id: 'destination', name: 'Destination' };
+    await expect(
+      mutation.mutateAsync({ entities: [folderTask], project })
+    ).resolves.toEqual({ success: true, queued: false });
+    await expect(
+      mutation.mutateAsync({
+        entities: [folderTask, { ...entity('folder', 'project'), name: 'F' }],
+        project,
+      })
+    ).resolves.toEqual({ success: true, queued: true });
   });
 
   it('moves multiple items in one request without a Soup refresh', async () => {
@@ -331,7 +352,7 @@ describe('GraphQL Soup membership after list actions', () => {
 
   it('keeps a mixed selection online-only after losing connectivity between chunks', async () => {
     mocks.cacheHost.mockReturnValue({ disabled: false });
-    const first = deferred<(typeof success)[]>();
+    const first = deferred<Sent>();
     mocks.moveEntities.mockReturnValueOnce(first.promise);
     const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
     const result = mutation.mutateAsync({
@@ -350,7 +371,7 @@ describe('GraphQL Soup membership after list actions', () => {
     });
     try {
       onlineManager.setOnline(false);
-      first.resolve([success]);
+      first.resolve(sent([success]));
       await paused.promise;
       expect(mocks.moveEntities).toHaveBeenCalledOnce();
       onlineManager.setOnline(true);
@@ -424,10 +445,9 @@ describe('GraphQL Soup membership after list actions', () => {
 
   it('still moves later chunks after a partial refusal', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.moveEntities.mockResolvedValueOnce([
-      forbidden,
-      ...Array.from({ length: 99 }, () => success),
-    ]);
+    mocks.moveEntities.mockResolvedValueOnce(
+      sent([forbidden, ...Array.from({ length: 99 }, () => success)])
+    );
     const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
     await expect(
       mutation.mutateAsync({
@@ -445,7 +465,7 @@ describe('GraphQL Soup membership after list actions', () => {
   });
 
   it('finishes older chunks before dispatching a later move', async () => {
-    const held = deferred<(typeof success)[]>();
+    const held = deferred<Sent>();
     mocks.moveEntities.mockReturnValueOnce(held.promise);
     const older = mountMutation(createBulkMoveToProjectDssEntityMutation);
     const newer = mountMutation(createMoveToProjectDssEntityMutation);
@@ -462,7 +482,7 @@ describe('GraphQL Soup membership after list actions', () => {
       entity: last,
       project: { id: 'second' },
     });
-    held.resolve(Array.from({ length: 100 }, () => success));
+    held.resolve(sent(Array.from({ length: 100 }, () => success)));
     await Promise.all([first, second]);
     expect(
       mocks.moveEntities.mock.calls.slice(1).map(([inputs]) => inputs)
@@ -751,6 +771,23 @@ describe('bulk delete GraphQL optimism', () => {
     await vi.waitFor(() => expect(pendingKeys().size).toBe(0));
   });
 
+  it('hides a deleted agent session until this device drops it, without another list read', async () => {
+    const dropped = deferred<boolean>();
+    mocks.deleteAgentSession.mockImplementation(async (_id, acknowledge) => {
+      acknowledge?.onAcknowledged(dropped.promise);
+    });
+    const { mutation, pendingKeys } = mount();
+    await mutation.mutateAsync([entity('session', 'agent_session')]);
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(
+      'session',
+      expect.objectContaining({ onAcknowledged: expect.any(Function) })
+    );
+    expect([...pendingKeys()]).toEqual(['GraphqlSoupAgentSession:session']);
+    dropped.resolve(true);
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(pendingKeys().size).toBe(0));
+  });
+
   it('orders same-tab restores against each dispatch while other bulk deletes are pending', async () => {
     const waitingForAccess = deferred<void>();
     const sibling = deferred<void>();
@@ -953,7 +990,7 @@ describe('moving databases and forms between folders', () => {
 
   it('files them in the Drive lists at once and sends both moves together', async () => {
     seed();
-    const pending = deferred<(typeof success)[]>();
+    const pending = deferred<Sent>();
     mocks.moveEntities.mockReturnValue(pending.promise);
     const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
     const result = mutation.mutateAsync({
@@ -966,7 +1003,7 @@ describe('moving databases and forms between folders', () => {
     await vi.waitFor(() =>
       expect(filed()).toEqual({ database: 'clients', form: 'clients' })
     );
-    pending.resolve([success, success]);
+    pending.resolve(sent([success, success]));
     await result;
     expect(mocks.moveEntities.mock.calls[0]?.[0]).toEqual([
       { entity: { type: 'DATABASE', id: 'intake' }, projectId: 'clients' },
@@ -983,7 +1020,7 @@ describe('moving databases and forms between folders', () => {
   it('rolls back the optimistic Drive lists and toasts on a partial refusal', async () => {
     seed();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.moveEntities.mockResolvedValue([success, forbidden]);
+    mocks.moveEntities.mockResolvedValue(sent([success, forbidden]));
     const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
     await expect(
       mutation.mutateAsync({
@@ -1000,7 +1037,7 @@ describe('moving databases and forms between folders', () => {
 
   it('leaves the new account cache alone when an old move settles', async () => {
     seed();
-    const pending = deferred<(typeof forbidden)[]>();
+    const pending = deferred<Sent>();
     mocks.moveEntities.mockReturnValue(pending.promise);
     const mutation = mountMutation(createBulkMoveToProjectDssEntityMutation);
     const result = mutation.mutateAsync({
@@ -1016,7 +1053,7 @@ describe('moving databases and forms between folders', () => {
         database: { ...listedDatabase.database, project_id: 'new-account' },
       },
     ]);
-    pending.resolve([forbidden]);
+    pending.resolve(sent([forbidden]));
     await rejected;
     expect(filed().database).toBe('new-account');
     expect(mocks.failure).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import { createSignal, Show } from 'solid-js';
 import { useProperty } from '../../core/context';
 import type { DateProperty } from '../../types';
 import { isDateProperty } from '../../utils';
+import { propertyDisplayName } from '../../utils/system-labels';
 import { PropertyDateSelector } from '../selectors/PropertyDateSelector';
 import { EditorPopover } from './EditorPopover';
 
@@ -74,7 +75,11 @@ export function DateSheetEditor() {
   const ctx = useProperty();
   return (
     <Show when={isDateProperty(ctx.property())}>
-      <PickerSheet.Root open={ctx.editorOpen()} onCancel={ctx.closeEditor}>
+      <PickerSheet.Root
+        open={ctx.editorOpen()}
+        onCancel={ctx.closeEditor}
+        focusSearch={false}
+      >
         <DateSheetBody />
       </PickerSheet.Root>
     </Show>
@@ -87,7 +92,7 @@ function DateSheetBody() {
   return (
     <>
       <PickerSheet.Header
-        title={state.property.displayName}
+        title={propertyDisplayName(state.property)}
         onDone={ctx.closeEditor}
       />
       <PickerSheet.Body>
@@ -97,6 +102,7 @@ function DateSheetBody() {
           onSelectDate={state.select}
           onClose={ctx.closeEditor}
           fillHeight
+          focusSearch={false}
         />
       </PickerSheet.Body>
     </>

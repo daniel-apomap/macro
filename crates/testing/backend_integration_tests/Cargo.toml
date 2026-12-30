@@ -24,6 +24,7 @@ access_requests_core = { workspace = true }
 access_requests_outbound = { workspace = true }
 agent_attribution = { workspace = true }
 agent_code_mode_core = { workspace = true }
+agent_code_mode_inbound = { workspace = true }
 calendar_events_inbound = { workspace = true, features = ["ai_tools"] }
 email_inbound = { workspace = true, features = ["ai_tools"] }
 schemars = { workspace = true }
@@ -46,7 +47,7 @@ channels_core = { workspace = true }
 channels_outbound = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 code_execution_core = { workspace = true }
-code_execution_outbound = { workspace = true }
+code_execution_outbound = { workspace = true, features = ["test-support"] }
 cognition_core = { workspace = true }
 crm_core = { workspace = true }
 crm_inbound = { workspace = true, features = ["call_link"] }
@@ -58,6 +59,7 @@ email_outbound = { workspace = true }
 entity_access_core = { workspace = true, default-features = true }
 entity_access_db_utils = { workspace = true }
 entity_access_outbound = { workspace = true }
+entity_kind = { workspace = true }
 entity_registry_core = { workspace = true }
 entity_registry_db_utils = { workspace = true }
 external_chat_core = { workspace = true, features = ["schema"] }
@@ -87,6 +89,8 @@ scheduled_action_inbound = { workspace = true }
 scheduled_action_outbound = { workspace = true }
 serde_json = { workspace = true }
 shared_types = { workspace = true, default-features = true }
+soup_realtime_core = { workspace = true }
+soup_realtime_outbound = { workspace = true }
 sqlx = { workspace = true, features = ["chrono", "postgres", "runtime-tokio-rustls", "uuid"] }
 system_properties_core = { workspace = true }
 system_skills = { workspace = true }
@@ -105,6 +109,10 @@ whatsapp_linked_outbound = { workspace = true }
 [[test]]
 name = "documented_examples"
 path = "tests/agent_code_mode/documented_examples.rs"
+
+[[test]]
+name = "language_examples"
+path = "tests/agent_code_mode/language_examples.rs"
 
 [[test]]
 name = "review_draft_schemas"
@@ -157,3 +165,7 @@ path = "tests/agent_harness/cursor_manager.rs"
 [[test]]
 name = "crm_http"
 path = "tests/crm/http/main.rs"
+
+[[test]]
+name = "crm_record_creates"
+path = "tests/crm/record_creates.rs"

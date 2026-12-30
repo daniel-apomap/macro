@@ -17,6 +17,8 @@ pub mod broker_events;
 pub mod channel_agents;
 /// The viewer-aware channel name port.
 pub mod channel_names;
+/// Channel reads for search and the search indexer.
+pub mod channel_search;
 /// Direct-message identity and batch commands.
 pub mod dm;
 #[cfg(feature = "entity_mutation")]
@@ -39,6 +41,9 @@ pub mod mention_events;
 pub mod message_delivery;
 /// Domain models for channel messages.
 pub mod models;
+/// The members a viewer would not know a channel by, for search.
+#[cfg(feature = "list")]
+pub mod outside_members;
 /// Port traits for channel messages.
 pub mod ports;
 /// Authorization and grants for entities referenced by channel messages.

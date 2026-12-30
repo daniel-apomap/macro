@@ -1,6 +1,7 @@
 use axum::extract::FromRef;
 use calendar_events_core::ports::CalendarEventLabelReader;
 use channels_core::channel_names::ChannelNames;
+use email_thread_summary_core::{ThreadSummaryError, ThreadSummaryReader};
 use macro_authorization_inbound::MacroAuthorizationState;
 use opensearch_client::OpensearchClient;
 use readonly_pool::ReadOnlyPool;
@@ -36,6 +37,8 @@ pub struct SearchHandlerState<Adapters: SearchAdapters> {
     /// Says whose calendar each event hit is on and what the caller is there,
     /// by the rule every calendar reader shares.
     pub calendar_event_labels: Arc<dyn CalendarEventLabelReader>,
+    /// Reads the summary each email hit shows.
+    pub thread_summaries: Arc<dyn ThreadSummaryReader<Err = ThreadSummaryError>>,
     /// Which callers get dynamic multi-term matching on document content.
     pub term_matching_rollout: Arc<dyn search_service_core::term_matching::TermMatchingRollout>,
     /// How many unified searches each caller runs at once in this process.
@@ -83,6 +86,17 @@ impl<Adapters: SearchAdapters> SearchHandlerState<Adapters> {
         &self,
     ) -> search_service_core::email_search::EmailSearchService<Adapters::Emails> {
         search_service_core::email_search::EmailSearchService(self.adapters.emails())
+    }
+
+    /// Assemble the email correspondent suggestion use case from the adapters.
+    pub(crate) fn email_correspondents(
+        &self,
+    ) -> search_service_core::email_correspondents::EmailCorrespondentsService<
+        Adapters::Correspondents,
+    > {
+        search_service_core::email_correspondents::EmailCorrespondentsService(
+            self.adapters.correspondents(),
+        )
     }
 
     /// Assemble the lookup of the names typed into search operators.

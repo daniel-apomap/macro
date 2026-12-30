@@ -37,7 +37,7 @@ use {
 };
 
 pub(crate) type AuthorizationService = MacroAuthorizationServiceImpl<MacroAuthJwtValidator>;
-pub(crate) type CalendarGrantService = CalendarService<PgCalendarRepository>;
+pub(crate) type CalendarGrantService = CalendarService<PgCalendarRepository, EmailEventBroker>;
 pub(crate) type CalendarMutationSvc = CalendarMutationServiceImpl<
     PgCalendarRepository,
     calendar_events_core::providers::CalendarProviders<
@@ -166,7 +166,10 @@ pub(crate) type InboxConnectionSvc = email_core::mailbox::connection::InboxConne
     crate::outbound::inbox_connection::PgConnectionLinks<EmailPgRepo>,
     crate::outbound::inbox_connection::PgConnectionTransactions,
     crate::outbound::inbox_connection::GoogleConnectionProvider,
-    crate::outbound::inbox_connection::GoogleConnectionGrants<PgCalendarRepository>,
+    crate::outbound::inbox_connection::GoogleConnectionGrants<
+        PgCalendarRepository,
+        EmailEventBroker,
+    >,
     MailboxInitializer,
     InitialConnectionBackfill,
     crate::outbound::inbox_connection::LoginEmailIdentity,
@@ -183,10 +186,13 @@ pub(crate) type GmailPushSvc = email_core::mailbox::gmail_push::GmailPushService
     crate::outbound::gmail_push::PgPushInboxes,
     crate::outbound::gmail_push::GmailPushNotifications,
 >;
-pub(crate) type UserInboxDeletionSvc = email_core::mailbox::lifecycle::InboxLifecycleService<
-    crate::outbound::user_deletion::PgDeletedUserInboxes,
-    crate::outbound::user_deletion::DeletedUserNotifications,
->;
+
+pub(crate) type LabelCatalogLookSvc =
+    email_core::mailbox::label_catalog_look::LabelCatalogLookService<
+        crate::outbound::label_catalog_look::LookedAtGmailInboxes,
+        crate::outbound::label_catalog_look::LabelCatalogLookWindow,
+        crate::outbound::label_catalog_look::LabelCatalogLookQueue,
+    >;
 
 pub(crate) type InvitationSvc = email_core::invitations::InvitationService<
     email_outbound::invitation_pg::InvitationPgRepository,
@@ -209,7 +215,6 @@ pub(crate) struct ApiContext {
     pub agent_mail_arrivals: Arc<crate::composition::agent_mailboxes::MailArrivalsSvc>,
     /// The provider webhook's signing secret.
     pub deadsimple_webhook_secret: agent_mailbox_inbound::webhook::WebhookSecret,
-    pub user_inbox_deletion: Arc<UserInboxDeletionSvc>,
     pub inbox_connection: Arc<InboxConnectionSvc>,
     pub backfill_jobs: Arc<BackfillJobSvc>,
     pub calendar_disconnect: Arc<CalendarDisconnectSvc>,
@@ -232,6 +237,8 @@ pub(crate) struct ApiContext {
             >,
         >,
     >,
+    pub label_rename: Arc<crate::outbound::label_rename::RenameLabels>,
+    pub label_management: Arc<crate::outbound::label_rename::LabelManagementRollout>,
 
     pub inbox_lifecycle: Arc<crate::composition::InboxLifecycle>,
     pub inbox_catalog: Arc<
@@ -240,6 +247,7 @@ pub(crate) struct ApiContext {
         >,
     >,
     pub inbox_health: Arc<crate::composition::InboxHealth>,
+    pub label_catalog_look: Arc<LabelCatalogLookSvc>,
     pub attachment_reads: Arc<AttachmentReadSvc>,
     pub message_sources: Arc<MessageSourceSvc>,
     pub message_labels: Arc<
@@ -303,21 +311,6 @@ impl ApiContext {
     > {
         agent_mailbox_inbound::axum_router::MailSnapshotRouterState {
             snapshots: self.agent_mail_snapshots.clone(),
-            authorization_state: self.authorization_state.clone(),
-        }
-    }
-
-    /// The operator mail route's state: the mail admin and request
-    /// authorization.
-    pub(crate) fn mail_admin_router_state(
-        &self,
-    ) -> agent_mailbox_inbound::admin_router::MailAdminRouterState<
-        Arc<crate::composition::agent_mailboxes::AgentMailboxSvc>,
-        agent_mailbox_outbound::deadsimple::DeadSimple,
-        AuthorizationService,
-    > {
-        agent_mailbox_inbound::admin_router::MailAdminRouterState {
-            admin: self.agent_mail_admin.clone(),
             authorization_state: self.authorization_state.clone(),
         }
     }

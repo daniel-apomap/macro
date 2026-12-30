@@ -267,88 +267,100 @@ where
     pub(super) async fn route_then_execute(
         &self,
         session_id: AgentSessionId,
-        command: HarnessCommand,
+        mut command: HarnessCommand,
     ) -> Result<CommandOutcome> {
+        const MAX_NOT_OWNER_RETRIES: usize = 1;
+
         let span = tracing::Span::current();
-        let manager = match self.sessions.management(session_id).await? {
-            // First, an open included: a replica on its way out has no
-            // business taking on new work of any shape, and the caller's
-            // retry lands on one that is staying.
-            SessionManagement::Draining => {
-                span.record("agent.session.management", "draining");
-                span.record("agent.command.forwarded", false);
-                return Err(AgentSessionError::Draining(session_id).into());
-            }
-            // Open creates the row and has no existing manager to route through.
-            _ if matches!(command, HarnessCommand::Open(_)) => {
-                span.record("agent.session.management", "open");
-                span.record("agent.command.forwarded", false);
-                return self.execute(session_id, command).await;
-            }
-            SessionManagement::Unmanaged => {
-                span.record("agent.session.management", "unmanaged");
-                span.record("agent.command.forwarded", false);
-                // A new conversation has a reserved id but no session row yet. External
-                // personas still route to the replica holding their connection;
-                // an existing session uses its pinned harness configuration.
-                let (bot_id, kind) = match self.sessions.get_session(session_id).await {
-                    Ok(session) => (
-                        session.bot_id,
-                        AgentKind::for_session(session.bot_id, &session.harness)?,
-                    ),
-                    Err(AgentSessionError::NotFound(_)) => match &command {
-                        HarnessCommand::ConversationMessage(open) => {
-                            (open.bot_id, open.runtime.kind)
-                        }
-                        _ => return Err(AgentSessionError::NotFound(session_id).into()),
-                    },
-                    Err(error) => return Err(error.into()),
-                };
-                if kind != AgentKind::External {
+        for attempt in 0..=MAX_NOT_OWNER_RETRIES {
+            let target = match self.sessions.management(session_id).await? {
+                // First, an open included: a replica on its way out has no
+                // business taking on new work of any shape, and the caller's
+                // retry lands on one that is staying.
+                SessionManagement::Draining => {
+                    span.record("agent.session.management", "draining");
+                    span.record("agent.command.forwarded", false);
+                    return Err(AgentSessionError::Draining(session_id).into());
+                }
+                // Open creates the row and has no existing manager to route through.
+                _ if matches!(command, HarnessCommand::Open(_)) => {
+                    span.record("agent.session.management", "open");
+                    span.record("agent.command.forwarded", false);
                     return self.execute(session_id, command).await;
                 }
-                let Some(harness) = self
-                    .runtimes
-                    .bound_harness(bot_id)
-                    .await
-                    .map_err(AgentSessionError::Unknown)?
-                else {
-                    return self.execute(session_id, command).await;
-                };
-                if self.runtimes.is_connected(harness) {
+                SessionManagement::Unmanaged => {
+                    span.record("agent.session.management", "unmanaged");
+                    span.record("agent.command.forwarded", false);
+                    // A new conversation has a reserved id but no session row yet. External
+                    // personas still route to the replica holding their connection;
+                    // an existing session uses its pinned harness configuration.
+                    let (bot_id, kind) = match self.sessions.get_session(session_id).await {
+                        Ok(session) => (
+                            session.bot_id,
+                            AgentKind::for_session(session.bot_id, &session.harness)?,
+                        ),
+                        Err(AgentSessionError::NotFound(_)) => match &command {
+                            HarnessCommand::ConversationMessage(open) => {
+                                (open.bot_id, open.runtime.kind)
+                            }
+                            _ => return Err(AgentSessionError::NotFound(session_id).into()),
+                        },
+                        Err(error) => return Err(error.into()),
+                    };
+                    if kind != AgentKind::External {
+                        return self.execute(session_id, command).await;
+                    }
+                    let Some(harness) = self
+                        .runtimes
+                        .bound_harness(bot_id)
+                        .await
+                        .map_err(AgentSessionError::Unknown)?
+                    else {
+                        return self.execute(session_id, command).await;
+                    };
+                    if self.runtimes.is_connected(harness) {
+                        return self.execute(session_id, command).await;
+                    }
+                    crate::ports::CommandTarget::Harness(harness)
+                }
+                SessionManagement::Ours => {
+                    span.record("agent.session.management", "ours");
+                    span.record("agent.command.forwarded", false);
                     return self.execute(session_id, command).await;
                 }
-                span.record("agent.command.forwarded", true);
-                return self
-                    .forwarder
-                    .forward(
-                        session_id,
-                        command,
-                        crate::ports::CommandTarget::Harness(harness),
-                    )
-                    .await;
+                SessionManagement::Peer(manager) => {
+                    span.record("agent.session.management", "peer");
+                    span.record(
+                        "agent.session.manager_replica",
+                        tracing::field::display(manager.replica),
+                    );
+                    tracing::info!(
+                        %session_id,
+                        peer = %manager.replica,
+                        "forwarding an agent session command"
+                    );
+                    crate::ports::CommandTarget::Replica(manager.replica)
+                }
+            };
+
+            span.record("agent.command.forwarded", true);
+            // Ownership or a harness socket can move between reading the lease
+            // and delivering the RPC; retry once after re-reading ownership.
+            let retry_command = (attempt < MAX_NOT_OWNER_RETRIES).then(|| command.clone());
+            match self.forwarder.forward(session_id, command, target).await {
+                Err(HarnessError::NotOwner(_)) if retry_command.is_some() => {
+                    tracing::info!(
+                        %session_id,
+                        ?target,
+                        attempt,
+                        "peer reported NotOwner for forwarded command; re-reading ownership once"
+                    );
+                    command = retry_command.expect("checked is_some above");
+                }
+                result => return result,
             }
-            SessionManagement::Ours => {
-                span.record("agent.session.management", "ours");
-                span.record("agent.command.forwarded", false);
-                return self.execute(session_id, command).await;
-            }
-            SessionManagement::Peer(manager) => manager,
-        };
-        span.record("agent.session.management", "peer");
-        span.record(
-            "agent.session.manager_replica",
-            tracing::field::display(manager.replica),
-        );
-        span.record("agent.command.forwarded", true);
-        tracing::info!(%session_id, peer = %manager.replica, "forwarding an agent session command");
-        self.forwarder
-            .forward(
-                session_id,
-                command,
-                crate::ports::CommandTarget::Replica(manager.replica),
-            )
-            .await
+        }
+        Err(HarnessError::NotOwner(session_id))
     }
 
     /// Run one command; see [`Self::execute_unboxed`].
@@ -451,8 +463,11 @@ where
             self.ensure_hydrated(session_id).await?;
         }
         match &command {
+            // The runtime the command carries, an early refusal only: `open`
+            // may adopt a conversation's pinned runtime instead, and its
+            // `admit_open` is the gate that decides.
             HarnessCommand::Open(open)
-                if AgentKind::of(open.bot_id) == AgentKind::SandboxedCoder
+                if open.runtime.kind == AgentKind::SandboxedCoder
                     && !is_macro_staff(open.origin.actor()) =>
             {
                 return Err(AgentSessionError::Forbidden.into());
@@ -478,10 +493,21 @@ where
                 if session.is_archived() {
                     return Err(AgentSessionError::Archived(session_id).into());
                 }
-                if AgentKind::of(session.bot_id) == AgentKind::SandboxedCoder
-                    && !actor.as_ref().is_some_and(is_macro_staff)
+                let kind = AgentKind::of(session.bot_id);
+                if kind == AgentKind::SandboxedCoder && !actor.as_ref().is_some_and(is_macro_staff)
                 {
                     return Err(AgentSessionError::Forbidden.into());
+                }
+                // A turn its owner may never run again is refused here, not
+                // queued to be refused at every later dispatch.
+                if let HarnessCommand::Deliver(DeliverAction { action, .. }) = &command
+                    && action.occupies_turn()
+                {
+                    super::admission::hold_coder_to_staff(
+                        kind,
+                        session.bot_id,
+                        session.owner_id.as_user(),
+                    )?;
                 }
             }
             HarnessCommand::DrainNotifications
@@ -494,6 +520,7 @@ where
             | HarnessCommand::SessionStopped { .. }
             | HarnessCommand::RuntimeCredential { .. }
             | HarnessCommand::Reattach
+            | HarnessCommand::AttachAdopted
             | HarnessCommand::Delete => {}
             HarnessCommand::SetSandboxSize(_) => {
                 if self.sessions.get_session(session_id).await?.is_archived() {
@@ -616,6 +643,7 @@ where
                 self.enqueue_then_dispatch(session_id, command).await
             }
             HarnessCommand::Deliver(command) => {
+                self.authorize_control(session_id, &command).await?;
                 self.deliver(session_id, command).await?;
                 Ok(CommandOutcome::Completed)
             }
@@ -987,6 +1015,10 @@ where
                 if self.reattach(session_id).await? && !self.busy.is_pending(session_id) {
                     self.dispatch_next(session_id).await?;
                 }
+                Ok(CommandOutcome::Completed)
+            }
+            HarnessCommand::AttachAdopted => {
+                self.attach_adopted(session_id).await?;
                 Ok(CommandOutcome::Completed)
             }
             HarnessCommand::Delete => {

@@ -482,7 +482,9 @@ impl CalDavCalendarRepository for PgCalendarRepository {
         .map_err(report)?;
         // Until the next claim: none inside a round.
         let mut wait = Duration::ZERO;
-        let mut checkpoint = SyncCheckpoint::Step;
+        let mut checkpoint = SyncCheckpoint::Step {
+            cleared_sync_error: false,
+        };
         match (progress, fetched) {
             (_, Some(fetched)) => {
                 let pending: HashSet<&str> =

@@ -1,4 +1,6 @@
+import type { DatabaseRowTarget } from '@app/features/block-database/database-route';
 import { supportsEntityAppearance } from '@app/features/entity-appearance/core/appearance';
+import { t } from '@app/lib/i18n';
 import { URL_PARAMS as CHANNEL_PARAMS } from '@block-channel/constants';
 import {
   EntityIcon as CoreEntityIcon,
@@ -8,15 +10,23 @@ import { UserIcon } from '@core/component/UserIcon';
 import { fileTypeToBlockName } from '@core/constant/allBlocks';
 import { useChannelName } from '@core/context/channels';
 import { useUserId } from '@core/context/user';
-import { isAccessiblePreviewItem, useItemPreview } from '@queries/preview';
+import { SYSTEM_PROPERTY_IDS } from '@property/constants';
+import type { TaskStatus } from '@property/utils/task-status';
+import {
+  isAccessiblePreviewItem,
+  isDatabaseRowPreviewItem,
+  useItemPreview,
+} from '@queries/preview';
 import type { EntityType } from '@service-properties/generated/schemas/entityType';
 import { createLazyMemo } from '@solid-primitives/memo';
+import deepEqual from 'fast-deep-equal';
 import { type Accessor, createMemo, type JSX, untrack } from 'solid-js';
 import { match } from 'ts-pattern';
 import { useProjectIdentityQuery } from '../../projects/queries/project-identity';
 import { AgentPortrait } from '../agent-assignee/AgentPortrait';
 import { isAgentAssigneeId } from '../agent-assignee/agent-assignee';
 import { entityTypeToItemType } from '../utils';
+import { getSelectedTaskStatus } from '../utils/typeGuards';
 import { usePropertyUserDisplay } from './usePropertyUserDisplay';
 
 const PREVIEWABLE_ENTITY_TYPES: EntityType[] = [
@@ -28,6 +38,7 @@ const PREVIEWABLE_ENTITY_TYPES: EntityType[] = [
   'THREAD',
   'COMPANY',
   'CONTACT',
+  'DATABASE_ROW',
 ] as const;
 
 type PreviewableEntityType = (typeof PREVIEWABLE_ENTITY_TYPES)[number];
@@ -47,12 +58,22 @@ type PropertyEntityDisplayResult = {
   name: Accessor<string>;
   /** Native project identity, available only after an authorized read. */
   nativeProjectId: Accessor<string | undefined>;
+  /** Database row destination, available only after an authorized read. */
+  databaseRowTarget: Accessor<DatabaseRowTarget | undefined>;
   /** Icon JSX element for the entity */
   icon: Accessor<JSX.Element>;
   /** Whether preview data is still loading */
   isLoading: Accessor<boolean>;
   /** Whether the current preview confirms access to the referenced entity. */
   hasPreviewAccess: Accessor<boolean>;
+  /**
+   * A referenced task's state from the preview this hook already reads: its
+   * Status once the rich read has landed, `completed` from the light read
+   * before that, and whether it is blocked. Undefined for anything else.
+   */
+  taskState: Accessor<
+    { status?: TaskStatus; completed?: boolean; blocked?: boolean } | undefined
+  >;
   /** Block or file type for linking (null if not linkable) */
   blockOrFileType: Accessor<string | null>;
   /** URL params for navigation (e.g., message ID for threads) */
@@ -115,10 +136,50 @@ export function usePropertyEntityDisplay(
   // Keep subscription ownership separate from its value: a live result must
   // not dispose and reacquire the preview that produced it.
   const preview = () => previewSource()?.();
+  const taskState = createMemo(
+    () => {
+      const item = preview();
+      if (
+        !item ||
+        !isAccessiblePreviewItem(item) ||
+        item.type !== 'document' ||
+        item.subType?.type !== 'task'
+      )
+        return undefined;
+      const property = item.documentMetadata?.properties.find(
+        (candidate) =>
+          candidate.propertyDefinitionId === SYSTEM_PROPERTY_IDS.STATUS
+      );
+      return {
+        status: property ? getSelectedTaskStatus(property) : undefined,
+        completed: item.subType.is_completed,
+        blocked: item.documentMetadata?.isBlocked,
+      };
+    },
+    undefined,
+    { equals: deepEqual }
+  );
   const hasPreviewAccess = () => {
     const item = preview();
     return !!item && isAccessiblePreviewItem(item);
   };
+  const databaseRowTarget = createMemo<DatabaseRowTarget | undefined>(() => {
+    if (entityType() !== 'DATABASE_ROW') return undefined;
+    const item = preview();
+    if (
+      !item ||
+      !isDatabaseRowPreviewItem(item) ||
+      !item.databaseId ||
+      !item.tableId
+    ) {
+      return undefined;
+    }
+    return {
+      databaseId: item.databaseId,
+      tableId: item.tableId,
+      rowId: item.id,
+    };
+  });
 
   const channelNameSource = createMemo(() => {
     const eType = entityType();
@@ -146,19 +207,30 @@ export function usePropertyEntityDisplay(
     match(entityType())
       .with('INITIATIVE', () => {
         const source = projectSource();
-        if (!source) return 'Project';
+        if (!source) return t('viewMenus.project');
         if (source.isPending) return loadingName();
-        return (!source.isError && source.data?.name) || 'Project unavailable';
+        return (
+          (!source.isError && source.data?.name) ||
+          t('tasksView.projectUnavailable')
+        );
       })
       .with('USER', () => user.name())
-      .with('CHANNEL', () => channelName() || 'Channel')
+      .with('CHANNEL', () => channelName() || t('taskProperties.typeChannel'))
+      .with('DATABASE_ROW', () => {
+        const item = preview();
+        if (!item || item.loading) return loadingName();
+        if (isAccessiblePreviewItem(item)) return item.name;
+        return item.access === 'does_not_exist'
+          ? t('taskProperties.rowUnavailable')
+          : t('taskProperties.noAccess');
+      })
       .otherwise(() => {
         const item = preview();
         if (!item || item.loading) return loadingName();
         if (isAccessiblePreviewItem(item)) {
           return item.name;
         }
-        return `Unknown ${entityType()?.toLowerCase() ?? 'entity'}`;
+        return t('taskProperties.unknownItem');
       })
   );
 
@@ -255,6 +327,20 @@ export function usePropertyEntityDisplay(
       .with('THREAD', () => (
         <CoreEntityIcon targetType="email" size={options?.iconSize ?? 'xs'} />
       ))
+      .with('DATABASE_ROW', () => {
+        const item = preview();
+        return (
+          <CoreEntityIcon
+            targetType="database_row"
+            appearance={
+              item && isDatabaseRowPreviewItem(item)
+                ? item.appearance
+                : undefined
+            }
+            size={options?.iconSize ?? 'xs'}
+          />
+        );
+      })
       .otherwise(() => {
         if (options && 'fallbackIcon' in options) {
           return options.fallbackIcon;
@@ -306,8 +392,10 @@ export function usePropertyEntityDisplay(
     icon,
     isLoading,
     hasPreviewAccess,
+    taskState,
     blockOrFileType,
     nativeProjectId,
+    databaseRowTarget,
     linkParams,
   };
 }

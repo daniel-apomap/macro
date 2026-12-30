@@ -1,3 +1,4 @@
+import { tryOpenGithubPullRequestExternally } from '@app/preferences/github-pull-request-open';
 import {
   GithubPullRequestDetailsRows,
   SidePanel,
@@ -44,6 +45,7 @@ export function GithubSidePanelSection(props: {
               const title = () => pr.name?.trim() || pr.displayName;
               const navHandlers = useSplitNavigationHandler<HTMLButtonElement>(
                 (event) => {
+                  if (tryOpenGithubPullRequestExternally(pr.url)) return;
                   if (USE_MACRO_PR_SUMMARY_BLOCK && pr.foreignEntityId) {
                     openWithSplit(
                       { type: 'pr', id: pr.foreignEntityId },
@@ -75,7 +77,6 @@ export function GithubSidePanelSection(props: {
                       <button
                         type="button"
                         class="block min-w-0 max-w-full text-left whitespace-normal wrap-break-word leading-snug underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-2 hover:decoration-current"
-                        title={title()}
                         {...navHandlers}
                       >
                         {title()}

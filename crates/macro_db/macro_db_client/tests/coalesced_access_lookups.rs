@@ -2,6 +2,7 @@
 //! compiled library has its cache on, unlike the crate's unit tests. Every test
 //! uses its own user ids because that cache is shared by the whole test binary.
 
+use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use std::{
     pin::Pin,
     sync::{
@@ -13,7 +14,7 @@ use std::{
 use futures::future::join_all;
 use macro_db_client::{
     call_record::get::get_accessible_call_ids,
-    item_access::get_accessible_items::get_user_accessible_items,
+    item_access::get_accessible_items::{OwnItems, get_user_accessible_items},
 };
 use shared_types::item::UserAccessibleItem;
 use sqlx::{
@@ -58,7 +59,7 @@ fn item_ids(items: Vec<UserAccessibleItem>) -> Vec<String> {
     items.into_iter().map(|item| item.item_id).collect()
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn concurrent_identical_item_lookups_run_the_queries_once(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -84,7 +85,7 @@ async fn concurrent_identical_item_lookups_run_the_queries_once(
             &pool,
             "macro|items-once@example.test",
             Some("document".to_string()),
-            false,
+            OwnItems::Included,
         )
     });
     for items in join_all(lookups).await {
@@ -102,7 +103,7 @@ async fn concurrent_identical_item_lookups_run_the_queries_once(
         &pool,
         "macro|items-once@example.test",
         Some("document".to_string()),
-        false,
+        OwnItems::Included,
     )
     .await?;
     assert_eq!(
@@ -114,7 +115,7 @@ async fn concurrent_identical_item_lookups_run_the_queries_once(
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn item_lookups_for_other_users_and_filters_stay_separate(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -142,25 +143,25 @@ async fn item_lookups_for_other_users_and_filters_stay_separate(
             &pool,
             "macro|items-separate-a@example.test",
             Some("document".to_string()),
-            false,
+            OwnItems::Included,
         ),
         get_user_accessible_items(
             &pool,
             "macro|items-separate-b@example.test",
             Some("document".to_string()),
-            false,
+            OwnItems::Included,
         ),
         get_user_accessible_items(
             &pool,
             "macro|items-separate-a@example.test",
             Some("chat".to_string()),
-            false,
+            OwnItems::Included,
         ),
         get_user_accessible_items(
             &pool,
             "macro|items-separate-a@example.test",
             Some("document".to_string()),
-            true,
+            OwnItems::Excluded,
         ),
     );
 
@@ -181,7 +182,7 @@ async fn item_lookups_for_other_users_and_filters_stay_separate(
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn a_failed_item_lookup_fails_every_waiting_caller_and_the_next_one_runs_again(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -208,7 +209,7 @@ async fn a_failed_item_lookup_fails_every_waiting_caller_and_the_next_one_runs_a
             &pool,
             "macro|items-failed@example.test",
             Some("document".to_string()),
-            false,
+            OwnItems::Included,
         )
     });
     for items in join_all(lookups).await {
@@ -226,7 +227,7 @@ async fn a_failed_item_lookup_fails_every_waiting_caller_and_the_next_one_runs_a
         &pool,
         "macro|items-failed@example.test",
         Some("document".to_string()),
-        false,
+        OwnItems::Included,
     )
     .await?;
     assert_eq!(
@@ -238,7 +239,7 @@ async fn a_failed_item_lookup_fails_every_waiting_caller_and_the_next_one_runs_a
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn cancelling_the_first_item_lookup_leaves_the_others_one_shared_run(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -265,7 +266,7 @@ async fn cancelling_the_first_item_lookup_leaves_the_others_one_shared_run(
             &pool,
             "macro|items-cancelled@example.test",
             Some("document".to_string()),
-            false,
+            OwnItems::Included,
         )));
     }
     for lookup in &mut lookups {
@@ -284,7 +285,7 @@ async fn cancelling_the_first_item_lookup_leaves_the_others_one_shared_run(
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn concurrent_identical_call_lookups_run_the_query_once_and_nothing_is_cached(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -321,7 +322,7 @@ async fn concurrent_identical_call_lookups_run_the_query_once_and_nothing_is_cac
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn call_lookups_for_other_users_and_status_filters_stay_separate(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -361,7 +362,7 @@ async fn call_lookups_for_other_users_and_status_filters_stay_separate(
     Ok(())
 }
 
-#[sqlx::test]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn a_failed_call_lookup_fails_every_waiting_caller_and_the_next_one_runs_again(
     options: PgPoolOptions,
     connect: PgConnectOptions,

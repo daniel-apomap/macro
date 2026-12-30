@@ -10,11 +10,13 @@
 pub mod agent_session_index;
 pub mod backfill_gate;
 pub mod backlog;
+pub mod calendar_event_repair;
 pub mod chat_message_repair;
 pub mod email_attachment_status;
 pub mod email_index;
 pub mod fence;
 pub mod jobs;
+pub mod missing_document_repair;
 pub mod models;
 pub mod ports;
 pub mod service;

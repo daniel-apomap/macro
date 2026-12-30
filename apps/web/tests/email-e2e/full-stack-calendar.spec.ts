@@ -360,16 +360,21 @@ async function withoutExtraction(page: Page): Promise<void> {
   );
 }
 
-/** The event composer, once it shows the email's subject and Grace as a guest. */
-async function composerFor(page: Page, grace: string): Promise<Locator> {
+/**
+ * The event composer, once it shows the email's subject and one guest. The
+ * closed guests summary counts its guests without naming them, so the tests
+ * that save the event check at the provider that its guest is Grace.
+ */
+async function composerFor(page: Page): Promise<Locator> {
   const composer = page
     .getByRole('dialog')
     .filter({ has: page.getByRole('textbox', { name: 'Title' }) });
   await expect(composer.getByRole('textbox', { name: 'Title' })).toHaveValue(
     TITLE
   );
-  // The guests fold into a summary that names them.
-  await expect(composer.getByRole('button', { name: grace })).toBeVisible();
+  await expect(
+    composer.getByRole('button', { name: /^1 guest\b/ })
+  ).toBeVisible();
   return composer;
 }
 
@@ -483,7 +488,7 @@ for (const provider of PROVIDERS) {
 
       await create.click();
       did('AC-044');
-      const composer = await composerFor(page, grace);
+      const composer = await composerFor(page);
       await composer.getByRole('button', { name: 'Create event' }).click();
 
       await expect
@@ -516,7 +521,7 @@ for (const provider of PROVIDERS) {
 
       await page.keyboard.press('b');
       did('AL-136');
-      const composer = await composerFor(page, grace);
+      const composer = await composerFor(page);
       saw('STL-988');
       await composer.getByRole('button', { name: 'Create event' }).click();
 
@@ -632,7 +637,7 @@ test.describe('first calendar sync from email', { tag: '@full-stack' }, () => {
 
       await page.keyboard.press('b');
       did('AL-136');
-      const composer = await composerFor(page, grace);
+      const composer = await composerFor(page);
       const title = composer.getByRole('textbox', { name: 'Title' });
       await expect(
         composer.getByRole('status').filter({ hasText: syncing })
@@ -868,5 +873,90 @@ test.describe('a calendar connected after the calendar was opened', {
       .toBe(1);
     await expect(days.getByText(after)).toBeVisible({ timeout: 60_000 });
     await expect(days.getByText(before)).toBeVisible();
+  });
+});
+
+test.describe('calendar Today control', { tag: '@full-stack' }, () => {
+  // A narrow desktop window must not turn Today into an unexplained number
+  // or push the remaining toolbar actions out of reach.
+  test('keeps Today recognizable as the desktop toolbar narrows', async ({
+    page,
+    mailbox,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mailbox.open('/app/calendar/day');
+    const header = page.locator('[data-calendar-period-controls]');
+    const today = header.getByRole('button', { name: 'Today', exact: true });
+    await expect(today).toHaveText('Today');
+
+    for (const width of [280, 400, 560]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(today).toBeVisible();
+      if (width === 280) {
+        await expect(today).toHaveText(/^\d{1,2}$/);
+        await expect(today.locator('svg')).toBeVisible();
+      }
+      await expect
+        .poll(() =>
+          header.evaluate((element) => {
+            const bounds = element.getBoundingClientRect();
+            // The collapsed search field stays mounted for its width
+            // animation, inert and hidden; its controls are not on screen.
+            const buttons = [...element.querySelectorAll('button')]
+              .filter((button) => {
+                const style = getComputedStyle(button);
+                return (
+                  button.getClientRects().length > 0 &&
+                  style.visibility !== 'hidden' &&
+                  !button.closest('[inert], [aria-hidden="true"]')
+                );
+              })
+              .map((button) => button.getBoundingClientRect());
+            return buttons.every(
+              (box, index) =>
+                box.left >= bounds.left - 1 &&
+                box.right <= bounds.right + 1 &&
+                buttons
+                  .slice(index + 1)
+                  .every(
+                    (other) =>
+                      box.right <= other.left + 1 ||
+                      other.right <= box.left + 1 ||
+                      box.bottom <= other.top + 1 ||
+                      other.bottom <= box.top + 1
+                  )
+            );
+          })
+        )
+        .toBe(true);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(today).toHaveText('Today');
+    await today.hover();
+    await expect(page.getByRole('tooltip')).toContainText('Go to today');
+  });
+
+  test.describe('on a phone', () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test('keeps the calendar-and-date Today action', async ({
+      page,
+      mailbox,
+    }) => {
+      await mailbox.open('/app/calendar/day');
+      const today = page.getByRole('button', { name: 'Today', exact: true });
+      await expect(today).toBeVisible();
+      await expect(today).toHaveText(/^\d{1,2}$/);
+      await expect(today.locator('svg')).toBeVisible();
+      const box = await today.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    });
   });
 });

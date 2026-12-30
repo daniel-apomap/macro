@@ -53,6 +53,9 @@ vi.mock('@property', () => ({
   },
   useProperty: vi.fn(),
 }));
+vi.mock('@property/component/add-property/AddPropertyPopover', () => ({
+  AddPropertyPopover: () => null,
+}));
 vi.mock('@property/component/modal', () => ({ Modals: () => null }));
 vi.mock('@property/component/propertyValue/PropertyValueIcon', () => ({
   PropertyValueIcon: () => null,
@@ -107,6 +110,9 @@ vi.mock('./entity-collection-drop', () => ({
 }));
 vi.mock('@ui', async () => ({
   ...(await import('@ui/utils/classname')),
+  TruncatedText: (props: { text: string }) => (
+    <span data-truncated-text>{props.text}</span>
+  ),
   Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props} />
   ),
@@ -159,7 +165,7 @@ it('orders required defaults, uses fetched values, retains custom properties, an
     />
   ));
   expect(
-    [...view.container.querySelectorAll('span[title]')].map(
+    [...view.container.querySelectorAll('[data-truncated-text]')].map(
       (element) => element.textContent
     )
   ).toEqual([...order, 'Custom']);

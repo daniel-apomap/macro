@@ -130,10 +130,13 @@ pub trait ProjectRepo: Send + Sync + 'static {
         team_id: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
-    /// Get previews for the supplied project identifiers.
+    /// Get previews for the supplied project identifiers. A project in the
+    /// trash previews only to its owner, `viewer_id`; for anyone else it does
+    /// not exist. No other access rule applies.
     fn batch_get_project_preview(
         &self,
         project_ids: &[String],
+        viewer_id: Option<MacroUserIdStr<'static>>,
     ) -> impl Future<Output = Result<Vec<ProjectPreviewV2>, Self::Err>> + Send;
 
     /// Get the link-share preference of the team `owner` resolves to, per
@@ -145,23 +148,27 @@ pub trait ProjectRepo: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<TeamLinkShareDefault>, Self::Err>> + Send;
 
     /// Atomically create a project and its permission, history, and owner-access rows.
+    ///
+    /// Refuses a folder deeper than
+    /// [`MAX_FOLDER_DEPTH`](crate::models::MAX_FOLDER_DEPTH) with
+    /// [`ProjectError::NestingTooDeep`].
     fn create_project(
         &self,
         args: CreateProjectArgs,
-    ) -> impl Future<Output = Result<MutatedProject, Self::Err>> + Send;
+    ) -> impl Future<Output = Result<MutatedProject, ProjectError>> + Send;
 
     /// Edit project fields and optional sharing configuration atomically.
+    ///
+    /// A move is refused with [`ProjectError::RecursiveNesting`] when the new
+    /// parent is inside the project's subtree, and with
+    /// [`ProjectError::NestingTooDeep`] when it would push a folder past
+    /// [`MAX_FOLDER_DEPTH`](crate::models::MAX_FOLDER_DEPTH). MacroDB checks
+    /// both as the parent is written, with moves serialized by the team-share
+    /// guard.
     fn edit_project(
         &self,
         args: EditProjectArgs,
     ) -> impl Future<Output = Result<MutatedProject, ProjectError>> + Send;
-
-    /// Return whether the proposed parent is inside the project's subtree.
-    fn is_project_recursively_nested(
-        &self,
-        project_id: &str,
-        parent_id: &str,
-    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
     /// Soft-delete a project and all of its active descendants.
     fn soft_delete_project(
@@ -183,10 +190,14 @@ pub trait ProjectRepo: Send + Sync + 'static {
     ) -> impl Future<Output = Result<RevertDeleteResult, Self::Err>> + Send;
 
     /// Create and commit a pending project tree with empty documents.
+    ///
+    /// Refuses a tree reaching deeper than
+    /// [`MAX_FOLDER_DEPTH`](crate::models::MAX_FOLDER_DEPTH) with
+    /// [`ProjectError::NestingTooDeep`], writing nothing.
     fn upload_folder(
         &self,
         args: UploadFolderRepoArgs,
-    ) -> impl Future<Output = Result<UploadFolderWithIdsResponse, Self::Err>> + Send;
+    ) -> impl Future<Output = Result<UploadFolderWithIdsResponse, ProjectError>> + Send;
 
     /// Delete a committed upload tree as compensation for later failures.
     fn delete_uploaded_tree(
@@ -598,7 +609,8 @@ pub trait ProjectService: Send + Sync + 'static {
         root_project_id: &ProjectId,
     ) -> impl Future<Output = Result<Vec<String>, ProjectError>> + Send;
 
-    /// Get project previews without applying per-project access filtering.
+    /// Get project previews without applying per-project access filtering;
+    /// the caller must hide those the viewer may not read.
     fn get_batch_preview(
         &self,
         actor: Option<MacroUserIdStr<'static>>,

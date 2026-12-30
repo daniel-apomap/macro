@@ -741,6 +741,8 @@ impl<Code: RoutineCode, Sessions: RoutineSessions> RoutineDrafts<Code, Sessions>
     ) -> Result<Ending, RoutineSessionError> {
         self.sessions
             .prepare(PrepareRoutineSession {
+                parent_session_id: None,
+                reasoning_effort: None,
                 billing: Default::default(),
                 instructions: brief.instructions,
                 selection: ValidateRoutineSession {

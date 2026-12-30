@@ -15,6 +15,7 @@ use channels_inbound::attachment::ChannelAttachmentService;
 use channels_outbound::pg_channels_repo::PgChannelsRepo;
 use connection_gateway::service::connection::ConnectionRepo;
 use connection_gateway_client::ConnectionGatewayClient;
+use document_storage_rpc::DynSearch;
 use document_storage_service_client::DocumentStorageServiceClient;
 use documents_inbound::attachment::DocumentAttachmentService;
 use email_inbound::attachment::EmailAttachmentService;
@@ -24,7 +25,6 @@ use entity_registry_core::NonUserOwners;
 use macro_auth::InternalApiKey;
 use notification_core::service::SqsNotificationIngress;
 use notification_outbound::queue::SqsQueue;
-use search_service_client::SearchServiceClient;
 use sqlx::PgPool;
 use static_file_inbound::attachment::StaticFileAttachmentService;
 use static_file_outbound::CdnStaticFileRepo;
@@ -57,7 +57,7 @@ pub type DcsAiBillingService = ai_billing_core::BillingServiceImpl<
     >,
     ai_billing_outbound::PgUsageReader,
     ai_billing_outbound::PgBillingRepo,
-    ai_billing_outbound::HttpPaymentGateway,
+    ai_billing_outbound::RpcPaymentGateway,
 >;
 
 /// Type alias for the chat model entitlement extractor wired to DCS services.
@@ -98,15 +98,15 @@ pub type DcsMemoryService =
 pub type DcsUsageService = ai_usage_core::service::UsageServiceImpl<ai_usage_outbound::PgUsageRepo>;
 
 /// The `/connectors` routes' state over the process's connectors.
-pub type DcsConnectorsRouterState = connectors_inbound::axum_router::ConnectorsRouterState<
-    connectors_outbound::composition::Connectors,
-    connectors_outbound::composition::ConnectorCatalog,
+pub type DcsConnectorsRouterState = integrations_inbound::axum_router::ConnectorsRouterState<
+    integrations_core::mcp_runtime::Connectors,
+    integration_catalog::composition::ConnectorCatalog,
     DcsAuthorizationService,
 >;
 
-/// The public callback routes' state over the process's server sign-ins.
+/// The public callback routes' state over the process's connectors.
 pub type DcsCallbacksState =
-    connectors_inbound::callbacks::CallbacksState<connectors_outbound::composition::ServerSignIns>;
+    integrations_inbound::callbacks::CallbacksState<integrations_core::mcp_runtime::Connectors>;
 
 /// The import pipeline service, shared between the import router and the
 /// chat toolset.
@@ -115,7 +115,7 @@ pub type DcsImportService = agent_tools::ToolImportService;
 /// The onboarding orchestrator wired to the Postgres repo and the connectors.
 pub type DcsOnboardingService = onboarding_core::service::OnboardingServiceImpl<
     onboarding_outbound::pg_onboarding_repo::PgOnboardingRepo,
-    connectors_outbound::composition::Connectors,
+    integrations_core::mcp_runtime::Connectors,
 >;
 
 /// Redis-backed rate limiting for the web routes.
@@ -128,8 +128,7 @@ pub struct ApiContext {
     pub db: PgPool,
     pub sqs_client: Arc<sqs_client::SQS>,
     pub document_storage_client: Arc<DocumentStorageServiceClient>,
-    pub search_service_client: Arc<SearchServiceClient>,
-    pub email_service_client_external: Arc<email_service_client::EmailServiceClientExternal>,
+    pub search_service_client: Arc<dyn DynSearch>,
     pub authorization_state: MacroAuthorizationState<DcsAuthorizationService>,
     pub user_permissions_service: Arc<DcsUserPermissionsService>,
     /// Whether a team bot with no acting user may own what it creates.
@@ -165,17 +164,24 @@ pub struct ApiContext {
     pub ai_stream_registry: AiStreamRegistry,
     /// Per-user limit on `/web/search` and `/web/fetch`.
     pub web_rate_limiter: WebRateLimiter,
+    /// Message translation with Redis cache and metered model.
+    pub translation_service: Arc<
+        message_translation_core::TranslationService<
+            message_translation_outbound::RedisTranslationCache,
+            message_translation_outbound::GeminiTranslator,
+        >,
+    >,
     pub connectors_state: DcsConnectorsRouterState,
+    /// The internal catalog routes' state over the catalog's write path.
+    pub catalog_admin_state:
+        integrations_inbound::catalog_admin::CatalogAdminRouterState<DcsAuthorizationService>,
     pub callbacks_state: DcsCallbacksState,
-    /// The connector service's pushed grant events, when this process is its
-    /// client.
-    pub connector_events: Option<connectors_outbound::connector::ConnectorEvents>,
-    /// The public keys Macro publishes as the connector's client
-    /// (`GET /connectors/jwks.json`); `None` answers 404.
-    pub client_jwks: Option<connectors_outbound::composition::ClientJwks>,
+    /// The routes vendors call (`Composed::vendor_routes`): the connector's
+    /// pushed grant events and the client keys Macro publishes to it.
+    pub vendor_routes: axum::Router,
     /// The process's connections, already decided by the rules: chat loads
     /// a user's MCP tools through them.
-    pub connectors: connectors_outbound::composition::Connectors,
+    pub connectors: integrations_core::mcp_runtime::Connectors,
     pub granola_sync: Option<Arc<dyn granola_sync_core::service::SyncService>>,
     pub import_service: Arc<DcsImportService>,
     pub onboarding_service: Arc<DcsOnboardingService>,

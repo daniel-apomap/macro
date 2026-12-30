@@ -18,7 +18,7 @@ alias local := run_local
 #   just run_local --detach             # background, returns once ready (automatic with no terminal)
 #   just run_local status --json        # also: wait, logs, rebuild, restart-frontend, stop
 run_local *ARGS:
-  {{ xtask }} run-local "$@"
+  mj --name run-local --cpus 32 --mem 64G --io 2 --placement local-only -- {{ xtask }} run-local "$@"
 
 # Run local binaries against shared dev resources (no local infra).
 run_dev *ARGS:
@@ -29,6 +29,16 @@ run_dev *ARGS:
 #   just passwords_provision --instance agent-a
 passwords_provision *ARGS:
   {{ xtask }} passwords-provision "$@"
+
+# Read or change a local stack's declared feature flags (feature-flags.json; dashboard at <proxy>/flagpig/).
+# Non-interactive; --json on any command; exit 0 done, 1 refused, 2 usage, 3 not answering.
+#   just flagpig list | get <key> | status | url
+#   just flagpig set enable-gantt on         # on/off, any case; overrides the declared local value (unsaved)
+#   just flagpig unset enable-gantt          # back to its local value in feature-flags.json
+#   just flagpig save | clear | revert       # keep the overrides in feature-flags.json.local / drop them / undo unsaved
+#   just flagpig --instance agent-a --json list
+flagpig *ARGS:
+  @{{ xtask }} flagpig "$@"
 
 # Check tools/toolchain/ports/env for the local stack.
 doctor-local *ARGS:
@@ -57,20 +67,20 @@ stop_local *ARGS:
 #   just stack status --json           # machine-readable state
 #   just stack down                    # reclaim everything
 stack *ARGS:
-  {{ xtask }} stack "$@"
+  mj --name stack --cpus 32 --mem 64G --io 2 --placement local-only -- {{ xtask }} stack "$@"
 
 # Start an isolated stack, seed it, and run the local Playwright suite.
 local-e2e *ARGS:
-  tooling/scripts/run-local-e2e.sh --suite web -- "$@"
+  mj --name local-e2e --cpus 16 --mem 32G --io 1 --placement local-only -- tooling/scripts/run-local-e2e.sh --suite web -- "$@"
 
 # Start and seed the same isolated stack, then run ignored Rust integration tests.
 local-e2e-rust *ARGS:
-  tooling/scripts/run-local-e2e.sh --suite rust -- "$@"
+  mj --name local-e2e-rust --cpus 16 --mem 32G --io 1 --placement local-only -- tooling/scripts/run-local-e2e.sh --suite rust -- "$@"
 
 # Start and seed once, then run the Rust and Playwright suites.
 local-e2e-all *ARGS:
-  tooling/scripts/run-local-e2e.sh --suite all -- "$@"
+  mj --name local-e2e-all --cpus 16 --mem 32G --io 1 --placement local-only -- tooling/scripts/run-local-e2e.sh --suite all -- "$@"
 
 # Start and seed the stack, then open Playwright UI mode.
 local-e2e-ui *ARGS:
-  tooling/scripts/run-local-e2e.sh --suite web --ui -- "$@"
+  mj --name local-e2e-ui --cpus 16 --mem 32G --io 1 --placement local-only -- tooling/scripts/run-local-e2e.sh --suite web --ui -- "$@"

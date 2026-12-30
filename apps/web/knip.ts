@@ -8,6 +8,11 @@ const config: KnipConfig = {
     // those discovery roots as entries; their imports make the rest of each
     // block reachable without hiding dead block-local files from Knip.
     'src/features/block-*/definition.ts',
+    // Devtools finds its tabs and installers the same way.
+    'src/features/devtools/tabs/*/definition.ts',
+    'src/features/devtools/install/*.ts',
+    // The devtools page is its own HTML entry (`devtools.html`).
+    'src/features/devtools/page/entry.tsx',
     'src/lib/workers/**/*.{js,ts,tsx}',
     // Feature browser harnesses load from their own HTML and Playwright specs.
     'src/features/*/browser-test/*.{ts,tsx}',

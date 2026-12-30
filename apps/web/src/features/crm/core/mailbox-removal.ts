@@ -1,11 +1,12 @@
 import { t } from '@app/lib/i18n';
 
-/** A mailbox that shares, or has shared, a member's email with the team's CRM. */
+/** A mailbox that shares, or has shared, email with the team's CRM. */
 export type SharedMailbox = {
   linkId: string;
   email: string;
   userId: string;
   sharing: boolean;
+  isSharedInbox?: boolean;
 };
 
 /** What removing what only one mailbox added would take. */
@@ -22,12 +23,14 @@ export type RemovalPreview = {
   revision: string;
 };
 
-/** One removal in the CRM Trash. */
+/** One removal in the CRM Trash: what one mailbox added, or records a member deleted. */
 export type TrashRemoval = {
   id: string;
-  linkId: string;
-  mailbox: string;
-  mailboxUserId: string;
+  kind: 'mailbox' | 'deletion';
+  /** The mailbox a removal took from; null for a deletion. */
+  linkId: string | null;
+  mailbox: string | null;
+  mailboxUserId: string | null;
   removedBy: string;
   removedAt: string;
   purgeAfter: string;
@@ -60,6 +63,57 @@ export type TrashRemovalDetail = {
 
 export type TrashRecord = { type: 'company' | 'contact'; id: string };
 
+/** What deleting some companies and people would take. */
+export type DeletionPreview = {
+  /** The records asked about, which Delete sends back. */
+  records: TrashRecord[];
+  companies: number;
+  /** People, those of the companies included. */
+  contacts: number;
+  /** Pipelines with an entry for one of them. */
+  pipelines: number;
+  /** Records with a discussion, which goes to the Trash with them. */
+  discussions: number;
+  /** The companies' domains Delete can block mail from. */
+  domains: string[];
+  /** Companies email sync added, which mail would add again. */
+  syncedCompanies: number;
+  /** Sent back with the deletion, which the server refuses once it is stale. */
+  revision: string;
+};
+
+/** The records Delete asks about; `name` when there is one. */
+export type DeletionTarget = { records: TrashRecord[]; name?: string };
+
+/** Mail sync added a company, so it would add it again unless blocked. */
+export const blockByDefault = (preview: DeletionPreview) =>
+  preview.syncedCompanies > 0 && preview.domains.length > 0;
+
+/** The most records one deletion may name; a company's people don't count. */
+export const MAX_DELETE_RECORDS = 500;
+
+/** The companies and people a deletion took, the companies' people included. */
+export type DeletedRecords = {
+  companies: readonly string[];
+  contacts: readonly string[];
+};
+
+export type DeletionDone = {
+  removalId: string | null;
+  companies: number;
+  contacts: number;
+  /**
+   * When the queue sent it later and its answer never came, only the records
+   * it named: which people went with their companies is unknown.
+   */
+  deleted: DeletedRecords;
+  /**
+   * Reads again what the deletion changed. Run it once the pages showing the
+   * deleted records have left, so their reads go instead of being read again.
+   */
+  refresh(): void;
+};
+
 export type RemovalDone = {
   removalId: string | null;
   companies: number;
@@ -78,15 +132,19 @@ export type RestoreDone = {
 };
 
 /**
- * Why a removal or restore did not happen. `stale`: what the mailbox added
- * changed since the preview. `unconfirmed`: the answer was lost, so the write
- * may have gone through.
+ * Why a removal, deletion or restore did not happen. `stale`: what it would
+ * take changed since the preview. `deletion_permission`: deleting, or
+ * restoring a deletion, takes the team's delete role. `unconfirmed`: the
+ * answer was lost, so the write may have gone through. `too_large`: a
+ * deletion takes more records than one may.
  */
 export type RemovalRefusal =
   | 'stale'
+  | 'too_large'
   | 'still_sharing'
   | 'unavailable'
   | 'permission'
+  | 'deletion_permission'
   | 'unconfirmed'
   | 'failed';
 
@@ -102,6 +160,22 @@ export function trashCompanyName(company: TrashCompany) {
 /** A removed person's name, else their address. */
 export function trashContactName(contact: TrashContact) {
   return contact.name ?? contact.email ?? '';
+}
+
+/** What the records a removal lists were called, by id. */
+export function trashRecordNames(
+  detail: TrashRemovalDetail
+): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  for (const company of detail.companies) {
+    const name = trashCompanyName(company);
+    if (name) names.set(company.id, name);
+  }
+  for (const contact of detail.contacts) {
+    const name = trashContactName(contact);
+    if (name) names.set(contact.id, name);
+  }
+  return names;
 }
 
 /** Records still in a removal once a detail page lists them, capped by the server. */

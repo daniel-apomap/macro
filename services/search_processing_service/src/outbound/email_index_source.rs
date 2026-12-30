@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use email_db_client::messages::get_parsed_search;
+use email_messages_core::pages::ThreadMessageKey;
+use email_messages_outbound::get_parsed_search;
 use email_types::service::message::ParsedSearchMessage;
 use properties_outbound::entity_properties_get_query::get_entity_properties_for_index_batch;
 use properties_types::EntityType;
@@ -42,7 +43,7 @@ impl EmailIndexSource for PgEmailIndexSource {
         let page = get_parsed_search::get_parsed_search_messages_page_by_thread_id(
             &self.primary,
             thread_id,
-            after.map(|cursor| get_parsed_search::ThreadMessageKey {
+            after.map(|cursor| ThreadMessageKey {
                 date: cursor.date,
                 id: cursor.message_id,
             }),
@@ -69,7 +70,7 @@ impl EmailIndexSource for PgEmailIndexSource {
     }
 
     async fn threads(&self, thread_ids: &[Uuid]) -> Result<HashMap<Uuid, ThreadFacts>, Report> {
-        let owners = email_db_client::threads::get::get_thread_ids_with_macro_user_id_by_ids(
+        let owners = email_threads_outbound::get::get_thread_ids_with_macro_user_id_by_ids(
             &self.primary,
             thread_ids,
         )

@@ -6,7 +6,7 @@ import type { WithCustomUserInput } from '@core/user';
 import { useSendMessageToPeople } from '@core/util/channels';
 import { newMessageId } from '@queries/messages/mutations';
 import type { NewAttachment } from '@service-storage/generated/schemas/newAttachment';
-import type { SharePermissionV2ChannelSharePermissions } from '@service-storage/generated/schemas/sharePermissionV2ChannelSharePermissions';
+import type { SharePermissionV2 } from '@service-storage/generated/schemas/sharePermissionV2';
 import { itemTypeToReferenceEntityType } from '@service-storage/itemType';
 import { err, ok } from 'neverthrow';
 import type { Accessor } from 'solid-js';
@@ -52,7 +52,7 @@ export type ShareItemInput = {
   readonly name: string;
   readonly block?: BlockName | BlockAlias;
   readonly canGrant: boolean;
-  readonly channelGrants?: SharePermissionV2ChannelSharePermissions;
+  readonly channelGrants?: SharePermissionV2['channelSharePermissions'];
 };
 
 export function toShareItem(input: ShareItemInput): ShareItem {
@@ -138,11 +138,7 @@ function useAppShareDeliveryContext(
 
 function toAttachment(item: ShareItemRef): NewAttachment {
   return {
-    // Attachments name a pull request `foreign_entity`, unlike its item type.
-    entity_type:
-      item.kind === 'foreign'
-        ? 'foreign_entity'
-        : itemTypeToReferenceEntityType(item.kind),
+    entity_type: itemTypeToReferenceEntityType(item.kind),
     entity_id: item.id,
   };
 }

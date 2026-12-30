@@ -190,17 +190,20 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
     use aws_sdk_sqs;
     use channels_core::list_service::ChannelListServiceImpl;
     use channels_outbound::pg_channels_repo::PgChannelsRepo;
+    use document_storage_rpc::{
+        ChannelNameSearchQuery, DynSearch, ErrorCode, ErrorResponse, Search, UnifiedSearchQuery,
+    };
     use document_storage_service_client::DocumentStorageServiceClient;
     use email_core::ports::ReadonlyEmailPreviewAdapter;
     use email_core::service::EmailServiceImpl;
     use email_outbound::EmailPgRepo;
-    use email_service_client::{EmailServiceClient, EmailServiceClientExternal};
     use frecency_core::services::FrecencyQueryServiceImpl;
     use frecency_outbound::postgres::FrecencyPgStorage;
     use lexical_client::LexicalClient;
     use notification_outbound::queue::SqsQueue;
     use notification_outbound::repository::DbNotificationRepository;
-    use search_service_client::SearchServiceClient;
+    use search_types::channel::ChannelNameSearchResponse;
+    use search_types::unified::UnifiedSearchResponse;
     use soup_core::service::SoupImpl;
     use soup_outbound::pg_soup_repo::PgSoupRepo;
     use sqs_client::SQS;
@@ -225,22 +228,40 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
     let aws_sqs_client = aws_sdk_sqs::Client::from_conf(sqs_config.clone());
     let sqs_client = SQS::new(aws_sqs_client).email_scheduled_queue("test-email-scheduled-queue");
 
+    struct DummySearch;
+
+    impl Search for DummySearch {
+        type Error = ErrorResponse;
+
+        async fn search_unified(
+            &self,
+            _query: UnifiedSearchQuery,
+        ) -> Result<UnifiedSearchResponse, Self::Error> {
+            Err(ErrorResponse::new(
+                ErrorCode::Internal,
+                "search not wired in test_api_context",
+            ))
+        }
+
+        async fn search_channel_names(
+            &self,
+            _query: ChannelNameSearchQuery,
+        ) -> Result<ChannelNameSearchResponse, Self::Error> {
+            Err(ErrorResponse::new(
+                ErrorCode::Internal,
+                "search not wired in test_api_context",
+            ))
+        }
+    }
+
     let document_storage_client = Arc::new(DocumentStorageServiceClient::new(
         "dummy_auth_key".into(),
         "http://localhost".into(),
     ));
-    let search_service_client =
-        SearchServiceClient::new("dummy_auth_key".into(), "http://localhost".into());
+    let search_service_client: Arc<dyn DynSearch> = Arc::new(DummySearch);
     let sync_service_client = Arc::new(SyncServiceClient::new(
         "dummy_auth_key".into(),
         "http://localhost".into(),
-    ));
-    let email_service_client = Arc::new(EmailServiceClient::new(
-        "dummy_auth_key".into(),
-        "http://localhost".into(),
-    ));
-    let email_service_client_external = Arc::new(EmailServiceClientExternal::new(
-        email_service_client.url().to_owned(),
     ));
 
     // Build soup service dependencies
@@ -411,8 +432,6 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
         ),
     );
 
-    let search_service_client = Arc::new(search_service_client);
-
     // Build properties tool context
     let properties_tool_context = agent_tools::build_properties_tool_context(
         properties_service.clone(),
@@ -495,7 +514,6 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
             "http://localhost".to_string(),
         ),
         TaskTracker::new(),
-        macro_env::Environment::Local,
         None,
     );
 
@@ -529,9 +547,11 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
                     "http://localhost:0".into(),
                 ),
                 "http://localhost:0",
+                "test-internal-api-key",
             )
             .unwrap(),
         ),
+        None,
     );
     let pipeline_tool_context = agent_tools::build_pipeline_tool_context(
         pool.clone(),
@@ -583,9 +603,10 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
             recorder.clone(),
         ),
         cognition_tool_context: Default::default(),
-        connector_tool_context: agent_tools::build_connector_tool_context(Some(&composed)),
+        connector_tool_context: agent_tools::build_connector_tool_context(Some(
+            &composed.connectors,
+        )),
         search_service_client: search_service_client.clone(),
-        email_service_client: email_service_client_external.clone(),
         soup_service: soup_service.clone(),
         email_service: email_service_for_tools.clone(),
         activity_service: agent_tools::build_activity_read_service(
@@ -632,7 +653,7 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
         chat_tool_context,
         channel_tool_context: agent_tools::build_channel_tool_context_without_side_effects(
             pool.clone(),
-            std::sync::Arc::new(test_lexical_client),
+            std::sync::Arc::new(test_lexical_client.clone()),
         ),
         channel_media_upload_tool_context:
             agent_tools::build_channel_media_upload_tool_context_test(),
@@ -762,7 +783,6 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
         sqs_client: Arc::new(sqs_client),
         document_storage_client,
         search_service_client,
-        email_service_client_external,
         authorization_state: authorization_state.clone(),
 
         decisions: Arc::new(jev_classifier_core::decisions::DecisionServiceImpl::<
@@ -773,25 +793,23 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
                 recorder.clone(),
             ),
         ),
-        ai_admission: admission,
-        ai_billing: Arc::new(
-            ai_billing_core::BillingServiceImpl::new(
-                ai_billing_outbound::RolesTeamsEntitlementSource::new(
-                    (*user_permissions_service).clone(),
-                    teams_outbound::team_repo::TeamRepositoryImpl::new(pool.clone()),
-                ),
-                ai_billing_outbound::PgUsageReader::new(pool.clone()),
-                ai_billing_outbound::PgBillingRepo::new(pool.clone(), pricing),
-                ai_billing_outbound::HttpPaymentGateway::new(Arc::new(
-                    authentication_service_client::AuthServiceClient::new(
-                        "testing".to_string(),
-                        "http://127.0.0.1:9".to_string(),
+        ai_admission: admission.clone(),
+        ai_billing:
+            Arc::new(
+                ai_billing_core::BillingServiceImpl::new(
+                    ai_billing_outbound::RolesTeamsEntitlementSource::new(
+                        (*user_permissions_service).clone(),
+                        teams_outbound::team_repo::TeamRepositoryImpl::new(pool.clone()),
                     ),
-                )),
-                pricing,
-            )
-            .with_enforcement(enforcement),
-        ),
+                    ai_billing_outbound::PgUsageReader::new(pool.clone()),
+                    ai_billing_outbound::PgBillingRepo::new(pool.clone(), pricing),
+                    ai_billing_outbound::RpcPaymentGateway::new(
+                        &crate::config::test::auth_rpc_client(),
+                    ),
+                    pricing,
+                )
+                .with_enforcement(enforcement),
+            ),
         user_permissions_service,
         non_user_owners: NonUserOwners::Disabled,
         config: Arc::new(config),
@@ -856,22 +874,53 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
         ai_stream_registry: crate::cognition::service::ai_stream_registry::AiStreamRegistry::new(
             Arc::new(redis::Client::open("redis://127.0.0.1:6379/").expect("valid redis url")),
         ),
+        translation_service: Arc::new(message_translation_core::TranslationService::new(
+            message_translation_outbound::RedisTranslationCache(
+                redis::Client::open("redis://127.0.0.1:6379/").expect("valid redis url"),
+            ),
+            message_translation_outbound::GeminiTranslator(recorder.clone()),
+            Arc::new(
+                crate::cognition::service::translation_source::AuthorizedTranslationSource {
+                    messages: document_tool_context.messages.clone(),
+                    emails: email_core::message_body::MessageBodyService::new(
+                        email_outbound::EmailPgRepo::new(
+                            pool.clone(),
+                            Arc::new(entity_access_outbound::PgAccessRepository::new(
+                                pool.clone(),
+                            )),
+                        ),
+                        (*entity_access_service).clone(),
+                    ),
+                    access: entity_access_service.clone(),
+                },
+            ),
+            Arc::new(message_translation_outbound::LexicalTextMasking(Arc::new(
+                test_lexical_client.clone(),
+            ))),
+            Arc::new(message_translation_outbound::FlagTranslationRollout::<
+                feature_flags_core::fake::FakeFeatureFlags,
+            >(None)),
+        )),
         web_rate_limiter: rate_limit_core::RateLimitServiceImpl {
             repo: rate_limit_outbound::redis::RedisRateLimitAdapter {
                 redis: redis::Client::open("redis://127.0.0.1:6379/").expect("valid redis url"),
             },
         },
         granola_sync: None,
-        connectors_state: connectors_inbound::axum_router::ConnectorsRouterState::new(
+        connectors_state: integrations_inbound::axum_router::ConnectorsRouterState::new(
             composed.connectors.clone(),
             composed.catalog.clone(),
+            authorization_state.clone(),
+        ),
+        catalog_admin_state: integrations_inbound::catalog_admin::CatalogAdminRouterState::new(
+            composed.catalog_admin.clone(),
             authorization_state,
         ),
-        callbacks_state: connectors_inbound::callbacks::CallbacksState::new(
-            composed.sign_ins.clone(),
+        callbacks_state: integrations_inbound::callbacks::CallbacksState::new(
+            Arc::new(composed.connectors.clone()),
+            composed.client_metadata.clone(),
         ),
-        connector_events: None,
-        client_jwks: None,
+        vendor_routes: composed.vendor_routes(),
         connectors: composed.connectors.clone(),
         import_service: import_service.clone(),
         onboarding_service,
@@ -880,32 +929,21 @@ pub async fn test_api_context(pool: sqlx::Pool<sqlx::Postgres>) -> std::sync::Ar
     Arc::new(api_context)
 }
 
-/// The real connectors composition over the test database, with no hosted
-/// source and no flag provider: every user holds only native servers.
-fn test_connectors(pool: sqlx::PgPool) -> connectors_outbound::composition::Composed {
-    connectors_outbound::composition::compose(
-        connectors_outbound::composition::ConnectorsConfig {
-            environment: macro_env::Environment::Local,
-            app_origin: url::Url::parse("http://localhost:3000").expect("valid test origin"),
-            mcp_credentials_key: connectors_outbound::composition::AesKey::try_from(vec![0u8; 32])
+/// The real catalog composition over the test database, with no hosted
+/// source: every user holds only Macro's own and their own servers.
+fn test_connectors(pool: sqlx::PgPool) -> integration_catalog::composition::Composed {
+    integration_catalog::composition::compose(
+        integration_catalog::config::CatalogConfig::without_sources(
+            macro_env::Environment::Local,
+            url::Url::parse("http://localhost:3000").expect("valid test origin"),
+            integration_catalog::config::CredentialsKey::from_bytes(vec![0u8; 32])
                 .expect("valid test key"),
-            mcp_oauth_client: connectors_outbound::composition::OAuthClientMetadata::new(
-                "http://localhost/mcp/servers/auth/client-metadata".to_string(),
-                "http://localhost/mcp/servers/auth/callback".to_string(),
-            ),
-            mcp_pre_registered: connectors_outbound::composition::PreRegisteredProviders::empty(),
-            pipedream: None,
-            connector: None,
-            feature_flags: None,
-            connect_v2_local_rollout: false,
-            client_jwks: None,
-        },
+            "http://localhost/mcp/servers/auth/client-metadata".to_string(),
+            "http://localhost/mcp/servers/auth/callback".to_string(),
+        ),
         pool,
         Arc::new(redis::Client::open("redis://127.0.0.1:6379/").expect("valid redis url")),
-        authentication_service_client::AuthServiceClient::new(
-            "test-key".to_string(),
-            "http://localhost:0".to_string(),
-        ),
+        crate::config::test::auth_rpc_client(),
     )
     .expect("the test connectors compose")
 }

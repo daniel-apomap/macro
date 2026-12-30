@@ -216,9 +216,77 @@ controls. Unavailable blocker details require their own access receipt and remai
 hidden.
 
 `resolve_task_completion_policy` supplies the policy decision for both reads and
-locked admission. `task_status_is_completed(jsonb)` preserves builtin completion
-semantics and lets category metadata extend the predicate without replacing
-policy resolution or controller/endpoint locking.
+locked admission.
+
+Each Status row stores its selected option's group and source next to the value
+(`entity_properties.status_option_group`, `status_source_option_id`). Status is
+single-select, so these are the first selected option's; a row selecting none
+stores neither. Every Rust writer sets them in the statement that writes the
+value (`properties_outbound::status_facts`), including the system properties
+writes, the option-delete cleanup (`refresh_status_facts`) and Status option
+add/remove, which Rust edits as a locked read-modify-write. Completed, closed and
+open checks and Soup's completion columns compare the stored group, so
+every catalog's options complete and close like the system ones without reading
+`property_options`. Code that changes an option's group or source calls
+`refresh_option_status_facts` in the same transaction. No trigger computes them:
+a Status write that skips `status_facts` stores stale facts, which the
+completion guard (`task_completion_guard`) and `task_open_blockers` also read.
+
+A Status write that names a system option (`StatusOption` ids) is stored as
+the task's own catalog option: `status_facts::task_catalog_status_option` picks
+the active copy whose `source_option_id` is that option, else the first active
+option in display order with its group. A write by name (agent tool, imports)
+resolves through `status_facts::task_catalog_status_option_by_name`:
+case-insensitive, spaces and underscores alike, against the catalog's active
+options (built-in copies and custom ones), then the system options mapped as
+above; an unknown name is a validation error. The path is deprecated
+(`system_properties_core::legacy_status_write`); its span and
+`tasks.status.legacy_writes` counter show who still uses it. An option from
+another catalog (a template captured elsewhere) maps the same way, uncounted; a
+catalog without the status falls back to the system catalog's.
+
+Readers get the selected options' group, owner and `source_option_id` with the value
+(GraphQL `GraphqlSelectOptionPropertyValue.selectedOptions`), never from a global
+option list: reads take them from the options attached to the property, and a
+Status write returns the option row it stored.
+
+Entity reads attach each definition's unowned options, the viewer's own and their
+teams' when the read has a viewer, and every option the read entities select
+(`get_entity_read_options_batch`), never other catalogs' unselected options, so a
+read does not grow with the number of catalogs. Soup sorts and groups by a select
+property by reading each selected option by its key. Grouping puts a catalog copy
+under the built-in it was copied from, ordered as the built-in is; a custom status
+is a group of its own.
+
+A filter on a system Status option also matches its catalog copies: Soup and
+frecency match `values->'value' ?| ids OR status_source_option_id = ANY(ids)` on
+the row alone. The search index and Soup's `status_option_ids` carry each copy's
+stored source next to its own id, and the index's `status_categories` is the
+stored group. A filter on a copy also matches a task of the copy's catalog still
+on the built-in it copies (one binding and one option probe per candidate).
+
+Status catalogs are edited through `properties_core::status_options`
+(`/properties/status_options`, flag `enable-custom-task-statuses`): personal by
+their owner, team by a team owner or admin. Custom options have no
+`source_option_id`, their group never changes, and a catalog holds at most 50 active
+ones. Archiving sets `archived_at`: the row stays on values that hold it, pickers
+stop offering it, and a catalog keeps one active Unstarted and one Completed status.
+Archived names still occupy the unique name index. Writes per catalog serialize on
+an advisory lock; a create carries its id, so a retry returns the same row.
+
+A catalog switches to its own copies of the built-ins on its first edit of one
+(rename, recolor, reorder or archive; `team_id` names a team's catalog): the edit
+copies every built-in into the catalog in its transaction, under the catalog's
+lock, edits the copy, and queues one `status_catalog_repoints` row
+(`status_catalogs`). The document storage service's worker moves the catalog's
+tasks to the copies in batches of 50, retrying with a backoff, and deletes the row.
+Until then nothing waits: entity reads, the search payload and Soup's
+`status_option_ids` show a task's built-in as its catalog's copy
+(`status_catalogs::show_catalog_copies`), and Status writes already store the copy.
+A binding's catalog is its user's when `scope_kind` is personal and its team's when
+team, whatever else the row names; readers probe the copy by that owner's full key.
+Tasks without a catalog binding stay on the built-ins. The `status_catalog_switch`
+CLI still switches catalogs in bulk.
 
 `PgTaskSettingsRepository::update_in_transaction` persists personal or team policy
 inside a caller-owned transaction for atomic catalog saves. Callers supply

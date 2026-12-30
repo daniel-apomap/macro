@@ -65,6 +65,11 @@ pub async fn get_property_option(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         FROM property_options 
@@ -76,6 +81,30 @@ pub async fn get_property_option(
     .await?;
 
     Ok(row.map(TryInto::try_into).transpose()?)
+}
+
+/// The option a Status write stores on a task
+/// ([`super::status_facts::task_catalog_status_option`]).
+#[tracing::instrument(skip(pool), err)]
+pub async fn get_task_catalog_status_option(
+    pool: &Pool<Postgres>,
+    task_id: &str,
+    option_id: Uuid,
+) -> anyhow::Result<PropertyOption> {
+    let mut conn = pool.acquire().await?;
+    Ok(super::status_facts::task_catalog_status_option(&mut conn, task_id, option_id).await?)
+}
+
+/// The option a Status write by name stores on a task
+/// ([`super::status_facts::task_catalog_status_option_by_name`]).
+#[tracing::instrument(skip(pool), err)]
+pub async fn get_task_catalog_status_option_by_name(
+    pool: &Pool<Postgres>,
+    task_id: &str,
+    name: &str,
+) -> anyhow::Result<Option<PropertyOption>> {
+    let mut conn = pool.acquire().await?;
+    Ok(super::status_facts::task_catalog_status_option_by_name(&mut conn, task_id, name).await?)
 }
 
 /// Gets all property options for a property definition, ordered for display.
@@ -94,6 +123,11 @@ pub async fn get_property_options(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         FROM property_options 
@@ -108,6 +142,73 @@ pub async fn get_property_options(
     rows.into_iter()
         .map(|row| row.try_into().map_err(PropertyQueryError::from))
         .collect()
+}
+
+/// The options an entity read attaches, by definition: each definition's
+/// unowned options, the viewer's own and their teams' when the read has a
+/// viewer, and every option in `selected`, whoever owns it. Other users' and
+/// teams' options (their Status catalogs) are left out, so the read does not
+/// grow with the number of catalogs; the selected ones stay for value
+/// validation and the selected-option fields.
+#[tracing::instrument(skip(pool, selected, viewer), fields(selected = selected.len()), err)]
+pub async fn get_entity_read_options_batch(
+    pool: &Pool<Postgres>,
+    property_definition_ids: &[Uuid],
+    selected: &[Uuid],
+    viewer: Option<&str>,
+) -> anyhow::Result<HashMap<Uuid, Vec<PropertyOption>>> {
+    if property_definition_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    // The owner arm matches idx_property_options_definition_owner, as the
+    // option picker's read does; a missing viewer stays a NULL element.
+    let rows = sqlx::query_as!(
+        db::PropertyOption,
+        r#"
+        SELECT
+            id,
+            property_definition_id,
+            display_order,
+            number_value,
+            string_value,
+            color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
+            created_at,
+            updated_at
+        FROM property_options
+        WHERE property_definition_id = ANY($1)
+            AND (
+                id = ANY($2)
+                OR (
+                    COALESCE(owner_user_id, '') = ANY(ARRAY['', $3])
+                    AND COALESCE(owner_team_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                        = ANY(ARRAY['00000000-0000-0000-0000-000000000000'::uuid]
+                            || ARRAY(SELECT team_id FROM team_user WHERE user_id = $3))
+                )
+            )
+        ORDER BY property_definition_id, display_order, number_value, LOWER(string_value)
+        "#,
+        property_definition_ids,
+        selected,
+        viewer,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut result: HashMap<Uuid, Vec<PropertyOption>> = HashMap::new();
+    for row in rows {
+        let option: PropertyOption = row.try_into()?;
+        result
+            .entry(option.property_definition_id)
+            .or_default()
+            .push(option);
+    }
+    Ok(result)
 }
 
 /// Gets property options for multiple properties in a single query.
@@ -131,6 +232,11 @@ pub async fn get_property_options_batch(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         FROM property_options 
@@ -219,6 +325,10 @@ pub async fn insert_property_option(
         display_order,
         value,
         color,
+        group: None,
+        owner: None,
+        source_option_id: None,
+        archived: false,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
@@ -277,6 +387,10 @@ pub async fn insert_property_option_unless_id_taken(
         display_order,
         value,
         color,
+        group: None,
+        owner: None,
+        source_option_id: None,
+        archived: false,
         created_at: row.created_at,
         updated_at: row.updated_at,
     }))
@@ -380,6 +494,11 @@ pub async fn update_property_option(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         "#,
@@ -436,6 +555,11 @@ pub async fn patch_property_option(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         "#,
@@ -571,6 +695,11 @@ pub(crate) async fn delete_options_in_tx(
     )
     .fetch_all(&mut **tx)
     .await?;
+    // A stripped Status value no longer selects the option its facts name.
+    if property_definition_id == system_properties_core::model::SystemPropertyKey::STATUS_UUID {
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        super::status_facts::refresh_status_facts(tx, &ids).await?;
+    }
     let mutations = rows
         .into_iter()
         .map(EntityPropertyMutationRow::into_snapshot)
@@ -703,6 +832,11 @@ pub async fn replace_property_options(
             number_value,
             string_value,
             color,
+            option_group,
+            owner_user_id,
+            owner_team_id,
+            source_option_id,
+            archived_at,
             created_at,
             updated_at
         FROM property_options

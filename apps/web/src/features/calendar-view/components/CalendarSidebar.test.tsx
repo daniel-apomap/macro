@@ -152,6 +152,7 @@ vi.mock('@core/user', () => {
     getDisplayName,
     idToDisplayName: getDisplayName,
     tryMacroId: (id: string) => id,
+    hasNoAccount: () => false,
     macroIdToEmail: (id: string) => id.slice('macro|'.length),
     idToEmail: (id: string) => id.slice('macro|'.length),
     getShownEmailFor: (id: string) => id.slice('macro|'.length),
@@ -298,7 +299,12 @@ const setSourcesVisibility = vi.fn((ids: string[], visible: boolean) => {
   });
 });
 const selectEvent = vi.fn(
-  (event: CalendarEvent, anchor: HTMLElement, _origin?: 'grid' | 'agenda') => {
+  (
+    event: CalendarEvent,
+    anchor: HTMLElement,
+    _origin?: 'grid' | 'agenda',
+    _options?: { focus?: boolean }
+  ) => {
     setSelectedEvent(event);
     setSelectedEventAnchor(anchor);
   }
@@ -473,12 +479,13 @@ describe('calendar source groups', () => {
       screen.getByRole('button', { name: 'Expand Team out of office' })
     );
     const absence = await screen.findByRole('button', { name: /^Teammate 1/ });
-    fireEvent.click(absence);
+    fireEvent.click(absence, { detail: 1 });
     expect(gotoDate).toHaveBeenCalledOnce();
     expect(selectEvent).toHaveBeenCalledWith(
       expect.objectContaining({ eventId: 'ooo-1' }),
       absence,
-      'agenda'
+      'agenda',
+      undefined
     );
     const member = await screen.findByRole('checkbox', { name: 'Teammate 1' });
     expect(member.closest('[data-view-sidebar-branch]')).not.toBeNull();
@@ -569,7 +576,9 @@ describe('calendar source groups', () => {
     await user.click(row('Teammate 7'));
     expect(names()).toEqual(initial);
     expect(chosenMembers()).toEqual([teamMemberIds[4], teamMemberIds[6]]);
-    await user.click(screen.getByRole('textbox', { name: 'Search teammates' }));
+    await user.click(
+      screen.getByRole('combobox', { name: 'Search teammates' })
+    );
     await user.keyboard('{Escape}');
     await waitFor(() =>
       expect(document.querySelector('[data-entity-index]')).toBeNull()
@@ -577,7 +586,7 @@ describe('calendar source groups', () => {
     await user.click(trigger);
     expect(names().slice(0, 2)).toEqual(['Teammate 5', 'Teammate 7']);
     await user.type(
-      screen.getByRole('textbox', { name: 'Search teammates' }),
+      screen.getByRole('combobox', { name: 'Search teammates' }),
       '7'
     );
     expect(names()).toEqual(['Teammate 7']);
@@ -723,7 +732,9 @@ describe('TeamOooUpcomingList', () => {
     requests.teamOoo.mockImplementation(async () => teamOooItems());
     const { refetch } = renderList();
 
-    fireEvent.click(await screen.findByRole('button', { name: /Jackson/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Jackson/ }), {
+      detail: 1,
+    });
     const anchor = selectEvent.mock.calls[0][1];
     expect(anchor.getAttribute('aria-current')).toBe('true');
     const initialRequests = requests.teamOoo.mock.calls.length;
@@ -866,7 +877,9 @@ describe('TeamOooUpcomingList', () => {
     setOverlayVisible(true);
     renderList();
 
-    fireEvent.click(await screen.findByRole('button', { name: /Jackson/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Jackson/ }), {
+      detail: 1,
+    });
 
     const [item] = teamOooItems();
     expect(focusOccurrence).toHaveBeenCalledTimes(1);
@@ -885,7 +898,7 @@ describe('TeamOooUpcomingList', () => {
     setOverlayVisible(true);
     renderList();
     const row = await screen.findByRole('button', { name: /Jackson/ });
-    fireEvent.click(row);
+    fireEvent.click(row, { detail: 1 });
 
     const [, onTimeout] = focusOccurrence.mock.calls[0];
     onTimeout();
@@ -901,13 +914,38 @@ describe('TeamOooUpcomingList', () => {
     renderList();
     const row = await screen.findByRole('button', { name: /Jackson/ });
 
-    fireEvent.click(row);
+    fireEvent.click(row, { detail: 1 });
 
     expect(focusOccurrence).not.toHaveBeenCalled();
     expect(gotoDate).toHaveBeenCalledTimes(1);
     expect(selectEvent).toHaveBeenCalledTimes(1);
     expect(selectEvent.mock.calls[0][1]).toBe(row);
     expect(selectEvent.mock.calls[0][2]).toBe('agenda');
+  });
+
+  it('moves focus into the details a keyboard opens on the row, not a click', async () => {
+    requests.teamOoo.mockImplementation(async () => teamOooItems());
+    renderList();
+    const row = await screen.findByRole('button', { name: /Jackson/ });
+
+    fireEvent.click(row, { detail: 1 });
+    fireEvent.click(row, { detail: 0 });
+
+    expect(selectEvent.mock.calls[0][3]).toBeUndefined();
+    expect(selectEvent.mock.calls[1][3]).toEqual({ focus: true });
+  });
+
+  it('asks the grid chip to take focus when a keyboard opens the absence', async () => {
+    requests.teamOoo.mockImplementation(async () => teamOooItems());
+    setOverlayVisible(true);
+    renderList();
+    const row = await screen.findByRole('button', { name: /Jackson/ });
+
+    fireEvent.click(row, { detail: 0 });
+
+    expect(focusOccurrence.mock.calls[0][0]).toMatchObject({ focus: true });
+    focusOccurrence.mock.calls[0][1]();
+    expect(selectEvent.mock.calls[0][3]).toEqual({ focus: true });
   });
 });
 

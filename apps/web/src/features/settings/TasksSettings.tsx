@@ -1,6 +1,8 @@
+import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
 import { startUiOperation } from '@app/observability/ui-operation';
+import { enableCustomTaskStatuses } from '@core/constant/featureFlags';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { queryReadyGate } from '@queries/gate';
 import {
@@ -9,17 +11,24 @@ import {
 } from '@queries/properties/task-settings';
 import type { TaskCompletionSettings as CompletionPolicy } from '@service-properties/generated/schemas/taskCompletionSettings';
 import { Button, Skeleton, ToggleSwitch } from '@ui';
-import { Match, Show, Switch } from 'solid-js';
+import { Match, Show, Switch, useContext } from 'solid-js';
 import {
   SettingsCard,
   SettingsPage,
   SettingsRow,
   SettingsSection,
+  SettingsSheetContext,
 } from './primitives';
+import { MobileTaskStatusSettings } from './views/mobile/task-status-settings';
+import { TaskStatusSettings } from './views/task-status-settings';
 
 export function TasksSettings() {
   const query = useTaskSettingsQuery();
   const save = usePatchTaskSettingsMutation();
+  const customStatuses = useFeatureFlag(enableCustomTaskStatuses);
+  // The phone settings sheet, not the device, decides: leaving the sheet and
+  // leaving a routed settings tab are guarded differently.
+  const phone = useContext(SettingsSheetContext);
   usePending('settings.tasks.policy', () => query.isLoading);
   const settings = () => (queryReadyGate(query) ? query.data : undefined);
   const pending = () => save.isPending || query.isFetching;
@@ -54,6 +63,14 @@ export function TasksSettings() {
         <Match when={settings()}>
           {(current) => (
             <>
+              <Show when={customStatuses().enabled}>
+                <Show
+                  when={phone}
+                  fallback={<TaskStatusSettings team={current().team} />}
+                >
+                  <MobileTaskStatusSettings team={current().team} />
+                </Show>
+              </Show>
               <SettingsSection
                 title={current().team ? t('settingsTasks.personal') : undefined}
                 target="Prevent completing blocked tasks"

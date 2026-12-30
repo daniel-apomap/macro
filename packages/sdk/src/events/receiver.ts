@@ -15,6 +15,7 @@ import { hydrateCallRecordEvent } from './hydrate/callRecord';
 import { hydrateChannelEvent } from './hydrate/channel';
 import { hydrateChatEvent } from './hydrate/chat';
 import {
+  hydrateAccessRequestResolvedEvent,
   hydrateCredentialChangedEvent,
   hydrateCredentialRequestAnsweredEvent,
 } from './hydrate/credential';
@@ -122,8 +123,7 @@ const safely =
 export interface SubscribeOptions<P extends EventPattern> {
   /**
    * Event names to receive: exact names, family wildcards such as
-   * `'document.*'`, or `'*'`. Wildcards need the `public-event-stream` beta;
-   * without it they match nothing.
+   * `'document.*'`, or `'*'`.
    */
   events: readonly P[];
   /** Only events about these items (any handles: channels, documents, ...). */
@@ -169,13 +169,15 @@ function hydrate(
   client: MacroClient,
   event: MacroEvent,
 ): EventMap[EventName] | undefined {
-  // Of the vault's events only `passwords.credential.changed` and
-  // `passwords.credential_request.answered` are delivered: the ones an
+  // Of the vault's events only `passwords.credential.changed`,
+  // `passwords.credential_request.answered`, and
+  // `passwords.access_request.resolved` are delivered: the ones an
   // agent's runtime acts on, sent only to that agent.
   if (
     event.event_type.startsWith('passwords.') &&
     event.event_type !== 'passwords.credential.changed' &&
-    event.event_type !== 'passwords.credential_request.answered'
+    event.event_type !== 'passwords.credential_request.answered' &&
+    event.event_type !== 'passwords.access_request.resolved'
   ) {
     return undefined;
   }
@@ -209,6 +211,11 @@ function hydrate(
       { event_type: 'passwords.credential_request.answered' },
       (answeredEvent) =>
         hydrateCredentialRequestAnsweredEvent(client, answeredEvent),
+    )
+    .with(
+      { event_type: 'passwords.access_request.resolved' },
+      (resolvedEvent) =>
+        hydrateAccessRequestResolvedEvent(client, resolvedEvent),
     )
     .with(
       { event_type: P.string.startsWith('agent_session.') },
@@ -273,6 +280,7 @@ function hydrate(
  * Obtain via `macro.events` — do not construct directly.
  *
  * @mcp-exclude Registers live event handlers and listeners; MCP calls carry JSON only.
+ * @agent-exclude Live event handlers outlive an agent's program, which reads what it needs instead.
  */
 export class MacroEvents {
   private readonly handlers = new Map<EventName, Set<AnyHandler>>();
@@ -297,7 +305,6 @@ export class MacroEvents {
   /**
    * Read live events with `for await`, resuming after restarts from a saved
    * `stream.cursor` (the last event id; replay covers at most two minutes).
-   * Beta: wildcards and preview families need the `public-event-stream` flag.
    *
    * The stream reconnects by itself (with backoff, replaying after its last
    * event) and never yields one `event_id` twice. Events of one item arrive
@@ -344,8 +351,7 @@ export class MacroEvents {
 
   /**
    * The events this credential can receive, with their entity types, who
-   * receives them and their rollout stage. Beta: needs the
-   * `public-event-stream` flag (404 without it).
+   * receives them and their rollout stage.
    *
    * @beta
    * @readonly

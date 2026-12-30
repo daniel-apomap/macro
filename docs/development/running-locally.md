@@ -116,9 +116,9 @@ The local stack runs on Linux. The Nix dev shell supplies the Docker CLI, daemon
 
 The service binaries are built natively and link the Nix shell's libraries, so a macOS build can't run in the stack's Linux containers. On macOS, `run_local` and `stack up` stop before building and say so; for frontend-only work, [run the frontend against hosted services](#run-the-frontend-against-hosted-services).
 
-The first build in a checkout or worktree runs `bun install --frozen-lockfile`
-at the repository root and in `packages/sdk` when either has no `node_modules`:
-a Rust build script bundles the SDK from them.
+A Rust build script bundles the SDK and Handlebars. If the Handlebars bundle
+is missing, the local build runs `bun install --frozen-lockfile` once at the
+repository root for the whole workspace.
 
 Run the preflight check before the first start:
 
@@ -192,7 +192,7 @@ origin is localhost.
 
 If LocalStack loses its temporary resources after a restart, restore missing
 buckets, queues, tables, and keys without resetting Postgres or volumes:
-`cargo x localstack-provision --instance <name>`. This restores resources, not
+`just x localstack-provision --instance <name>`. This restores resources, not
 lost objects.
 
 The stack does not create accounts in advance. Passwordless login creates a user
@@ -248,9 +248,9 @@ FusionAuth's `microsoft` identity provider and the services' Microsoft URLs
 (`OVERRIDE_MICROSOFT_GRAPH_URL`, `OVERRIDE_MICROSOFT_LOGIN_URL`,
 `OVERRIDE_MICROSOFT_LOGIN_PAGE_URL`, with the emulator's OAuth client and the
 Outlook switches, in `xtask_local`'s `microsoft_emulator.rs`) point at it.
-The authentication service runs without a PostHog key there, so
-`OUTLOOK_CONNECTIONS_ENABLED` alone admits new Outlook connections, not the
-`enable-outlook` flag. Nothing talks to Microsoft.
+New Outlook connections also need the `enable-outlook` flag, which the
+stack's flagPig serves (on by default; see [Feature flags](#feature-flags)).
+Nothing talks to Microsoft.
 
 - **Continue with Microsoft** opens the emulator's page in place of Microsoft's.
   Pick one of the seeded users (`ada@example.com`, `bob@example.com`,
@@ -302,8 +302,14 @@ MACRO_LOCAL_CONNECTOR=~/connect just run_local --instance <name>
   copy and the `fake-vendor` feature (nothing in the checkout changes), and
   runs it as `connector` with its own Postgres and LocalStack KMS. The
   services get `CONNECTOR_CLIENT_ID`, the key, `CONNECTOR_GRANT_KMS_KEY_ID`
-  and the connector's URLs; `CONNECT_V2_LOCAL_ROLLOUT=true` puts every user
-  on the `connect-v2` flag (unset it to see the flag-off behaviour).
+  and the connector's URLs. After boot `just x local` sets the connector
+  catalog up through its internal routes, as an operator would
+  ([catalog runbook](../runbooks/connector-catalog.md)): the connector
+  serves its fake app (`fake-mcp`), and Nango and Composio are turned on
+  when your `local/lcl_personal` has a `NANGO_SECRET_KEY`
+  ([Nango runbook](../runbooks/nango.md)) or a `COMPOSIO_API_KEY`
+  ([Composio runbook](../runbooks/composio.md)). A resumed stack makes no
+  change already made.
 - The connector's pages are `http://localhost:<connector port>` (the run's
   summary prints it), so consent from a browser on this machine.
 - By default it serves its fake vendor: connect **Fake App** in Settings →
@@ -360,6 +366,101 @@ absent, blank, or the `BootStubEnv` placeholder) starts the CapSolver emulator
 
 With a real CapSolver key in the environment the emulator does not start.
 
+### Feature flags
+
+Every local stack reads its feature flags from **flagPig**
+(`tooling/flagpig`), a small bun flag server the stack runs on the host, not
+as a container: the bring-up starts it (pid and log in
+`infra/local/generated/<instance>/run/`, `just run_local logs --service
+flagpig`), it outlives the `run_local` that started it as the containers do,
+and `run_local stop`, `stack down` or the next bring-up stops it. The proxy and
+the services reach it through the host gateway (`host.docker.internal`). The
+services and the web app read on/off values from it instead of
+PostHog (`FEATURE_FLAGS_SOURCE=flagpig`, `VITE_FEATURE_FLAGS_SOURCE=flagpig`),
+and re-read them every 2 seconds (`FEATURE_FLAGS_REFRESH_SECS=2`), so a flip
+shows without a restart or rebuild. Flags are on or off for everyone: no
+cohorts, per-user targeting or variants.
+
+- **Dashboard:** `<proxy>/flagpig/`, e.g. `https://localhost:8090/flagpig/` on
+  the default instance (the startup summary prints it as `feature flags`).
+  Type to find a flag, Enter flips it (the only match, or the one picked
+  with the arrow keys); Save overrides and Reset to default work on all of
+  them. The
+  API is on the stack's flagPig port too, `http://localhost:8486` on the
+  default instance.
+- **Declared flags only:** `feature-flags.json` at the repository root
+  declares every flag code reads (each must exist in PostHog), with a description, its `local` value and,
+  for some, a `dev` value that hosted dev (web and services alike) reads
+  instead of PostHog. flagPig serves exactly those flags, each at its `local`
+  value until you set it, and reads the file on start. A new flag goes in
+  this file and in PostHog in one change (the `feature-flags` skill): an
+  undeclared flag doesn't compile in either runtime (Rust reads take a const
+  generated from the file, web reads a declared key), and `just check`, CI
+  and an hourly run on `main` fail when a key in the file is missing in
+  PostHog (PostHog may have more flags).
+- **CLI** (for agents too: non-interactive, `--json` on every command):
+  `just flagpig list | get <key> | set <key> on|off | unset <key> | save |
+  clear | revert | status | url`, plus `--instance <name>` for a named stack.
+  `unset` returns a flag to its declared `local` value. `list` and `get` also
+  surface any SDK methods annotated with `@experimental <key>` (as
+  `sdkExperimental` in `--json` output). Exit codes: 0 done, 1 refused (undeclared flag),
+  2 usage, 3 flagPig not answering (stack down).
+- **No PostHog:** flagPig serves `feature-flags.json`'s `local` values and
+  your overrides, nothing else; it never reads or writes PostHog. A
+  declared key missing in PostHog is caught by the `posthog_feature_flags.py`
+  check (in `just check`, CI and the hourly `PostHog flag drift` run).
+- **Overrides:** a flip (the dashboard, `just flagpig set`, or devtools'
+  Flags tab in the app: Settings → Debug → Open devtools) takes effect at
+  once, for the app and every service, and lasts until flagPig restarts.
+  **Save overrides** (`just flagpig save`) writes them to
+  `feature-flags.json.local` beside `feature-flags.json`: git-ignored, shared
+  by every instance of the checkout, the only place overrides persist (there
+  are no browser-only overrides). flagPig re-reads it when it changes, so
+  an edit by hand applies within a second; delete it to start over. An edit
+  to `feature-flags.json` reaches a running stack's flagPig on the next
+  start.
+
+`just run_local --flags posthog` skips flagPig and connects the services and
+the app to real PostHog instead (needs Doppler). `run_dev` always reads
+PostHog.
+
+**Frontend only.** The Vite dev server on its own reads flagPig when asked
+to, and then starts one itself (a bun process on `:8486`, with the
+checkout's `feature-flags.json.local`, stopped with the dev server; one already answering there is reused). The first dev server owns
+it: closing that one stops flagPig, and a second dev server reads flags off
+until it restarts:
+
+```sh
+cd apps/web
+VITE_FEATURE_FLAGS_SOURCE=flagpig VITE_LOCAL_SERVERS=flagpig bun run dev
+```
+
+Its dashboard is `http://localhost:8486/`; `just flagpig` (default instance)
+talks to it. The rest of the app uses hosted dev unless `VITE_LOCAL_SERVERS`
+lists more.
+### Code mode in the bubblewrap sandbox
+
+`ExecuteCode` (sessions, routines and the public MCP) runs in the
+`code-execution-service` container, the same image path and entrypoint as in
+AWS: the harness calls it over mTLS gRPC
+(`OVERRIDE_CODE_EXECUTION_SERVICE_RPC_URL=https://code-execution-service:8449`),
+and it runs each program in a single-use bubblewrap sandbox. The container is
+privileged with a private cgroup namespace; its entrypoint delegates a cgroup
+subtree and drops to uid 10001.
+
+- Its `/health` is at the `code-execution-service` port, `http://localhost:8114`
+  on the default instance (`docker compose port code-execution-service 8080`
+  on a named one); it turns 200 only after the sandbox self-test passes.
+- The sandboxes need unprivileged user namespaces. Ubuntu 23.10 and later
+  restrict them with AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`),
+  and the self-test then fails naming that sysctl. Allow them with
+  `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` (persist it in
+  `/etc/sysctl.d/` if you want it after a reboot).
+- The harness never falls back to running a program itself: with the service
+  down, runs fail with "code execution is unavailable". To run programs in the
+  harness process instead (no sandbox; local only, refused in any other
+  environment), set `CODE_EXECUTION_RUNNER=in_process` for the harness.
+
 ### IMAP and SMTP mailboxes
 
 To connect a real IMAP mailbox and send through authenticated local SMTP,
@@ -390,7 +491,7 @@ successfully and then exhaust the default worker stack on a Soup request.
 On SELinux hosts, FusionAuth can become healthy while silently skipping an
 unreadable kickstart. The generated per-instance kickstart directory uses
 `:ro,Z`: read-only with a private container label. Regenerate the override with
-`cargo x gen-compose --instance <name>`, then recreate only FusionAuth against
+`just x gen-compose --instance <name>`, then recreate only FusionAuth against
 its existing volumes. Verify the kickstart is readable in the container and the
 configured application API returns 200 with the local API key; a healthy process
 alone does not prove kickstart ran. Do not disable SELinux, change host permissions,
@@ -676,7 +777,7 @@ directly; they only hold its hosted-login session, not your Macro session.
 
 After changing the cookie rules (`cookie_rewrites` in `xtask_local`'s
 `proxy.rs`), also run them in a real Caddy, which CI doesn't have: from
-`tooling/xtask`, `nix shell nixpkgs#caddy -c cargo test -p xtask_local -- --ignored real_caddy`.
+`tooling/xtask`, `nix shell nixpkgs#caddy -c just rust-test -p xtask_local -- --ignored real_caddy`.
 
 ### Access a remote dev server through one URL
 
@@ -723,7 +824,9 @@ An SSH forward to the HTTP Vite port still works for localhost-only access:
 The launcher sets `VITE_LOCAL_BACKEND_ORIGIN=same-origin` and supplies Vite's
 server-only `MACRO_LOCAL_BACKEND_PROXY` and `MACRO_LOCAL_BACKEND_ROUTES` from the
 selected instance and backend inventory. The proxy preserves paths, query
-strings, cookies, streaming responses and WebSocket upgrades. AI-editing and
+strings, cookies, streaming responses and WebSocket upgrades. It drops the
+page's own `Origin`, which the stack would refuse on a cookie socket since it
+sees the proxy target as its host; another page's `Origin` passes through. AI-editing and
 enabled browser telemetry also use same-origin paths. Bare `bun run dev` without
 these variables still uses hosted services; `TAURI_DEV_HOST` remains an explicit
 native HMR override. Keep local dev stacks private: same-origin routing does not
@@ -837,7 +940,7 @@ other paired runtimes keep the stack’s external egress URL.
 Check the generated wiring without starting anything:
 
 ```bash
-cargo x validate-local-compose --instance computers --computers docker
+just x validate-local-compose --instance computers --computers docker
 ```
 
 #### Teammate runtime
@@ -906,7 +1009,7 @@ moves, run `just seed-scenario apply` again to get links that match.
 Local service builds inherit `RUSTC_WRAPPER`, including an empty value to disable
 compiler caching.
 
-The Rust services are built on the host with one `cargo build` in the Nix shell, into `target/debug`, the same directory `cargo build` and `cargo test` use. The binaries are mounted, together with `/nix/store` (which holds the loader and libraries they link), into a runtime image tagged by the Dockerfile and target-platform content hash. Generated compose files use that exact tag, so another worktree rebuilding a different runtime recipe cannot replace a running stack's image. The recipe includes git for agent workspace repositories. Docker does not compile these services during a normal `run_local`. `cargo x build-services` runs the same build on its own.
+The Rust services are built on the host with one `cargo build` in the Nix shell, into `target/debug`, the same directory `cargo build` and `cargo test` use. The binaries are mounted, together with `/nix/store` (which holds the loader and libraries they link), into a runtime image tagged by the Dockerfile and target-platform content hash. Generated compose files use that exact tag, so another worktree rebuilding a different runtime recipe cannot replace a running stack's image. The recipe includes git for agent workspace repositories. Docker does not compile these services during a normal `run_local`. `just x build-services` runs the same build on its own.
 
 A Nix garbage collection can delete libraries a running stack's binaries use; rebuild with `r` or `just stack update` if a service then fails to start.
 
@@ -969,7 +1072,7 @@ mount. A prebuilt Nix bundle uses its own recorded closure.
 
 The `run_local` start flags also apply to `stack up`. This includes `--instance`, `--no-doppler`, `--no-build`, and `--binaries-dir`. Every flow records the same state, so `stack update` works on a `run_local` instance. With no recorded stack it bootstraps through `stack up` only if the instance has no volumes; otherwise it refuses, unless you pass `--wipe-if-unrecorded`.
 
-A static frontend (`stack up`, or `run_local --static-frontend`) is built once and served by the proxy at `<proxy>/app/`. The bundle counts as local, as the dev server does: flags, routes and tools gated on `LOCAL_ONLY` are on. It resolves its backend from the origin it is served on, so the same stack works on localhost or behind any hostname without a rebuild.
+A static frontend (`stack up`, or `run_local --static-frontend`) is built once and served by the proxy at `<proxy>/app/`. The bundle counts as local, as the dev server does: routes and tools gated on `LOCAL_ONLY` are on (flags come from flagPig). It resolves its backend from the origin it is served on, so the same stack works on localhost or behind any hostname without a rebuild.
 
 Both frontends prepare the browser WebAssembly packages through `bun run dev:prepare`, in the background while the services build. A package whose sources match one any worktree on the machine has built is copied from `~/.cache/macro-local/wasm-pkgs` instead of compiled; later starts reuse the generated packages when they are current. The static bundle is cached in `~/.cache/macro-local/frontend-bundles`, keyed by the frontend sources as they are on disk (`apps/web`, `packages`, `static_assets`, the root manifests, uncommitted and untracked files included), the generated wasm packages and every `VITE_*` variable, so a stack whose frontend hasn't changed skips `vite build`. Instances started from one worktree share those packages and `apps/web/dist`, so their frontend builds take turns: a start that has to wait says so. See [Integration Secrets](#integration-secrets) for credential-free startup limitations.
 
@@ -1046,7 +1149,7 @@ For the default instance, omit `--instance`.
 
 ### Timings sent to Grafana (on by default)
 
-`run_local`, `run_dev`, `just stack up`/`update` and `cargo x build-services`
+`run_local`, `run_dev`, `just stack up`/`update` and `just x build-services`
 send their timings to Loki and Tempo, as CI does, for the `Macro run_local`
 dashboard. This is on by default. To turn it off, either:
 
@@ -1068,9 +1171,10 @@ hotkey, `stack up`, `stack update` and `build-services` sends one `run` line,
 plus a line per step (and when it started, in which lane and inside which
 step), per service build (cargo units compiled, sccache hits when the build
 goes through sccache, and the compile
-time of its slowest crates from `cargo build --timings`) and per container's wait
+time of its slowest crates from `just build --timings`) and per container's wait
 for its first passing health probe. Lines carry step, crate and service names,
-timings, outcome, the commit, OS/arch, CPU count and model, memory size, and hashed
+timings, outcome, the commit, OS/arch, CPU count and model, memory size, the
+trace id of a caller that traces the run (such as `mj`), and hashed
 host, worktree, instance and branch ids (`default` and `main` are sent as they
 are); never your name, paths, env values, error text or the token. Add
 `machine = "<name>"` to the settings file to group your runs under a readable

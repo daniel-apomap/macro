@@ -95,6 +95,8 @@ export function EventGuestPicker(props: {
   busy?: (id: string) => boolean;
   /** Called for each listed person while their row is on screen. */
   onRowShown?: (id: string) => void;
+  /** Override the search field placeholder (defaults to "Add guests..."). */
+  placeholder?: string;
 }) {
   const known = () => [...(props.excluded ?? []), ...props.selected];
   const users = createMemo((): IUser[] => {
@@ -107,6 +109,7 @@ export function EventGuestPicker(props: {
   const excludedIds = createMemo(
     (): ReadonlySet<string> => new Set((props.excluded ?? []).map(guestKey))
   );
+  const selectedIds = createMemo(() => new Set(props.selected.map(guestKey)));
   let picked: SelectedEventEditorGuest | undefined;
 
   return (
@@ -114,17 +117,18 @@ export function EventGuestPicker(props: {
       presentation={props.sheet ? 'sheet' : undefined}
       config={{
         isMultiSelect: true,
-        placeholder: t('calendar.guestSearchPlaceholder'),
+        placeholder: props.placeholder ?? t('calendar.guestSearchPlaceholder'),
         emptyMessage: t('calendar.noGuestMatches'),
         specificEntityType: 'USER',
         additionalUsers: users,
         excludedIds,
         allowCustomEmail: true,
+        hideAutomatedAddresses: true,
         // Every row shows the app's menu checkbox, as the filter menus do.
         visibleCheckboxes: true,
         fillHeight: props.fillHeight,
       }}
-      selectedOptions={() => new Set(props.selected.map(guestKey))}
+      selectedOptions={selectedIds}
       onUserSelected={(user, custom) => {
         picked = custom
           ? recipientEntityMapper('custom')({
@@ -186,6 +190,8 @@ export function AddOnlyGuestsEditor(props: {
   addedControls?: (guest: SelectedEventEditorGuest) => JSX.Element;
   /** What the added people are, for assistive technology. */
   addedLabel?: string;
+  /** Override the search field placeholder. */
+  placeholder?: string;
 }) {
   return (
     <div class="flex min-h-0 flex-col">
@@ -195,6 +201,7 @@ export function AddOnlyGuestsEditor(props: {
         excluded={[...props.current, ...props.added]}
         onChange={(picked) => props.onAddedChange([...props.added, ...picked])}
         onClose={props.onClose}
+        placeholder={props.placeholder}
       />
       <div class="flex min-h-0 flex-col overflow-y-auto p-1.5">
         <Show when={props.added.length > 0}>

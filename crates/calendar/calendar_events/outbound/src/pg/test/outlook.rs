@@ -5,7 +5,9 @@ use calendar_events_core::models::{
     AutomaticDeclinePolicy, OutOfOfficeAutoDeclineMode, OutOfOfficeProperties,
 };
 use calendar_events_core::outlook::*;
-use calendar_events_core::ports::{CalendarProviderErrorKind, CalendarSyncHealthReader};
+use calendar_events_core::ports::{
+    CalendarProviderError, CalendarProviderErrorKind, CalendarSyncHealthReader,
+};
 
 mod certification;
 
@@ -380,7 +382,7 @@ async fn reconnect_invalidates_old_echoes_pruning_and_health(pool: PgPool) {
     );
     repo.fail_outlook_calendar(
         &old,
-        calendar_events_core::ports::CalendarProviderErrorKind::ReauthRequired,
+        &CalendarProviderError::new(CalendarProviderErrorKind::ReauthRequired, "reauth"),
     )
     .await
     .unwrap();
@@ -938,7 +940,9 @@ async fn a_first_import_lists_this_month_and_next_before_the_whole_window(pool: 
         repo.checkpoint_outlook_calendar(&finish, OutlookCalendarProgress::Finish)
             .await
             .unwrap(),
-        OutlookCheckpoint::NearWindowImported
+        OutlookCheckpoint::NearWindowImported {
+            cleared_sync_error: false
+        }
     );
 
     // This month and next are imported, and nothing reads the rest of the
@@ -1121,7 +1125,9 @@ async fn a_first_imports_near_window_reads_the_events_closest_to_today_first(poo
         repo.checkpoint_outlook_calendar(&finish, OutlookCalendarProgress::Finish)
             .await
             .unwrap(),
-        OutlookCheckpoint::NearWindowImported
+        OutlookCheckpoint::NearWindowImported {
+            cleared_sync_error: false
+        }
     );
 
     let whole = claim(&repo).await.unwrap();
@@ -1411,9 +1417,12 @@ async fn a_delta_round_reads_again_only_events_an_older_reader_skipped(pool: PgP
 async fn reconnect_clears_only_the_replaced_credentials_reauth_state(pool: PgPool) {
     let (repo, link, _) = mailbox(&pool).await;
     let lease = calendar(&repo).await;
-    repo.fail_outlook_calendar(&lease, CalendarProviderErrorKind::ReauthRequired)
-        .await
-        .unwrap();
+    repo.fail_outlook_calendar(
+        &lease,
+        &CalendarProviderError::new(CalendarProviderErrorKind::ReauthRequired, "reauth"),
+    )
+    .await
+    .unwrap();
     assert!(claim(&repo).await.is_none());
     sqlx::query!(
         "UPDATE email_links SET grant_generation=2,sync_generation=2 WHERE id=$1",
@@ -1969,6 +1978,7 @@ async fn occurrence_reminders_override_series_and_survive_calendar_default_chang
                 title: None,
                 description: None,
                 location: None,
+                color_id: None,
                 status: None,
                 attendees: None,
             });
@@ -2152,6 +2162,7 @@ async fn automatic_decline_candidates_are_fair_bounded_and_respect_disabled_occu
                 title: None,
                 description: None,
                 location: None,
+                color_id: None,
                 status: None,
                 attendees: None,
             });
@@ -2230,6 +2241,7 @@ async fn the_organizer_repair_stores_outlook_organizers_as_holding_their_meeting
         title: Some("Moved".into()),
         description: None,
         location: None,
+        color_id: None,
         status: None,
         visibility: None,
         transparency: None,
@@ -2428,7 +2440,11 @@ async fn fail_times(
 ) -> (OutlookCalendarLease, Vec<bool>) {
     let mut badge_changes = Vec::new();
     for _ in 0..times {
-        badge_changes.push(repo.fail_outlook_calendar(&lease, kind).await.unwrap());
+        badge_changes.push(
+            repo.fail_outlook_calendar(&lease, &CalendarProviderError::new(kind, "failed"))
+                .await
+                .unwrap(),
+        );
         lease = reclaim(pool, repo, lease.id).await;
     }
     (lease, badge_changes)
@@ -2465,6 +2481,91 @@ async fn clean_round(
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn isolated_retries_in_a_long_full_scan_stay_quiet(pool: PgPool) {
+    let (repo, link, _) = mailbox(&pool).await;
+    let mut lease = past_near_window(&repo, calendar(&repo).await).await;
+    let calendar_id = lease.target.as_ref().unwrap().calendar_id;
+    let before = counter(&pool, link).await;
+    let error = CalendarProviderError::new(CalendarProviderErrorKind::Transient, "retry");
+
+    for page in 1..=6 {
+        assert!(!repo.fail_outlook_calendar(&lease, &error).await.unwrap());
+        let failed = sqlx::query!(
+            "SELECT c.consecutive_sync_failures, a.sync_status, a.last_sync_error
+             FROM calendars c JOIN calendar_accounts a ON a.id=c.account_id WHERE c.id=$1",
+            calendar_id
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(failed.consecutive_sync_failures, 1);
+        assert_eq!(failed.sync_status, "syncing");
+        assert_eq!(failed.last_sync_error, None);
+
+        lease = reclaim(&pool, &repo, lease.id).await;
+        repo.checkpoint_outlook_calendar(
+            &lease,
+            OutlookCalendarProgress::Page(OutlookCalendarPage {
+                members: vec![],
+                removed: vec![],
+                next: Some(format!("page-{page}")),
+                delta: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let finish = claim(&repo).await.unwrap();
+        repo.checkpoint_outlook_calendar(&finish, OutlookCalendarProgress::Finish)
+            .await
+            .unwrap();
+        lease = claim(&repo).await.unwrap();
+    }
+    assert!(ops_after(&pool, link, before).await.is_empty());
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn a_stalled_page_keeps_its_badge_until_progress_commits(pool: PgPool) {
+    let (repo, link, _) = mailbox(&pool).await;
+    let lease = past_near_window(&repo, calendar(&repo).await).await;
+    let calendar_id = lease.target.as_ref().unwrap().calendar_id;
+    let before = counter(&pool, link).await;
+    let (lease, changes) =
+        fail_times(&pool, &repo, lease, CalendarProviderErrorKind::Transient, 6).await;
+    assert_eq!(changes, [false, false, true, false, false, false]);
+    repo.defer_outlook_calendar(&lease, std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    let lease = reclaim(&pool, &repo, lease.id).await;
+    let stalled = sqlx::query!(
+        "SELECT consecutive_sync_failures, last_sync_error, synced_at FROM calendars WHERE id=$1",
+        calendar_id
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stalled.consecutive_sync_failures, 6);
+    assert!(stalled.last_sync_error.is_some());
+    assert!(stalled.synced_at.is_none());
+    assert_eq!(
+        ops_after(&pool, link, before).await,
+        [CalendarChangeOp::UpsertCalendar(calendar_id)]
+    );
+
+    assert_eq!(
+        repo.checkpoint_outlook_calendar(&lease, near_page(vec![("one", "one")]))
+            .await
+            .unwrap(),
+        OutlookCheckpoint::Step {
+            cleared_sync_error: true
+        }
+    );
+    assert_eq!(
+        ops_after(&pool, link, before).await,
+        vec![CalendarChangeOp::UpsertCalendar(calendar_id); 2]
+    );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn an_outlook_sync_error_badge_logs_when_it_appears_and_when_it_changes(pool: PgPool) {
     let (repo, link, _) = mailbox(&pool).await;
     let lease = calendar(&repo).await;
@@ -2493,9 +2594,12 @@ async fn an_outlook_sync_error_badge_logs_when_it_appears_and_when_it_changes(po
     let (lease, reworded) =
         fail_times(&pool, &repo, lease, CalendarProviderErrorKind::Transient, 2).await;
     assert!(
-        repo.fail_outlook_calendar(&lease, CalendarProviderErrorKind::ReauthRequired)
-            .await
-            .unwrap()
+        repo.fail_outlook_calendar(
+            &lease,
+            &CalendarProviderError::new(CalendarProviderErrorKind::ReauthRequired, "reauth")
+        )
+        .await
+        .unwrap()
     );
     assert_eq!(
         ops_after(&pool, link, before).await,
@@ -2589,9 +2693,12 @@ async fn reconnecting_clears_a_reauth_badge_through_the_change_log(pool: PgPool)
         CALENDAR_SYNC_FAILURE_BADGE_THRESHOLD - 1,
     )
     .await;
-    repo.fail_outlook_calendar(&lease, CalendarProviderErrorKind::ReauthRequired)
-        .await
-        .unwrap();
+    repo.fail_outlook_calendar(
+        &lease,
+        &CalendarProviderError::new(CalendarProviderErrorKind::ReauthRequired, "reauth"),
+    )
+    .await
+    .unwrap();
     assert!(
         claim(&repo).await.is_none(),
         "reauthorization parks the account"
@@ -3216,4 +3323,50 @@ async fn the_release_backfill_logs_each_visible_subscription_calendar(pool: PgPo
         calendar and a colleague's calendar do not"
     );
     assert_eq!(counter(&pool, google).await, google_before + 1);
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn only_view_timeouts_shrink_pages_and_the_floor_stops_restarts(pool: PgPool) {
+    let (repo, _, _) = mailbox(&pool).await;
+    let mut lease = calendar(&repo).await;
+    let http = |status| {
+        CalendarProviderError::new(CalendarProviderErrorKind::Transient, "retry")
+            .with_graph_response(status, None)
+    };
+    assert_eq!(lease.view_page_size, 1000);
+    assert_eq!(lease.retry_view_page_size(&http(429)), None);
+    assert_eq!(lease.retry_view_page_size(&http(503)), None);
+    assert_eq!(
+        lease.retry_view_page_size(&CalendarProviderError::client_timeout()),
+        Some(500)
+    );
+    let mut event = lease.clone();
+    event.page_loaded = true;
+    event.pending_ids.push("event".into());
+    assert_eq!(event.retry_view_page_size(&http(504)), None);
+    event.pending_ids.clear();
+    assert_eq!(event.retry_view_page_size(&http(504)), None);
+    for size in [500, 250, 125, 62, 50] {
+        repo.fail_outlook_calendar(&lease, &http(408))
+            .await
+            .unwrap();
+        lease = reclaim(&pool, &repo, lease.id).await;
+        assert!(lease.near_window);
+        assert_eq!(lease.view_page_size, size);
+    }
+    assert_eq!(lease.retry_view_page_size(&http(504)), None);
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn delta_timeouts_keep_the_primary_calendar_checkpoint(pool: PgPool) {
+    let (repo, _, _) = mailbox(&pool).await;
+    let lease = calendar(&repo).await;
+    clean_round(&repo, &lease).await;
+    let delta = reclaim(&pool, &repo, lease.id).await;
+    repo.fail_outlook_calendar(&delta, &CalendarProviderError::client_timeout())
+        .await
+        .unwrap();
+    let retry = reclaim(&pool, &repo, lease.id).await;
+    assert_eq!(retry.view_page_size, 1000);
+    assert_eq!(retry.page_cursor.as_deref(), Some("terminal"));
 }

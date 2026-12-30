@@ -75,9 +75,7 @@ import {
   type Accessor,
   createEffect,
   createMemo,
-  createRenderEffect,
   createSignal,
-  on,
   onCleanup,
 } from 'solid-js';
 import {
@@ -195,6 +193,7 @@ function channelToEntity(channel: CachedGraphqlChannel): ChannelEntity {
     ownerId: channel.ownerId,
     channelType: channel.channelType,
     participantIds: channel.participantIds,
+    outsideMembers: channel.outsideMembers,
     createdAt: channel.createdAt,
     updatedAt: channel.updatedAt,
     viewedAt: channel.viewedAt,
@@ -486,16 +485,6 @@ export function createQuickAccessValue(): QuickAccessContextValue {
 
   // stable cache for transformed items
   const itemCache = new Map<string, CacheEntry>();
-  // Retire copied CRM rows even when no list observes the lazy index memos.
-  createRenderEffect(
-    on(crmAccessAllowed, (allowed) => {
-      if (allowed) return;
-      for (const [id, { item }] of itemCache) {
-        if (item.bucket === 'crm_company' || item.bucket === 'crm_contact')
-          itemCache.delete(id);
-      }
-    })
-  );
 
   const recentlyViewedQuery = useRecentlyViewedSoupQuery();
 
@@ -1175,18 +1164,11 @@ export function createQuickAccessValue(): QuickAccessContextValue {
       search: () => options?.searchTerm?.() ?? '',
       enabled: listsPeople,
       teammates: useTeammateIds(listsPeople),
-      policy: () => {
-        const viewer = directoryScope().userId;
-        return {
-          mode: options?.peopleMode ?? 'command',
-          senderDomain:
-            options?.peopleMode === 'property'
-              ? viewer?.split('@')[1]
-              : undefined,
-          excluded: personExclusions.native(),
-          listPriority: options?.peopleListPriority?.(),
-        };
-      },
+      policy: () => ({
+        mode: options?.peopleMode ?? 'command',
+        excluded: personExclusions.native(),
+        listPriority: options?.peopleListPriority?.(),
+      }),
       activity: dmActivityByUserId,
       excluded: (id) =>
         personExclusions.ids().has(id) || isConnectedSecondaryInbox(id),
@@ -1237,7 +1219,8 @@ export function createQuickAccessValue(): QuickAccessContextValue {
         ? searchQuickAccessItems(
             baseList(),
             options.searchTerm?.() ?? '',
-            directoryScope().userId
+            directoryScope().userId,
+            { unbrokenTermsOnly: options.unbrokenTermsOnly }
           )
         : baseList()
     );
@@ -1293,11 +1276,16 @@ export function createQuickAccessValue(): QuickAccessContextValue {
               return cacheRevision() + manualRefreshRevision();
             },
             searchTerm: options.searchTerm,
+            ...(options.unbrokenTermsOnly
+              ? { tokenMatch: 'unbrokenRun' as const }
+              : {}),
             // An empty bucket list means "all" to the cache, not "none".
             enabled: () => projectedBuckets().length > 0 && readsCache(),
             existingItems: localItems,
             filterPreviousItems: (items, query) =>
-              filterQuickAccessItems(items, query, directoryScope().userId),
+              filterQuickAccessItems(items, query, directoryScope().userId, {
+                unbrokenTermsOnly: options.unbrokenTermsOnly,
+              }),
             sourceAttributes: () => {
               const channelIndex = channelEntries();
               return {

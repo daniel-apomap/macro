@@ -99,6 +99,17 @@ pub trait BotDirectory: Send + Sync + 'static {
         user: MacroUserIdStr<'static>,
         bot_id: BotId,
     ) -> impl Future<Output = Result<bool>> + Send;
+
+    /// Resolve a personal coding bot owned by `owner` and bound to `harness`,
+    /// idempotently provisioning and binding a default one if none exists yet.
+    ///
+    /// Used when a paired harness omits `botId` on an external session create
+    /// (for example, adopting a local session on a freshly paired machine).
+    fn resolve_or_create_harness_default_bot(
+        &self,
+        harness: harness_id::HarnessId,
+        owner: MacroUserIdStr<'static>,
+    ) -> impl Future<Output = Result<BotId>> + Send;
 }
 
 /// A persona selected for a session started from Macro, by whoever runs it.
@@ -193,8 +204,10 @@ pub enum ManagedPersonaError {
 /// Ownership policy lives in the domain: private personas belong to their
 /// owner, team personas are available to team members, selected-channel
 /// personas are available to anyone who can `@` them in a shared channel,
-/// and managed system bots (the deployment's own coders) are available to
-/// everyone, exactly as they are when mentioned in a channel. Every rule is
+/// and managed system bots (the deployment's own coders) are selectable by
+/// everyone, exactly as they are when mentioned in a channel; the harness's
+/// open admission still refuses the sandboxed coder to anyone outside Macro
+/// staff, on this path as on a mention. Every rule is
 /// about a person, so an owner that is not a user selects nothing.
 ///
 /// A persona whose runtime its operator runs is authorized by those same
@@ -314,6 +327,11 @@ pub struct OpenExternalAgentSession {
     /// It never decides visibility; an assignment's makes the owner, who can
     /// already open the session, follow it (`SessionPurpose::owner_follows`).
     pub origin: trigger_context::TriggerOrigin,
+    /// Existing ACP session id on the runtime to adopt immediately via
+    /// `session/load`, when a harness adopts an already-running local session.
+    pub acp_session_id: Option<SessionId>,
+    /// Initial user-facing session name supplied at creation, when any.
+    pub name: Option<String>,
 }
 
 /// Everything needed to open a session the server hosts itself.
@@ -356,6 +374,12 @@ pub struct OpenManagedSession {
     /// Only an in-process session reads it; a non-billable session never
     /// claims a warm session, whose row is billable.
     pub billing: crate::model::SessionBilling,
+    /// The delegating session, when this one is a subagent run (see
+    /// [`crate::model::SessionPurpose::Subagent`]).
+    pub parent_session_id: Option<AgentSessionId>,
+    /// Initial `reasoning_effort` (`"low"`, `"medium"`, `"high"`) applied on
+    /// in-process runtime creation so `session/new` starts on it directly.
+    pub reasoning_effort: Option<String>,
 }
 
 /// The prompt a managed session opens with, delivered as soon as it can run.

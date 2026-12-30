@@ -68,7 +68,7 @@ impl StorageTableRows {
 }
 
 /// A query over one authorized storage table.
-#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageRowsQuery {
     /// Continue after this row in the filtered, sorted result.
@@ -94,6 +94,18 @@ pub trait StorageRowProjection: Sync {
         columns: &[ColumnId],
         rows: &mut [StorageRow],
     ) -> impl Future<Output = Result<(), DatabaseError>> + Send;
+    /// Columns whose sort order this host supplies per row, leaving cell values and filters unchanged.
+    fn sort_columns(&self) -> &[ColumnId] {
+        &[]
+    }
+    /// Relative ascending ranks for `sorted_columns`; absent rows sort last in both directions.
+    fn sort_ranks(
+        &self,
+        _sorted_columns: &[ColumnId],
+        _rows: &[StorageRow],
+    ) -> impl Future<Output = Result<HashMap<(ColumnId, RowId), u64>, DatabaseError>> + Send {
+        std::future::ready(Ok(HashMap::new()))
+    }
 }
 
 /// Project before evaluating derived cells; viewer-specific inputs and outputs
@@ -178,10 +190,13 @@ pub trait DatabaseStorageService: Send + Sync + 'static {
         table: TableId,
         view: ViewId,
     ) -> impl Future<Output = Result<Vec<CardPosition>, DatabaseError>> + Send;
-    /// Read schema from an authorized core resource.
+    /// Read schema from an authorized core resource. When `viewer` is supplied,
+    /// live entity-property columns hydrate their target definition and status
+    /// under `#13983` visibility for that viewer.
     fn storage_tables(
         &self,
         id: DatabaseId,
+        viewer: Option<&Viewer>,
     ) -> impl Future<Output = Result<Vec<TableDetail>, DatabaseError>> + Send;
     /// Read a page from a table in the authorized resource.
     fn storage_rows(
@@ -191,10 +206,13 @@ pub trait DatabaseStorageService: Send + Sync + 'static {
         query: StorageRowsQuery,
     ) -> impl Future<Output = Result<StorageRows, DatabaseError>> + Send;
     /// Query with authorized host-computed cells, before filtering, sorting and paging.
+    /// When `viewer` is supplied, entity-property columns are hydrated per viewer
+    /// under entity access and `#13983` definition visibility.
     fn storage_rows_projected<P: StorageRowProjection>(
         &self,
         id: DatabaseId,
         table: TableId,
+        viewer: Option<&Viewer>,
         query: StorageRowsQuery,
         projection: &P,
     ) -> impl Future<Output = Result<StorageRows, DatabaseError>> + Send;
@@ -211,14 +229,18 @@ pub trait DatabaseStorageService: Send + Sync + 'static {
     /// that belong to the table, with the same few statements however many
     /// tables are read. A read whose table is not in its resource is left out.
     /// Two reads of one table each get only their own rows. Only the named
-    /// rows are read, and no views.
+    /// rows are read, and no views. When `viewer` is supplied, entity-property
+    /// columns and cells are hydrated per viewer.
     fn storage_tables_rows(
         &self,
         reads: &[StorageRowsRead],
+        viewer: Option<&Viewer>,
     ) -> impl Future<Output = Result<Vec<StorageTableRows>, DatabaseError>> + Send;
     /// Validate typed operations with the shared planner, then commit through
-    /// `DatabaseStorage`. External property bindings and cross-resource relations
-    /// require a host capability and are not accepted by this entry point.
+    /// `DatabaseStorage`. Live entity-property columns are authorized against
+    /// `viewer` using the same `#13983` visibility and applicability rules as
+    /// standalone databases; external `Existing` bindings and cross-resource
+    /// relations require a host capability and are not accepted here.
     fn apply_storage_ops(
         &self,
         id: DatabaseId,

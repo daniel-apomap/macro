@@ -9,7 +9,6 @@ use anyhow::Context;
 use macro_auth::InternalApiKey;
 pub use macro_env::Environment;
 use macro_env_var::env_vars;
-use secretsmanager_client::LocalOrRemoteSecret;
 
 #[cfg(test)]
 #[path = "config/test.rs"]
@@ -18,8 +17,6 @@ mod test;
 env_vars! {
     /// Comma-separated Kafka bootstrap servers for the macro event broker.
     pub struct KafkaBrokers;
-    /// Required authentication service key for settlement requests.
-    pub struct AuthenticationServiceSecretKey;
 }
 
 /// The configuration parameters for the agent schedule service.
@@ -34,8 +31,6 @@ pub struct Config {
     /// service's own policy decides whether it does.
     #[macro_config_default(ai_billing_core::AiUsageBilling::Disabled)]
     pub enable_ai_usage_billing: ai_billing_core::AiUsageBilling,
-    /// Required authentication service key or deployed Secrets Manager name.
-    pub authentication_service_secret_key: LocalOrRemoteSecret<AuthenticationServiceSecretKey>,
     /// The free plan's hard monthly AI cap, in cents at provider cost.
     /// Mandatory; set in Doppler.
     pub ai_usage_free_included_allowance_cents: ai_billing_core::IncludedAllowanceCents,
@@ -63,8 +58,13 @@ pub struct Config {
     /// PostHog project token for routine run analytics. When unset, runs are
     /// not recorded.
     pub posthog_api_key: agent_harness_service::cognition::config::PosthogApiKey,
-    /// PostHog ingestion origin. Falls back to the US origin when unset.
-    pub posthog_host: agent_harness_service::cognition::config::PosthogHost,
+    /// Where feature flags come from (`FEATURE_FLAGS_SOURCE`): `posthog`
+    /// (unset, every deployed config) or `flagpig` (local stacks only).
+    #[macro_config_default(feature_flags_outbound::FlagsSource::PostHog)]
+    pub feature_flags_source: feature_flags_outbound::FlagsSource,
+    /// Seconds between re-reads of polled and cached flags
+    /// (`FEATURE_FLAGS_REFRESH_SECS`); unset keeps each reader's own interval.
+    pub feature_flags_refresh_secs: Option<std::num::NonZeroU64>,
 }
 
 impl Config {
@@ -86,16 +86,11 @@ impl Config {
     /// while `ENABLE_AI_USAGE_BILLING` is true; nowhere otherwise.
     pub fn settlement_route(
         &self,
-    ) -> anyhow::Result<ai_billing_outbound::composition::SettlementRoute> {
-        let client = std::sync::Arc::new(authentication_service_client::AuthServiceClient::new(
-            self.authentication_service_secret_key.as_ref().to_owned(),
-            service_urls::AuthServiceUrl::new()?.to_string(),
-        ));
-        Ok(
-            ai_billing_outbound::composition::SettlementRoute::from_policy(
-                self.enable_ai_usage_billing,
-                Some(client),
-            )?,
+        auth_client: authentication_service_rpc::client::AuthRpcClient,
+    ) -> ai_billing_outbound::composition::SettlementRoute {
+        ai_billing_outbound::composition::SettlementRoute::from_policy(
+            self.enable_ai_usage_billing,
+            auth_client,
         )
     }
 

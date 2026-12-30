@@ -1,6 +1,7 @@
 //! Part of `properties`: the outbound adapters behind the core's ports: storage, queues and external clients.
 
-mod company_deal_copies;
+#[cfg(test)]
+mod catalog_status_test;
 #[cfg(test)]
 mod conflicts_test;
 #[cfg(test)]
@@ -29,12 +30,17 @@ pub mod property_option_queries;
 pub mod query_error;
 /// Property values and references that follow a merged record.
 pub mod record_merge;
+/// The values a record deleted for good held itself.
+pub mod record_removal;
+pub mod status_catalogs;
+pub mod status_facts;
+/// Editing personal and team Status catalogs.
+pub mod status_options;
 pub mod tag_promotion_queries;
 #[cfg(test)]
 mod tag_promotion_test;
 pub mod task_dependency_queries;
 pub mod task_property_queries;
-/// Personal and team task completion settings.
 pub mod task_settings;
 #[cfg(test)]
 pub mod test;

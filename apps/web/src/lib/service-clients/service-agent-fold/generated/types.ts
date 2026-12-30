@@ -1252,6 +1252,8 @@ export type Harness =
   | 'cursor'
   /**  Macro's own in-process agent, `agent_inmem`. */
   | 'macro'
+  /**  Macro's local daemon bridge (`macrod-herdr`, `macrod-adopted`, `macrod-mcp`). */
+  | 'macrod'
   /**  Nous Research's Hermes agent. */
   | 'hermes'
   /**  OpenClaw. */
@@ -1495,6 +1497,7 @@ export type MessagePart_Deserialize =
       text: string;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1545,6 +1548,7 @@ export type MessagePart_Deserialize =
       size: number | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1576,6 +1580,7 @@ export type MessagePart_Deserialize =
       text: string;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1616,6 +1621,7 @@ export type MessagePart_Deserialize =
       detail: ToolDetail_Deserialize;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       entries?: never;
@@ -1653,6 +1659,7 @@ export type MessagePart_Deserialize =
       outcome: PermissionOutcome;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1704,6 +1711,12 @@ export type MessagePart_Deserialize =
        *  covers without the owner being asked again.
        */
       remembered: boolean;
+      /**
+       *  For a hold on the agent's permissions (`macro-sdk`), the only
+       *  person who may approve or decline it; absent on other holds,
+       *  whose approver is the session's owner.
+       */
+      approver?: string | null;
     } & {
       control?: never;
       detail?: never;
@@ -1734,6 +1747,7 @@ export type MessagePart_Deserialize =
       outcome: ControlOutcome;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       detail?: never;
       entries?: never;
@@ -1767,6 +1781,7 @@ export type MessagePart_Deserialize =
       entries: PlanEntry[];
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1813,6 +1828,7 @@ export type MessagePart_Deserialize =
       event: string | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1882,6 +1898,7 @@ export type MessagePart_Deserialize =
       toolOutcome: UserToolOutcome | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1913,6 +1930,7 @@ export type MessagePart_Serialize =
       text: string;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1963,6 +1981,7 @@ export type MessagePart_Serialize =
       size: number | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -1994,6 +2013,7 @@ export type MessagePart_Serialize =
       text: string;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -2034,6 +2054,7 @@ export type MessagePart_Serialize =
       detail: ToolDetail_Serialize;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       entries?: never;
@@ -2071,6 +2092,7 @@ export type MessagePart_Serialize =
       outcome: PermissionOutcome;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -2122,6 +2144,12 @@ export type MessagePart_Serialize =
        *  covers without the owner being asked again.
        */
       remembered: boolean;
+      /**
+       *  For a hold on the agent's permissions (`macro-sdk`), the only
+       *  person who may approve or decline it; absent on other holds,
+       *  whose approver is the session's owner.
+       */
+      approver?: string | null;
     } & {
       control?: never;
       detail?: never;
@@ -2152,6 +2180,7 @@ export type MessagePart_Serialize =
       outcome: ControlOutcome;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       detail?: never;
       entries?: never;
@@ -2185,6 +2214,7 @@ export type MessagePart_Serialize =
       entries: PlanEntry[];
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -2231,6 +2261,7 @@ export type MessagePart_Serialize =
       event: string | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -2300,6 +2331,7 @@ export type MessagePart_Serialize =
       toolOutcome: UserToolOutcome | null;
     } & {
       approvalId?: never;
+      approver?: never;
       arguments?: never;
       control?: never;
       detail?: never;
@@ -2361,7 +2393,9 @@ export type NotificationEvent_Deserialize =
         /**  Connected application's display name. */
         app: string;
       };
-    };
+    }
+  /**  A background subagent run finished. */
+  | { kind: 'subagent.finished'; payload: SubagentFinished };
 
 /**  Supported event contracts. Add new kinds here rather than inventing prompts. */
 export type NotificationEvent_Serialize =
@@ -2378,7 +2412,9 @@ export type NotificationEvent_Serialize =
         /**  Connected application's display name. */
         app: string;
       };
-    };
+    }
+  /**  A background subagent run finished. */
+  | { kind: 'subagent.finished'; payload: SubagentFinished };
 
 /**
  *  The one elicitation the user can answer right now, surfaced on
@@ -2442,6 +2478,12 @@ export type PendingToolApproval = {
   toolName: string;
   /**  Who prompted the turn; absent for a bot on nobody's behalf. */
   requestedBy: string | null;
+  /**
+   *  For a hold on the agent's permissions (`macro-sdk`), the only person
+   *  who may approve or decline it; absent on other holds, whose approver
+   *  is the session's owner.
+   */
+  approver?: string | null;
 };
 
 /**  One choice offered for a permission request. */
@@ -3010,6 +3052,18 @@ export type StopReason =
        */
       notice?: FailureNotice | null;
     };
+
+/**  Summary of a finished background subagent run carried on `subagent.finished`. */
+export type SubagentFinished = {
+  /**  Short human-readable title of the subagent task. */
+  title: string;
+  /**  Terminal status: `completed`, `failed`, `cancelled`, or `needs_input`. */
+  status: string;
+  /**  Bounded final reply or failure detail from the subagent. */
+  summary: string;
+  /**  Model id the subagent ran on. */
+  model: string;
+};
 
 /**
  *  What a subagent reported back, as far as its harness told us.

@@ -3,6 +3,9 @@
 use crate::pubsub::util::cg_refresh_email;
 use crate::util::process_pre_insert::sfs_map::fetch_and_upload_to_sfs;
 use connection_gateway_client::client::ConnectionGatewayClient;
+use email_links_core::ports::LinkReads;
+use email_sfs_mappings_core::SfsMappingStore;
+use email_sfs_mappings_outbound::PgSfsMappings;
 use email_types::api::refresh::RefreshEmailEvent;
 use email_types::service::{contact::Contact, link::Link};
 use sqlx::PgPool;
@@ -21,16 +24,16 @@ pub struct PgSfsPhotoMappings(pub PgPool);
 
 impl SfsPhotoMappings for PgSfsPhotoMappings {
     async fn find(&self, source: &str) -> anyhow::Result<Option<String>> {
-        email_db_client::sfs_mappings::fetch_sfs_mapping(&self.0, source).await
+        Ok(PgSfsMappings::new(self.0.clone())
+            .fetch_sfs_mapping(source)
+            .await?)
     }
 
     async fn insert(&self, source: String, destination: String) -> anyhow::Result<()> {
-        email_db_client::sfs_mappings::insert_sfs_mappings(
-            &self.0,
-            &HashMap::from([(source, destination)]),
-        )
-        .await
-        .map(|_| ())
+        PgSfsMappings::new(self.0.clone())
+            .insert_sfs_mappings(&HashMap::from([(source, destination)]))
+            .await?;
+        Ok(())
     }
 }
 
@@ -39,13 +42,17 @@ pub struct PgSfsPhotoContacts(pub PgPool);
 
 impl SfsPhotoContacts for PgSfsPhotoContacts {
     async fn upsert(&self, contact: Contact) -> anyhow::Result<()> {
-        email_db_client::contacts::upsert_sync::upsert_contacts(&self.0, &[contact])
+        let contact = email_types::parse::service_to_db::map_new_contact_to_db(&contact);
+        email_contacts_outbound::upsert_sync::upsert_contacts(&self.0, &[contact])
             .await
             .map(|_| ())
+            .map_err(Into::into)
     }
 
     async fn link(&self, link_id: Uuid) -> anyhow::Result<Option<Link>> {
-        email_db_client::links::get::fetch_link_by_id(&self.0, link_id).await
+        Ok(email_links_outbound::PgEmailLinks::new(self.0.clone())
+            .link_by_id(link_id)
+            .await?)
     }
 }
 

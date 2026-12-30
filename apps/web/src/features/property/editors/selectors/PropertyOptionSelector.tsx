@@ -1,3 +1,5 @@
+import { t } from '@app/lib/i18n';
+import { MenuScrollArea } from '@core/component/ScrollArea';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { isEditableInput } from '@core/util/isEditableInput';
@@ -378,7 +380,11 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
             <PlusIcon class="size-3" />
           </Show>
         </div>
-        <p>Add "{dropdown.searchQuery().trim()}"</p>
+        <p>
+          {t('taskProperties.addOptionNamed', {
+            name: dropdown.searchQuery().trim(),
+          })}
+        </p>
       </div>
     </div>
   );
@@ -405,7 +411,8 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
     >
       <Show when={!props.isLoading} fallback={<PropertyOptionRowsSkeleton />}>
         <Show when={!props.error}>
-          <div>
+          {/* A flex column, so the list shrinks when the screen has less room. */}
+          <div class="flex min-h-0 flex-col">
             <Show when={showSearchInput()}>
               <div class="relative">
                 <DropdownSearchInput
@@ -428,7 +435,7 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
                     when={isValidNewOption() && props.onAddOption}
                     fallback={
                       <div class="text-center py-6 text-ink-muted">
-                        No options available
+                        {t('viewMenus.noOptionsAvailable')}
                       </div>
                     }
                   >
@@ -443,13 +450,14 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
                 </div>
               }
             >
-              <div class="p-1.5">
-                <div class="max-h-50 overflow-y-auto overflow-x-hidden scrollbar-hidden">
+              <div class="flex min-h-0 flex-col p-1.5">
+                {/* Tall enough for the seven built-in statuses and one more row. */}
+                <MenuScrollArea class="max-h-64 scroll-fade-y">
                   <Show
                     when={selectableItems().length > 0}
                     fallback={
                       <div class="text-center py-4 text-ink-muted">
-                        No options match your search
+                        {t('taskProperties.noOptionsMatch')}
                       </div>
                     }
                   >
@@ -514,6 +522,7 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
                                   >
                                     <PropertyValueIcon
                                       optionId={optionItem().option.id}
+                                      status={optionItem().option.status}
                                       class={props.optionIconClass}
                                     />
                                     <div class="flex-1 min-w-0 text-left">
@@ -570,7 +579,7 @@ export const PropertyOptionSelector = (props: SelectOptionsProps) => {
                       }}
                     </For>
                   </Show>
-                </div>
+                </MenuScrollArea>
               </div>
             </Show>
           </div>
@@ -585,7 +594,7 @@ const OPTION_ROW_WIDTHS = [96, 72, 120, 84, 104] as const;
 /** A select popover's option rows while its options load. */
 export function PropertyOptionRowsSkeleton() {
   return (
-    <Skeleton.Root label="Loading options" class="flex flex-col p-1">
+    <Skeleton.Root label={t('common.loadingOptions')} class="flex flex-col p-1">
       <For each={OPTION_ROW_WIDTHS}>
         {(width) => (
           <span class="flex h-8 items-center gap-2 px-2">

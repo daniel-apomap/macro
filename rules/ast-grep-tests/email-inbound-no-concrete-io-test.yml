@@ -18,6 +18,8 @@ valid:
   - |
     use sqs_client::email::trace_context::{adopt, ATTRIBUTE};
   - |
+    fn process(message: &aws_sdk_sqs::types::Message) { sqs_client::email::trace_context::link(message, sqs_client::email::trace_context::LINK_ATTRIBUTE); }
+  - |
     use sqs_client::email::SFSDeleteMessage;
   - |
     use sqs_client::email::BACKFILL_DEFERRALS_ATTRIBUTE;
@@ -32,7 +34,7 @@ valid:
   - |
     async fn process(ctx: Context) { ctx.service.process().await; }
   - |
-    fn process() { tracing::warn!(target: "email_db_client::messages", "sqlx::Error"); }
+    fn process() { tracing::warn!(target: "email_messages_outbound::get", "sqlx::Error"); }
   - |
     use std::fmt;
   - |
@@ -45,7 +47,7 @@ valid:
     use crate::fs::Image;
 invalid:
   - |
-    use email_db_client::Client;
+    use email_messages_outbound::Client;
   - |
     use sqlx::Client;
   - |
@@ -73,7 +75,7 @@ invalid:
   - |
     use document_storage_service_client::Client;
   - |
-    use authentication_service_client::Client;
+    use authentication_service_rpc::Client;
   - |
     use connection_gateway_client::Client;
   - |
@@ -85,7 +87,7 @@ invalid:
   - |
     use {redis, std::sync::Arc};
   - |
-    use ::email_db_client::messages;
+    use ::email_messages_outbound::get;
   - |
     use email_api_client_outbound::{gmail, GmailApiClientRepository as Provider};
   - |

@@ -13,6 +13,7 @@ import type { hydrateCallRecordEvent } from './hydrate/callRecord';
 import type { hydrateChannelEvent } from './hydrate/channel';
 import type { hydrateChatEvent } from './hydrate/chat';
 import type {
+  hydrateAccessRequestResolvedEvent,
   hydrateCredentialChangedEvent,
   hydrateCredentialRequestAnsweredEvent,
 } from './hydrate/credential';
@@ -51,6 +52,7 @@ type HydratedEvent =
   | ReturnType<typeof hydrateAgentMailEvent>
   | ReturnType<typeof hydrateAgentSessionEvent>
   | ReturnType<typeof hydrateChannelEvent>
+  | ReturnType<typeof hydrateAccessRequestResolvedEvent>
   | ReturnType<typeof hydrateCredentialChangedEvent>
   | ReturnType<typeof hydrateCredentialRequestAnsweredEvent>
   | ReturnType<typeof hydrateCallEvent>
@@ -118,8 +120,7 @@ export type EventFamily = EventName extends `${infer F}.${string}` ? F : never;
 
 /**
  * What `subscribe({ events })` accepts: an event name, a family wildcard
- * such as `'document.*'`, or `'*'` for every event. Wildcards need the
- * `public-event-stream` beta.
+ * such as `'document.*'`, or `'*'` for every event.
  */
 export type EventPattern = EventName | `${EventFamily}.*` | '*';
 

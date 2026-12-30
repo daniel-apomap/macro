@@ -4,11 +4,13 @@
  * with its "ab" picture, and Text Options… for the Format pane.
  */
 
-import { type TranslationKey, t } from '@app/lib/i18n';
+import {
+  PopoverItem,
+  RibbonPopover,
+} from '@core/component/OfficeRibbon/controls';
 import type { TextDirection, TextDirectionName } from '@core/pptx-engine/types';
 import { For, Match, Switch } from 'solid-js';
 import { TEXT_DIRECTIONS } from '../../core/text-direction';
-import { PopoverItem, RibbonPopover } from './controls';
 
 const LETTERS = {
   'font-family': 'system-ui, sans-serif',

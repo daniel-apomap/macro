@@ -1769,7 +1769,7 @@ async fn batch_get_call_record_previews_deduplicates_input(
         .iter()
         .map(|p| match p {
             CallRecordPreview::Exists(d) => d.call_id,
-            CallRecordPreview::DoesNotExist(w) => w.call_id,
+            CallRecordPreview::NoAccess(w) | CallRecordPreview::DoesNotExist(w) => w.call_id,
         })
         .collect();
     assert_eq!(
@@ -2999,13 +2999,13 @@ async fn insert_call_summary_noop_for_unknown_id(pool: Pool<Postgres>) -> anyhow
     Ok(())
 }
 
-// -- get_call_participants_with_team_members ----------------------------------
+// -- get_call_speaker_candidates ----------------------------------------------
 
 #[sqlx::test(
     fixtures(path = "../../../fixtures", scripts("call_repo")),
     migrator = "MACRO_DB_MIGRATIONS"
 )]
-async fn get_call_participants_with_team_members_returns_distinct_users(
+async fn get_call_speaker_candidates_excludes_teammates_who_never_joined(
     pool: Pool<Postgres>,
 ) -> anyhow::Result<()> {
     let repo = repo(pool.clone());
@@ -3039,9 +3039,7 @@ async fn get_call_participants_with_team_members_returns_distinct_users(
     .execute(&pool)
     .await?;
 
-    let users = repo
-        .get_call_participants_with_team_members(&CALL_ARCHIVED)
-        .await?;
+    let users = repo.get_call_speaker_candidates(&CALL_ARCHIVED).await?;
     let user_ids: Vec<String> = users
         .into_iter()
         .map(|user_id| user_id.as_ref().to_string())
@@ -3052,8 +3050,8 @@ async fn get_call_participants_with_team_members_returns_distinct_users(
         vec![
             "macro|user-a@test.com".to_string(),
             "macro|user-b@test.com".to_string(),
-            "macro|user-c@test.com".to_string(),
-        ]
+        ],
+        "user-c shares the participants' team but never joined the call"
     );
     Ok(())
 }
@@ -3643,11 +3641,7 @@ async fn standalone_meeting_archives_guest_names_and_preserves_invitation(
     assert_eq!(record.guests[0].id, guest_id);
     assert_eq!(record.guests[0].display_name, "Ada Guest");
     assert!(record.guests[0].left_at.is_some());
-    assert!(
-        repo.get_call_participants_with_team_members(&call.id)
-            .await?
-            .is_empty()
-    );
+    assert!(repo.get_call_speaker_candidates(&call.id).await?.is_empty());
     assert_eq!(
         repo.get_meeting(&meeting.share_token)
             .await?

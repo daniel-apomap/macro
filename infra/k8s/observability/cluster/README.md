@@ -16,7 +16,7 @@ modules/*.nix ──nix run .#render──▶ manifests/prod/ (committed) ──
 | Application | Namespace | What it is |
 | --- | --- | --- |
 | `apps` | `argocd` | The app of apps: one Application per directory below. Applied once by hand (bootstrap); it is in `apps/` itself, so from then on it manages itself too. |
-| `argocd` | `argocd` | Argo CD, managing itself. Every Application syncs with prune and self-heal, automatically while `macro.cluster.autoSync` is on (below), except `forgejo`, `keda`, `cluster-autoscaler` and `forgejo-runners`, which are synced by hand. UI and API at `argo.macro-internal.com`, Google sign-in, read-only ("Argo CD" below). |
+| `argocd` | `argocd` | Argo CD, managing itself. Every Application syncs with prune and self-heal, automatically while `macro.cluster.autoSync` is on (below), except `forgejo`, `keda`, `cluster-autoscaler`, `forgejo-runners` and `tailscale`, which are synced by hand. UI and API at `argo.macro-internal.com`, Google sign-in, read-only ("Argo CD" below). |
 | `cert-manager` | `cert-manager` | Issues the load balancer controller's webhook certificate. |
 | `aws-load-balancer-controller` | `kube-system` | Registers pods in ALB/NLB target groups (`TargetGroupBinding`). Creates no load balancers: no IngressClass, Service controller, Service mutator or Ingress validation, and its role can only register targets. |
 | `external-secrets` | `external-secrets` | External Secrets Operator and the `secrets-manager` ClusterSecretStore over the Secrets Manager secret `observability/prod`. Only cluster admins can create stores (namespace `edit` and `admin` can't), since a store without credentials reads with the operator's. |
@@ -37,7 +37,8 @@ modules/*.nix ──nix run .#render──▶ manifests/prod/ (committed) ──
 | `forgejo` | `forgejo` | Forgejo, Macro's git forge with Actions, at `git.macro-internal.com`: one replica behind the ALB, on its own RDS Postgres, repositories on a gp3 volume, everything else in S3 ("Forgejo" below). 0 replicas until its database is set; synced by hand only. |
 | `keda` | `keda` | KEDA, which starts a Forgejo Actions runner Job for each job waiting in Forgejo ("Forgejo runners" below). ScaledJobs only: no metrics API server. Synced by hand only. |
 | `cluster-autoscaler` | `kube-system` | Grows the `ci` node group from zero for runner pods and removes an idle node after 15 minutes. Touches no other node group. Synced by hand only. |
-| `forgejo-runners` | `forgejo-runners` | The runners' ScaledJob (one `forgejo-runner one-job` and a privileged Docker daemon per pod, on `ci` nodes) and their shared cache server ("Forgejo runners"). Synced by hand only. |
+| `forgejo-runners` | `forgejo-runners` | The runners' ScaledJobs: the cluster's (one `forgejo-runner one-job` and a privileged Docker daemon per pod, on `ci` nodes) for the default labels, and Namespace's for an opt-in label; and the cluster runners' shared cache server ("Forgejo runners"). Synced by hand only. |
+| `tailscale` | `tailscale` | The Tailscale operator: puts Forgejo's SSH Service on a tailnet as the node `forgejo-ssh`, the only way to Git over SSH ("Tailscale"). Pod Security `privileged` (its proxies need kernel networking). Synced by hand only. |
 
 Charts are pinned in `charts/<repo>/<chart>/default.nix` (version and hash).
 
@@ -98,9 +99,48 @@ The local `admin` account is off (`admin.enabled = false`), so the install's
 `argocd-initial-admin-secret` is useless; delete it after the bootstrap
 (`kubectl --context observability -n argocd delete secret argocd-initial-admin-secret`).
 
-The repository is public, so Argo CD clones it over HTTPS without a deploy key
-(shallow, `depth: 1`). If it ever goes private, add a read-only deploy key to
-`observability/prod` and an ExternalSecret for the repository Secret.
+The repository is private, so Argo CD clones it over SSH (shallow, `depth: 1`)
+with a read-only deploy key: `argocd_repo_ssh_key` in `observability/prod`,
+through the ExternalSecret `argocd-repo-macro-internal`
+(`modules/platform/argocd.nix`). That ExternalSecret only arrives with Argo
+CD's first sync of itself, so `bootstrap` seeds the same Secret from the key
+first (it needs AWS credentials for the account, also under `kind-smoke`),
+and the ExternalSecret takes it over.
+
+### Moving Argo CD to macro-internal on the existing cluster
+
+A cluster bootstrapped from the public repository keeps reading it: its `apps`
+Application is the one thing no sync of `main` can change, since it reads
+its own definition from the old repository. Once the switch is on
+macro-internal's `main`, as a cluster admin (with `a` from "Bootstrap" above):
+
+1. Re-point the app of apps from `main`'s render, which also turns its
+   auto-sync back on:
+   ```sh
+   kubectl --context observability apply --server-side --force-conflicts \
+     --field-manager=argocd-controller \
+     -f infra/k8s/observability/cluster/manifests/prod/apps/Application-apps.yaml
+   ```
+   `kubectl -n argocd get application apps -o jsonpath='{.spec.source.repoURL} {.spec.syncPolicy.automated}'`
+   shows `git@github.com:macro-inc/macro-internal.git` and
+   `{"prune":true,"selfHeal":true}`.
+2. `$a app sync argocd/apps`, then the applications synced by hand:
+   `$a app sync argocd/forgejo argocd/keda argocd/cluster-autoscaler argocd/forgejo-runners`.
+   A hand-made `--revision` or source patch on any of them is replaced by
+   `main`.
+3. Every Application reads `main` there:
+   `kubectl -n argocd get applications -o custom-columns=N:.metadata.name,R:.spec.source.repoURL,T:.spec.source.targetRevision`
+   shows only `git@github.com:macro-inc/macro-internal.git` and `main`.
+4. `kubectl -n argocd get externalsecret argocd-repo-macro-internal` is
+   `SecretSynced`, and the Secret of that name has an ownerReference to it
+   (External Secrets adopts a Secret applied by hand). If it reports the
+   Secret as owned by something else, delete the Secret; it comes back within
+   a minute.
+5. The chart's old `argocd-repo-macro` Secret (public URL) is gone:
+   `kubectl -n argocd get secret argocd-repo-macro` reports NotFound.
+6. `$a app diff argocd/<app>` prints nothing for every application.
+7. `../aws`: `nix run .#tofu -- main plan` with no variables shows no change
+   except the known `private_ingest` `supported_regions` drift.
 
 ## Argo CD
 
@@ -141,16 +181,16 @@ DNS record and certificate from `../aws/` settings `hosts.argocd`) → the edge
   | --- | --- | --- |
   | `kube-system` | `aws-load-balancer-controller` | the controller's IAM policy |
   | `kube-system` | `ebs-csi-controller-sa` | EBS CSI |
-  | `external-secrets` | `external-secrets` | read `observability/prod`, Grafana's and Forgejo's RDS-managed database secrets, and every secret under `forgejo/` |
+  | `external-secrets` | `external-secrets` | read `observability/prod`, Grafana's and Forgejo's RDS-managed database secrets, and every secret under `forgejo/` and `observability/k8s/` (Argo CD's deploy key, the Tailscale operator's OAuth client) |
   | `observability` | `loki`, `tempo`, `mimir` | read and write their own bucket (below) |
   | `observability` | `grafana` | CloudWatch read, `sns:Publish` on the alerts topic |
   | `observability` | `cloudwatch-metrics` | CloudWatch metrics and resource tags read in us-east-1 |
   | `forgejo` | `forgejo` | read and write the bucket `macro-forgejo` (Forgejo also lists it and reads its versioning at startup) |
   | `kube-system` | `cluster-autoscaler` | describe Auto Scaling groups, instance types and launch templates; change only the `ci` group (by its tag) |
 
-- A managed node group `ci` for the runners (amd64, m7a.2xlarge, min 0,
-  max 4, root volumes of at least 100 GiB: each runner pod's Docker keeps
-  images and containers in an emptyDir and asks for 40 GiB), with the
+- A managed node group `ci` for the runners (amd64, m7a.2xlarge, min 1,
+  max 8, root volumes of at least 200 GiB: each runner pod's Docker keeps
+  images and containers in a runner slot on the node, "Node caches"), with the
   Kubernetes label `macro.com/pool=ci` and the taint `ci=true:NoSchedule`.
   Its Auto Scaling group carries the tag `macro.com/cluster-autoscaler=ci`,
   by which the autoscaler finds it, and the node-template tags
@@ -234,8 +274,77 @@ serves without sign-in.
 
 ## Forgejo runners
 
-Forgejo Actions jobs of the `macro` organization run on runners that exist
-only while there is work, on their own nodes (`modules/forgejo-runners/`):
+Two backends run side by side, chosen by a job's `runs-on` label, each its
+own KEDA ScaledJob and its own runner registration (a registration's labels
+are the last ones a runner declared, so two label sets can't share one):
+
+| Labels | ScaledJob | Registration | Where |
+| --- | --- | --- | --- |
+| `ubuntu-24.04` (`labels`) | `forgejo-runner` | `cluster` (`forgejo/runner-secret`) | this cluster's `ci` nodes, Docker-in-Docker |
+| `namespace-amd64-8x16` (`namespaceCloud.labels`) | `forgejo-runner-namespace` | `namespace` (derived from the runner secret) | a Namespace instance per job |
+
+The cluster is the default and the fallback. Namespace is off
+(`namespaceCloud.enable = false`): connect's CI measured slower there (9 to
+10 minutes against 6 on a warm cluster, mostly the cache below), and it needs
+a workspace token. Turned on, a workflow opts in with
+`runs-on: namespace-amd64-8x16`.
+
+### Namespace
+
+On Namespace (namespace.so):
+
+```
+Forgejo ◀── waiting jobs ── KEDA ── one Job per job ──▶ launcher pod ── nsc run ──▶ Namespace instance (8 vCPU, 16 GiB)
+                                                                                     forgejo-runner one-job + Docker
+```
+
+- **The launcher pod** (alpine, on an arm64 node, restricted) downloads a
+  pinned `nsc`, then `nsc run`s the runner image with Docker on its own
+  ephemeral instance (`namespaceCloud.machineType`, at most
+  `namespaceCloud.duration`), passing the runner registration as
+  environment variables, and waits until the instance is gone. The instance
+  ends when the runner exits (one job, or `idleMinutes` without one).
+  Deleting the pod (a cancelled scale-down) destroys the instance.
+- **On the instance** jobs run as below: in the job image, in the instance's
+  Docker on its host network, so `docker run --publish 127.0.0.1::port`
+  works. `actions/cache` goes to the runner's own cache server on the
+  Namespace cache volume `forgejo-ci` (`namespaceCloud.cacheVolume`): each
+  instance starts from the last copy committed by an instance whose runner
+  exited 0. The runner reaches Forgejo at its public URL.
+- **Credentials**: the launcher reads `forgejo/nsc-token`, the JSON file of
+  a revocable Namespace **workspace** token that a workspace admin makes
+  (not a personal `--user` token, which the user can't revoke and which acts
+  as them), with only the grants the launcher uses (`nsc run --wait`,
+  `nsc list`, `nsc destroy`): `nsc token create --name forgejo-runners
+  --expires_in 8760h --grant
+  '{"resource_type":"instance","resource_id":"*","actions":["create","destroy","get","list","wait"]}'
+  --token_file token.json`, then `aws secretsmanager put-secret-value
+  --region us-east-2 --secret-id forgejo/nsc-token --secret-string
+  file://token.json`. Check it with one launcher before relying on it: a
+  missing grant shows as `nsc run failed` in the launcher's log. The runner secret is an `nsc run` environment variable, visible to
+  the Namespace workspace. Instances carry no AWS credentials.
+- **Registration**: the ExternalSecret `forgejo-runner-namespace` derives
+  its 40-hex secret from `forgejo/runner-secret` (sha256 of
+  `<secret>/namespace`, first 40), registered as `namespace` ("Bringing the
+  runners up", step 2).
+- **The cache rarely hits**: a Namespace cache volume is a fork of its
+  tag's last committed generation, and an instance that exits 0 commits its
+  whole volume as the next one, last write wins. The runner's cache server
+  keeps one `bolt.db` index and its blobs there, so of N parallel jobs that
+  save different keys only one job's entries survive. Commits also appear
+  minutes later and per node. Jobs that depend on `actions/cache` (Rust)
+  therefore stay on the cluster backend, whose shared cache server hits.
+  Later options: point Namespace runners at the cluster's cache server
+  exposed behind its secret, or give each job its own cache tag (workflow
+  changes).
+- **Cost**: Namespace bills per instance-minute (8x16: about $0.008 a
+  minute).
+
+### Cluster
+
+Forgejo Actions jobs of the `macro` organization with the default labels run
+on runners that exist only while there is work, on their own nodes
+(`modules/forgejo-runners/`):
 
 ```
 Forgejo ◀── waiting jobs (org API, every 15 s) ── KEDA ── one Job per job ──▶ runner pod (ci node)
@@ -254,13 +363,24 @@ Forgejo ◀── waiting jobs (org API, every 15 s) ── KEDA ── one Job 
   on a node: an m7a.2xlarge has 7910m allocatable (8 CPUs less EKS's 90m
   kube-reserved), and the DaemonSets on it ask for about 240m (alloy-node
   60m, kube-proxy 100m, aws-node 25m, the Pod Identity agent and EBS CSI
-  node about 55m), leaving 7670m for 2 × 3700m. At most 8 run at once. Runner
+  node about 55m), leaving 7670m for 2 × 3700m. At most 16 run at once (8 nodes), so
+  a 16-job CI run doesn't queue. Runner
   pods are `safe-to-evict: false`, so the autoscaler never removes a node
   while a job runs on it. It runs one job, or gives up after 10
   minutes without one (another pod took it, or it was cancelled), and ends.
-  Each pod pulls the job image anew (about 1 GB): a job on a fresh pod spends
-  its first half minute or so pulling, and a new node two to three minutes
-  booting.
+  The job image (about 1.5 GB) stays pulled in the pod's runner slot ("Node
+  caches"): only the first job in a slot pulls it (about 40 s). One `ci` node
+  stays up (`min = 1` in `../aws`); a job that needs another node waits two
+  to three minutes for it to boot.
+- **Workspace bind mounts** (`docker run -v $PWD/x:...`, compose
+  `./x:...`): a job's workspace is a Docker volume, not a daemon path, so a
+  small loop (`workspaceLinks` in `runners.nix`: a sidecar on the cluster, a
+  helper container on Namespace) links `/workspace/<owner>/<repo>` on the
+  daemon's filesystem to that volume's data within half a second of the job
+  container starting.
+- **Syncing is safe mid-run**: the ScaledJobs roll out `gradual`, so a
+  changed ScaledJob leaves running Jobs alone (KEDA's default deletes them,
+  failing every job in flight); new Jobs get the new spec.
 - **KEDA counts** the organization's jobs, waiting and running, whose
   `runs-on` labels are all ours, and keeps that many runner Jobs. A job with
   another label waits for ever, and nothing starts for it.
@@ -285,10 +405,68 @@ Forgejo ◀── waiting jobs (org API, every 15 s) ── KEDA ── one Job 
   `Swatinem/rust-cache` hit whichever pod runs the job. Only runner pods may
   reach it. Its shared secret is derived from the runner secret by the
   ExternalSecrets, so the cache server never holds the runner's token.
+- **Node caches**: below.
 - **Metrics**: KEDA's operator serves Prometheus metrics on 8080 (the node
   Alloy may scrape it). `keda_scaler_metrics_value{namespace="forgejo-runners",
   scaledObject="forgejo-runner", type="scaledjob"}` is the number of jobs
-  waiting or running; `keda_scaler_errors_total` counts failed polls.
+  waiting or running (`forgejo-runner-namespace` for Namespace's); `keda_scaler_errors_total` counts failed polls.
+
+### Node caches
+
+Each `ci` node keeps caches in `/var/lib/forgejo-ci` (`nodeCache` in
+`runners.nix`), so a job on a node that ran one before skips most of its
+setup:
+
+- **Runner slots** (`nodeCache.slots`, 3: two pods a node and one still
+  terminating). A pod's Docker daemon claims a free slot by an `flock` it
+  holds until the pod ends, and keeps its data root there: the job image and
+  any image a job pulls (Postgres, LocalStack) stay pulled for the next pod in
+  the slot. With no free slot a pod runs cold, as before.
+- **A Nix store per slot**: the slot's `nix/` is `/nix` in its jobs, and
+  `NIX_CACHE_HOME` is `/nix/var/user-cache`. `cachix/install-nix-action`
+  (single-user in a container) installs over it in a few seconds without
+  copying what is there, and a flake dev shell built by an earlier job in the
+  slot needs no downloads, no flake input fetch and (eval cache) no
+  evaluation. One job a slot, so the single-user store is never shared at
+  once. A job can write to it as root, so a later job in the slot trusts the
+  earlier one's store as it trusts its Docker images (same trust boundary as
+  "Isolation").
+- **Disk bound**: before the daemon starts, a slot's Nix store over
+  `nodeCache.maxNixGiB` (20) is wiped (it holds no GC roots a later job keeps,
+  so that is what a GC would do); then, if the node disk (200 GiB) is over
+  `nodeCache.maxDiskPercent` (70%) full, the pod wipes its slot (Nix store
+  included), then the shared cache. After it starts, and before the runner may take a job, it
+  prunes stopped containers, unused volumes and networks, dangling images and
+  build cache over 5 GB. A new node starts empty.
+
+**The contract jobs can rely on** (cluster backend, `runs-on: ubuntu-24.04`):
+
+| What | Where | Shared with |
+| --- | --- | --- |
+| `CI_CACHE_DIR` | env var, `/ci-cache`; unset on any other runner (Namespace, GitHub) | |
+| `$CI_CACHE_DIR/shared` | a directory kept on the node | every job on the node, at once |
+| `$CI_CACHE_DIR/slot` | a directory kept in the pod's runner slot | no job at the same time: one job a slot |
+| `/nix`, `NIX_CACHE_HOME` | the slot's Nix store and Nix's user caches | no job at the same time: one job a slot |
+
+All start empty on a new node or after a wipe, and may vanish between any two
+jobs; a job must work without them. Uses:
+
+- Cargo's registry and git checkouts in `shared` (Cargo locks them, so
+  concurrent jobs are safe), e.g. `mkdir -p "$CI_CACHE_DIR/shared/cargo" &&
+  export CARGO_HOME="$CI_CACHE_DIR/shared/cargo"` with the toolchain on
+  `PATH` from elsewhere (Nix, or rustup's `RUSTUP_HOME`), or symlink
+  `~/.cargo/registry` and `~/.cargo/git` there.
+- Cargo target directories in `slot`, one per job kind (they differ in
+  profile and features): `export
+  CARGO_TARGET_DIR="$CI_CACHE_DIR/slot/target/<repo>/<job>"`. Exclusive to the
+  job, so no lock contention; a later job in the slot builds incrementally.
+- Skip a restore-from-cache-server step (`Swatinem/rust-cache`,
+  `actions/cache`) when the directory already holds what it would restore.
+
+Nix: a job that runs `nix` from `/nix/var/nix/profiles/default/bin` when it
+is there (with `/etc/nix/nix.conf` written: flakes on, `build-users-group =`)
+can skip `install-nix-action` too; one that always runs the action still
+works, a few seconds slower.
 
 ### Bringing the runners up
 
@@ -309,6 +487,14 @@ with AWS access to the observability account:
        forgejo forgejo-cli actions register --secret-stdin --scope macro --name cluster
    ```
    The runner declares its labels when it starts; none are needed here.
+   The Namespace runners' registration is derived from the same secret
+   (once `forgejo-runners` is synced):
+   ```sh
+   kubectl --context observability -n forgejo-runners get secret forgejo-runner-namespace \
+     -o jsonpath='{.data.runner-secret}' | base64 -d |
+     kubectl --context observability -n forgejo exec -i deploy/forgejo -c forgejo -- \
+       forgejo forgejo-cli actions register --secret-stdin --scope macro --name namespace
+   ```
 3. **KEDA's token**: as an owner of `macro` (the break-glass admin, through
    the CLI: "Forgejo"), create an access token with only `read:organization`,
    and put it in `forgejo/keda-token`. The org endpoint needs an owner's token; KEDA only
@@ -445,7 +631,8 @@ CloudWatch (us-east-1) ── GetMetricData, every 150 s ──▶ cloudwatch-me
 ```
 ALB ─▶ edge ─┬─ grafana.* ──▶ grafana ──▶ query-gateway ──▶ Loki, Mimir, Tempo
 NLB ─┘ (private ingest: other accounts over PrivateLink, same routes)
-             ├─ /v1/{traces,logs,metrics} ──▶ alloy-ingest ─┬─ logs, metrics ──▶ Loki, Mimir
+             ├─ /v1/{traces,logs,metrics} ──▶ alloy-ingest ─┬─ logs, metrics ──▶ Loki, Mimir (remote write)
+             │                                             ├─ delta metrics ──▶ Mimir (OTLP)
              │                                             └─ traces ──▶ alloy-sampler ──▶ Tempo
              ├─ /awsfirehose/api/v1/push ──▶ alloy-ingest ──▶ Loki
              └─ /api/v1/write, /loki/api/v1/push (basic auth) ──▶ Mimir, Loki
@@ -577,9 +764,9 @@ healthy. Before the switch no listener rule uses the edge's target groups, so
 the ALB never checks them and a gated pod would never become ready. The
 private ingest NLB's target group (`../aws/` settings `privateIngest`,
 binding `edge-otlp-private`) gates the pods the same way, so the binding is
-rendered only with `macro.edge.privateIngest.enable` (`env/prod.nix`, off
-until the AWS layer has created the target group; flip it in a change of
-its own after that apply). The same switch adds its subnets to the edge's
+rendered only with `macro.edge.privateIngest.enable` (`env/prod.nix`; on in
+prod since the AWS layer created the target group, and a new environment turns
+it on only after its AWS apply). The same switch adds its subnets to the edge's
 NetworkPolicy (`macro.edge.privateIngest.sourceCidrs`).
 
 **Notifications.** Only one Grafana may notify, and until the switch that
@@ -630,6 +817,7 @@ before the switch.
 | `otlp_token` | `alloy-ingest` (bearer token), `edge` (basic-auth password of user `metrics`), `grafana` and `query-gateway` (state history's basic auth, user `state-history`) | none of them starts: no ingest and no Grafana |
 | `google_client_id`, `google_client_secret`, `grafana_secret_key` | `grafana` | Grafana doesn't start |
 | `goalert_grafana_integration_key`, `goalert_grafana_notify_integration_key` | `grafana` contact points | they fail once unmuted |
+| `argocd_repo_ssh_key` | Argo CD's repository Secret | Argo CD can't read the repository; the cluster stays on the last synced state |
 | `goalert_cluster_heartbeat_id` | the watchdog | it pings a URL that doesn't exist, and GoAlert never pages for it |
 
 The database secret is the RDS-managed one (`macro.grafana.database.secret`);
@@ -969,13 +1157,33 @@ with the cluster's index, which the host's Loki and Tempo may not list.
 
 ```
 ALB ── git.macro-internal.com, obs-k8s-forgejo ──────────▶ forgejo-http:3000 ──▶ forgejo ─┬─ RDS observability-forgejo (TLS, verify-full)
-NLB ── ssh.git.macro-internal.com:22, obs-k8s-forgejo-ssh ▶ forgejo-ssh:22 → 2222 ─┘       ├─ S3 macro-forgejo (Pod Identity)
+tailnet ── ssh.git.macro-internal.com:22 (forgejo-ssh) ──▶ proxy (tailscale) ▶ forgejo-ssh:22 → 2222 ─┘ ├─ S3 macro-forgejo (Pod Identity)
 runners (forgejo-runners), KEDA (keda) ──────────────────▶ forgejo-http:3000              └─ /data: 50 GiB gp3 (repositories, host keys, queue, indexes)
 ```
 
+- **The image** is Macro's fork of Forgejo, github.com/macro-inc/forgejo
+  (branch `macro`: upstream's release tag plus the Macro theme, logo and
+  sign-in page; its `MACRO.md` says how to rebase onto a new release). Its
+  CI pushes a multi-arch rootless image to the ECR repository `forgejo` in
+  this account (`../aws/`), which the nodes pull with their own role.
+  `macro.forgejo.image` pins the tag (without `-rootless`, which the chart
+  appends) and the index digest. To release a fork change: merge it into
+  `macro`, take the digest from the workflow run's summary, set `tag` and
+  `digest`, render, sync. To roll back, set the previous `tag` and
+  `digest` (`git log -p modules/forgejo.nix`) and sync; stock Forgejo is
+  registry `code.forgejo.org`, repository `forgejo/forgejo`, tag `17.0.2`,
+  digest `sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04`
+  (then also set `APP_NAME` back to `Forgejo` if wanted). The same database
+  and volume work with either image.
 - **Synced by hand**: the `forgejo` application has auto-sync off whatever
   `macro.cluster.autoSync` says, so a merge shows its diff and changes nothing
-  until someone runs `argocd app sync argocd/forgejo`.
+  until someone runs `argocd app sync argocd/forgejo`. A change can be run
+  from its branch before it merges: point the application at the branch
+  (`kubectl -n argocd patch application forgejo --type merge -p
+  '{"spec":{"source":{"repoURL":"git@github.com:macro-inc/macro-internal.git","targetRevision":"<branch>"}}}'`)
+  and sync it. Until the merge, don't sync `apps` (it would point `forgejo`
+  back at `main`). Right after the merge, which deletes the branch, point it
+  back at `main` the same way and check that it shows Synced with no diff.
 - **One replica**, replaced rather than rolled (`Recreate`; its volume is
   `ReadWriteOnce` in one zone), only in the ALB's zones, with the load
   balancer controller's readiness gate. A restart is about a minute of
@@ -999,13 +1207,16 @@ runners (forgejo-runners), KEDA (keda) ─────────────�
   (`ENABLE_INTERNAL_SIGNIN = false`) and as HTTP basic auth
   (`ENABLE_BASIC_AUTHENTICATION = false`). Git and the API take access
   tokens and SSH keys ("Using Forgejo" below).
-- **Git over SSH** goes through its own internet-facing Network Load
-  Balancer (`../aws/` `modules/forgejo-ssh.nix`), since the ALB speaks only
-  HTTP(S): `ssh.git.macro-internal.com:22` to Forgejo's built-in SSH server
-  on 2222 (the TargetGroupBinding `forgejo-ssh`). Keys only, the ones users
-  add in their settings; open to any address, like the web UI. The host key
-  (RSA, `/data/ssh/gitea.rsa`) is generated once on the volume and survives
-  restarts. The pod sees the load balancer's address, not the client's.
+- **Git over SSH** goes over a tailnet ("Tailscale"):
+  `ssh.git.macro-internal.com` resolves to the tailnet address of the node
+  `forgejo-ssh`, the Tailscale operator's proxy for the Service
+  `forgejo-ssh`, port 22 to Forgejo's built-in SSH server on 2222. Keys only,
+  the ones users add in their settings. The host key (RSA,
+  `/data/ssh/gitea.rsa`) is generated once on the volume and survives
+  restarts. The pod sees the proxy's address, not the client's. Until the
+  cut-over, the old internet-facing Network Load Balancer (`../aws/`
+  `modules/forgejo-ssh.nix`, open only to the agent host, the
+  TargetGroupBinding `forgejo-ssh`) still reaches it too.
 - **Break-glass admin** `forgejo-admin`, password `forgejo/admin-password`,
   reset to that at every start. The password signs in nowhere; use the CLI
   in the pod (`kubectl --context observability -n forgejo exec deploy/forgejo
@@ -1032,7 +1243,8 @@ runners (forgejo-runners), KEDA (keda) ─────────────�
   | `forgejo/runner-secret`, `forgejo/keda-token` | the runners' (see their module) |
 - **Network.** Forgejo takes port 3000 from the ALB's subnets, the
   `forgejo-runners` namespace, KEDA's operator and the node Alloy, and SSH
-  (2222) from the ALB's subnets, where the SSH load balancer is too; nothing
+  (2222) from its tailnet proxy and the ALB's subnets, where the SSH load
+  balancer is too; nothing
   else; it reaches its database, HTTPS anywhere (Google, S3, mirrors,
   webhooks) and the Pod Identity agent. Pod Security `restricted`.
 - **Monitoring.** The node Alloy scrapes `/metrics` with the metrics token
@@ -1044,7 +1256,8 @@ runners (forgejo-runners), KEDA (keda) ─────────────�
   jobs waiting (KEDA's count of waiting and running jobs above the runner
   containers running, for 10 minutes: Forgejo exports no Actions metrics, so
   a queue that never empties stands in for a job waiting 10 minutes) and
-  KEDA failing to read the queue. The ALB's
+  KEDA failing to read the queue, and the SSH tailnet proxy not running for 5
+  minutes. The ALB's
   health check of `/api/healthz` (which checks the database too) has its own
   CloudWatch alarms in `../aws/`.
 
@@ -1115,6 +1328,96 @@ account. Then, under **Settings**:
   applications): for an SDK or tool that signs users in instead of using a
   personal token. Forgejo is the provider; `/login/oauth/authorize` and
   `/login/oauth/access_token`, with PKCE for public clients.
+
+### Mirroring a repository to GitHub
+
+A Forgejo push mirror keeps a read-only GitHub copy of a repository whose
+source of truth is here (`macro/connect` -> `macro-inc/connect`, all
+branches and tags, on every push and hourly). It lives in Forgejo's
+database and GitHub's settings, not in this repository; set it up by hand:
+
+1. On GitHub, lock the repository:
+   - Disable Actions (`gh api -X PUT repos/<org>/<repo>/actions/permissions
+     -F enabled=false`) so mirrored pushes run no workflows, and turn off
+     Issues, Wiki and Projects (`gh api -X PATCH repos/<org>/<repo> -F
+     has_issues=false -F has_wiki=false -F has_projects=false`). Say in the
+     description that it is a mirror and where to push.
+   - Two rulesets, one for branches and one for tags, on `~ALL` refs:
+     restrict creation, update, deletion and non-fast-forward, with the
+     deploy key (`actor_type: DeployKey`) as the only bypass actor. The
+     bypass covers every write deploy key: keep the mirror's key the
+     repository's only one.
+   - No classic branch protection: a deploy key can't be on its push
+     allowances, so it refuses the mirror's force-pushes and deletions
+     (GH006), whatever the rulesets allow.
+   - Disable Dependabot security updates: the mirrored `dependabot.yml`
+     would have it open branches the rulesets refuse.
+   - Turn off secret scanning push protection (secret scanning alerts
+     stay on). Its bypass belongs to the user who pushed, and a deploy key
+     has none, so a test value that looks like a token (the connector's
+     recorded canaries) would block the mirror for good. Resolve such
+     alerts as `used_in_tests` so a real one stands out.
+2. On Forgejo, as a repository admin: `POST
+   /api/v1/repos/<owner>/<repo>/push_mirrors` with `{"remote_address":
+   "ssh://ssh.github.com:443/<org>/<repo>.git", "use_ssh": true,
+   "sync_on_commit": true, "interval": "1h0m0s"}`. Forgejo makes the key
+   pair, keeps the private key, and returns `public_key`. No user in the
+   address: SSH uses the Forgejo process's user, `git`, which is GitHub's
+   (`remote_username` is refused together with `use_ssh`). Use
+   `ssh.github.com:443`: Forgejo's NetworkPolicy lets it out only on 443,
+   so `github.com:22` times out.
+3. On GitHub: add that public key as the repository's deploy key with
+   write access (`gh api -X POST repos/<org>/<repo>/keys -f title=... -f
+   key=... -F read_only=false`). It reaches only that repository.
+4. Push anything to the Forgejo repository (or delete a branch):
+   `sync_on_commit` queues a sync in the background. Don't use `POST
+   .../push_mirrors-sync` for the first one: it runs inside the request
+   and the ALB cuts it off at 60 s. `GET .../push_mirrors` shows
+   `last_update` and `last_error`; Forgejo's log (`mirror_push.go`) has
+   the rest.
+5. Check: `git ls-remote` of both sides lists the same branches and tags,
+   and a person's push or branch deletion on GitHub is refused (GH013),
+   while a branch or tag deleted on Forgejo disappears from GitHub with
+   the next sync.
+
+## Tailscale
+
+`modules/tailscale.nix`, the `tailscale` application: the Tailscale
+Kubernetes operator (chart `tailscale-operator`, pinned images), which joins
+the tailnet `macro.tailscale.tailnet` as `observability-k8s-operator`
+(`tag:k8s-operator`) with the OAuth client in the Secrets Manager secret
+`macro.tailscale.oauthSecret` (ExternalSecret `operator-oauth`; `../aws/`
+README "Tailnet" makes it and says what goes in it, and what the tailnet's
+policy must allow). It puts on the tailnet every Service annotated
+`tailscale.com/expose`, today only Forgejo's `forgejo-ssh`: a proxy
+StatefulSet `ts-forgejo-ssh-*` here, node `forgejo-ssh`, tag `tag:forgejo`
+(`macro.forgejo.ssh.tailnet`), port 22 to the Service.
+
+- **Address.** The proxy keeps its node key in a Secret here, so its
+  tailnet address survives restarts; `../aws/` points
+  `ssh.git.macro-internal.com` at it (`forgejo.ssh.tailnetAddress`). A
+  proxy made anew (its Service unannotated, or that Secret deleted) gets a
+  new address, to set there.
+- **Pod Security `privileged`.** A proxy runs a privileged init container
+  that turns on IP forwarding and is privileged itself (iptables). The
+  namespace holds nothing but the operator and its proxies.
+- **Network.** Nothing comes in (peers reach the proxy over WireGuard
+  sessions it opens, or DERP relays). Out: DNS, HTTPS anywhere (the API
+  server, Tailscale's control plane, DERP), HTTP and UDP to the internet
+  (STUN, WireGuard), and each proxy to the pods behind its Service
+  (`macro.tailscale.egress`; Forgejo's on 22 and 2222). Forgejo admits SSH
+  from its proxy's pods (`macro.tailscale.proxyPeer`): the proxy
+  masquerades, so the client's tailnet address never reaches Forgejo.
+- **Bringing it up.** Fill the secret, `argocd app sync argocd/tailscale`,
+  wait for the operator's node in the tailnet's admin console, then
+  `argocd app sync argocd/forgejo` (the Service annotation): the operator
+  makes the proxy, and `forgejo-ssh` joins. `kubectl --context observability
+  -n tailscale logs deploy/operator` says why a proxy can't join (usually
+  the policy: `tag:forgejo` must be owned by `tag:k8s-operator`). Once SSH
+  works over the tailnet, set `macro.forgejo.ssh.tailnet.enable = true` in
+  `env/prod.nix` (render, merge; `grafana` auto-syncs) with the change that
+  sets `tailnetAddress` in `../aws/`: it adds the "Forgejo SSH tailnet proxy
+  down" alert, which would fire all the time while the proxy doesn't exist.
 
 ## Why it's built this way
 

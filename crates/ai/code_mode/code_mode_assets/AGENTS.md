@@ -2,9 +2,11 @@
 
 Agent code mode's generated assets: the public SDK and Handlebars bundled for
 Deno, the SDK documentation and operation catalogs, every service the SDK can
-reach with its host per environment, and the TypeScript declarations routine
-code is type-checked against. Built from `packages/sdk` when this crate
-compiles; never committed. The generator is `packages/code-mode-sdk`.
+reach with its host per environment, the TypeScript declarations routine code
+is type-checked against, and the SDK kind table (`kinds.json`, from
+`packages/sdk-mcp/scripts/kind-table.ts`, read by `crates/ai/code_mode/sdk_catalog`). Built
+from `packages/sdk` when this crate compiles; never committed. The generator
+is `packages/code-mode-sdk`.
 
 `build.rs` takes the assets from exactly one place:
 
@@ -18,8 +20,8 @@ compiles; never committed. The generator is `packages/code-mode-sdk`.
 
 ## Checks
 
-- `cargo build -p code_mode_assets` after `bun install --frozen-lockfile` at the
-  repository root and in `packages/sdk`.
+- `just build -p code_mode_assets` after `bun install --frozen-lockfile` at the
+  repository root.
 - `nix build --no-link .#code-mode-assets` after changing the generator's inputs
   or `nix/cloud-storage.nix`.
 
@@ -30,5 +32,5 @@ compiles; never committed. The generator is `packages/code-mode-sdk`.
   `codeModeAssetsSrc` filter in `nix/cloud-storage.nix` leaves cargo or Nix
   builds stale; add it to both.
 - Compiling this crate (and every dependent, including DSS and the agent
-  harness) needs bun and both `node_modules` installs unless
-  `CODE_MODE_ASSETS_DIR` is set.
+  harness) needs the root workspace install unless `CODE_MODE_ASSETS_DIR`
+  is set.

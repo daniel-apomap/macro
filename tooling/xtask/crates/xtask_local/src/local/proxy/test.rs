@@ -242,7 +242,7 @@ fn static_frontend_block_is_opt_in() {
         frontend_path_prefixes().join(" ")
     )));
     assert!(attached.contains("respond @backend_root 404"));
-    assert!(!headless.contains("host.docker.internal"));
+    assert!(!headless.contains("host.docker.internal:{$VITE_PORT}"));
     assert!(!attached.contains("redir / /app/ 302"));
     assert!(!attached.contains("handle /mailpit/*"));
 
@@ -606,4 +606,17 @@ fn real_caddy_applies_the_generated_cookie_rules() {
         assert_eq!(request(jar).1, reaches_service, "jar: {jar}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn local_stacks_route_flagpig_through_the_proxy_and_vite() {
+    let local = caddyfile(&test_instance(), Mode::Local, false);
+    assert!(local.contains("redir /flagpig /flagpig/ 308"));
+    assert!(local.contains(
+        "handle_path /flagpig/* {\n        reverse_proxy host.docker.internal:{$FLAGPIG_PORT}"
+    ));
+    assert!(frontend_path_prefixes().contains(&"/flagpig"));
+
+    let dev = caddyfile(&test_instance(), Mode::Dev, false);
+    assert!(!dev.contains("{$FLAGPIG_PORT}"));
 }

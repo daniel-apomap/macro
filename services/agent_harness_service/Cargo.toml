@@ -31,7 +31,9 @@ path = "src/brain_bench_main.rs"
 required-features = ["brain-bench"]
 
 [dependencies]
+agent_approval_events = { workspace = true }
 agent_wake = { workspace = true }
+password_events = { workspace = true }
 clap = { workspace = true }
 computer_id = { workspace = true }
 genai_telemetry = { workspace = true }
@@ -47,13 +49,17 @@ document_sub_type = { workspace = true, default-features = true }
 agent_loop = { workspace = true, features = ["debug-messages"] }
 agent-client-protocol = { workspace = true }
 agent_tools = { workspace = true }
+agent_language = { workspace = true }
+agent_permissions_core = { workspace = true }
+agent_permissions_outbound = { workspace = true }
 ai_toolset = { workspace = true }
 analytics_client = { workspace = true }
 anyhow = { workspace = true }
 async-stream = { workspace = true }
 async-trait = { workspace = true }
 attachment = { workspace = true, features = ["provider"] }
-authentication_service_client = { workspace = true }
+agent_harness_rpc = { workspace = true }
+authentication_service_rpc = { workspace = true }
 aws-sdk-dynamodb = { workspace = true }
 macro_kms = { workspace = true }
 aws-sdk-s3 = { workspace = true }
@@ -71,9 +77,10 @@ connection_gateway = { workspace = true }
 connection_gateway_client = { workspace = true }
 cursor_api_key = { workspace = true }
 datastore_env_vars = { workspace = true }
+document_storage_rpc = { workspace = true }
 document_storage_service_client = { workspace = true }
 doppler-config = { workspace = true }
-email_service_client = { workspace = true }
+email_service_rpc = { workspace = true }
 entity_access_outbound = {workspace = true, default-features = true}
 entity_registry_db_utils = { workspace = true }
 fusionauth = { workspace = true }
@@ -82,7 +89,6 @@ gmail_client = { workspace = true }
 harness_id = { workspace = true }
 harnessd_protocol = { workspace = true }
 agent_credentials = { workspace = true, features = ["postgres"] }
-computer_wake_client = { workspace = true }
 teammate_events_core = { workspace = true }
 teammate_events_outbound = { workspace = true }
 http = { workspace = true }
@@ -94,6 +100,10 @@ import_asana = { workspace = true }
 jsonwebtoken = { workspace = true }
 kafka_util = { workspace = true }
 lexical_client = { workspace = true }
+office_assets_core = { workspace = true }
+office_assets_outbound = { workspace = true }
+office_runtime_core = { workspace = true }
+office_runtime_outbound = { workspace = true }
 lexical_mention_extractor = { workspace = true }
 log = { workspace = true }
 lru = { workspace = true }
@@ -107,6 +117,7 @@ macro_env = { workspace = true }
 macro_env_var = { workspace = true }
 macro_middleware = { workspace = true, default-features = false, features = ["cloud_storage"] }
 macro_queues = { workspace = true }
+macro_rpc = { workspace = true }
 macro_tower_layers = { workspace = true }
 macro_user_id = { workspace = true }
 macro_uuid = { workspace = true }
@@ -135,10 +146,10 @@ reqwest = { workspace = true }
 rmcp = { workspace = true, features = ["transport-streamable-http-server"] }
 rootcause = { workspace = true }
 routine_program = { workspace = true }
+sdk_catalog = { workspace = true, features = ["embedded"] }
 properties_types = { workspace = true }
 trigger_context = { workspace = true }
 schemars = { workspace = true }
-search_service_client = { workspace = true }
 secretsmanager_client = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
@@ -146,7 +157,7 @@ serde_json = { workspace = true }
 share_permission_db_utils = { workspace = true }
 sqlx = { workspace = true }
 sqs_client = { workspace = true, features = ["chat", "document_text_extractor", "email", "gmail", "search"] }
-sse-core = { workspace = true }
+sse-core = { workspace = true, features = ["stream"] }
 static_file_service_client = { workspace = true }
 strum = { workspace = true }
 sync_service_client = { workspace = true }
@@ -156,7 +167,7 @@ teammates_control_inbound = { workspace = true }
 teammates_control_outbound = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { workspace = true }
 tokio-retry = { workspace = true }
 tokio-tungstenite = { workspace = true }
@@ -173,7 +184,8 @@ zeroize = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../crates/workspace_hack" }
 chat_id = { workspace = true }
 code_execution_core = { workspace = true }
-code_execution_outbound = { workspace = true }
+code_execution_environment_core = { workspace = true }
+code_execution_environment_outbound = { workspace = true }
 agent_attribution = {workspace = true}
 agent_correlation_core = {workspace = true, default-features = false}
 agent_correlation_inbound = {workspace = true, default-features = false}
@@ -283,12 +295,16 @@ macro_authorization_outbound = {workspace = true, features = ["postgres"], defau
 macro_event_broker_core = {workspace = true, default-features = false}
 macro_event_broker_inbound = { workspace = true }
 macro_event_broker_outbound = {workspace = true,  default-features = true}
-connectors_core = {workspace = true, default-features = false}
-connectors_inbound = {workspace = true, default-features = false}
-connectors_outbound = {workspace = true, features = ["macro_env_var", "providers"], default-features = true}
+public_address = { workspace = true }
+integrations_core = {workspace = true, default-features = false}
+integrations_inbound = {workspace = true, default-features = false}
+integration_catalog = { workspace = true }
 memory_core = {workspace = true, default-features = false}
 memory_inbound = {workspace = true, default-features = false}
 memory_outbound = {workspace = true, default-features = false}
+message_translation_core = { workspace = true }
+message_translation_inbound = { workspace = true }
+message_translation_outbound = { workspace = true }
 messages_core = {workspace = true, features = ["broker"], default-features = false}
 messages_outbound = {workspace = true, features = ["broker", "delivery", "static_media"], default-features = false}
 notification_core = {workspace = true, features = ["ai_tool"], default-features = false}
@@ -303,6 +319,7 @@ rate_limit_core = {workspace = true, default-features = false}
 rate_limit_outbound = {workspace = true, default-features = false}
 roles_and_permissions_core = {workspace = true,  default-features = false}
 roles_and_permissions_outbound = {workspace = true,  default-features = false}
+routines_core = {workspace = true, default-features = false}
 scheduled_action_core = {workspace = true, default-features = false}
 scheduled_action_inbound = {workspace = true, default-features = false}
 scheduled_action_outbound = {workspace = true, default-features = false}
@@ -326,10 +343,13 @@ teams_core = {workspace = true,  default-features = false}
 teams_outbound = {workspace = true, features = ["ai_billing"], default-features = false}
 team_agents_core = {workspace = true,  default-features = false}
 team_agents_inbound = {workspace = true,  default-features = false}
-team_agents_outbound = {workspace = true,  default-features = false}
+team_agents_outbound = {workspace = true, default-features = false, features = ["email-rpc"]}
 web_search_core = {workspace = true, default-features = false}
 web_search_inbound = {workspace = true,  default-features = false}
 web_search_outbound = {workspace = true, default-features = false}
+webhook_core = {workspace = true, default-features = false, features = ["json-schema"]}
+webhook_outbound = {workspace = true, default-features = false, features = ["flags", "kms"]}
+webhook_signature = {workspace = true}
 agent_code_mode_core = {workspace = true, default-features = false}
 agent_code_mode_inbound = {workspace = true, default-features = false}
 agent_code_mode_outbound = {workspace = true, default-features = false}
@@ -361,6 +381,9 @@ stream_outbound = {workspace = true, default-features = false}
 service_urls = {workspace = true}
 
 [dev-dependencies]
+account_manager_scope = { workspace = true }
+code_execution_environment_core = { workspace = true, features = ["test-support"] }
+code_execution_environment_outbound = { workspace = true, features = ["test-support"] }
 feature_flags_core = { workspace = true, features = ["test-utils"] }
 capsolver_emulator = { workspace = true }
 agent_fold_core = { workspace = true, features = ["test-utils"] }
@@ -371,11 +394,12 @@ async-trait = { workspace = true }
 bot_id = { workspace = true, features = ["test-utils"] }
 # The hosts the SDK can reach, which the code-mode scope test checks.
 code_mode_assets = { workspace = true }
-connectors_outbound = { workspace = true, features = ["test-fakes"] }
+integration_catalog = { workspace = true, features = ["test-fakes"] }
 harness_id = { workspace = true, features = ["test-utils"] }
 harnesses_core = { workspace = true, features = ["test-utils"] }
 macro_auth = { workspace = true, features = ["testing"] }
 macro_db_migrator = { workspace = true }
+model_user = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing", "trace"] }
 schemars = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }

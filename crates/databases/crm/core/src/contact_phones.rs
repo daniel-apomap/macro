@@ -16,15 +16,17 @@ use super::model::CrmError;
 pub const MAX_CONTACT_PHONES: usize = 10;
 
 /// Shared backend/web rollout key. Enable only after all servers understand phone storage.
-pub const CONTACT_PHONES_FLAG: &str = "enable-crm-phone-numbers";
+pub const CONTACT_PHONES_FLAG: feature_flags_core::Flag =
+    feature_flags_core::flags::ENABLE_CRM_PHONE_NUMBERS;
 /// Global service evaluation identity, independent of the caller's authorization.
 pub const CONTACT_PHONES_FLAGS_CONTEXT: &str = "crm-phone-numbers";
 
 /// Rollout policy for every manual and imported phone write, separate from access.
 #[async_trait::async_trait]
 pub trait ContactPhonesGate: std::fmt::Debug + Send + Sync {
-    /// Missing or failed evaluation must return false.
-    async fn enabled(&self) -> bool;
+    /// A missing evaluation is off. A failed one is neither on nor off:
+    /// [`CrmError::ContactPhonesAvailabilityUnknown`], so the caller can try again.
+    async fn enabled(&self) -> Result<bool, CrmError>;
 }
 
 /// Default-off snapshot owned and refreshed by the service composition root.
@@ -45,8 +47,8 @@ impl ContactPhonesRollout {
 
 #[async_trait::async_trait]
 impl ContactPhonesGate for ContactPhonesRollout {
-    async fn enabled(&self) -> bool {
-        self.enabled()
+    async fn enabled(&self) -> Result<bool, CrmError> {
+        Ok(self.enabled())
     }
 }
 
@@ -81,17 +83,24 @@ pub struct ContactPhone {
     pub source: PhoneSource,
 }
 
-/// Parse numbers a person typed, in order, dropping repeats. The error says
-/// which entry is not a number with its country code, by position: the value
-/// itself is personal data and errors are recorded on spans.
-pub fn parse_contact_phones(phones: &[String]) -> Result<Vec<PhoneNumber>, CrmError> {
-    parse_contact_phones_with_limit(phones, MAX_CONTACT_PHONES)
+/// Parse numbers a person typed, in order, dropping repeats. A number must
+/// fall in a range its country assigns, by the phone field's rule
+/// ([`PhoneNumber::is_valid`]), unless the contact already has it (`saved`):
+/// numbers stored before that rule stay keepable. The error says which entry
+/// is refused, by position: the value itself is personal data and errors are
+/// recorded on spans.
+pub fn parse_contact_phones(
+    phones: &[String],
+    saved: &[String],
+) -> Result<Vec<PhoneNumber>, CrmError> {
+    parse_contact_phones_with_limit(phones, MAX_CONTACT_PHONES, saved)
 }
 
 /// A merge can retain more numbers than a manual edit adds; those values remain editable.
 pub(crate) fn parse_contact_phones_with_limit(
     phones: &[String],
     limit: usize,
+    saved: &[String],
 ) -> Result<Vec<PhoneNumber>, CrmError> {
     let mut parsed: Vec<PhoneNumber> = Vec::new();
     for (index, text) in phones.iter().enumerate() {
@@ -101,6 +110,12 @@ pub(crate) fn parse_contact_phones_with_limit(
                 index + 1
             ))
         })?;
+        if !phone.is_valid() && !saved.iter().any(|kept| kept == phone.as_str()) {
+            return Err(CrmError::InvalidRequest(format!(
+                "Phone number {} is not a valid number for its country code.",
+                index + 1
+            )));
+        }
         if parsed.contains(&phone) {
             continue;
         }
@@ -117,33 +132,39 @@ pub(crate) fn parse_contact_phones_with_limit(
 
 /// Contact phone storage, scoped to the owning team like the contact itself.
 pub trait ContactPhonesRepository: Send + Sync + 'static {
-    /// The contact's numbers, oldest first; `None` when the team cannot see
-    /// the contact (hidden ones need `include_hidden`).
-    fn contact_phones(
+    /// The contact's numbers, oldest first; `None` when the team or `actor`
+    /// cannot see the contact or its optional parent company (hidden ones need
+    /// `include_hidden`; `None` restricts to Team-visible records).
+    fn contact_phones_for_viewer(
         &self,
         team_id: &Uuid,
         contact_id: &Uuid,
         include_hidden: bool,
+        actor: Option<&str>,
     ) -> impl Future<Output = Result<Option<Vec<ContactPhone>>, CrmError>> + Send;
 
-    /// Replace the contact's numbers with `phones`. Numbers it keeps keep
-    /// their source; new ones are [`PhoneSource::Manual`].
-    fn set_contact_phones(
+    /// Replace the contact's numbers with `phones` when the contact (and any
+    /// parent company) is visible to `actor`. Numbers it keeps keep their
+    /// source; new ones are [`PhoneSource::Manual`].
+    fn set_contact_phones_for_viewer(
         &self,
         team_id: &Uuid,
         contact_id: &Uuid,
         phones: &[PhoneNumber],
         include_hidden: bool,
+        actor: Option<&str>,
     ) -> impl Future<Output = Result<Option<Vec<ContactPhone>>, CrmError>> + Send;
 
-    /// Add numbers from `source` to the team's contacts, keeping any already
-    /// there. Contacts outside the team are skipped. Returns how many were new.
-    fn add_contact_phones(
+    /// Add numbers from `source` to the team's contacts visible to `actor`,
+    /// keeping any already there. Contacts outside the team or invisible to
+    /// `actor` are skipped. Returns how many were new.
+    fn add_contact_phones_for_viewer(
         &self,
         team_id: &Uuid,
         phones: &[(Uuid, PhoneNumber)],
         source: PhoneSource,
         include_hidden: bool,
+        actor: Option<&str>,
     ) -> impl Future<Output = Result<u64, CrmError>> + Send;
 }
 

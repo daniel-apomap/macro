@@ -32,11 +32,11 @@ timeline exposes the same state and also offers **Cancel scheduled change**.
 
 ## Other states and actions
 
-The 26 presets cover Free/Pro/Max (Business shares Max's code paths), a Pro
+The 27 presets cover Free/Pro/Max (Business shares Max's code paths), a Pro
 trial, a scheduled cancellation, exhausted
 allowances, prepaid credits, paused reloads, spending limits, payment failures,
 team members and owners, seat changes, a team on a Pro trial, joining a team,
-unlimited access,
+an agent account with no Macro AI, unlimited access,
 loading, errors, and pre-launch UI.
 Controls advance time, change the usage percentage and credit balance, and
 open the actual usage-limit dialog. **Fail the next billing request** injects
@@ -187,5 +187,5 @@ Rendering additionally requires `import.meta.hot`, the app's local-only gate.
 Run fixture and action tests from `apps/web`:
 
 ```sh
-bun run test src/features/billing-lab
+just test src/features/billing-lab
 ```

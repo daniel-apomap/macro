@@ -28,16 +28,21 @@ export function MonthDaySheet(props: {
   timeFormat: CalendarTimeFormat;
   tasks: CalendarTaskRowActions;
   onOpenChange: (open: boolean) => void;
+  onFinalFocus?: (event: Event) => void;
   onCreate: () => void;
-  onSelect: (event: CalendarEvent, element: HTMLElement) => void;
+  onSelect: (
+    event: CalendarEvent,
+    element: HTMLElement,
+    keyboard?: boolean
+  ) => void;
   onOpenTask: (task: CalendarTaskItem) => void;
-  ref: (element: HTMLDivElement) => void;
 }) {
   return (
     <MobileDrawer
       open={props.open}
       onOpenChange={props.onOpenChange}
       restoreFocus
+      onFinalFocus={props.onFinalFocus}
     >
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay />
@@ -46,7 +51,6 @@ export function MonthDaySheet(props: {
           aria-label={t('calendar.dayEvents')}
           maxHeight={80}
           targetHeight={50}
-          ref={props.ref}
         >
           <MobileDrawer.Handle class="pb-1" />
           <div class="flex shrink-0 items-center justify-between gap-3 px-6 pb-4">

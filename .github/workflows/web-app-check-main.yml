@@ -2,7 +2,10 @@
 # Source: tooling/xtask/crates/xtask_workflows/src/workflows/web_app_check_main.rs
 name: Web App Pr Checks
 on:
-  workflow_call: {}
+  workflow_call:
+    secrets:
+      IOS_RELEASE_DOPPLER_TOKEN:
+        description: Token for the iOS App Store check.
 jobs:
   path-check:
     runs-on: namespace-profile-linux-tiny-no-cache
@@ -114,7 +117,21 @@ jobs:
             database_grid_changed:
               - 'apps/web/tests/ui/database/**'
               - 'apps/web/src/features/database/**'
+              - 'apps/web/src/features/database-shared/**'
               - 'apps/web/src/components/gantt/**'
+            comments_changed:
+              - 'apps/web/tests/ui/comments/**'
+              - 'apps/web/src/features/block-md/comments/**'
+              - 'apps/web/src/lib/core/comments/**'
+              - 'apps/web/src/features/channel/Message/**'
+              - 'apps/web/src/lib/core/component/LexicalMarkdown/plugins/comments/**'
+              - 'apps/web/src/components/ui/components/Dropdown.tsx'
+            local_runtime_changed:
+              - 'apps/web/tests/ui/local-runtime/**'
+              - 'apps/web/src/features/local-runtime/**'
+              - 'apps/web/src/features/settings/components/local-runtime-*'
+              - 'apps/web/src/features/settings/components/runtime-setup-steps*'
+              - 'apps/web/src/lib/tauri/macrod.ts'
             pptx_changed:
               - 'apps/web/tests/engines/pptx/**'
               - 'apps/web/scripts/sandboxed-frame-bundle.ts'
@@ -146,9 +163,9 @@ jobs:
             exit 0
           }
           [ "$CODEGEN_INPUTS" = true ] && result "A generator input changed." true
-          # The merge commit's first parent is the main this merge result was
-          # built on; a fresh fetch of main could be newer.
-          base=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          # On a PR merge commit the first parent is the base branch; on a main batch
+          # SCHEMA_BASE supplies the lane's last passing commit.
+          base="${SCHEMA_BASE:-$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)}"
           [ -n "$base" ] || result "No base commit to compare with." true
           git fetch -q --depth=1 origin "$base"
           names='utoipa|ToSchema|IntoParams|specta|schemars|JsonSchema'
@@ -421,17 +438,56 @@ jobs:
           set -uo pipefail
           logs="$RUNNER_TEMP/typecheck"
           mkdir -p "$logs"
+          heavy_names=()
+          heavy_dirs=()
+          heavy_cmds=()
+          heavy_check() {
+            heavy_names+=("$1")
+            heavy_dirs+=("$2")
+            heavy_cmds+=("$3")
+          }
+          heavy_check 'Check Types' 'apps/web' 'bun run type-check'
+          heavy_check 'Check Floating Promises' '.' 'bun run lint:oxlint --quiet'
+          heavy_check 'Check Functional Test Types' 'apps/web' 'bun run type-check:functional'
+          heavy_pid=""
+          if [ "${#heavy_names[@]}" -gt 0 ]; then
+            (
+              export GOMEMLIMIT=16GiB
+              for index in "${!heavy_names[@]}"; do
+                status=0
+                ( cd "${heavy_dirs[$index]}" && eval "${heavy_cmds[$index]}" ) > "$logs/heavy-$index.log" 2>&1 || status=$?
+                printf '%s\n' "$status" > "$logs/heavy-$index.status"
+              done
+            ) &
+            heavy_pid="$!"
+          fi
+          fifo="$logs/slots"
+          rm -f "$fifo"
+          mkfifo "$fifo"
+          exec 3<>"$fifo"
+          rm -f "$fifo"
+          for _ in 1 2 3 4; do
+            printf '\n' >&3
+          done
           names=()
           pids=()
           check() {
             local name="$1" directory="$2" command="$3"
-            ( cd "$directory" && eval "$command" ) > "$logs/${#names[@]}.log" 2>&1 &
+            local index="${#names[@]}"
             names+=("$name")
+            IFS= read -r -u 3 _
+            (
+              trap 'printf "\n" >&3' EXIT
+              status=0
+              ( cd "$directory" && eval "$command" ) 3>&- > "$logs/$index.log" 2>&1 || status=$?
+              exit "$status"
+            ) &
             pids+=("$!")
           }
-          check 'Check Types' 'apps/web' 'bun run type-check'
-          check 'Check Floating Promises' '.' 'bun run lint:oxlint --quiet'
-          check 'Check Functional Test Types' 'apps/web' 'bun run type-check:functional'
+          check 'Check Teammate' 'packages/teammate' 'bun run check && ../../tooling/scripts/starter-agent-lock.sh --check'
+          check 'Check Starter Agent' 'packages/starter-agent' 'bun run check'
+          check 'Check Agent Runtime' 'packages/muppet' 'bun run typecheck && bun run test'
+          check 'Boot Lexical Service Bundle' 'services/lexical_service' 'bun run smoke:bundle'
           check 'Check Collaboration Package Types' 'packages/collaboration' 'bun run type-check'
           check 'Check Observability Package' 'packages/observability' 'bun run type-check && bun run test'
           check 'Check Agent Portrait Package' 'packages/agent-portrait' 'bun run test'
@@ -442,21 +498,35 @@ jobs:
           check 'Check Code Mode SDK' 'packages/code-mode-sdk' 'bun run type-check && bun run test'
           check 'Check SDK MCP Tools' 'packages/sdk-mcp' 'bun run type-check && bun run test'
           check 'Check MCP ChatGPT Worker' 'services/mcp_chatgpt_service' 'bun run type-check && bun run test'
-          check 'Check Agent Runtime' 'packages/muppet' 'bun run typecheck && bun run test'
-          check 'Check Teammate' 'packages/teammate' 'bun run check && ../../tooling/scripts/starter-agent-lock.sh --check'
-          check 'Check Starter Agent' 'packages/starter-agent' 'bun run check'
           failed=0
-          for index in "${!names[@]}"; do
-            status=0
-            wait "${pids[$index]}" || status=$?
-            echo "::group::${names[$index]} (exit $status)"
-            cat "$logs/$index.log"
-            echo "::endgroup::"
-            if [ "$status" -ne 0 ]; then
-              echo "::error::${names[$index]} failed with exit code $status"
-              failed=1
-            fi
-          done
+          if [ -n "$heavy_pid" ]; then
+            wait "$heavy_pid" || true
+            for index in "${!heavy_names[@]}"; do
+              status=$(cat "$logs/heavy-$index.status" 2>/dev/null || true)
+              status="${status:-1}"
+              echo "::group::${heavy_names[$index]} (exit $status)"
+              cat "$logs/heavy-$index.log" 2>/dev/null || true
+              echo "::endgroup::"
+              if [ "$status" -ne 0 ]; then
+                echo "::error::${heavy_names[$index]} failed with exit code $status"
+                failed=1
+              fi
+            done
+          fi
+          if [ "${#names[@]}" -gt 0 ]; then
+            for index in "${!names[@]}"; do
+              status=0
+              wait "${pids[$index]}" || status=$?
+              echo "::group::${names[$index]} (exit $status)"
+              cat "$logs/$index.log" 2>/dev/null || true
+              echo "::endgroup::"
+              if [ "$status" -ne 0 ]; then
+                echo "::error::${names[$index]} failed with exit code $status"
+                failed=1
+              fi
+            done
+          fi
+          exec 3>&-
           exit "$failed"
       - name: CAPTCHA Vision Lab Checks
         run: |-
@@ -819,6 +889,9 @@ jobs:
               esac
             done < "$env_file"
             cat "$env_file" >> "$GITHUB_ENV"
+            # This endpoint accepts direct PUTs to nested keys, just like the
+            # code-mode assets. Skip WebDAV's per-directory PROPFIND and MKCOL.
+            echo "SCCACHE_WEBDAV_DISABLE_CREATE_DIR=true" >> "$GITHUB_ENV"
             # The server checks the WebDAV backend before it reports ready, and the
             # client's default 10s wait can run out. This limit has no env var.
             sccache_conf="$RUNNER_TEMP/sccache.toml"
@@ -1290,7 +1363,7 @@ jobs:
       - path-check
     if: needs.path-check.outputs.should_run == 'true'
     name: Test (changed files)
-    runs-on: namespace-profile-linux-mid;overrides.cache-tag=web-ci-vitest
+    runs-on: namespace-profile-linux-mid;overrides.cache-tag=web-ci
     timeout-minutes: 30
     steps:
       - name: Checkout Repo # zizmor: ignore[artipacked] check and preview steps run git and scripts from the checkout
@@ -1320,25 +1393,81 @@ jobs:
         continue-on-error: true
       - name: Setup Nix
         uses: ./.github/actions/setup-nix
+        with:
+          seed-cache: sccache-ci
       - name: Setup
         uses: ./.github/actions/setup-reqs-web
+      - name: Configure Namespace remote sccache
+        if: (github.event_name != 'pull_request' && github.event_name != 'pull_request_target') || github.event.pull_request.head.repo.full_name == github.repository
+        run: |-
+          set -euo pipefail
+          env_file="$(mktemp "$RUNNER_TEMP/namespace-sccache.XXXXXX")"
+          trap 'rm -f "$env_file"' EXIT
+          if nsc cache sccache setup --cache_name web-ci > "$env_file"; then
+            # Register credential values as masked BEFORE exporting: GitHub only
+            # masks `secrets.*`, so without this SCCACHE_WEBDAV_TOKEN — a broad,
+            # ~24h Namespace workspace token (registry + cache write) — printed
+            # verbatim in every subsequent step's env dump. Masking is selective by
+            # key name: masking non-secrets like the endpoint URL or key prefix
+            # would redact those strings everywhere in the logs.
+            while IFS= read -r line; do
+              k="${line%%=*}"
+              v="${line#*=}"
+              [ -n "$v" ] && [ "$k" != "$line" ] || continue
+              case "$k" in
+                *TOKEN*|*SECRET*|*PASSWORD*) echo "::add-mask::$v" ;;
+              esac
+            done < "$env_file"
+            cat "$env_file" >> "$GITHUB_ENV"
+            # This endpoint accepts direct PUTs to nested keys, just like the
+            # code-mode assets. Skip WebDAV's per-directory PROPFIND and MKCOL.
+            echo "SCCACHE_WEBDAV_DISABLE_CREATE_DIR=true" >> "$GITHUB_ENV"
+            # The server checks the WebDAV backend before it reports ready, and the
+            # client's default 10s wait can run out. This limit has no env var.
+            sccache_conf="$RUNNER_TEMP/sccache.toml"
+            echo 'server_startup_timeout_ms = 60000' > "$sccache_conf"
+            echo "SCCACHE_CONF=$sccache_conf" >> "$GITHUB_ENV"
+            # Force the next compiler invocation to start a server with the new remote
+            # backend even if a setup hook happened to launch one already.
+            sccache --stop-server >/dev/null 2>&1 || true
+          else
+            echo "::warning::Namespace remote sccache setup failed; using local cache fallback"
+          fi
       - name: Build agent-fold WASM for tests
         run: just build-agent-fold-wasm
         env:
           WASM_PKG_CACHE_DIR: /home/runner/.cache/wasm-pkgs
+          WASM_PKG_HTTP_CACHE: '1'
         timeout-minutes: 15
         working-directory: apps/web
       - name: Build natural-time WASM for tests
         run: just build-natural-time-wasm
         env:
           WASM_PKG_CACHE_DIR: /home/runner/.cache/wasm-pkgs
+          WASM_PKG_HTTP_CACHE: '1'
         timeout-minutes: 15
         working-directory: apps/web
+      - name: Drop the remote cache token
+        run: |
+          {
+            echo "SCCACHE_WEBDAV_TOKEN="
+            echo "SCCACHE_WEBDAV_ENDPOINT="
+            echo "SCCACHE_WEBDAV_KEY_PREFIX="
+            echo "SCCACHE_CONF="
+            echo "RUSTC_WRAPPER="
+          } >> "$GITHUB_ENV"
+          if [ -n "${BASH_ENV:-}" ] && [ -f "$BASH_ENV" ]; then
+            printf '\nunset SCCACHE_WEBDAV_TOKEN SCCACHE_WEBDAV_ENDPOINT SCCACHE_WEBDAV_KEY_PREFIX SCCACHE_CONF RUSTC_WRAPPER\n' >> "$BASH_ENV"
+          fi
+          sccache --stop-server || true
+          pkill -x sccache 2>/dev/null || true
+          rm -f "${RUNNER_TEMP:-}/sccache.toml"
       - name: Test changed files
         run: bun run test --changed origin/main --passWithNoTests --silent=passed-only
         env:
           NODE_OPTIONS: --max-old-space-size=8192
           VITEST_MODULE_CACHE_DIR: /home/runner/.cache/vitest-modules
+          WASM_PKG_CACHE_DIR: /home/runner/.cache/wasm-pkgs
         working-directory: apps/web
       - name: Teardown Nix
         if: always()

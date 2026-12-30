@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::cast::CastKind;
 use crate::ops::EntityKind;
 
-use super::{FilterTest, LaneKey, SetOperator, ViewLayout, ViewQuery};
+use super::{FilterTest, LaneKey, SetOperator, ViewDisplay, ViewLayout, ViewQuery};
 use crate::ids::{ColumnId, OptionId, TableId};
 
 /// What a view's checks need to know of one column of its table.
@@ -26,6 +26,8 @@ pub struct SchemaColumn {
     pub multi: bool,
     /// Its options, for a select or tag column.
     pub options: Vec<OptionId>,
+    /// Whether the column's cells cannot be written directly (e.g. an entity-property column).
+    pub read_only: bool,
 }
 
 impl SchemaColumn {
@@ -51,7 +53,14 @@ impl SchemaColumn {
             } else {
                 Vec::new()
             },
+            read_only: false,
         }
+    }
+
+    /// Mark the column as read-only so writable view controls (such as board lanes) reject it.
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
     }
 }
 
@@ -265,6 +274,11 @@ pub fn check(
         } => {
             column(*title)?;
             let grouping_column = column(*group_by)?;
+            if grouping_column.read_only {
+                return Err(ViewProblem::BoardCannotGroupBy {
+                    column: grouping_column.name.clone(),
+                });
+            }
             grouping(grouping_column)?;
             let mut listed = HashSet::new();
             for lane in lanes {
@@ -304,6 +318,22 @@ pub fn check(
         }
     }
     Ok(())
+}
+
+/// Check a view's display settings against the columns of its table: each
+/// list names columns of the table, each at most once.
+pub fn check_display(display: &ViewDisplay, columns: &[SchemaColumn]) -> Result<(), ViewProblem> {
+    let column = |id: ColumnId| {
+        columns
+            .iter()
+            .find(|column| column.id == id)
+            .ok_or(ViewProblem::UnknownColumn { column: id })
+    };
+    distinct(display.hidden_columns.iter().copied(), &column)?;
+    distinct(
+        display.calculations.iter().map(|saved| saved.column),
+        &column,
+    )
 }
 
 fn check_test(column: &SchemaColumn, test: &FilterTest) -> Result<(), ViewProblem> {

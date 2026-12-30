@@ -1,16 +1,46 @@
+import { Telemetry } from '@macro-inc/observability';
+import { StackContextManager } from '@macro-inc/observability/web';
+import { context, trace } from '@opentelemetry/api';
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
 import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import { createRoot, createSignal } from 'solid-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DatabaseRowsSource } from '../context/table-source';
 import type { DatabaseApi, DatabaseCapabilities } from '../core/api';
 import type { DatabaseViewColumn } from '../core/database-view';
 import { createDatabaseController } from './database-controller';
 
+context.setGlobalContextManager(new StackContextManager().enable());
+const exporter = new InMemorySpanExporter();
+trace.setGlobalTracerProvider(
+  new BasicTracerProvider({
+    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  })
+);
+beforeAll(() =>
+  Telemetry.init({
+    serviceName: 'test',
+    environment: 'test',
+    enabled: async () => true,
+  })
+);
+
 const disposers: (() => void)[] = [];
-afterEach(() => disposers.splice(0).forEach((dispose) => dispose()));
+afterEach(() => {
+  disposers.splice(0).forEach((dispose) => dispose());
+  exporter.reset();
+});
 
 function fixture(
-  capabilities: DatabaseCapabilities = { editRows: true, editColumns: true }
+  capabilities: DatabaseCapabilities = {
+    editRows: true,
+    addRows: true,
+    editColumns: true,
+  }
 ) {
   const [columns, setColumns] = createSignal<DatabaseViewColumn[]>([]);
   const [version, setVersion] = createSignal(7);
@@ -67,6 +97,30 @@ function fixture(
 }
 
 describe('shared database controller', () => {
+  it('sends a row write in the trace of the save that made it', async () => {
+    const { controller, rows } = fixture();
+    vi.mocked(rows.write).mockImplementationOnce(() => {
+      Telemetry.span('write.request', { kind: 'client' }).end();
+      return okAsync({ insertedRowIds: [], version: 8 });
+    });
+    const save = Telemetry.span('database.rows.save');
+    const written = save.run(() =>
+      controller.data.rows.write(
+        { kind: 'cell', rowId: 'row', columnId: 'status', value: 'Lead' },
+        7,
+        false
+      )
+    );
+    expect((await written).isOk()).toBe(true);
+    save.end();
+    const spans = new Map(
+      exporter.getFinishedSpans().map((span) => [span.name, span])
+    );
+    const saveId = spans.get('database.rows.save')?.spanContext().spanId;
+    expect(saveId).toBeDefined();
+    expect(spans.get('write.request')?.parentSpanContext?.spanId).toBe(saveId);
+  });
+
   it('keeps a committed column creation successful when refreshing fails', async () => {
     const { controller, applyOps, refresh } = fixture();
     const result = await controller.schemaEditing()!.createDefaultColumn();
@@ -388,6 +442,95 @@ describe('shared database controller', () => {
         },
       ],
       baseVersions: { table: 8 },
+    });
+  });
+  it('creates and retargets entity-property columns through atomic ops', async () => {
+    const { controller, applyOps, setColumns } = fixture();
+    setColumns([
+      {
+        id: 'spec',
+        name: 'Spec Doc',
+        dataType: 'ENTITY',
+        specificEntityType: 'DOCUMENT',
+        writable: true,
+        isMultiSelect: false,
+        options: [],
+      },
+      {
+        id: 'blank',
+        name: 'Unnamed',
+        dataType: 'STRING',
+        writable: true,
+        isMultiSelect: false,
+        options: [],
+        inferType: true,
+      },
+    ]);
+
+    const createdId = (
+      await controller.entityPropertyEditing()!.createEntityPropertyColumn({
+        name: 'Role',
+        sourceColumnId: 'spec',
+        targetPropertyId: 'role-def',
+        beside: 'blank',
+        replace: true,
+      })
+    )._unsafeUnwrap();
+
+    expect(applyOps).toHaveBeenLastCalledWith({
+      ops: [
+        {
+          kind: 'column',
+          table: 'table',
+          column: 'blank',
+          change: { kind: 'delete' },
+        },
+        {
+          kind: 'column',
+          table: 'table',
+          column: createdId,
+          change: {
+            kind: 'create',
+            definition: {
+              source: 'entity_property',
+              name: 'Role',
+              sourceColumn: 'spec',
+              target: { kind: 'property', propertyId: 'role-def' },
+            },
+          },
+        },
+        {
+          kind: 'table',
+          table: 'table',
+          change: {
+            kind: 'reorder_columns',
+            order: ['spec', createdId],
+          },
+        },
+      ],
+      baseVersions: { table: 7 },
+    });
+
+    const retargeted = await controller
+      .entityPropertyEditing()!
+      .setEntityProperty(createdId, {
+        sourceColumnId: 'spec',
+        targetPropertyId: 'status-def',
+      });
+    expect(retargeted.isOk()).toBe(true);
+    expect(applyOps).toHaveBeenLastCalledWith({
+      ops: [
+        {
+          kind: 'column',
+          table: 'table',
+          column: createdId,
+          change: {
+            kind: 'set_entity_property',
+            sourceColumn: 'spec',
+            target: { kind: 'property', propertyId: 'status-def' },
+          },
+        },
+      ],
     });
   });
   it('hides unsupported schema actions and rechecks revoked capabilities', async () => {

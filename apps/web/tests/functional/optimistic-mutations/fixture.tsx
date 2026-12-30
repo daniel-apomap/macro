@@ -5,7 +5,6 @@ import { PosthogProvider } from '@app/lib/analytics/posthog';
 import { crmSnapshotAuthorization } from '@app/lib/urql-solid/authorization';
 import { createUrqlQuery } from '@app/lib/urql-solid/create-urql-query';
 import { useSyncLoginCookie } from '@app/routes/use-sync-login-cookie';
-import { disableBrowserTursoCache } from '@core/constant/featureFlags';
 import { UserContextProvider } from '@core/context/user';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { normalizedCacheResultMetadata } from '@graphql-cache/exchange/normalized-cache-exchange';
@@ -18,8 +17,8 @@ import { useInFlightEntityPropertyOptions } from '@queries/properties/in-flight-
 import { buildGraphqlEntitySoupInput } from '@queries/soup/graphql/entity-input';
 import { createGraphqlGroupedSoupItemsQuery } from '@queries/soup/graphql/grouped-items';
 import { createGraphqlSoupItemsQuery } from '@queries/soup/graphql/items';
+import { installCacheSessionHost } from '@service-storage/cache-session-host';
 import { crmAccessAuthority } from '@service-storage/crm-access-authority';
-import { installCrmCacheHost } from '@service-storage/crm-access-cache';
 import {
   EntityPropertiesDocument,
   RenameEntitiesDocument,
@@ -71,8 +70,7 @@ const RenameTitleDocument = gql`
   }
 `;
 
-const mode = new URLSearchParams(location.search).get('cache') ?? 'cached';
-disableBrowserTursoCache.override = mode === 'disabled';
+// `?cache=disabled`: the spec serves `disable-browser-turso-cache` on.
 
 type Snapshot = {
   detail: string[];
@@ -435,7 +433,7 @@ const api = {
     const host = getGraphqlCacheHost();
     // Match production fallback ordering: detach authority before disposing the
     // host, then let the real controller verify fresh network-only access.
-    installCrmCacheHost(undefined);
+    installCacheSessionHost(undefined);
     host?.dispose();
   },
   hasCache: () => !!getGraphqlCacheHost(),

@@ -1,8 +1,9 @@
 import type { EntityType } from '@service-properties/generated/schemas/entityType';
 import { type Accessor, createMemo, createSignal } from 'solid-js';
-import { SYSTEM_PROPERTY_IDS } from '../identifiers';
 import type { PropertyDefinitionDomain } from '../types';
-import { isFrozenCompanyDealDefinition } from '../utils/company-deal-fields';
+import { isPickableProperty } from '../utils/pickable-property';
+import { propertyDisplayName } from '../utils/system-labels';
+import { propertyNameMatches } from '../utils/transforms';
 
 export function usePropertySelection(
   existingPropertyIds: () => string[],
@@ -29,17 +30,10 @@ export function usePropertySelection(
         property &&
         property.id &&
         !existingIds.has(property.id) &&
-        // Tag definitions are managed through the dedicated Tags UI, never the
-        // generic property pickers.
-        property.valueType !== 'TAG' &&
-        // Entity panels show Project separately; explicit draft catalogs can include it.
-        (property.id !== SYSTEM_PROPERTY_IDS.PROJECT || includeProject()) &&
-        // Start Date has its own pill beside Due Date and its own row.
-        property.id !== SYSTEM_PROPERTY_IDS.START_DATE &&
-        // Time logged is the sum of a task's time entries, never set by hand.
-        property.id !== SYSTEM_PROPERTY_IDS.TIME_LOGGED &&
-        // Company deal fields live on pipeline entries and are write-frozen on companies.
-        !isFrozenCompanyDealDefinition(targetEntityType, property)
+        isPickableProperty(property, {
+          includeProject: includeProject(),
+          forEntityType: targetEntityType,
+        })
     );
 
     // Then apply search filter
@@ -47,7 +41,11 @@ export function usePropertySelection(
 
     return filtered.filter((property) => {
       const name = property.displayName.toLowerCase();
-      if (name.includes(query)) {
+      if (
+        name.includes(query) ||
+        propertyDisplayName(property).toLowerCase().includes(query) ||
+        propertyNameMatches(property.id, property.displayName, query)
+      ) {
         return true;
       }
 

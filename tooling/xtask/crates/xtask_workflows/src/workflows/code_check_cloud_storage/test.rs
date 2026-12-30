@@ -20,6 +20,10 @@ fn inventory_only_changes_run_live_config_validation() {
         condition.contains("github.event.pull_request.head.repo.full_name == github.repository"),
         "fork pull requests get no DOPPLER_TOKEN: {condition}"
     );
+    assert!(
+        condition.contains("github.event.pull_request.user.login != 'dependabot[bot]'"),
+        "dependabot pull requests get no DOPPLER_TOKEN: {condition}"
+    );
 }
 
 /// Every trigger `xtask doppler-bins` checks must open the gate, or a config
@@ -233,6 +237,31 @@ fn missing_merge_base_deepens_before_falling_back() {
         .find("falling back to full test suite")
         .expect("must keep the full-suite fallback");
     assert!(deepen < fallback);
+}
+
+/// A private repository refuses a fetch without a credential, and the
+/// checkout keeps none: a pull request's changed-files step sends the job's
+/// token when it fetches the base branch.
+#[test]
+fn a_pull_request_fetches_its_base_branch_with_the_job_token() {
+    let program = format!(
+        "git init -q\ngit remote add origin \"$TEST_URL\"\n{}",
+        include_str!("../scripts/compute_changed_files.sh")
+    );
+    assert_eq!(
+        steps::test::authorization_sent(&program, &[("GITHUB_BASE_REF", "main")]),
+        [steps::test::TEST_TOKEN_AUTHORIZATION]
+    );
+    for job in [path_check(), doppler_config()] {
+        let job = serde_json::to_value(job).unwrap();
+        let changed = job["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["name"] == "compute changed files")
+            .expect("changed files step");
+        assert_eq!(changed["env"]["GH_TOKEN"], "${{ github.token }}");
+    }
 }
 
 #[test]
@@ -497,4 +526,79 @@ fn the_content_search_step_runs_its_target_on_every_selection() {
         );
         assert!(!command.contains("--tests"), "{packages}: {command}");
     }
+}
+
+/// Every Rust `[patch.crates-io]` crate under `vendor/` triggers cloud-storage
+/// checks (without using `!` negation under `dorny/paths-filter`'s default
+/// `predicate-quantifier: some`), and `sqlx-core` pool changes run the
+/// multi-threaded `num_idle` underflow regression test on PRs.
+#[test]
+fn sqlx_core_pool_changes_run_underflow_regression_in_pr_check() {
+    let with = serde_json::to_value(&paths_filter("").step().value.with).unwrap();
+    let filters: serde_yaml::Value =
+        serde_yaml::from_str(with["filters"].as_str().unwrap()).unwrap();
+    let should_run: Vec<&str> = filters["should_run"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(serde_yaml::Value::as_str)
+        .collect();
+    assert!(
+        should_run.iter().all(|glob| !glob.starts_with('!')),
+        "should_run uses default predicate-quantifier: some, so `!` globs match everything: {should_run:?}"
+    );
+    let root_manifest: toml::Value = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../Cargo.toml"
+    )))
+    .expect("parse root Cargo.toml");
+    let patches = root_manifest["patch"]["crates-io"]
+        .as_table()
+        .expect("patch.crates-io table");
+    for patch in patches.values() {
+        if let Some(path) = patch.get("path").and_then(toml::Value::as_str)
+            && path.starts_with("vendor/")
+        {
+            let glob = format!("{path}/**");
+            assert!(
+                should_run.contains(&glob.as_str()),
+                "vendored patch `{path}` must be covered by should_run: {should_run:?}"
+            );
+        }
+    }
+
+    let sqlx_core_pool: Vec<&str> = filters["sqlx_core_pool"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(serde_yaml::Value::as_str)
+        .collect();
+    for glob in [
+        "vendor/sqlx-core/**",
+        "crates/platform/db/readonly_pool/**",
+        "Cargo.toml",
+        "Cargo.lock",
+    ] {
+        assert!(sqlx_core_pool.contains(&glob), "{sqlx_core_pool:?}");
+    }
+
+    let check_job = serde_json::to_value(check()).unwrap();
+    let step = check_job["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["name"] == "verify sqlx-core pool num_idle underflow regression")
+        .expect("sqlx-core pool regression step");
+    assert!(
+        step["if"]
+            .as_str()
+            .unwrap()
+            .contains("sqlx_core_pool == 'true'")
+    );
+    assert!(
+        step["run"]
+            .as_str()
+            .unwrap()
+            .contains("pool_release_try_acquire_stress_never_underflows_num_idle")
+    );
 }

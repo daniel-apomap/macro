@@ -12,7 +12,8 @@ For the separate `selfhost` build, see
 | [login.md](login.md) | Passwordless login end to end, Mailpit, known crash + recovery |
 | [self-hosted.md](self-hosted.md) | Self-hosted mode, flag policy, workspace feature flags, AI models, sales and stock |
 | [navigation.md](navigation.md) | Routes, sidebar, command menu, keyboard model, splits |
-| [documents.md](documents.md) | Creating docs, typing in the editor, prompt blocks, AI edit, comments, Word (DOCX) editor, PowerPoint presentations, Figma designs, video review and comments, Photoshop and Illustrator editors, Photoshop and Illustrator documents (AI tools, search), side panel |
+| [documents.md](documents.md) | Creating docs, typing in the editor, prompt blocks, AI edit, comments and Markdown block anchors, Word (DOCX) editor, PowerPoint presentations, Figma designs, video review and comments, Photoshop and Illustrator editors, Photoshop and Illustrator documents (AI tools, search), side panel |
+| [artifacts.md](artifacts.md) | Artifacts: the route, versions and scenes, the frame, link sharing |
 | [databases.md](databases.md) | Properties, records, kanban boards, saved views, AI questions, live answers |
 | [forms.md](forms.md) | Forms: create doors, builder (drag and drop, gates), respond route, Responses grid, sharing, polls |
 | [ai-chat.md](ai-chat.md) | Standalone and doc-scoped AI chat |
@@ -46,10 +47,13 @@ Local stack conventions used in examples: frontend `http://localhost:<fe>/app`, 
 `https://localhost:<be>` (checked-in self-signed cert; trust `infra/local/certs/ca.pem`), Mailpit `http://localhost:<mp>` (ports come from the `--instance`;
 e.g. the `lgtm` instance uses 27910 / 27909 / 27908).
 
-A headless browser (Playwright or Puppeteer) gets no PostHog feature flags:
-PostHog answers a `HeadlessChrome` user agent with an empty flag list, so
-every flagged surface reads off. Set a normal Chrome `userAgent` on the
-browser context when a check depends on a flag.
+Feature flags on a local stack come from its flagPig: flip one in the
+dashboard the stack prints at startup and the open app picks it up within a
+few seconds, no rebuild or reload. There are no `VITE_ENABLE_*` overrides for
+PostHog flags. Against hosted dev, a headless
+browser (Playwright or Puppeteer) gets no PostHog flags: PostHog answers a
+`HeadlessChrome` user agent with an empty flag list, so set a normal Chrome
+`userAgent` on the browser context when a check depends on a flag.
 
 For remote browser testing, trust `infra/local/certs/ca.pem` and open the
 printed `https://<hostname>:<proxy-port>/app/` URL. The launcher calls `hostname`

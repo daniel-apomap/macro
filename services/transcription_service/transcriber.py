@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import array
 import asyncio
+import importlib.metadata
 import logging
 import os
+import sys
+import types
 import uuid
 import warnings
 from collections import deque
@@ -33,20 +36,46 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-# `resemblyzer` imports `webrtcvad`, which currently emits a noisy setuptools
-# `pkg_resources` deprecation warning once per worker process. It is not
-# actionable for the agent, so keep production logs focused on runtime issues.
-warnings.filterwarnings(
-    "ignore",
-    message=r"pkg_resources is deprecated as an API.*",
-    category=UserWarning,
-    module=r"webrtcvad",
-)
 if TYPE_CHECKING:
     from resemblyzer import VoiceEncoder
 
 import microphones
 import mistral_speech
+
+
+def _import_resemblyzer() -> types.ModuleType:
+    """Import `resemblyzer` where in-call speaker clustering first needs it.
+
+    `resemblyzer==0.1.4` imports `webrtcvad==2.0.10`, which calls
+    `pkg_resources.get_distribution("webrtcvad").version` at import time.
+    `setuptools>=82` removed `pkg_resources`, so a minimal `importlib.metadata`
+    shim stands in for that import only, and is removed afterwards so later
+    imports take their own `importlib` fallback cleanly. A private worker
+    never calls this: its image has no `resemblyzer`.
+    """
+    shimmed = False
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"pkg_resources is deprecated as an API.*",
+            category=UserWarning,
+        )
+        try:
+            import pkg_resources  # noqa: F401
+        except ModuleNotFoundError:
+            shim = types.ModuleType("pkg_resources")
+            shim.get_distribution = lambda name: types.SimpleNamespace(
+                version=importlib.metadata.version(name)
+            )
+            sys.modules["pkg_resources"] = shim
+            shimmed = True
+        try:
+            import resemblyzer
+        finally:
+            if shimmed:
+                sys.modules.pop("pkg_resources", None)
+    return resemblyzer
+
 
 load_dotenv()
 
@@ -344,7 +373,7 @@ class Transcriber(Agent):
         pcm_bytes = pcm.tobytes()
 
         def _embed() -> list[float] | None:
-            from resemblyzer import preprocess_wav
+            preprocess_wav = _import_resemblyzer().preprocess_wav
 
             samples = (
                 np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
@@ -651,7 +680,7 @@ def prewarm(proc: JobProcess):
     # Load the Resemblyzer encoder once per worker process so per-turn
     # embedding doesn't pay the model-load cost on the hot path.
     if TRANSCRIPTION_PROVIDER == "assemblyai":
-        from resemblyzer import VoiceEncoder
+        VoiceEncoder = _import_resemblyzer().VoiceEncoder
 
         proc.userdata["vad"] = silero.VAD.load()
         proc.userdata["voice_encoder"] = VoiceEncoder()

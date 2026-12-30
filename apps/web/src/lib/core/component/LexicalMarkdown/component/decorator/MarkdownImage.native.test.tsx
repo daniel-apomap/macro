@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 
-import { render, waitFor } from '@solidjs/testing-library';
+import { render, waitFor, within } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -124,7 +124,7 @@ describe('markdown images in the native apps', () => {
       <MarkdownImage {...unsetMedia} key="shot" url={SCREENSHOT} alt="Before" />
     ));
     await waitFor(() =>
-      expect(view.getByText('This image could not be found.')).toBeTruthy()
+      expect(view.getByText("This image couldn't be loaded")).toBeTruthy()
     );
     expect(created).toEqual([]);
   });
@@ -144,7 +144,7 @@ describe('markdown images in the native apps', () => {
     await waitFor(() =>
       expect(view.getByRole('link', { name: 'Before' })).toBeTruthy()
     );
-    expect(view.queryByText('This image could not be found.')).toBeNull();
+    expect(view.queryByText("This image couldn't be loaded")).toBeNull();
     expect(view.container.querySelector('img')).toBeNull();
   });
 
@@ -183,6 +183,12 @@ describe('markdown images in the native apps', () => {
 describe('markdown images among text and in links', () => {
   const GIF = 'https://static.klipy.com/media/example/medium.gif';
 
+  // The box sized in the line, around the image's clipping frame.
+  function sizedBox(container: HTMLElement, width: number, height: number) {
+    loaded(container, width, height);
+    return container.querySelector<HTMLElement>('[data-lexical-interactive]')!;
+  }
+
   function loaded(container: HTMLElement, width: number, height: number) {
     const image = container.querySelector('img')!;
     Object.defineProperty(image, 'naturalWidth', { value: width });
@@ -201,7 +207,7 @@ describe('markdown images among text and in links', () => {
     const inline = render(() => (
       <MarkdownImage {...unsetMedia} key="a" url={GIF} alt="A" inline />
     ));
-    const inlineBox = loaded(inline.container, 1600, 400);
+    const inlineBox = sizedBox(inline.container, 1600, 400);
     expect(inlineBox.style.width).toBe('1600px');
     expect(inlineBox.style.maxWidth).toBe('100%');
     expect(inlineBox.className).toContain('inline-grid');
@@ -209,9 +215,26 @@ describe('markdown images among text and in links', () => {
     const block = render(() => (
       <MarkdownImage {...unsetMedia} key="b" url={GIF} alt="B" />
     ));
-    const blockBox = loaded(block.container, 1600, 400);
+    const blockBox = sizedBox(block.container, 1600, 400);
     expect(blockBox.style.width).toBe('100%');
     expect(blockBox.style.maxWidth).toBe('1600px');
+  });
+
+  it('is an image to assistive tech, named by its alt text when it has one', () => {
+    const named = render(() => (
+      <MarkdownImage {...unsetMedia} key="a" url={GIF} alt="Harbour map" />
+    ));
+    loaded(named.container, 400, 200);
+    expect(
+      within(named.container).getByRole('img', { name: 'Harbour map' })
+    ).toBeTruthy();
+
+    // An uploaded picture has no alt text: it is content, not decoration.
+    const upload = render(() => (
+      <MarkdownImage {...unsetMedia} key="b" url={GIF} alt="" />
+    ));
+    loaded(upload.container, 400, 200);
+    expect(within(upload.container).getByRole('img')).toBeTruthy();
   });
 
   it('takes at most the width it is capped to, as in a table cell', () => {
@@ -225,7 +248,7 @@ describe('markdown images among text and in links', () => {
         maxWidth={350}
       />
     ));
-    expect(loaded(view.container, 1600, 400).style.width).toBe('350px');
+    expect(sizedBox(view.container, 1600, 400).style.width).toBe('350px');
   });
 
   it('leaves a click inside a link to the link, without opening the viewer', () => {

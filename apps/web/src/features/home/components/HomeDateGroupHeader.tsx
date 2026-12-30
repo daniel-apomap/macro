@@ -19,6 +19,8 @@ const DATE_LABELS: Partial<Record<string, TranslationKey>> = {
 };
 
 export function HomeDateGroupHeader(props: {
+  /** The row's element id, for `aria-activedescendant`. */
+  id: string;
   row: SoupGroupHeaderRow;
   isFirst: boolean;
 }) {
@@ -27,7 +29,7 @@ export function HomeDateGroupHeader(props: {
     return key ? t(key) : props.row.label;
   };
   return (
-    <div id={props.row.id} role="row">
+    <div id={props.id} role="row">
       <div role="gridcell">
         <div
           class={cn(

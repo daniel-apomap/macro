@@ -39,9 +39,9 @@ printf '%s\n' "$STUB_RELEASE_SHA"
             "nix",
             r#"#!/usr/bin/env bash
 set -euo pipefail
-[[ "$1" == develop && "$2" == --command && "$3" == bun && "$4" == apps/web/scripts/desktop-release.mjs ]]
-command=$5
-shift 5
+[[ "$1" == shell && "$2" == --inputs-from && "$3" == . && "$4" == nixpkgs#bun && "$5" == --command && "$6" == bun && "$7" == apps/web/scripts/desktop-release.mjs ]]
+command=$8
+shift 8
 case "$command" in
   manifest)
     if [[ -n "${STUB_MANIFEST:-}" ]]; then
@@ -277,6 +277,19 @@ fn hosted_publish_runner_skips_the_nix_cache_teardown() {
         &yaml[updates..]
     );
     assert!(yaml[updates..].contains("timeout-minutes: 20"));
+}
+
+#[test]
+fn hosted_publish_runner_never_builds_the_dev_shell() {
+    // The dev shell's toolchains fill the hosted runner's disk, which failed
+    // the update feed for every platform.
+    for script in [
+        include_str!("../scripts/sign_desktop_updates.sh"),
+        include_str!("../scripts/publish_desktop_updates.sh"),
+        include_str!("../scripts/publish_desktop_download_links.sh"),
+    ] {
+        assert!(!script.contains("nix develop"), "{script}");
+    }
 }
 
 #[test]
@@ -656,6 +669,30 @@ fn a_rerun_mac_qa_joins_the_feed_the_other_platforms_published() {
     assert_eq!(
         uploaded,
         serde_json::from_str::<serde_json::Value>(FEED_WITHOUT_INTEL).expect("feed JSON")
+    );
+}
+
+const FEED_LINUX_WINDOWS: &str = r#"{"version":"2026.1016.0","notes":"Macro v2026.10.16.0","platforms":{"linux-x86_64":{"url":"l","signature":"sl"},"windows-x86_64":{"url":"w","signature":"sw"}}}"#;
+const OLDER_FEED_WITH_MAC: &str = r#"{"version":"2026.1015.0","notes":"Macro v2026.10.15.0","platforms":{"darwin-aarch64":{"url":"old-a","signature":"old-sa"},"linux-x86_64":{"url":"old-l","signature":"old-sl"}}}"#;
+
+#[test]
+fn a_new_version_whose_mac_builds_failed_still_updates_linux_and_windows() {
+    // The feed has one version, so the Mac entry of the older release is not
+    // carried over: it would offer installed Mac apps the new version with
+    // the old package, which they would install and be offered again.
+    let fixture =
+        PublishFixture::new("2026.1015.0").with_feeds(FEED_LINUX_WINDOWS, OLDER_FEED_WITH_MAC);
+    assert_publish_success(&fixture.run());
+    let calls = fixture.gh_calls();
+    assert!(called(&calls, "release upload desktop-stable "), "{calls}");
+    assert!(
+        called(&calls, &format!("release edit {RELEASE_TAG} ")),
+        "{calls}"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.temp.path().join("release-artifacts/latest.json"))
+            .expect("feed"),
+        format!("{FEED_LINUX_WINDOWS}\n")
     );
 }
 
@@ -1068,4 +1105,34 @@ fn download_links_leave_the_previous_intel_installer_without_an_intel_build() {
         Some(&sha256_hex("new dmg")),
         "{assets:?}"
     );
+}
+
+#[test]
+fn the_s3_job_consumes_only_the_signed_release_artifact() {
+    let yaml = build_desktop_on_tag()
+        .to_string()
+        .expect("desktop workflow");
+    let workflow = crate::workflows::releases_s3::test::assert_publish_job(
+        &yaml,
+        "publish-s3",
+        "desktop",
+        "releases-s3-desktop",
+    );
+    let job = &workflow["jobs"]["publish-s3"];
+    assert_eq!(job["needs"][0].as_str(), Some("resolve-ref"));
+    assert_eq!(job["needs"][1].as_str(), Some("publish-release"));
+    assert!(
+        job["if"]
+            .as_str()
+            .expect("publisher gate")
+            .contains("needs.resolve-ref.outputs.ref == github.ref")
+    );
+    let download = &job["steps"][2];
+    let uploaded = workflow["jobs"]["publish-release"]["steps"]
+        .as_sequence()
+        .expect("signing job steps")
+        .last()
+        .expect("signed artifact upload");
+    assert_eq!(download["with"]["name"], uploaded["with"]["name"]);
+    assert_eq!(uploaded["with"]["retention-days"].as_str(), Some("1"));
 }

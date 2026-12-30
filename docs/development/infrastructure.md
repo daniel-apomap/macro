@@ -139,13 +139,13 @@ Run it locally with `nix build --no-link .#code-mode-assets`.
 | Need | Use | Example |
 | --- | --- | --- |
 | SQS queue + DLQ + alarms | `Queue` (`packages/resources`) named to match the `macro_queues` constant | `calendar-service/index.ts` |
-| Kafka topic | Add to `crates/platform/events/macro_event_topics`, run `cargo x kafka-topics`; never hand-edit `.github/kafka-cluster-topics.json` | `kafka-cluster/topics.ts` |
+| Kafka topic | Add to `crates/platform/events/macro_event_topics`, run `just x kafka-topics`; never hand-edit `.github/kafka-cluster-topics.json` | `kafka-cluster/topics.ts` |
 | Kafka access | `getKafkaClusterPolicy()` on the task role, brokers from `bootstrapBrokersSaslIam` | `calendar-service/service.ts` |
 | Lambda | `Lambda` (`packages/lambda`), binary listed under `deploy_lambdas` | `deleted-item-poller/lambda.ts` |
 | Redis | `Redis` (`packages/resources`) | `calendar-service/index.ts` |
 | DynamoDB | `ServiceDynamoDBTable` (least privilege), not `DynamoDBTable` (`dynamodb:*`) | `packages/service/src/dynamodb.ts` |
 | Bucket | `createBucketV2` | `packages/resources/src/resources/bucket.ts` |
-| Datadog monitor | `infra/stacks/monitoring` (prod only, manual deploy) | `monitoring/monitors/ai-editing.ts` |
+| Datadog monitor | `infra/stacks/monitoring` (prod only, auto-deployed on `main`) | `monitoring/monitors/ai-editing.ts` |
 
 When you add a prod queue or bucket, also add it to the local catalog in
 `tooling/xtask/crates/xtask_local/src/local/resources.rs`; Pulumi does not create
@@ -167,7 +167,7 @@ local resources.
 
 | Trigger | What runs |
 | --- | --- |
-| Push to `main` | `deploy_on_push.yml`: builds nix binaries and Lambdas, runs migrations on the in-VPC [`db-migrator` runner](../runbooks/db-migrator-runner.md), then `pulumi up` on dev for every service in `.github/services-config.json` |
+| Push to `main` | `deploy_on_push.yml`: builds nix binaries and Lambdas, applies the platform stacks (`doppler-projects`, `internal-pki` dev), runs migrations on the in-VPC [`db-migrator` runner](../runbooks/db-migrator-runner.md), then `pulumi up` on dev for every service in `.github/services-config.json`: first those another service lists in `deploy_after`, then the rest |
 | A `Deploy on Push` run ends, and every quarter of an hour | `dev-deploy-alert.yml`: tells Macro Alerts when Dev stops deploying ([below](#when-a-dev-deploy-alert-fires)) |
 | Push to `main` changing `services/transcription_service/**` | `deploy_transcription_agent.yml`: `lk agent deploy` of the call transcription agent to the dev LiveKit Cloud project, which builds and rolls it out ([its AGENTS.md](../../services/transcription_service/AGENTS.md)) |
 | Published GitHub release | `release-production.yml`: the same flow against prod, then workers, the call transcription agent, website, and web app; once the web app is deployed, `ios-app-store-publish.yml` releases the held iOS App Store version |
@@ -175,6 +175,7 @@ local resources.
 | Manual | `deploy-pulumi-stack.yml`, `deploy-service-generic.yml`, `migrate-macro-db.yml`, `deploy_transcription_agent.yml` (dev or prod) |
 | Manual, OpenBao only | `deploy-openbao.yml`: `pulumi preview` of `openbao/<env>` through read-only OIDC roles, then on `up` from `main` the `openbao-<env>` environment's approval and `pulumi up`. No long-lived key; the roles live in `infra/stacks/openbao-ci` (its AGENTS.md), and `deploy-pulumi-stack.yml` refuses both stacks |
 | Manual, observability host only | `deploy-observability.yml`: builds the NixOS image, publishes and smoke-boots the AMI, then replaces the prod observability host (a few minutes of GoAlert downtime). `dry_run`, the default, stops before `pulumi up`. See `infra/stacks/observability/README.md`, "Deploying" |
+| Push to `main` or PR changing `infra/stacks/monitoring/**` (excluding `*.md`) | `deploy-monitoring.yml`: previews `macro-inc/prod` on same-repo PRs and runs serialized `pulumi up` on pushes to `main` (manual `workflow_dispatch` supports `preview` and `up` from `main`) |
 | Merge to `main` changing `infra/k8s/observability/cluster/manifests/prod` | Argo CD on the observability EKS cluster syncs it (automatically: `macro.cluster.autoSync` is on; cluster README "Bootstrap"); PRs run `observability_cluster.yml`, which fails on a stale render or invalid manifests |
 
 Build handoffs use Namespace artifact storage at
@@ -196,9 +197,19 @@ downloads the newest attempt's upload, from its own attempt back to the first:
 stay under the attempt that built them. Only a "not found" answer moves to an
 older attempt; any other download error fails the job.
 
-- Only stacks listed in `services-config.json` deploy automatically. `gateway`,
-  `macrodb`, `doppler-projects`, `monitoring`, `observability`, `openbao`,
-  `openbao-ci` and a few others are manual.
+- Only stacks listed in `services-config.json` deploy through `deploy_on_push.yml`,
+  plus the platform stacks every service reads from: `doppler-projects` (its
+  one `prod` stack) and `internal-pki` (the deploy's environment), applied
+  before the migrations and services ("Apply platform stacks"). That step
+  refuses a plan that would delete or replace anything, so a Doppler project
+  applied by hand from a branch must be in `SERVICE_NAMES` first.
+  `monitoring` deploys via `deploy-monitoring.yml`; `gateway`, `macrodb`,
+  `observability`, `openbao`, `openbao-ci` and a few others are manual.
+- A service whose code needs another deployed and healthy first lists it in
+  `deploy_after` (`.github/services-config.json`): those deploy in
+  `deploy-early-services`, and every other service only if that stage
+  succeeded. One level only; setup refuses a dependency that isn't deployed
+  or itself has one.
 - `openbao` (dev and prod) is a deliberate exception to the gateway pattern:
   the vault API must never be gateway-reachable. Its account vault runs in the
   separate `macro-openbao` account behind an NLB that DSS reaches through

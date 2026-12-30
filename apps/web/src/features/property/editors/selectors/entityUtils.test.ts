@@ -7,7 +7,6 @@ import {
 } from '@property/identifiers';
 import type { EntityProperty, Property } from '@property/types';
 import { updateEntityReferences } from '@property/utils/entityConversion';
-import type { TaskStatusCategory } from '@property/utils/task-status';
 import { createRoot, createSignal } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -33,10 +32,17 @@ vi.mock('@core/context/quickAccess', () => ({
 import type { IUser } from '@core/user';
 import type { CombinedEntity } from './entityUtils';
 import {
+  allowsEntityType,
   canChooseBlockingTask,
   canChooseDependencyTask,
+  canSuggestUser,
   createEntitySearchConfig,
+  databaseRowToEntity,
+  getEntityName,
+  getEntitySearchText,
+  getEntityTimestampedItem,
   getEntityType,
+  PICKABLE_ENTITY_TYPES,
   sortEntitiesWithSelfFirst,
   useQuickAccessEntities,
 } from './entityUtils';
@@ -169,31 +175,29 @@ describe('dependency task choices', () => {
           ],
         },
       };
-    const categories = new Map<string, TaskStatusCategory>([
-      [PROPERTY_OPTION_IDS.STATUS.COMPLETED, 'started'],
-      ['custom-complete', 'completed'],
-      ['duplicate-canceled', 'canceled'],
-    ]);
+    task.data.properties![0].selected_options = [
+      { id: 'custom-complete', group: 'completed', display_order: 3 },
+      { id: 'duplicate-canceled', group: 'canceled', display_order: 6 },
+    ];
     expect(canChooseDependencyTask(task)).toBe(false);
     expect(canChooseDependencyTask(task, true)).toBe(true);
-    expect(canChooseDependencyTask(task, false, categories)).toBe(true);
 
     task.data.properties![0].value = {
       type: 'SelectOption',
       value: ['custom-complete'],
     };
-    expect(canChooseDependencyTask(task, false, categories)).toBe(false);
-    expect(canChooseDependencyTask(task, true, categories)).toBe(true);
+    expect(canChooseDependencyTask(task, false)).toBe(false);
+    expect(canChooseDependencyTask(task, true)).toBe(true);
     task.data.properties![0].value = {
       type: 'SelectOption',
       value: ['duplicate-canceled'],
     };
-    expect(canChooseDependencyTask(task, false, categories)).toBe(false);
+    expect(canChooseDependencyTask(task, false)).toBe(false);
     task.data.properties![0].value = {
       type: 'SelectOption',
       value: ['unmapped'],
     };
-    expect(canChooseDependencyTask(task, false, categories)).toBe(true);
+    expect(canChooseDependencyTask(task, false)).toBe(true);
     task.data.properties![0].value = {
       type: 'SelectOption',
       value: [PROPERTY_OPTION_IDS.STATUS.IN_PROGRESS],
@@ -341,6 +345,77 @@ describe('useQuickAccessEntities', () => {
     const fromNewerService = JSON.parse('"AGENT_SESSION"');
 
     expect(useQuickAccessEntities(() => fromNewerService).items()).toEqual([]);
+  });
+
+  it('defaults to property people mode and forwards recipient mode when requested', () => {
+    createRoot((dispose) => {
+      try {
+        lists.create.mockImplementation(() => ({
+          items: () => [],
+          totalCount: () => 0,
+          isLoading: () => false,
+          isLoadingMore: () => false,
+          error: () => undefined,
+          hasMore: () => false,
+          loadMore: async () => {},
+        }));
+        useQuickAccessEntities(() => 'USER');
+        useQuickAccessEntities(
+          () => 'USER',
+          () => '',
+          () => true,
+          undefined,
+          undefined,
+          undefined,
+          () => 'recipient'
+        );
+        expect(lists.create).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ peopleMode: 'property' })
+        );
+        expect(lists.create).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ peopleMode: 'recipient' })
+        );
+      } finally {
+        dispose();
+        lists.create.mockReset();
+      }
+    });
+  });
+});
+
+describe('canSuggestUser', () => {
+  const user = (email: string, name: string): CombinedEntity => ({
+    kind: 'user',
+    id: `macro|${email}`,
+    data: { id: `macro|${email}`, email, name },
+  });
+
+  it('hides unselected automated addresses until their full address is typed', () => {
+    const noreply = user('noreply@example.com', 'No Reply');
+    const notifications = user('notifications@example.com', 'Alerts');
+    const person = user('alice@example.com', 'Alice');
+
+    expect(canSuggestUser(person, false, '')).toBe(true);
+    expect(canSuggestUser(person, false, 'ali')).toBe(true);
+
+    expect(canSuggestUser(noreply, false, '')).toBe(false);
+    expect(canSuggestUser(noreply, false, 'noreply')).toBe(false);
+    expect(canSuggestUser(notifications, false, 'notif')).toBe(false);
+
+    expect(canSuggestUser(noreply, false, 'noreply@example.com')).toBe(true);
+    expect(canSuggestUser(noreply, false, ' NOREPLY@example.com ')).toBe(true);
+    expect(canSuggestUser(noreply, false, 'macro|noreply@example.com')).toBe(
+      true
+    );
+  });
+
+  it('keeps an automated guest shown when already selected', () => {
+    const noreply = user('noreply@example.com', 'No Reply');
+
+    expect(canSuggestUser(noreply, true, '')).toBe(true);
+    expect(canSuggestUser(noreply, true, 'noreply')).toBe(true);
   });
 });
 
@@ -675,5 +750,42 @@ describe('sortEntitiesWithSelfFirst', () => {
     sortEntitiesWithSelfFirst(entities, 'current-user');
 
     expect(entities[0]).toBe(originalFirst);
+  });
+});
+
+describe('DATABASE_ROW entity support', () => {
+  it('includes DATABASE_ROW in PICKABLE_ENTITY_TYPES and maps row metadata cleanly', () => {
+    expect(PICKABLE_ENTITY_TYPES).toContain('DATABASE_ROW');
+    expect(allowsEntityType('DATABASE_ROW', 'DATABASE_ROW')).toBe(true);
+    expect(allowsEntityType(undefined, 'DATABASE_ROW')).toBe(true);
+    expect(allowsEntityType('TASK', 'DATABASE_ROW')).toBe(false);
+
+    const row = databaseRowToEntity({
+      id: 'row-1',
+      tableId: 'table-1',
+      databaseId: 'db-1',
+      title: 'Launch checklist',
+      tableName: 'Milestones',
+      databaseName: 'Ops',
+      updatedAt: '2026-12-09T18:00:00Z',
+    });
+
+    expect(getEntityType(row)).toBe('DATABASE_ROW');
+    expect(getEntityName(row)).toBe('Launch checklist');
+    expect(getEntitySearchText(row)).toBe('Launch checklist | Ops Milestones');
+    expect(getEntityTimestampedItem(row)).toEqual({
+      updatedAt: '2026-12-09T18:00:00Z',
+    });
+
+    const untitled = databaseRowToEntity({
+      id: 'row-2',
+      tableId: 'table-1',
+      databaseId: 'db-1',
+      title: '',
+      tableName: 'Milestones',
+      databaseName: 'Ops',
+      updatedAt: '2026-12-09T18:00:00Z',
+    });
+    expect(getEntityName(untitled)).toBe('Untitled row');
   });
 });

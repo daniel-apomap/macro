@@ -1,4 +1,5 @@
 import type { SoupGroupHeaderRow } from '@app/features/soup';
+import { t } from '@app/lib/i18n';
 import { isBotPrincipalId } from '@core/constant/macroAgent';
 import { isMobile } from '@core/mobile/isMobile';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
@@ -15,8 +16,15 @@ import { PropertyValueIcon } from '@property/component/propertyValue';
 import { PropertyEmptyIcon } from '@property/extractors/PropertyEmpty';
 import { usePropertyEntityDisplay } from '@property/hooks/usePropertyEntityDisplay';
 import { usePropertyUserDisplay } from '@property/hooks/usePropertyUserDisplay';
+import { useTaskStatus } from '@property/hooks/useTaskStatus';
+import { systemOptionLabel } from '@property/utils/system-labels';
+import {
+  systemTaskStatusId,
+  type TaskStatus,
+  taskStatusOwnColor,
+} from '@property/utils/task-status';
 import { ComposerSurface, cn, Layer } from '@ui';
-import { createMemo, Match, Show, Switch } from 'solid-js';
+import { createMemo, type JSX, Match, Show, Switch } from 'solid-js';
 import type { TaskGroupBy } from '../../types';
 
 export const EMPTY_GROUP_PROPERTY_IDS: Partial<Record<TaskGroupBy, string>> = {
@@ -36,7 +44,7 @@ export function isNoDateGroup(groupBy: TaskGroupBy, groupId: string) {
   );
 }
 
-export const STATUS_GROUP_HEADER_TINTS: Record<string, string> = {
+const STATUS_GROUP_HEADER_TINTS: Record<string, string> = {
   [PROPERTY_OPTION_IDS.STATUS.NOT_STARTED]:
     'bg-task-status-not-started/5 border-task-status-not-started/10 data-highlighted:bg-task-status-not-started/10 hover:bg-task-status-not-started/10',
   [PROPERTY_OPTION_IDS.STATUS.IN_PROGRESS]:
@@ -49,7 +57,31 @@ export const STATUS_GROUP_HEADER_TINTS: Record<string, string> = {
     'bg-task-status-canceled/5 border-task-status-canceled/10 data-highlighted:bg-task-status-canceled/10 hover:bg-task-status-canceled/10',
 };
 
+/** The tint for a status with its own color, set as `--status-tint`. */
+const OWN_COLOR_TINT =
+  'bg-(--status-tint)/5 border-(--status-tint)/10 data-highlighted:bg-(--status-tint)/10 hover:bg-(--status-tint)/10';
+
+export type StatusGroupHeaderTint = {
+  class?: string;
+  style?: JSX.CSSProperties;
+};
+
+/**
+ * A status group's header tint: the option's own color when it has one, else
+ * the color of the system option it stands for.
+ */
+export function statusGroupHeaderTint(
+  status: TaskStatus | undefined
+): StatusGroupHeaderTint {
+  const own = taskStatusOwnColor(status);
+  if (own) return { class: OWN_COLOR_TINT, style: { '--status-tint': own } };
+  const systemId = systemTaskStatusId(status);
+  return { class: systemId ? STATUS_GROUP_HEADER_TINTS[systemId] : undefined };
+}
+
 export function TaskGroupHeader(props: {
+  /** The row's element id, for `aria-activedescendant`. */
+  id: string;
   row: SoupGroupHeaderRow;
   groupBy: TaskGroupBy;
   expanded: boolean;
@@ -76,10 +108,14 @@ export function TaskGroupHeader(props: {
     unnamedProjectId() ? 'INITIATIVE' : undefined
   );
   const label = createMemo(() => {
-    if (!props.row.groupId) return props.row.label || 'Not set';
+    if (!props.row.groupId) return props.row.label || t('tasksView.notSet');
 
     if (props.groupBy === 'status' || props.groupBy === 'priority') {
-      return getPropertyOptionLabel(props.row.groupId) ?? props.row.label;
+      return (
+        systemOptionLabel(props.row.groupId) ??
+        getPropertyOptionLabel(props.row.groupId) ??
+        props.row.label
+      );
     }
 
     if (props.groupBy === 'project') {
@@ -98,19 +134,22 @@ export function TaskGroupHeader(props: {
 
     return props.row.label;
   });
-  const statusTint = createMemo(() =>
-    props.groupBy === 'status'
-      ? STATUS_GROUP_HEADER_TINTS[props.row.groupId]
-      : undefined
+  const status = useTaskStatus(() =>
+    props.groupBy === 'status' ? props.row.groupId : undefined
   );
+  const statusTint = createMemo(() => statusGroupHeaderTint(status()));
 
   return (
     <div
-      id={props.row.id}
+      id={props.id}
       role="row"
       class={isWide() ? SOUP_ROW_CLASS.wide : SOUP_ROW_CLASS.narrow}
     >
-      <div role="gridcell" aria-colspan={props.columnCount}>
+      <div
+        role="gridcell"
+        aria-colspan={props.columnCount}
+        class="task-list-pane-cell"
+      >
         {/* Desktop shares the email card's composer chrome: soft shadow in
             light mode, glass rim in dark mode. */}
         <Layer depth={3}>
@@ -123,9 +162,10 @@ export function TaskGroupHeader(props: {
               // Paint the touch border without shifting the shared row geometry.
               isTouchDevice() &&
                 'rounded-lg border-edge-muted bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-inherit',
-              statusTint(),
+              statusTint().class,
               props.focused && 'bg-active'
             )}
+            style={statusTint().style}
           >
             <button
               type="button"
@@ -182,6 +222,7 @@ export function TaskGroupHeader(props: {
                     >
                       <PropertyValueIcon
                         optionId={props.row.groupId}
+                        status={status()}
                         class="min-h-4 min-w-4 shrink-0"
                       />
                     </Match>

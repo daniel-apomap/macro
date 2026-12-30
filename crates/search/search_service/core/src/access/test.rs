@@ -82,6 +82,17 @@ impl EmailSearchSource for NoThreads {
         unreachable!()
     }
 
+    async fn set_window(
+        &self,
+        _: &[Uuid],
+        _: crate::set_windows::WindowedSet,
+        _: Option<chrono::DateTime<chrono::Utc>>,
+        _: Option<usize>,
+        _: usize,
+    ) -> Result<crate::email_search::SetWindowRead, Report> {
+        unreachable!("the scope reads no window")
+    }
+
     async fn threads_in_set(
         &self,
         _: &[Uuid],
@@ -113,6 +124,43 @@ impl EmailSearchSource for NoThreads {
     }
 
     async fn inbox_labels(&self, _: &[Uuid]) -> Result<Vec<String>, Report> {
+        unreachable!()
+    }
+
+    async fn received_from(
+        &self,
+        _: &crate::sender_narrowing::SenderSearch,
+        _: Option<chrono::DateTime<chrono::Utc>>,
+        _: usize,
+    ) -> Result<crate::email_search::ReceivedMail, Report> {
+        unreachable!("no sender's mail is narrowed")
+    }
+
+    async fn own_mail_threads(
+        &self,
+        _: &crate::sender_narrowing::SenderSearch,
+        _: chrono::DateTime<chrono::Utc>,
+        _: Option<chrono::DateTime<chrono::Utc>>,
+        _: usize,
+    ) -> Result<Option<Vec<Uuid>>, Report> {
+        unreachable!("no sender's mail is narrowed")
+    }
+
+    async fn thread_senders(
+        &self,
+        _: &[Uuid],
+    ) -> Result<email_contacts_core::reads::ThreadContactsMap, Report> {
+        unreachable!()
+    }
+
+    async fn message_senders(
+        &self,
+        _: &[Uuid],
+        _: &[Uuid],
+    ) -> Result<
+        std::collections::HashMap<Uuid, email_types::service::message::MessageSenderInfo>,
+        Report,
+    > {
         unreachable!()
     }
 }

@@ -15,6 +15,12 @@ const SHARED: &[&str] = &[
     "KAFKA_BROKERS",
     "INTERNAL_API_KEY",
     "OVERRIDE_CONNECTION_GATEWAY_URL",
+    // The email service's certificate, which the worker calls its internal
+    // gRPC API with.
+    "INTERNAL_RPC_CERTIFICATE",
+    "INTERNAL_RPC_PRIVATE_KEY",
+    "INTERNAL_RPC_CA_BUNDLE",
+    "OVERRIDE_EMAIL_SERVICE_RPC_URL",
 ];
 
 /// The environment of `email_focus_worker`.
@@ -56,7 +62,7 @@ pub(crate) fn focus_env(
         // The worker classifies an inbox only while its owner, or a user it
         // is linked to, has the Focus flag, which it reads from PostHog's
         // definitions.
-        ("POSTHOG_HOST", stand_ins.flags_url()),
+        ("OVERRIDE_POSTHOG_URL", stand_ins.flags_url()),
         (
             "POSTHOG_API_KEY",
             crate::focus::POSTHOG_PROJECT_KEY.to_owned(),

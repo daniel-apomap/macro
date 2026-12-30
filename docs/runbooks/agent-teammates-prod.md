@@ -341,8 +341,9 @@ may name no computers: it stages the image and builds its goldens on every
 admitting host, so a new production fleet can get its first golden. The
 **Firecracker image rollout** workflow takes `prod` (dispatched from `main`
 by a repository admin or maintainer): it reads the `prd` operator key from
-Doppler and rolls out through the images commands. The `image-upgrade` CLI's `Environment` still
-accepts only `dev`.
+Doppler and rolls out through the images commands. The standalone
+[`image-upgrade` CLI](../../crates/ai/teammates/hosted_runtimes/cli/AGENTS.md#image-upgrades)
+requires `--environment dev` and verifies the dev RDS target.
 
 1. Choose an image already proven on dev. Read its version and source commit
    from a successful dev run:
@@ -425,7 +426,7 @@ search within the 15-minute live window):
   `computer.setup.create`, `.boot`, `.agent_handoff`, `.agent_start`
   ([setup traces](computer-setup-traces.md)).
 - `service:macro-agent operation_name:agent.start` with its `agent.start.*`
-  children (`agent.start.checks`, `agent.start.capabilities`, ...) and
+  children (`agent.start.capabilities`, `agent.start.addresses`, ...) and
   `agent.online.report`; no `agent.start.failed`.
 - `service:macro-agent operation_name:agent.scheduled_wake
   @agent.schedule.owner_dm:posted`: the hello was posted.

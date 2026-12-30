@@ -5,12 +5,12 @@ import {
   type Accessor,
   createEffect,
   createMemo,
-  createSignal,
   onCleanup,
   untrack,
 } from 'solid-js';
 import type { EmailRenderingContextValue } from '../context/email-rendering-context';
 import type { EmailMessage } from '../core/email-message';
+import { type OpenInlineImage, openInlineImages } from './open-inline-images';
 
 export interface EmailMessageBodyProps {
   message: EmailMessage;
@@ -22,14 +22,21 @@ export interface EmailMessageBodyProps {
   isFocused: boolean;
   /** Load Macro read-receipt pixels, so viewing this copy counts as an open. */
   showReadReceiptPixel?: boolean;
+  /** Quoted history and, for a Macro body, the full HTML it was made from. */
+  showFullHTML: Accessor<boolean>;
+  setShowFullHTML: (shown: boolean) => void;
+  /** Opens an image the body shows from one of the message's attachments. */
+  onOpenInlineImage?: OpenInlineImage;
 }
 
 /** Solid only translates reactive inputs and owns the renderer's lifetime. */
 export function createEmailMessageBody(
   props: EmailMessageBodyProps,
-  renderingContext: EmailRenderingContextValue
+  renderingContext: EmailRenderingContextValue,
+  /** Sanitized HTML shown to the viewer in place of the stored body. */
+  translatedHtml: Accessor<string | undefined> = () => undefined
 ) {
-  const [showFullHTML, setShowFullHTML] = createSignal(false);
+  const showFullHTML = () => props.showFullHTML();
   const pixels = renderingContext.readReceiptPixels ?? [];
   // Pixels stay hidden while ownership is unknown. Only a body that carries one
   // re-renders when it may show, so other bodies keep their image resources.
@@ -63,14 +70,20 @@ export function createEmailMessageBody(
   );
   const prepared = createMemo(() => {
     const images = renderingContext.images;
-    return prepareEmailBody(content(), {
-      showQuotedContent: showFullHTML(),
-      showFullContent: content().showFullContent,
-      images: images && {
-        ...images,
-        hiddenUrlPrefixes: content().hiddenPixels,
-      },
-    });
+    const translated = translatedHtml();
+    return prepareEmailBody(
+      translated === undefined
+        ? content()
+        : { ...content(), html: translated, replylessHtml: undefined },
+      {
+        showQuotedContent: showFullHTML(),
+        showFullContent: content().showFullContent,
+        images: images && {
+          ...images,
+          hiddenUrlPrefixes: content().hiddenPixels,
+        },
+      }
+    );
   });
   const rendered = createMemo(() => {
     // Preserve the app's existing Markdown paths without starting hidden HTML
@@ -79,17 +92,27 @@ export function createEmailMessageBody(
     const body = prepared();
     const attachments = content().attachments;
     const host = document.createElement('div');
-    // Keep the renderer at pane width so wide designed email scrolls within it.
+    // Keep the renderer at pane width so wide designed email reflows to it on
+    // touch devices and scrolls within it elsewhere.
     host.style.minWidth = '0';
     host.style.width = '100%';
     const renderer = mountEmailBody(host, body, {
       theme: renderingContext.theme(),
       adaptColors: content().isPersonal || !body.hasTable,
       normalizeFonts: content().normalizeFonts,
+      reflowWideContent: renderingContext.reflowWideContent?.() ?? false,
       expanded: untrack(props.isBodyExpanded),
       prepareLinks: renderingContext.prepareLinks,
-      resolveImages: (root, lifetime) =>
-        renderingContext.resolveImages(root, attachments, lifetime),
+      resolveImages: (root, lifetime) => {
+        if (props.onOpenInlineImage)
+          openInlineImages(
+            root,
+            attachments,
+            (attachment, image) => props.onOpenInlineImage?.(attachment, image),
+            lifetime
+          );
+        return renderingContext.resolveImages(root, attachments, lifetime);
+      },
     });
     onCleanup(() => renderer.dispose());
     return { host, renderer };
@@ -97,7 +120,7 @@ export function createEmailMessageBody(
   createEffect(() => rendered()?.renderer.setExpanded(props.isBodyExpanded()));
   return {
     showFullHTML,
-    setShowFullHTML,
+    setShowFullHTML: props.setShowFullHTML,
     host: () => rendered()?.host,
     hasHiddenReplyStructure: () => prepared().hasHiddenContent,
   };

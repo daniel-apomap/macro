@@ -172,6 +172,10 @@ fn column_detail(
                     display_order: i32::try_from(order).expect("few options"),
                     value: PropertyOptionValue::String(label.clone()),
                     color: Some("#4A90E2".to_string()),
+                    group: None,
+                    owner: None,
+                    source_option_id: None,
+                    archived: false,
                     created_at: the_epoch(),
                     updated_at: the_epoch(),
                 })
@@ -179,6 +183,8 @@ fn column_detail(
         },
         writable: true,
         shared_outside_database: false,
+        entity_property_status: None,
+        entity_property_target_name: None,
     }
 }
 

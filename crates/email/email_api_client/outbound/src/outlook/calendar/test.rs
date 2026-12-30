@@ -273,7 +273,7 @@ async fn calendar_cursor_never_sends_bearer_outside_graph_root() {
         format!("{}/outside", server.uri()),
     ] {
         assert!(
-            api.calendar_page("secret", &target(), true, Some(&cursor))
+            api.calendar_page("secret", &target(), OutlookListing::Delta, Some(&cursor))
                 .await
                 .is_err()
         );
@@ -303,7 +303,7 @@ async fn primary_page_preserves_tombstones_and_terminal_cursor_for_durable_recon
     Mock::given(method("GET")).and(path("/v1.0/me/calendarView/delta")).and(query_param("$deltatoken","old"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value":[{"id":"old-instance","@removed":{"reason":"deleted"}},{"id":"new-instance","seriesMasterId":"series"}],"@odata.deltaLink":end}))).expect(1).mount(&server).await;
     let page = api
-        .calendar_page("token", &target(), true, Some(&old))
+        .calendar_page("token", &target(), OutlookListing::Delta, Some(&old))
         .await
         .unwrap();
     assert_eq!(page.removed, vec!["old-instance"]);
@@ -336,13 +336,23 @@ async fn secondary_calendars_use_complete_v1_views_and_follow_every_page() {
         .mount(&server)
         .await;
     let first = api
-        .calendar_page("token", &target(), false, None)
+        .calendar_page(
+            "token",
+            &target(),
+            OutlookListing::View { page_size: 1000 },
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(listed(&first), [("one", "one")]);
     assert_eq!(first.next.as_deref(), Some(next.as_str()));
     let last = api
-        .calendar_page("token", &target(), false, first.next.as_deref())
+        .calendar_page(
+            "token",
+            &target(),
+            OutlookListing::View { page_size: 1000 },
+            first.next.as_deref(),
+        )
         .await
         .unwrap();
     assert_eq!(listed(&last), [("two", "two")]);
@@ -369,7 +379,12 @@ async fn a_listing_carries_each_members_time_when_macro_can_read_it() {
         .await;
 
     let page = api
-        .calendar_page("token", &target(), false, None)
+        .calendar_page(
+            "token",
+            &target(),
+            OutlookListing::View { page_size: 1000 },
+            None,
+        )
         .await
         .unwrap();
 
@@ -391,6 +406,39 @@ async fn a_listing_carries_each_members_time_when_macro_can_read_it() {
         ],
         "a time Macro cannot read leaves the member untimed rather than failing the page"
     );
+}
+
+#[tokio::test]
+async fn graph_failures_keep_the_status_but_drop_unbounded_or_free_text_codes() {
+    let (server, api) = setup().await;
+    for code in [
+        "x".repeat(129),
+        "not a machine code".into(),
+        "a@example.com".into(),
+    ] {
+        server.reset().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+                "error": {"code": code, "message": "untrusted content"}
+            })))
+            .mount(&server)
+            .await;
+        let Err(failure) = api
+            .calendar_page(
+                "token",
+                &target(),
+                OutlookListing::View { page_size: 1000 },
+                None,
+            )
+            .await
+        else {
+            panic!("a rejected page must fail");
+        };
+        assert_eq!(failure.kind(), CalendarProviderErrorKind::ReauthRequired);
+        assert_eq!(failure.http_status(), Some(401));
+        assert_eq!(failure.graph_error_code(), None);
+        assert!(!failure.message().contains("untrusted"));
+    }
 }
 
 #[test]
@@ -1795,4 +1843,32 @@ async fn guests_already_on_the_meeting_write_nothing() {
             .iter()
             .all(|r| r.method.as_str() == "GET")
     );
+}
+
+#[tokio::test]
+async fn calendar_client_timeouts_have_no_invented_http_status() {
+    use std::time::Duration;
+    let (server, mut api) = setup().await;
+    api.client = reqwest::Client::builder()
+        .timeout(Duration::from_millis(50))
+        .build()
+        .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendars/calendar/calendarView"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(2)))
+        .mount(&server)
+        .await;
+    let failure = api
+        .calendar_page(
+            "token",
+            &target(),
+            OutlookListing::View { page_size: 500 },
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(failure.kind(), CalendarProviderErrorKind::Transient);
+    assert!(failure.is_timeout());
+    assert_eq!(failure.http_status(), None);
 }

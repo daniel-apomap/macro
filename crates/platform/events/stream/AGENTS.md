@@ -11,8 +11,8 @@ merges an entity's streams for each subscriber. Layers: [`core`](core/AGENTS.md)
 - `core/src/traits.rs`: the stream port(s) consumers implement against.
 - `core/src/types.rs`: stream entry and cursor types.
 - `outbound/src/redis_pg/`: Redis storage and PostgreSQL active-stream indexing.
-- `cli/src/bin/stream_stdin.rs`: a CLI for piping stdin lines onto a stream, handy
-  for manual testing against a local Redis.
+- `cli/src/bin/stream_stdin/main.rs`: a local-only CLI for piping stdin lines onto a stream, handy
+  for manual testing against local Redis and PostgreSQL.
 
 ## Scope
 
@@ -30,8 +30,8 @@ merges an entity's streams for each subscriber. Layers: [`core`](core/AGENTS.md)
 
 ## Checks
 
-- `cargo test -p stream_core` for pure key and domain tests.
-- `cargo test -p stream_outbound` includes the seven SQLx query tests; bind a
+- `just rust-test -p stream_core` for pure key and domain tests.
+- `just rust-test -p stream_outbound` includes the seven SQLx query tests; bind a
   verified owned database endpoint, never an ambient/default database.
 - `just crates/platform/events/stream/test_integration` — starts a local Redis container via
   the `redis-test` feature, for the `#[ignore]`d integration tests.

@@ -1,4 +1,5 @@
 use super::*;
+use email_links_core::ports::LinkReads;
 use email_types::gmail::gmail_ops::ModifyMessageLabelsPayload;
 use email_types::gmail::gmail_ops::{GmailMessageRef, ModifyMessageLabelsBatchPayload};
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
@@ -107,7 +108,8 @@ async fn thread_state(pool: &PgPool) -> (bool, bool) {
 }
 
 async fn link(pool: &PgPool) -> Link {
-    email_db_client::links::get::fetch_link_by_id(pool, Uuid::from_u128(0xa1))
+    email_links_outbound::PgEmailLinks::new(pool.clone())
+        .link_by_id(Uuid::from_u128(0xa1))
         .await
         .unwrap()
         .unwrap()
@@ -145,8 +147,8 @@ async fn unarchive_b(pool: &PgPool) {
     .execute(&mut *tx)
     .await
     .unwrap();
-    pending_writes::mark_pending_label_writes(
-        &mut *tx,
+    email_labels_core::state::mark_pending_label_writes(
+        &mut email_labels_outbound::PgLabelState(&mut tx),
         Uuid::from_u128(0xa1),
         &[Uuid::from_u128(0xb)],
         "INBOX",
@@ -170,8 +172,8 @@ fn message_ids(payload: &ModifyMessageLabelsBatchPayload) -> Vec<Uuid> {
 /// write already staged.
 async fn stage(pool: &PgPool, messages: &[u128], provider_label_id: &str, write_id: Uuid) {
     let ids: Vec<Uuid> = messages.iter().copied().map(Uuid::from_u128).collect();
-    pending_writes::mark_pending_label_writes(
-        pool,
+    email_labels_core::state::mark_pending_label_writes(
+        &mut email_labels_outbound::PgLabelCatalog(&pool),
         Uuid::from_u128(0xa1),
         &ids,
         provider_label_id,
@@ -294,9 +296,13 @@ async fn an_older_write_waits_for_a_newer_one_and_sends_once_gmail_rejects_it(po
 async fn a_confirmed_newer_write_supersedes_the_older_one(pool: PgPool) {
     unarchive_b(&pool).await;
     let mut tx = pool.begin().await.unwrap();
-    pending_writes::confirm_pending_label_writes(&mut tx, &[Uuid::from_u128(0xb)], UNARCHIVE)
-        .await
-        .unwrap();
+    email_labels_core::state::confirm_pending_label_writes(
+        &mut email_labels_outbound::PgLabelState(&mut tx),
+        &[Uuid::from_u128(0xb)],
+        UNARCHIVE,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let archive = inbox_write(ARCHIVE, false, vec![message(0xa), message(0xb)]);
@@ -355,8 +361,8 @@ async fn rejected_mark_read_restores_the_unread_message_and_thread(pool: PgPool)
     .execute(&pool)
     .await
     .unwrap();
-    pending_writes::mark_pending_label_writes(
-        &pool,
+    email_labels_core::state::mark_pending_label_writes(
+        &mut email_labels_outbound::PgLabelCatalog(&pool),
         Uuid::from_u128(0xa1),
         &[Uuid::from_u128(0xa)],
         "UNREAD",

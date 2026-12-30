@@ -1,13 +1,13 @@
 //! When a projection event that keeps failing, or keeps ending unfinished,
 //! is given up, and what is left of it.
 
-use super::{fixture, page, snapshot};
+use super::{drop_catalog_announcements, fixture, page, snapshot};
 use email_api_client_core::models::{EmailApiError, RateLimitOrigin};
 use email_core::events::EmailMacroEvent;
 use email_core::mailbox::claim::StreamClaim;
 use email_core::mailbox::projection::ProjectionClaim;
 use email_core::mailbox::projection::*;
-use email_core::mailbox::schedule::POLL_INTERVALS;
+use email_core::mailbox::schedule::POLL_SCHEDULE;
 use email_core::mailbox::{
     MailboxError, MailboxIngest, MailboxKey, MailboxSyncRepository, MessageRetry,
 };
@@ -44,6 +44,13 @@ impl FailingRefresh {
 
 impl MailboxProjectionEffects for FailingRefresh {
     async fn import_completed(
+        &self,
+        link: Uuid,
+        viewers: &HashSet<MacroUserIdStr<'static>>,
+    ) -> Result<(), MailboxError> {
+        self.refresh(link, viewers).await
+    }
+    async fn label_catalog_changed(
         &self,
         link: Uuid,
         viewers: &HashSet<MacroUserIdStr<'static>>,
@@ -373,7 +380,7 @@ async fn failed_refresh_does_not_repeat_independent_message_effects(db: PgPool) 
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = repo
@@ -388,6 +395,7 @@ async fn failed_refresh_does_not_repeat_independent_message_effects(db: PgPool) 
     )
     .await
     .unwrap();
+    drop_catalog_announcements(&db, link).await;
     let ProjectionClaim::Acquired(event) = repo.claim_projection(Uuid::now_v7()).await.unwrap()
     else {
         panic!("expected a projection lease");

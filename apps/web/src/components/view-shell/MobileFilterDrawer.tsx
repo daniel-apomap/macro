@@ -10,6 +10,7 @@ import { ScrollIndicators } from '@core/component/VerticalScrollIndicators';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
+import FilterIcon from '@icon/system/regular/funnel-simple.svg';
 import SlidersHorizontalIcon from '@icon/system/regular/sliders-horizontal.svg?component-solid';
 import XIcon from '@icon/system/regular/x.svg';
 import { Accordion, useAccordionContext } from '@kobalte/core/accordion';
@@ -38,6 +39,11 @@ type MobileFilterDrawerProps = {
   onClear: () => void;
   clearLabel?: string;
   triggerLabel?: string;
+  /**
+   * `filter` when the drawer holds only filters and a Display button beside
+   * it has the view's other controls, which then owns the sliders glyph.
+   */
+  triggerIcon?: 'controls' | 'filter';
   label?: string;
   class?: string;
   /**
@@ -78,31 +84,36 @@ function Root(props: MobileFilterDrawerProps) {
       <MobileDrawer.Trigger
         ref={setTrigger}
         as={Button}
-        aria-label={props.triggerLabel ?? 'Open filters'}
+        aria-label={props.triggerLabel ?? t('viewMenus.openFilters')}
         variant={props.inline ? 'secondary' : 'ghost'}
         finish={props.inline ? undefined : 'island'}
         size={props.activeCount > 0 ? 'md' : 'icon-md'}
         class={cn('pointer-events-auto relative z-10 shrink-0', props.class)}
       >
-        <SlidersHorizontalIcon class="size-6 shrink-0" />
+        <Show
+          when={props.triggerIcon === 'filter'}
+          fallback={<SlidersHorizontalIcon class="size-6 shrink-0" />}
+        >
+          <FilterIcon class="size-6 shrink-0" />
+        </Show>
         <CountBadge count={props.activeCount} />
       </MobileDrawer.Trigger>
       <MobileDrawer.Portal>
         <MobileDrawer.Overlay />
         <MobileDrawer.Content
-          aria-label={props.label ?? 'Filters'}
+          aria-label={props.label ?? t('viewMenus.filters')}
           class="h-[80vh]"
         >
           <MobileDrawer.Handle class="pb-1" />
           <div class="flex shrink-0 items-center justify-between gap-3 px-6 pb-3">
             <h2 class="truncate text-lg font-semibold text-ink">
-              {props.label ?? 'Filters'}
+              {props.label ?? t('viewMenus.filters')}
             </h2>
             <MobileDrawer.Close
               as={Button}
               variant="ghost"
               size="icon-sm"
-              aria-label="Close filters"
+              aria-label={t('viewMenus.closeFilters')}
               class="shrink-0 rounded-full bg-ink/6"
             >
               <XIcon class="size-4" />
@@ -172,7 +183,7 @@ function Footer(
               class="min-h-10 px-4 text-failure-ink not-touch:not-disabled:hover:text-failure-ink"
               onClick={() => props.onClear()}
             >
-              {props.clearLabel ?? 'Clear all'}
+              {props.clearLabel ?? t('viewMenus.clearAll')}
             </Button>
           </Show>
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2">

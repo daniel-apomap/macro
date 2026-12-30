@@ -8,11 +8,16 @@ import {
   messageCardRoute,
 } from '@app/features/agent-cards/core/message-card-route';
 import { displayImageUrl } from '@core/util/imageProxy';
-import CaretRight from '@icon/system/regular/caret-right.svg';
+import CaretDown from '@icon/system/regular/caret-down.svg';
 import type { CodeNode } from '@lexical/code';
 import { PrismTokenizer } from '@lexical/code';
 import { $isAutoLinkNode, $isLinkNode, type LinkNode } from '@lexical/link';
-import { $getListDepth, type ListItemNode, type ListNode } from '@lexical/list';
+import {
+  $getListDepth,
+  $isListNode,
+  type ListItemNode,
+  type ListNode,
+} from '@lexical/list';
 import type { HeadingNode, QuoteNode } from '@lexical/rich-text';
 import type { TableCellNode, TableNode, TableRowNode } from '@lexical/table';
 import {
@@ -23,6 +28,8 @@ import {
   type AgentSessionMentionNode,
   type AwaitNode,
   type BookingLinkMentionNode,
+  CALLOUT_ICON_CLASS,
+  type CalloutNode,
   type ClassedBlockNode,
   type ConnectAppNode,
   type ContactMentionNode,
@@ -30,6 +37,7 @@ import {
   type DatabaseQueryNode,
   type DateMentionNode,
   DEFAULT_LANGUAGE,
+  DETAILS_CHEVRON_CLASS,
   type DetailsNode,
   type DetailsSummaryNode,
   type DocumentCardNode,
@@ -135,6 +143,7 @@ import { ThemeMention as ThemeMentionDecorator } from '../decorator/ThemeMention
 import { UnknownMention as UnknownMentionDecorator } from '../decorator/UnknownMention';
 import { UserMention as UserMentionDecorator } from '../decorator/UserMention';
 import { Watermark as WatermarkDecorator } from '../decorator/Watermark';
+import { CalloutToneIcon } from '../misc/CalloutTone';
 import { LinkWithPreview } from './LinkWithPreview';
 
 type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
@@ -839,8 +848,9 @@ const Heading: TypedRenderableElement<HeadingNode> = {
   },
 };
 
+// Matches ListNode subclasses too: editors save lists as `task-list`.
 const List: TypedRenderableElement<ListNode> = {
-  guard: (node: LexicalNode): node is ListNode => node.__type === 'list',
+  guard: (node: LexicalNode): node is ListNode => $isListNode(node),
   render: (props) => {
     const type = props.node.__listType;
     const depth = $getListDepth(props.node);
@@ -881,7 +891,7 @@ const ListItem: TypedRenderableElement<ListItemNode> = {
 
     // Get the parent list node
     const children = props.node.getChildren();
-    const nested = children.some((child) => child.__type === 'list');
+    const nested = children.some($isListNode);
 
     // Build class names
     const classes = [
@@ -915,6 +925,20 @@ const Quote: TypedRenderableElement<QuoteNode> = {
   ),
 };
 
+const Callout: TypedRenderableElement<CalloutNode> = {
+  guard: (node: LexicalNode): node is CalloutNode => node.__type === 'callout',
+  render: (props) => (
+    <div class={props.theme.callout} data-tone={props.node.__tone}>
+      <span class={CALLOUT_ICON_CLASS}>
+        <span class="flex size-6 items-center justify-center">
+          <CalloutToneIcon tone={props.node.__tone} />
+        </span>
+      </span>
+      {props.children}
+    </div>
+  ),
+};
+
 /**
  * GitHub's collapsible section, drawn with the native element so it opens
  * and closes without state. The first child is its summary line.
@@ -924,9 +948,12 @@ const Details: TypedRenderableElement<DetailsNode> = {
   render: (props) => {
     const [summary, ...body] = [props.children].flat();
     return (
-      <details class="group my-2" open={props.node.__open}>
+      <details
+        class={props.theme.details ?? 'md-toggle'}
+        open={props.node.__open}
+      >
         {summary}
-        <div class="pl-5">{body}</div>
+        {body}
       </details>
     );
   },
@@ -936,12 +963,11 @@ const DetailsSummary: TypedRenderableElement<DetailsSummaryNode> = {
   guard: (node: LexicalNode): node is DetailsSummaryNode =>
     node.__type === 'details-summary',
   render: (props) => (
-    <summary class="flex items-baseline gap-1 list-none select-none touch:min-h-[44px] touch:items-center [&::-webkit-details-marker]:hidden">
-      <CaretRight
-        aria-hidden="true"
-        class="size-4 shrink-0 self-center text-ink-muted transition-transform group-open:rotate-90"
-      />
-      <span class="min-w-0">{props.children}</span>
+    <summary class="md-toggle-summary flex items-center list-none select-none [&::-webkit-details-marker]:hidden">
+      <span class={DETAILS_CHEVRON_CLASS} aria-hidden="true">
+        <CaretDown class="size-4 text-ink-extra-muted transition-transform duration-150 motion-reduce:transition-none" />
+      </span>
+      <span>{props.children}</span>
     </summary>
   ),
 };
@@ -1247,6 +1273,7 @@ const Elements: RenderableElement[] = [
   eraseRenderableElement(List),
   eraseRenderableElement(ListItem),
   eraseRenderableElement(Quote),
+  eraseRenderableElement(Callout),
   eraseRenderableElement(Details),
   eraseRenderableElement(DetailsSummary),
   eraseRenderableElement(Code),

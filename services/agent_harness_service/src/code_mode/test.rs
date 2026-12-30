@@ -1,6 +1,7 @@
 use super::*;
 use agent_session_core::model::AgentSessionId;
 use agent_session_core::testing::test_agent_session;
+use code_execution_core::SdkHost;
 use std::{
     future::Future,
     pin::Pin,
@@ -39,6 +40,7 @@ async fn owner_approval_is_required_before_credentials_and_cancel_skips_gate() {
         execution: agent_code_mode_core::ExecutionId::mint(),
         acting_as: ai_toolset::actor::ToolActor::Owner,
         session: session.id,
+        conversation: session.conversation_id(),
         agent_id: session.bot_id,
         owner: session.owner_user().unwrap().clone(),
         turn: macro_uuid::Uuid::from_u128(1),
@@ -78,6 +80,7 @@ async fn execution_credentials_use_the_gate_resolved_requester() {
         execution: agent_code_mode_core::ExecutionId::mint(),
         acting_as: ai_toolset::actor::ToolActor::Requester,
         session: session.id,
+        conversation: session.conversation_id(),
         owner: session.owner_user().unwrap().clone(),
         agent_id: session.bot_id,
         turn: macro_uuid::Uuid::from_u128(1),
@@ -199,6 +202,58 @@ async fn a_scoped_session_uses_no_web_or_help_tool() {
     );
 }
 
+#[tokio::test]
+async fn a_scoped_session_refuses_all_five_subagent_tools() {
+    const SUBAGENT_TOOLS: [&str; 5] =
+        ["Delegate", "StopRun", "MessageRun", "SearchRuns", "ReadRun"];
+    let gate = |scope| ScopedToolGate {
+        inner: Arc::new(Open),
+        scopes: Arc::new(Scopes(scope)),
+    };
+    let session = AgentSessionId::new();
+    let args = serde_json::json!({"acting_as": "owner"});
+    for scope in [
+        SessionScope::Generation,
+        SessionScope::NoSend,
+        SessionScope::DryRun,
+        SessionScope::ArtifactView,
+        SessionScope::ArtifactUse,
+    ] {
+        let scoped_gate = gate(Some(scope));
+        for tool in SUBAGENT_TOOLS {
+            assert!(
+                matches!(
+                    scoped_gate.check(session, tool, &args).await,
+                    NativeToolVerdict::Refuse(_)
+                ),
+                "{scope:?} must refuse {tool}"
+            );
+        }
+    }
+    let unreadable = ScopedToolGate {
+        inner: Arc::new(Open),
+        scopes: Arc::new(UnreadableScopes),
+    };
+    for tool in SUBAGENT_TOOLS {
+        assert!(
+            matches!(
+                unreadable.check(session, tool, &args).await,
+                NativeToolVerdict::Refuse(_)
+            ),
+            "unreadable scope must fail closed for {tool}"
+        );
+    }
+    // Unscoped session forwards cleanly to inner gate.
+    let unscoped_gate = gate(None);
+    for tool in SUBAGENT_TOOLS {
+        assert_eq!(
+            unscoped_gate.check(session, tool, &args).await,
+            NativeToolVerdict::Run,
+            "unscoped session should pass {tool} to inner gate"
+        );
+    }
+}
+
 /// An SDK operation's path with every parameter filled in.
 fn concrete(path: &str) -> String {
     path.split('/')
@@ -286,6 +341,8 @@ fn a_run_that_sends_nothing_is_refused_every_send_in_the_sdk() {
         "cognition.sendChatMessage",
         // Stopping a chat's stream reaches nobody and starts nothing.
         "cognition.stopChatStream",
+        // Translation returns display text without sending a message.
+        "cognition.translateMessage",
         "email.createDraft",
         "email.draftReply",
         "email.deleteDraft",
@@ -301,6 +358,8 @@ fn a_run_that_sends_nothing_is_refused_every_send_in_the_sdk() {
         "email.resolveMessageOperation",
         "email.addRemoveLabel",
         "email.threadSeen",
+        // The route requires the person's own session and refuses scoped tokens.
+        "email.recordMessageReadReceipt",
         "notification.unsubscribeEmail",
         "notification.unsubscribeItem",
         "notification.unsubscribeItems",
@@ -343,6 +402,9 @@ fn a_run_that_sends_nothing_is_refused_every_send_in_the_sdk() {
         "storage.meetingCancelPreparation",
         "storage.meetingPrepare",
         "storage.setEmailFollowup",
+        // An agent teammate's account management setting reaches nobody, and
+        // its route refuses programs.
+        "storage.setAgentAccountManagement",
         "calendar.getBookingInsights",
         "email.addRemoveThreadLabel",
         "email.archiveThread",
@@ -353,6 +415,7 @@ fn a_run_that_sends_nothing_is_refused_every_send_in_the_sdk() {
         "email.copyThreadCalendarInvitation",
         "email.createLabel",
         "email.deleteLabel",
+        "email.renameLabel",
         "email.upsertEmailFilter",
         "email.deleteEmailFilter",
         "email.deleteLink",
@@ -362,6 +425,8 @@ fn a_run_that_sends_nothing_is_refused_every_send_in_the_sdk() {
         "email.initUser",
         "email.patchSettings",
         "email.putDraftReplySettings",
+        // Reads Gmail's labels again for the inboxes the caller owns or manages.
+        "email.refreshLabels",
         // Owner-only folder preferences, like sync/settings above; no mail is sent.
         "email.updateImapMailboxSettings",
         "email.resyncLink",
@@ -550,6 +615,32 @@ fn a_run_that_sends_nothing_starts_no_work_with_the_persons_access() {
     }
 }
 
+/// A run that sends nothing, and a page at "Can use", may set a company's
+/// logo from an image it uploaded or reset it, so the logo route stays inside
+/// both by path. Importing one from a URL has the server fetch that URL, which
+/// carries data to a host the run chooses: no scope may, and the CRM service
+/// refuses the `public_url` source to any scope (`crm_core`'s
+/// `a_scoped_run_imports_no_logo_from_a_url`), since a path can't tell.
+#[test]
+fn a_scoped_run_sets_company_logos_only_from_uploads() {
+    let operation = code_execution_core::operations()
+        .get("storage.setCrmCompanyLogo")
+        .expect("storage.setCrmCompanyLogo is not in the SDK");
+    let path = concrete(&operation.path);
+    for scope in [SessionScope::NoSend, SessionScope::ArtifactUse] {
+        assert!(scope.allows(&operation.method, &path), "{scope:?}");
+    }
+    for scope in [
+        SessionScope::Generation,
+        SessionScope::NoSend,
+        SessionScope::DryRun,
+        SessionScope::ArtifactView,
+        SessionScope::ArtifactUse,
+    ] {
+        assert!(!scope.allows_url_fetches(), "{scope:?}");
+    }
+}
+
 /// How a host's service holds a scoped session's credential to its scope.
 enum ScopeEnforcement {
     /// `agent_correlation_inbound::propagate`: the scope stored with the
@@ -561,6 +652,10 @@ enum ScopeEnforcement {
     /// The service accepts no Macro API token, so the credential grants
     /// nothing there.
     NoMacroCredential,
+    /// `agent_correlation_inbound::refuse_signed_scopes`: the service
+    /// fetches whatever its caller names, so it refuses every credential that
+    /// signs a scope and only an unscoped session reaches it.
+    RefusesScopes,
 }
 
 /// Decided per host when it is added.
@@ -587,19 +682,19 @@ fn enforcement(host: SdkHost) -> ScopeEnforcement {
         // CloudFront serves document content only to URLs the storage service
         // signs; the editing worker accepts only document tokens the storage
         // service mints with a POST a generation session can't make, and its
-        // routes edit documents, which a run that sends nothing may do;
-        // unfurl previews public links for any caller.
-        SdkHost::DocumentContent | SdkHost::EditingWorker | SdkHost::Unfurl => {
-            ScopeEnforcement::NoMacroCredential
-        }
+        // routes edit documents, which a run that sends nothing may do.
+        SdkHost::DocumentContent | SdkHost::EditingWorker => ScopeEnforcement::NoMacroCredential,
+        // Unfurl fetches the URL its caller names, which carries whatever the
+        // caller puts in it.
+        SdkHost::Unfurl => ScopeEnforcement::RefusesScopes,
     }
 }
 
 /// Every host the SDK can reach, including the ones it falls back to when
 /// code mode passes none, is one code mode knows, and its service holds a
 /// scoped session's credential to its scope: it checks the scope on a path
-/// the scope understands, or accepts no Macro credential and the SDK calls
-/// nothing there outside either scope.
+/// the scope understands, refuses every scoped credential, or accepts no
+/// Macro credential and the SDK calls nothing there outside either scope.
 #[test]
 fn every_sdk_host_holds_a_scoped_credential_to_its_scope() {
     use std::str::FromStr;
@@ -631,7 +726,7 @@ fn every_sdk_host_holds_a_scoped_credential_to_its_scope() {
                     ),
                     "{environment} {name} ({url}) serves under a prefix the scope doesn't strip"
                 ),
-                ScopeEnforcement::NoMacroCredential => {}
+                ScopeEnforcement::NoMacroCredential | ScopeEnforcement::RefusesScopes => {}
             }
         }
     }
@@ -672,6 +767,7 @@ fn the_artifact_scopes_start_from_the_background_scopes_over_the_sdk_catalog() {
         let refused_to_pages = SessionScope::permanent_deletes()
             .iter()
             .chain(SessionScope::team_membership_changes())
+            .chain(SessionScope::artifact_code_changes())
             .any(|(listed, template)| {
                 *listed == method && agent_attribution::scope::matches(&path, template)
             });
@@ -701,11 +797,12 @@ fn an_artifact_page_deletes_nothing_for_good() {
         "cognition.revertDeleteChat",
         // Rows and values, which "Can use" changes: a pipeline's entries
         // (the companies and contacts stay), a property's value, a label on
-        // a message, a contact's email or company, an anchor in a document,
-        // a draft's attachment.
+        // a message, a contact's email, role or company, an anchor in a
+        // document, a draft's attachment.
         "storage.removeCrmPipelineEntries",
         "storage.removeCrmCompanyDomain",
         "storage.removeCrmContactEmail",
+        "storage.removeCrmContactRole",
         "storage.unlinkCrmContactCompany",
         "storage.deleteAnchor",
         "properties.deleteEntityProperty",
@@ -865,6 +962,7 @@ async fn a_run_signs_its_sessions_scope_into_its_credential(pool: sqlx::PgPool) 
         execution: agent_code_mode_core::ExecutionId::mint(),
         acting_as: ai_toolset::actor::ToolActor::Owner,
         session: session.id,
+        conversation: session.conversation_id(),
         agent_id: agent,
         owner: owner.clone(),
         turn: macro_uuid::Uuid::from_u128(1),
@@ -877,7 +975,7 @@ async fn a_run_signs_its_sessions_scope_into_its_credential(pool: sqlx::PgPool) 
     {
         JwtToken::MacroApiToken(token) => {
             assert!(token.agent_correlation_id.is_some());
-            token.agent_scope
+            (token.agent_scope, token.permission_gated == Some(true))
         }
         JwtToken::MacroAccessToken(_) => panic!("a code-mode credential is a Macro API token"),
     };
@@ -886,8 +984,7 @@ async fn a_run_signs_its_sessions_scope_into_its_credential(pool: sqlx::PgPool) 
         (Some(SessionScope::NoSend), Some("no_send")),
         (None, None),
     ] {
-        let run = RunCredentials {
-            egress: EgressRollout::new(None),
+        let credentials = RunCredentials {
             signer: MacroApiTokenSigner::new(pool.clone(), "fixture", PRIVATE),
             correlations: agent_correlation_outbound::PgCorrelationRepository(pool.clone()),
             gate: Arc::new(Gate {
@@ -896,17 +993,20 @@ async fn a_run_signs_its_sessions_scope_into_its_credential(pool: sqlx::PgPool) 
             }),
             endpoints: SdkEndpoints::default(),
             scopes: Arc::new(Scopes(scope)),
-        }
-        .issue(&identity, "fixture", CancellationToken::new())
-        .await
-        .unwrap();
-        assert_eq!(
-            signed(&run.environment.token).as_deref(),
-            name,
-            "session run {scope:?}"
-        );
+        };
+        let actor = credentials
+            .approve(&identity, "fixture", CancellationToken::new())
+            .await
+            .unwrap();
+        let run = credentials
+            .issue(&identity, actor, true, CancellationToken::new())
+            .await
+            .unwrap();
+        let (signed_scope, gated) = signed(&run.environment.token);
+        assert_eq!(signed_scope.as_deref(), name, "session run {scope:?}");
+        // A run the permission gate let through says so in its credential.
+        assert!(gated, "session run {scope:?}");
         let run = UserRunCredentials {
-            egress: EgressRollout::new(None),
             signer: MacroApiTokenSigner::new(pool.clone(), "fixture", PRIVATE),
             correlations: agent_correlation_outbound::PgCorrelationRepository(pool.clone()),
             endpoints: SdkEndpoints::default(),
@@ -916,43 +1016,14 @@ async fn a_run_signs_its_sessions_scope_into_its_credential(pool: sqlx::PgPool) 
             &owner,
             &ai_toolset::ToolCaller::Agent(agent),
             Some(session.id.as_uuid()),
+            false,
         )
         .await
         .unwrap();
-        assert_eq!(signed(&run.token).as_deref(), name, "MCP run {scope:?}");
+        let (signed_scope, gated) = signed(&run.token);
+        assert_eq!(signed_scope.as_deref(), name, "MCP run {scope:?}");
+        assert!(!gated, "MCP run {scope:?}");
     }
-}
-
-/// Runs go through the forwarder only where the egress flag is on for the
-/// user they act as; with no flag client, the flag off, or the flags
-/// unreadable, they go directly.
-#[tokio::test]
-async fn the_egress_flag_fails_closed_to_direct() {
-    use code_execution_core::Egress;
-    use {
-        feature_flags_core::FlagSnapshot, feature_flags_core::FlagValue,
-        feature_flags_core::fake::FakeFeatureFlags,
-    };
-    let user = MacroUserIdStr::parse_from_str("macro|owner@example.com").unwrap();
-    let flags = |result: Result<FlagSnapshot, String>| {
-        let mut flags = FakeFeatureFlags::default();
-        flags.set(user.clone(), result);
-        EgressRollout::new(Some(flags))
-    };
-    let flag =
-        |on: bool| FlagSnapshot::new([(EGRESS_PROXY_FLAG.to_owned(), FlagValue::Boolean(on))]);
-    assert_eq!(flags(Ok(flag(true))).egress(&user).await, Egress::Proxied);
-    assert_eq!(flags(Ok(flag(false))).egress(&user).await, Egress::Direct);
-    assert_eq!(
-        flags(Err("PostHog is down".into())).egress(&user).await,
-        Egress::Direct
-    );
-    assert_eq!(
-        EgressRollout::<FakeFeatureFlags>::new(None)
-            .egress(&user)
-            .await,
-        Egress::Direct
-    );
 }
 
 /// The scope can't be read.
@@ -1006,81 +1077,6 @@ async fn a_scoped_session_calls_no_connected_apps_tool_directly() {
     );
 }
 
-/// A user's egress is read once and reused: runs inside the cache's life
-/// don't ask PostHog again, and a failed read sends runs direct for a
-/// shorter while before asking again.
-#[tokio::test(start_paused = true)]
-async fn the_egress_flag_is_read_once_per_user_for_a_while() {
-    use code_execution_core::Egress;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use {feature_flags_core::FlagSnapshot, feature_flags_core::FlagValue};
-
-    /// Counts its loads; fails while `failing`.
-    struct Counted {
-        loads: Arc<AtomicUsize>,
-        failing: Arc<std::sync::atomic::AtomicBool>,
-    }
-
-    impl feature_flags_core::FeatureFlags for Counted {
-        async fn load(&self, _: &MacroUserIdStr<'_>) -> Result<FlagSnapshot, rootcause::Report> {
-            self.loads.fetch_add(1, Ordering::SeqCst);
-            if self.failing.load(Ordering::SeqCst) {
-                return Err(rootcause::report!("PostHog is down"));
-            }
-            Ok(FlagSnapshot::new([(
-                EGRESS_PROXY_FLAG.to_owned(),
-                FlagValue::Boolean(true),
-            )]))
-        }
-    }
-
-    let loads = Arc::new(AtomicUsize::new(0));
-    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let rollout = EgressRollout::new(Some(Counted {
-        loads: Arc::clone(&loads),
-        failing: Arc::clone(&failing),
-    }));
-    let user = MacroUserIdStr::parse_from_str("macro|owner@example.com").unwrap();
-    let other = MacroUserIdStr::parse_from_str("macro|other@example.com").unwrap();
-
-    assert_eq!(rollout.egress(&user).await, Egress::Proxied);
-    assert_eq!(rollout.egress(&user).await, Egress::Proxied);
-    assert_eq!(loads.load(Ordering::SeqCst), 1);
-    // Another user is read on their own.
-    assert_eq!(rollout.egress(&other).await, Egress::Proxied);
-    assert_eq!(loads.load(Ordering::SeqCst), 2);
-    // Past the cache's life, the flags are read again.
-    tokio::time::advance(std::time::Duration::from_secs(61)).await;
-    failing.store(true, Ordering::SeqCst);
-    assert_eq!(rollout.egress(&user).await, Egress::Direct);
-    assert_eq!(loads.load(Ordering::SeqCst), 3);
-    // A failed read holds for a shorter while.
-    assert_eq!(rollout.egress(&user).await, Egress::Direct);
-    assert_eq!(loads.load(Ordering::SeqCst), 3);
-    tokio::time::advance(std::time::Duration::from_secs(11)).await;
-    failing.store(false, Ordering::SeqCst);
-    assert_eq!(rollout.egress(&user).await, Egress::Proxied);
-    assert_eq!(loads.load(Ordering::SeqCst), 4);
-}
-
-/// Answers every run with success, so a check is all that stands between a
-/// program and success.
-struct Accepts;
-
-#[async_trait::async_trait]
-impl code_execution_core::CodeRunner for Accepts {
-    async fn run(
-        &self,
-        _job: code_execution_core::ExecutionJob,
-        _events: &mut code_execution_core::EventSink,
-        _cancellation: tokio_util::sync::CancellationToken,
-    ) -> code_execution_core::Outcome {
-        code_execution_core::Outcome::Succeeded {
-            value: serde_json::Value::Null,
-        }
-    }
-}
-
 /// The suggestions session runs the brief's programs as written: each one,
 /// put in the brief's program shape, type-checks against the current SDK.
 #[tokio::test]
@@ -1098,21 +1094,15 @@ async fn suggestions_brief_programs_type_check() {
         .await
         .unwrap();
     assert!(binary.status.success(), "Deno 2.9.6 must be on PATH");
-    let checker = code_execution_outbound::deno::check::DenoChecker::new(
+    // Real checks; runs answer success without starting a process.
+    let environment = code_execution_environment_outbound::testing::ChecksOnly::new(
         String::from_utf8(binary.stdout).unwrap().trim().into(),
         root.path().to_owned(),
-        2,
-        8,
-        64 * 1024,
     )
     .await
     .unwrap();
-    let service = ExecutionService::new(
-        std::sync::Arc::new(Accepts),
-        std::sync::Arc::new(checker),
-        Limits::default(),
-    )
-    .unwrap();
+    let service =
+        ExecutionService::new(std::sync::Arc::new(environment), Limits::default()).unwrap();
 
     let text = brief(
         GenerationTrigger::Nightly,
@@ -1147,6 +1137,8 @@ async fn suggestions_brief_programs_type_check() {
                 ExecuteRequest {
                     source: source.clone(),
                     timeout_ms: 30_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 RunEnvironment {
                     session_id: Some(uuid::Uuid::now_v7()),
@@ -1157,7 +1149,7 @@ async fn suggestions_brief_programs_type_check() {
             .unwrap();
         let outcome = loop {
             match handle.events.recv().await.unwrap().kind {
-                EventKind::Finished { outcome } => break outcome,
+                EventKind::Finished { outcome, .. } => break outcome,
                 _ => continue,
             }
         };
@@ -1167,4 +1159,40 @@ async fn suggestions_brief_programs_type_check() {
         );
     }
     service.shutdown().await;
+}
+
+/// Every SDK operation states what an account manager's grant needs to make
+/// it, and every row of that catalog is an operation the SDK makes, so a new
+/// endpoint is classified before it ships. Each operation's own path resolves
+/// to its row: no other row (under a service prefix or a version) narrows it.
+#[test]
+fn every_sdk_operation_states_its_account_manager_scope() {
+    let catalog = account_manager_scope::catalog();
+    for (key, operation) in code_execution_core::operations() {
+        let row = catalog.iter().find(|(method, path, _)| {
+            *method == operation.method.as_str() && *path == operation.path.as_str()
+        });
+        let Some((_, _, requirement)) = row else {
+            panic!(
+                "{key} ({} {}) has no account manager scope: add it to \
+                 crates/types/models/account_manager_scope/src/catalog.rs",
+                operation.method, operation.path
+            );
+        };
+        assert_eq!(
+            account_manager_scope::requirement(&operation.method, &concrete(&operation.path)),
+            *requirement,
+            "{key} ({} {}) resolves to another row",
+            operation.method,
+            operation.path
+        );
+    }
+    for (method, path, _) in catalog {
+        assert!(
+            code_execution_core::operations()
+                .values()
+                .any(|operation| operation.method == *method && operation.path == *path),
+            "{method} {path} is in the account manager catalog but isn't an SDK operation"
+        );
+    }
 }

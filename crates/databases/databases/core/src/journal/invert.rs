@@ -239,6 +239,26 @@ impl Inverter<'_> {
                     change: ColumnChange::SetFormula { formula },
                 });
             }
+            ColumnChange::SetEntityProperty { .. } => {
+                if later.iter().any(|step| !matches!(step.write, Write::Unchanged { .. }) && matches!(step.op, DatabaseOp::Column { column: named, change: ColumnChange::SetEntityProperty { .. }, .. } if *named == column)) {
+                    return;
+                }
+                let Some((source_column, target)) = image.and_then(|image| image.entity_property)
+                else {
+                    return;
+                };
+                self.push(DatabaseOp::Column {
+                    table,
+                    column,
+                    change: ColumnChange::SetEntityProperty {
+                        source_column,
+                        target,
+                    },
+                });
+                if let Write::ReplaceColumn { views, .. } = write {
+                    self.restore_views(table, views);
+                }
+            }
             ColumnChange::ChangeType { .. } => {
                 let Some(image) = image else { return };
                 let Some(kind) = image.kind else { return };
@@ -262,6 +282,7 @@ impl Inverter<'_> {
                         infer_type: image.infer_type,
                         nullable: image.nullable,
                         formula: image.formula.clone(),
+                        entity_property: image.entity_property.clone(),
                     },
                 );
                 self.push(DatabaseOp::Column {
@@ -557,6 +578,7 @@ impl Inverter<'_> {
                             name: image.name.clone(),
                             query: image.query.clone(),
                             layout: RequestedLayout::from(image.layout.clone()),
+                            display: image.display.clone(),
                         },
                     },
                 });
@@ -689,7 +711,9 @@ impl Inverter<'_> {
     }
 }
 
-/// The op that gives a view back its name, query and layout.
+/// The op that gives a view back its name, query, layout and display
+/// settings. Settings never stored come back as the defaults, which an
+/// unset column means.
 fn view_update(table: TableId, view: &DatabaseView) -> DatabaseOp {
     DatabaseOp::View {
         table,
@@ -698,6 +722,7 @@ fn view_update(table: TableId, view: &DatabaseView) -> DatabaseOp {
             name: Some(view.name.clone()),
             query: Some(view.query.clone()),
             layout: Some(RequestedLayout::from(view.layout.clone())),
+            display: Some(view.display.clone().unwrap_or_default()),
         },
     }
 }

@@ -85,7 +85,7 @@ read their code, and follow that pattern rather than inventing a new one.
 - Actions that must stay in reach while a sheet scrolls sit in its pinned
   chrome between the handle and `MobileDrawer.ScrollBody`, never in a sticky
   band inside the scroll. A touch popover split exposes that slot as
-  `drawerHeader` on its panel context; see `MobileEventForm`. Content that
+  `drawerHeader` on its panel context; see `PhoneSheetComposer`. Content that
   grows to fill its sheet (a composer's description) calls `fillDrawer` from
   that context to open at a fixed height; see `MobileTaskComposer`.
 - Pick people, projects, tags, or other searchable lists from a touch sheet
@@ -96,6 +96,8 @@ read their code, and follow that pattern rather than inventing a new one.
   and cancel `pointerdown` and `mousedown` on the rows so the search field
   keeps the keyboard. It hands focus back to the field that had it when it
   opened, so its opener cancels `pointerdown` and `mousedown` too.
+  It moves the keyboard into its search as it opens; date sheets pass
+  `focusSearch={false}` to hold focus on the sheet until the search is tapped.
   `Property.SheetEditor` (entity and date properties) and `InlineTagsSheetPill`
   use it. Calendar's People picker instead opens a page inside its existing
   composer sheet. Short lists (status, priority) stay dropdowns: on touch,
@@ -133,8 +135,12 @@ read their code, and follow that pattern rather than inventing a new one.
   on screen under it, adds `mobilePromptReach()`
   (`@core/component/Toast/mobile-prompt-reach`, how far above the dock the
   phone's prompts reach, 0 while none shows) to its scroller's end, as the
-  phone Calendar settings pages do (`CalendarSettingsScroll`), so the rows can
-  scroll out from under it. `ToastRegion` sets it once a prompt has settled,
+  phone Calendar settings pages (`CalendarSettingsScroll`) and a channel's
+  thread list (its end inset) do, so the rows can scroll out from under it.
+  A button floating over that end, such as the channel's Jump to latest, rises
+  by the same amount. While `virtualKeyboardVisible()` is true, the keyboard
+  covers the fixed prompt stack, so a channel stops adding `mobilePromptReach()`
+  and ends right above the composer. `ToastRegion` sets it once a prompt has settled,
   never per animation frame; keep it off `<html>`, whose custom properties
   restyle every element. Touch tablets put prompts in the desktop stack's
   corner, which it does not cover.

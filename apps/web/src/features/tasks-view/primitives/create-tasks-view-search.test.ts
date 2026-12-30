@@ -1,4 +1,10 @@
-import { type Accessor, createRoot, createSignal } from 'solid-js';
+import { makePersistedState } from '@app/lib/persistence';
+import {
+  type Accessor,
+  createComputed,
+  createRoot,
+  createSignal,
+} from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SavedView } from '../../saved-views/core/saved-view';
@@ -25,6 +31,7 @@ const disposers: (() => void)[] = [];
 
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
+  localStorage.clear();
 });
 
 function setup(
@@ -471,6 +478,8 @@ it('keeps edits reverted during a save until confirmed presentation is explicitl
       viewerId: () => 'viewer',
       creating: () => false,
       state,
+      columns: () => state.columns,
+      deviceColumns: () => undefined,
       facetContext: () => ({ tagPropertyDefinitionByOptionId: new Map() }),
       apply: (settings) => setState(settings),
     });
@@ -501,6 +510,77 @@ it('keeps edits reverted during a save until confirmed presentation is explicitl
   expect(fixture.draft.view()).toMatchObject({ kind: 'saved', dirty: false });
 });
 
+it('counts a changed column layout as an unsaved change of a saved view', () => {
+  const fixture = createRoot((dispose) => {
+    disposers.push(dispose);
+    const record: SavedView = {
+      id: 'saved-view',
+      ownerId: 'viewer',
+      name: 'Saved view',
+      sharedTeamId: null,
+      revision: 1,
+      config: {
+        kind: 'tasks',
+        version: 1,
+        columns: [{ id: 'dueDate' }, { id: 'assignees', width: 160 }],
+        filters: {
+          statusOptionIds: [],
+          priorityOptionIds: [],
+          assignees: [],
+          creators: [],
+          tags: [],
+        },
+      },
+    };
+    const [state, setState] = createStore<TasksViewState>({
+      layout: 'list',
+      tab: 'team-tasks',
+      search: '',
+      groupBy: 'none',
+      sort: [{ id: 'updated_at' }],
+      facets: {},
+      collapsedGroupIds: [],
+      collapsedTaskIds: [],
+      collapsedSidebarSectionIds: [],
+    });
+    const draft = createTaskSavedViewDraft({
+      source: {
+        data: () => record,
+        viewerId: () => 'viewer',
+        error: () => undefined,
+        loading: () => false,
+        refresh: async () => undefined,
+      },
+      selectedId: () => record.id,
+      viewerId: () => 'viewer',
+      creating: () => false,
+      state,
+      columns: () => state.columns,
+      deviceColumns: () => [{ id: 'createdBy' }],
+      facetContext: () => ({ tagPropertyDefinitionByOptionId: new Map() }),
+      apply: (settings) => setState(settings),
+    });
+    return { state, setState, draft };
+  });
+  expect(fixture.state.columns).toEqual([
+    { id: 'dueDate' },
+    { id: 'assignees', width: 160 },
+  ]);
+  expect(fixture.draft.view()).toMatchObject({ kind: 'saved', dirty: false });
+
+  fixture.setState('columns', [{ id: 'assignees', width: 160 }]);
+  expect(fixture.draft.view()).toMatchObject({ kind: 'saved', dirty: true });
+  fixture.draft.reset();
+  expect(fixture.state.columns).toEqual([
+    { id: 'dueDate' },
+    { id: 'assignees', width: 160 },
+  ]);
+
+  // Removing the layout is a change too: the view goes back to the default columns.
+  fixture.setState('columns', undefined);
+  expect(fixture.draft.view()).toMatchObject({ kind: 'saved', dirty: true });
+});
+
 it.each(['my-tasks', 'created-by-me', 'team-tasks'] as const)(
   'compares presentation against the %s base defaults',
   (tab) => {
@@ -529,6 +609,8 @@ it.each(['my-tasks', 'created-by-me', 'team-tasks'] as const)(
         viewerId: () => 'viewer',
         creating: () => false,
         state,
+        columns: () => state.columns,
+        deviceColumns: () => state.columns,
         facetContext: () => ({ tagPropertyDefinitionByOptionId: new Map() }),
         apply: (settings) => setState(settings),
       });
@@ -546,6 +628,10 @@ it.each(['my-tasks', 'created-by-me', 'team-tasks'] as const)(
     fixture.setState('dueDate', { type: 'tomorrow' });
     expect(fixture.draft.view()).toEqual({ kind: 'default', changed: true });
     fixture.setState('dueDate', undefined);
+    expect(fixture.draft.view()).toEqual({ kind: 'default', changed: false });
+    fixture.setState('layout', 'list');
+    // The device's column layout is a preference, not a change to save.
+    fixture.setState('columns', [{ id: 'assignees' }]);
     expect(fixture.draft.view()).toEqual({ kind: 'default', changed: false });
     fixture.setState('layout', 'board');
     expect(fixture.draft.view()).toEqual({ kind: 'default', changed: true });
@@ -725,6 +811,77 @@ it('saves the tree layout and its collapsed tasks in the entry snapshot and rest
   for (const storage of storages) storage.dispose?.();
 });
 
+/** A task list as one page load mounts it: fresh state, restored from storage. */
+function loadTaskList(userId: string) {
+  return createRoot((dispose) => {
+    disposers.push(dispose);
+    const captors = new Map<string, () => unknown>();
+    const [state, setState] = makePersistedState(
+      createStore<TasksViewState>({
+        layout: 'list',
+        tab: 'my-tasks',
+        search: '',
+        groupBy: 'priority',
+        sort: [{ id: 'updated_at' }],
+        facets: {},
+        collapsedGroupIds: [],
+        collapsedTaskIds: [],
+        collapsedSidebarSectionIds: [],
+      }),
+      createTasksViewPersistence({
+        handle: {
+          currentEntryState: () => undefined,
+          registerEntryStateCaptor: (key, capture) => {
+            captors.set(key, capture);
+            return () => captors.delete(key);
+          },
+        },
+        userId: () => userId,
+      })
+    );
+    const entrySnapshot = () => captors.get(TASKS_ENTRY_STATE_KEY)?.();
+    return { state, setState, entrySnapshot };
+  });
+}
+
+it('keeps the column layout on the device for one person, outside the entry snapshot', () => {
+  const list = loadTaskList('viewer');
+  const otherList = loadTaskList('viewer');
+  expect(list.state.columns).toBeUndefined();
+
+  list.setState('columns', [
+    { id: 'assignees', width: 160 },
+    { id: 'property:sprint' },
+  ]);
+  expect(list.entrySnapshot()).not.toHaveProperty('columns');
+  expect(localStorage.getItem('macro:tasks:columns:v1:viewer')).toBe(
+    '[{"id":"assignees","width":160},{"id":"property:sprint"}]'
+  );
+  // A list that never edited its columns does not write its older layout.
+  otherList.setState('search', 'unrelated');
+
+  expect(loadTaskList('viewer').state.columns).toEqual([
+    { id: 'assignees', width: 160 },
+    { id: 'property:sprint' },
+  ]);
+  expect(loadTaskList('someone-else').state.columns).toBeUndefined();
+
+  list.setState('columns', undefined);
+  expect(localStorage.getItem('macro:tasks:columns:v1:viewer')).toBeNull();
+  expect(loadTaskList('viewer').state.columns).toBeUndefined();
+});
+
+it.each([
+  ['text that is not JSON', 'dueDate'],
+  ['a value that is not a list', '{"id":"dueDate"}'],
+  ['a column listed twice', '[{"id":"dueDate"},{"id":"dueDate"}]'],
+  ['a width below the minimum', '[{"id":"dueDate","width":4}]'],
+])('reads %s in the stored column layout as no layout', (_case, stored) => {
+  localStorage.setItem('macro:tasks:columns:v1:viewer', stored);
+
+  expect(loadTaskList('viewer').state.columns).toBeUndefined();
+});
+
 it('sets the direction it is given, and never reverses a date sort', () => {
   const view = setup({});
   view.setPrimarySort('updated_at', true);
@@ -737,4 +894,57 @@ it('sets the direction it is given, and never reverses a date sort', () => {
     sort: 'due_date_latest',
     sortReversed: 'false',
   });
+});
+
+it('keeps the saved view selection when a task collapses, so the task query is not read again', () => {
+  const fixture = createRoot((dispose) => {
+    disposers.push(dispose);
+    const [state, setState] = createStore<TasksViewState>({
+      layout: 'tree',
+      tab: 'team-tasks',
+      search: '',
+      groupBy: 'none',
+      sort: [{ id: 'updated_at' }],
+      facets: {},
+      collapsedGroupIds: [],
+      collapsedTaskIds: [],
+      collapsedSidebarSectionIds: [],
+    });
+    const draft = createTaskSavedViewDraft({
+      source: {
+        data: () => undefined,
+        viewerId: () => 'viewer',
+        error: () => undefined,
+        loading: () => false,
+        refresh: async () => undefined,
+      },
+      selectedId: () => undefined,
+      viewerId: () => 'viewer',
+      creating: () => false,
+      state,
+      columns: () => state.columns,
+      deviceColumns: () => undefined,
+      facetContext: () => ({ tagPropertyDefinitionByOptionId: new Map() }),
+      apply: (settings) => setState(settings),
+    });
+    // A reader of the selection, as the tasks query's `enabled` is.
+    let reads = 0;
+    createComputed(() => {
+      draft.view();
+      reads += 1;
+    });
+    return { setState, draft, reads: () => reads };
+  });
+  const before = fixture.draft.view();
+  const readsBefore = fixture.reads();
+
+  fixture.setState('collapsedTaskIds', ['parent']);
+  fixture.setState('collapsedGroupIds', ['group']);
+
+  expect(fixture.draft.view()).toBe(before);
+  expect(fixture.reads()).toBe(readsBefore);
+
+  // A captured setting still changes it.
+  fixture.setState('groupBy', 'priority');
+  expect(fixture.reads()).toBe(readsBefore + 1);
 });

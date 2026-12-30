@@ -1,10 +1,12 @@
 import { MarkdownTextarea } from '@core/component/LexicalMarkdown/component/core/MarkdownTextarea';
+import { triggerFocusInput } from '@core/directive/focusInput';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { ComposeFieldRow } from '../../email-compose/components/compose-field-row';
 import { ComposeRecipientInput } from '../../email-compose/components/compose-recipient-input';
 import { ComposeSubjectField } from '../../email-compose/components/compose-subject-field';
 import { FromInboxSelector } from '../../email-compose/components/from-inbox-selector';
+import { recipientsOfOtherFields } from '../../email-compose/core/email-recipient';
 import { fromInboxOptions } from '../../email-compose/core/email-sender';
 import type { InputDisplay } from '../context/capabilities';
 import { createRecipientSelection } from '../primitives/recipient-selection';
@@ -27,6 +29,25 @@ export function EmailDraft(props: {
     { key: 'cc', label: 'Cc' },
     { key: 'bcc', label: 'Bcc' },
   ] as const;
+  type RecipientKey = (typeof recipientFields)[number]['key'];
+  const inputs: Partial<Record<RecipientKey, HTMLInputElement>> = {};
+  const shown = (key: RecipientKey) =>
+    key === 'recipients' ||
+    showCopies() ||
+    !!s.fields()[key] ||
+    s.draft().edited.email.includes(key);
+  const selectionOf = (key: RecipientKey) =>
+    createRecipientSelection(
+      createMemo(() => s.fields()[key]),
+      (text) => composerRecipients(text, a.person, true),
+      recipientAddresses,
+      (text) => s.edit(key, text)
+    );
+  const selections = {
+    recipients: selectionOf('recipients'),
+    cc: selectionOf('cc'),
+    bcc: selectionOf('bcc'),
+  };
   onCleanup(() => a.captureEmailEditor?.(undefined));
   return (
     <div>
@@ -44,30 +65,25 @@ export function EmailDraft(props: {
       </ComposeFieldRow>
       <For each={recipientFields}>
         {(field) => {
-          const value = createMemo(() => s.fields()[field.key]);
-          const selection = createRecipientSelection(
-            value,
-            (text) => composerRecipients(text, a.person),
-            recipientAddresses,
-            (text) => s.edit(field.key, text)
-          );
+          const selection = selections[field.key];
           return (
-            <Show
-              when={
-                field.key === 'recipients' ||
-                showCopies() ||
-                value() ||
-                s.draft().edited.email.includes(field.key)
-              }
-            >
+            <Show when={shown(field.key)}>
               <ComposeFieldRow
                 label={field.label}
                 trailing={
-                  field.key === 'recipients' && !showCopies() ? (
+                  field.key === 'recipients' &&
+                  !(shown('cc') && shown('bcc')) ? (
                     <button
                       type="button"
                       class="text-xs text-ink-muted hover:text-ink"
-                      onClick={() => setShowCopies(true)}
+                      onClick={() => {
+                        const revealed = shown('cc') ? 'bcc' : 'cc';
+                        setShowCopies(true);
+                        triggerFocusInput(() => {
+                          const input = inputs[revealed];
+                          return input?.isConnected ? input : undefined;
+                        });
+                      }}
                     >
                       Cc/Bcc
                     </button>
@@ -82,9 +98,18 @@ export function EmailDraft(props: {
                       s.edit(field.key, s.fields()[field.key]);
                   }}
                   setSelectedOptions={selection.select}
-                  inputRef={(element) =>
-                    element.setAttribute('aria-label', field.label)
-                  }
+                  addedElsewhere={recipientsOfOtherFields(
+                    {
+                      recipients: selections.recipients.selected(),
+                      cc: selections.cc.selected(),
+                      bcc: selections.bcc.selected(),
+                    },
+                    field.key
+                  )}
+                  inputRef={(element) => {
+                    inputs[field.key] = element;
+                    element.setAttribute('aria-label', field.label);
+                  }}
                   focusOnMount={false}
                   disabled={s.sending()}
                   includeSelf

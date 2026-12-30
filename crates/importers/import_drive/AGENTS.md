@@ -2,13 +2,15 @@
 
 Read-only Google Drive inventory (My Drive tree), Docs/Sheets/Slides exports and
 file downloads for the reviewed workspace importer in `crates/importers/import`, through
-the user's `google_drive` connection and the shared paced, retried transport in
+the user's `google_drive` connection (where the connector serves it, its
+`google` provider, which lists `drive`; see
+`crates/integrations/integrations/AGENTS.md`) and the shared paced, retried transport in
 `import_tracker_outbound::connection`. Planning, authorization and writes
 belong to `import`; credentials to `connectors`. Layers: [`core`](core/AGENTS.md), [`outbound`](outbound/AGENTS.md).
 
 ## Checks
 
-- `cargo test -p import_drive_core -p import_drive_outbound` (`client/fixtures/` hold real-shaped answers).
+- `just rust-test -p import_drive_core -p import_drive_outbound` (`client/fixtures/` hold real-shaped answers).
 
 ## Gotchas
 

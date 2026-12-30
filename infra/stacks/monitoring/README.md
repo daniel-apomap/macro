@@ -149,6 +149,13 @@ The gate is that preview:
   `sqs-email-backfill-backlog-anomaly` are deleted (none adopted, so none
   `protect`ed); `dss-cpu-at-capacity` and `gateway-alb-rejected-connections`
   are created; the queue alerts dashboard updates.
+- **Adopted `alb-non-200-responses` (`1062605`)** updates its `query` to
+  exclude the scaled-to-zero legacy `macro-gql-service-lb-prod` ALB and
+  changes `onMissingData` from `show_no_data` to `resolve` so zero-error /
+  zero-request windows recover instead of freezing in `Alert`.
+- **Adopted `rds-high-iops` (`16918920`)** updates its `query` and
+  thresholds from 10,000 (warning 9,000) to MacroDB's 12,000 provisioned IOPS
+  (warning 11,000), and its `message`.
 - **Any other update, a replace, or a delete** — the hand-written code in
   `monitors/*.ts` drifted from the live monitor. Reconcile against
   `imported.generated.ts` before deploying.
@@ -158,16 +165,11 @@ with `pulumi-service-name: monitoring`, `environment: prod` (that action
 exports the DD keys from org secrets; see [Credentials](#credentials) for the
 scopes its app key needs).
 
-## Why nothing here deploys by accident
+## Automated previews and deploys
 
-`.github/services-config.json` is the allowlist that drives `deploy_on_push.yml`
-and `pulumi_preview_pr.yml`. This stack is deliberately absent from it, so no
-push and no PR ever deploys it. It moves only by manual dispatch.
+`.github/workflows/deploy-monitoring.yml` (generated from `xtask_workflows`' `deploy_monitoring.rs`) runs `pulumi preview --stack macro-inc/prod --diff` on same-repo pull requests touching `infra/stacks/monitoring/**` (excluding `*.md`) and automatically runs serialized `pulumi up --stack macro-inc/prod` (`cancel-in-progress: false`) on pushes to `main` touching the same paths. Manual `workflow_dispatch` supports both `preview` and `up` (`main` only).
 
-Monitors are org-global rather than per-environment — a single monitor covers
-both the `-dev` and `-prod` services it queries. So there is one stack, `prod`,
-and no `dev` counterpart. (`deploy-pulumi-stack.yml` names the stack
-`macro-inc/<environment>`, hence `prod`.)
+`.github/services-config.json` still omits this stack on purpose: monitors are org-global rather than per-environment — a single monitor covers both the `-dev` and `-prod` services it queries. So there is one stack, `prod`, and no `dev` counterpart. (`deploy-pulumi-stack.yml` also names the stack `macro-inc/<environment>`, hence `prod`.)
 
 ## Credentials
 
@@ -183,8 +185,8 @@ from Actions needs these scopes on it: `monitors_read`, `monitors_write`,
 `monitors_downtime`, `dashboards_read`, `dashboards_write`, `synthetics_read`,
 `synthetics_write`, `apm_read`, `apm_generate_metrics`,
 `apm_retention_filter_read`, `apm_retention_filter_write`, `logs_read_config`,
-`logs_generate_metrics`, `create_webhooks`, `integrations_read` and
-`manage_integrations`. A local `pulumi up` with an unscoped key needs none of
+`logs_generate_metrics`, `logs_write_pipelines`, `create_webhooks`,
+`integrations_read` and `manage_integrations`. A local `pulumi up` with an unscoped key needs none of
 this.
 
 ## Where transcription is most likely to be wrong
@@ -221,8 +223,8 @@ provider models differently from the API are the risk, and these are the spots:
 ## Drift
 
 A code-managed monitor edited in the UI is reverted on the next deploy of this
-stack. Since that deploy is manual, drift shows up in `pulumi preview` before it
-is applied. Reach for `restrictedRoles` if convention stops being enough.
+stack; PR previews (`deploy-monitoring.yml`) surface drift before merge. Reach
+for `restrictedRoles` if convention stops being enough.
 
 ## Adding a monitor
 
@@ -281,6 +283,20 @@ can trigger the flow monitor and need triage. Generic HTTP 401s, `invalid_grant`
 and routine expired grants do not by themselves trigger the client-rejection
 monitor. Recovery means the error count fell below threshold, not that a sign-in succeeded.
 
+A stored MCP server's token refresh (agent-harness-service) runs in an
+`mcp_oauth.refresh` span under `mcp_oauth.server_access`, with `source`,
+`source_app` (the server's host), `connection` and `owner` (opaque hashes),
+`client_kind` (`dynamic_registration` or `client_metadata_document`),
+`error_code`, `outcome` and `expired_for_secs`. A refusal of a client
+registered for one grant (`invalid_client` on a `dynamic_registration`
+client) or of a refresh token (`invalid_grant`) ends that grant: its refresh
+token is dropped, one warning "MCP OAuth refresh refused for good" is logged,
+and later calls answer "authorization required" without asking the server. A
+refusal of Macro's shared client (`client_metadata_document`) is still logged
+as an error and trips the client-rejection monitor. To tell one dead grant
+from an app-wide fault, count distinct `connection` values on
+`{ name = "mcp_oauth.refresh" && span.error_code = "invalid_client" }` in Tempo.
+
 After deploying a credential fix, verify the internal token lookup succeeds
 and a read-only MCP tool call works with the linked account. This stack needs
 its own explicitly approved manual deployment; merging the service fix does
@@ -288,10 +304,10 @@ not activate these alerts.
 
 ## GraphQL soup rollout coverage
 
-`monitors/graphql-soup.ts` declares 16 monitors for GraphQL soup, added for
+`monitors/graphql-soup.ts` declares 15 monitors for GraphQL soup, added for
 its rollout: GraphQL latency, errors and volume, per-operation errors and latency,
 unauthenticated mutations, websocket upgrades, cloud-storage-service memory,
-5xx and CPU at its task cap, macro-db-prod CPU, gateway ALB connection
+5xx and CPU at its task cap, gateway ALB connection
 rejections, and web-app cache logs.
 
 Resolver errors still return HTTP 200, so the endpoint error monitors are
@@ -518,3 +534,26 @@ round; and IMAP sends whose outcome has stayed Unknown for over an hour. Counts 
 mailboxes, and only env is a metric dimension. They are code-only resources,
 not deployed by this PR. See the
 [mailbox worker architecture](../../../docs/architecture/email-backend.md#imap-integration).
+
+## Deployment and translation coverage
+
+`monitors/deployments.ts` adds two event monitors on the AWS integration's ECS
+events: any service whose deployment fails and is rolled back by the circuit
+breaker, per cluster and service. The prod one notifies without paging; the dev
+one (clusters named `*dev*`) notifies no one. Deploys don't wait for the
+rollout (`continueBeforeSteadyState`), so this is the only signal that a
+release did not ship.
+
+`monitors/translation.ts` adds four span-based metrics and two non-paging prod
+monitors on agent-harness-service's `translation.translate` server-side
+failures and its `lexical.text_mask` calls to lexical-service. Each fires when
+an hour's failures pass 25% of its requests plus 10 (warning at 10%). There is
+no baseline yet; span-based metrics count from deploy onward.
+
+`log-pipelines.ts` declares one log pipeline that files lexical-service stderr
+lines (console errors, stack traces, Bun's fatal errors) as `error`. Expect the
+per-service error-log anomaly monitor to fire once for lexical-service after
+deploy, until its baseline adapts.
+
+The authenticated preview must add only these 9 resources (4 monitors, 4
+span-based metrics, 1 log pipeline) for this change.

@@ -7,8 +7,13 @@ import { UserContextProvider } from '@core/context/user';
 import PencilIcon from '@phosphor/pencil-simple.svg';
 import { QueryClient, QueryClientProvider } from '@tanstack/solid-query';
 import { Dropdown } from '@ui';
-import { For, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import { render } from 'solid-js/web';
+import {
+  type ProjectsContext,
+  ProjectsProvider,
+} from '../../../src/features/projects/context/projects-context';
+import { ProjectListHeader } from '../../../src/features/projects/project-row';
 import { SettingsSidebar } from '../../../src/features/settings/components/settings-sidebar';
 import { LanguageSettings } from '../../../src/features/settings/LanguageSettings';
 import { macroLightTheme } from '../../../src/features/theme/themes/macro-light';
@@ -110,13 +115,23 @@ const LABEL_NAMESPACES = [
 ] as const satisfies (keyof typeof en)[];
 const NOT_A_LABEL =
   /toast|description|tagline|placeholder|example|hint|tooltip|aria|error|failed/i;
-// These keys lack a description/error suffix, but render as wrapping
-// paragraphs in project summaries, status banners, empty states, and toasts.
+// These keys lack a description/error suffix, but render outside menus: as
+// wrapping paragraphs in project summaries, status banners, empty states,
+// toasts and dialog titles, or in search fields and picker badges.
 const PARAGRAPH_MESSAGES = new Set([
   'unsupportedCopy',
   'unsupportedProjectView',
   'emptyProjectTasks',
   'downloadStillProcessing',
+  'emptyTaskView',
+  'emptyTaskSearch',
+  'leaveDraftTitle',
+  'movePickerInsideMoving',
+  'movePickerSearch',
+  'noOptionsMatch',
+  'propertyValuesUnavailable',
+  'showDetailsUnseen',
+  'teamMembersUnavailable',
 ]);
 const LABEL_MENUS: (typeof MENUS)[number][] = LABEL_NAMESPACES.map(
   (namespace) => ({
@@ -131,8 +146,13 @@ const LABEL_MENUS: (typeof MENUS)[number][] = LABEL_NAMESPACES.map(
   })
 );
 
-/** Fills `{{count}}` so plural labels show a real form. */
-const SAMPLE_VALUES = { count: 12 };
+/** Fills placeholders so labels show a real form and width. */
+const SAMPLE_VALUES = {
+  count: 12,
+  query: 'Design',
+  start: 'Dec 1',
+  end: 'Dec 12',
+};
 
 function Menu(props: (typeof MENUS)[number]) {
   return (
@@ -156,6 +176,72 @@ function Menu(props: (typeof MENUS)[number]) {
 }
 
 const OWNER = 'macro|owner@acme.test';
+
+/** The Projects list's header at desktop width, its Updated column sized as the list sizes it. */
+function ProjectsHeader() {
+  const [updatedWidth, setUpdatedWidth] = createSignal<number>();
+  const unused = (): never => {
+    throw new Error('Unused capability');
+  };
+  const context: ProjectsContext = {
+    userId: () => OWNER,
+    createCollectionSource: unused,
+    createProjectSource: unused,
+    createProjectIdentitySource: unused,
+    createPropertyDefinitionsSource: unused,
+    createCommands: unused,
+  };
+  return (
+    <ProjectsProvider context={context}>
+      <div
+        class="@container/u-list w-[64rem] bg-panel px-3"
+        data-surface="projects-header"
+        style={{
+          '--task-updated-header-width':
+            updatedWidth() === undefined ? undefined : `${updatedWidth()}px`,
+        }}
+      >
+        <ProjectListHeader
+          onSortUpdated={() => {}}
+          updatedSelected
+          onTimestampWidthChange={setUpdatedWidth}
+        />
+      </div>
+    </ProjectsProvider>
+  );
+}
+
+/**
+ * Filter rows whose names truncate, beside the Only button and, on the row
+ * that is the only one selected, the All button, at a narrow submenu width.
+ */
+function MultiSelectRows() {
+  const name = 'Quarterly planning review for the whole design team';
+  return (
+    <div class="h-32 w-[23rem] shrink-0">
+      <Dropdown open modal={false} placement="bottom-start">
+        <Dropdown.Trigger>Filter</Dropdown.Trigger>
+        <Dropdown.Content class="w-56" portalScope="local">
+          <For each={[t('viewMenus.only'), t('viewMenus.all')]}>
+            {(onlyLabel) => (
+              <Dropdown.MultiSelectItem
+                label={name}
+                checked
+                onChange={() => {}}
+                onOnly={() => {}}
+                onlyLabel={onlyLabel}
+              >
+                <span class="flex-1 truncate" data-user-text>
+                  {name}
+                </span>
+              </Dropdown.MultiSelectItem>
+            )}
+          </For>
+        </Dropdown.Content>
+      </Dropdown>
+    </div>
+  );
+}
 
 function Fixture() {
   const queryClient = new QueryClient({
@@ -212,6 +298,10 @@ function Fixture() {
         </div>
         <div class="flex flex-wrap items-start gap-4 bg-panel p-6">
           <For each={LABEL_MENUS}>{(menu) => <Menu {...menu} />}</For>
+        </div>
+        <div class="flex flex-wrap items-start gap-4 bg-panel p-6">
+          <MultiSelectRows />
+          <ProjectsHeader />
         </div>
         <Show
           when={

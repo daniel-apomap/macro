@@ -17,7 +17,10 @@ import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
 import { toast } from '@core/component/Toast/Toast';
 import {
   enableCrmLists,
+  enableCrmMultiInbox,
   enableCrmPhoneNumbers,
+  enableCrmPrivateRecords,
+  enableCrmRecordDeletion,
 } from '@core/constant/featureFlags';
 import { useSettingsState } from '@core/constant/SettingsState';
 import { useUserId } from '@core/context/user';
@@ -32,7 +35,7 @@ import { createUserScopedStorage } from '@core/util/userScopedStorage';
 import type { EntityData } from '@entity';
 import { useAllProperties } from '@property/editor/hooks/useAllProperties';
 import { useTagSets, useTagSetsReady } from '@property/tags/tag-sets-context';
-import { usePrimaryEmailLinkId } from '@queries/email/link';
+import { useEmailLinksQuery, usePrimaryEmailLinkId } from '@queries/email/link';
 import { queryReadyGate } from '@queries/gate';
 import { useListPropertiesQuery } from '@queries/properties/definitions';
 import { type SoupItemsQuery, useSoupItemsQuery } from '@queries/soup/items';
@@ -42,6 +45,8 @@ import {
   useIsTeamAdmin,
 } from '@queries/team/teams';
 import { patchTeamCrmSettings } from '@service-auth/crm';
+import { cognitionApiServiceClient } from '@service-cognition/client';
+import { searchClient } from '@service-search/client';
 import { waitForStaticFileUpload } from '@service-static-files/wait-for-upload';
 import { storageServiceClient } from '@service-storage/client';
 import {
@@ -63,7 +68,7 @@ import { createCrmActivityFilters } from './activity-filters-adapter';
 import { createCrmActivityState } from './activity-state-adapter';
 import { createAddToPipelineSource } from './add-to-pipeline-adapter';
 import type { CrmContext } from './context/crm-context';
-import type { CrmQuery, ItemListSource } from './context/crm-sources';
+import type { ItemListSource } from './context/crm-sources';
 import {
   openCreateCompanyModal,
   openCreateContactModal,
@@ -71,15 +76,21 @@ import {
 import { downloadCrmCsv } from './download-adapter';
 import { EmailThreadMention } from './email-thread-mention';
 import {
+  copyCrmLink,
   copyCrmPipelineLink,
   copyCrmRecordLink,
   copyCrmViewLink,
   createAppCrmNavigation,
 } from './navigation-adapter';
-import { PipelineDatabaseEditor, PipelineShare } from './pipeline-adapter';
+import {
+  PipelineDatabaseEditor,
+  PipelineShare,
+  sharePipeline,
+} from './pipeline-adapter';
 import { createCrmPipelineEntries } from './pipeline-entries-adapter';
 import { createLastPipeline } from './primitives/last-pipeline';
 import { createCrmPermissions } from './primitives/team-config';
+import { readCrmAgainWhenAccessReturns } from './queries/access-return';
 import { useCrmActivityQuery } from './queries/activity';
 import { crmActivityItemMatches } from './queries/activity-options';
 import {
@@ -94,6 +105,7 @@ import {
 } from './queries/companies';
 import { useCompanyContactsQuery } from './queries/company-contacts';
 import { useCompanyEmailsQuery } from './queries/company-emails';
+import { findCrmCompanies } from './queries/company-search';
 import {
   useSetContactCompanyMutation,
   useSetContactEmailMutation,
@@ -105,8 +117,10 @@ import {
   useSetContactLinkedinMutation,
   useSetContactNameMutation,
   useSetContactPhonesMutation,
+  useSetContactRoleMutation,
 } from './queries/contacts';
 import { createEmailPolicySource } from './queries/email-policy';
+import { createClosedEmailPrivacySource } from './queries/closed-email-privacy';
 import { createEmailPrivacySource } from './queries/email-privacy';
 import { fetchCrmExportCompanies } from './queries/export';
 import { useCrmLists } from './queries/lists';
@@ -114,13 +128,23 @@ import { createMailboxRemovalSource } from './queries/mailbox-removal';
 import { createMergeCommands } from './queries/merges';
 import { createPipelineEntriesQuery } from './queries/pipeline-entries';
 import { createPipelineTransfer } from './queries/pipeline-transfer';
-import { createPipelinesSource } from './queries/pipelines';
+import {
+  createPipelinesSource,
+  createPipelineTrashSource,
+} from './queries/pipelines';
 import {
   recordListFailure,
   useRecordCallsQuery,
   useRecordFilesQuery,
   useRecordReferencesQuery,
 } from './queries/record-items';
+import {
+  createRecordPrivacyCommands,
+  createRecordPrivacySource,
+  readRecordPrivacy,
+} from './queries/record-privacy';
+import { withReadyGate } from './queries/record-ready-gate';
+import { keepCrmReadsCurrent } from './queries/remote-edits';
 import { usePersonalCrmViews, useTeamCrmViews } from './queries/saved-views';
 import { usePatchTeamCrmSettingsMutation } from './queries/settings-commands';
 import {
@@ -129,7 +153,10 @@ import {
   useResetCrmStagesMutation,
 } from './queries/stages';
 import { useTeamCrmConfig } from './queries/team-config';
-import { useCrmContactSearch } from './record-adapter';
+import {
+  useCrmContactSearch,
+  useCrmContactsSharingAddresses,
+} from './record-adapter';
 import { ShareCrmRecord } from './share-record-adapter';
 import { crmTaskComposerContext } from './task-composer';
 
@@ -209,31 +236,6 @@ function withRowNotifications(
   };
 }
 
-/**
- * A query contract whose `data` reads as `undefined` until the query is
- * ready, so views can read it eagerly (e.g. in a memo) without suspending.
- */
-function withReadyGate<T>(query: CrmQuery<T>): CrmQuery<T> {
-  return {
-    get data() {
-      return queryReadyGate(query) ? query.data : undefined;
-    },
-    get isPending() {
-      return query.isPending;
-    },
-    get isSuccess() {
-      return query.isSuccess;
-    },
-    get isLoading() {
-      return query.isLoading;
-    },
-    get isError() {
-      return query.isError;
-    },
-    refetch: () => query.refetch(),
-  };
-}
-
 /** Only this app-facing adapter constructs production capabilities. */
 const LAST_PIPELINE = createUserScopedStorage('macro:crm:last-pipeline');
 
@@ -244,8 +246,52 @@ export function createAppCrmContext(): CrmContext {
     storage: storageServiceClient,
     feedback: toast,
     hasLiveCache: hasGraphqlCacheHost,
+    onReadRefused: crmAccessAuthority.readAfterRefusal,
   };
+  keepCrmReadsCurrent(deps.client);
+  readCrmAgainWhenAccessReturns(deps.client, crmAccessAuthority.onAllowedAgain);
   const userId = useUserId();
+  const multiInboxFlag = useFeatureFlag(enableCrmMultiInbox);
+  const sameLinkIds = (
+    left: readonly string[] | undefined,
+    right: readonly string[] | undefined
+  ) =>
+    left === right ||
+    (!!left &&
+      !!right &&
+      left.length === right.length &&
+      left.every((id, index) => id === right[index]));
+  const useOwnEmailLinkIds = () => {
+    const linksQuery = useEmailLinksQuery();
+    return createMemo(
+      () => {
+        if (!multiInboxFlag().enabled || !queryReadyGate(linksQuery))
+          return undefined;
+        const uid = userId();
+        if (!uid) return undefined;
+        return (linksQuery.data.links ?? [])
+          .filter((link) => link.macro_id === uid)
+          .map((link) => link.id);
+      },
+      undefined,
+      { equals: sameLinkIds }
+    );
+  };
+  const useConnectedEmailLinkIds = () => {
+    const linksQuery = useEmailLinksQuery();
+    return createMemo(
+      () => {
+        if (!queryReadyGate(linksQuery)) return [];
+        const uid = userId();
+        if (!uid) return [];
+        return (linksQuery.data.links ?? [])
+          .filter((link) => link.macro_id === uid && !link.needs_reauth)
+          .map((link) => link.id);
+      },
+      undefined,
+      { equals: sameLinkIds }
+    );
+  };
   const layout = useSplitLayout();
   const panel = useSplitPanel();
   const createContext = useCreateContext();
@@ -259,17 +305,31 @@ export function createAppCrmContext(): CrmContext {
     runCreateAction('md', { source: 'crm' });
   };
   const createSettings = () => useTeamCrmConfig(deps);
+  // Losing access retires nothing cached: opening CRM asks the server again.
+  crmAccessAuthority.recheck();
   return {
     canAccess: crmAccessAuthority.allowed,
     phoneNumbers: useFeatureFlag(enableCrmPhoneNumbers),
+    recordDeletion: useFeatureFlag(enableCrmRecordDeletion),
     accessState: crmAccessState,
     retryAccess: crmAccessAuthority.refresh,
-    createEmailPolicy: () => {
+    recheckAccess: crmAccessAuthority.recheck,
+    createEmailPolicy: (linkId) => {
       const team = useCurrentTeamQuery();
       return createEmailPolicySource(
-        { ...deps, policy: crmEmailPolicyClient },
+        {
+          ...deps,
+          policy: crmEmailPolicyClient,
+          rewrite: {
+            storage: storageServiceClient,
+            search: searchClient,
+            cognition: cognitionApiServiceClient,
+            findCompanies: findCrmCompanies,
+          },
+        },
         () => (team.isSuccess ? team.data?.team.id : undefined),
-        userId
+        userId,
+        linkId
       );
     },
     createMailboxRemoval: () => {
@@ -287,12 +347,15 @@ export function createAppCrmContext(): CrmContext {
         focusSelector: 'input',
       }),
     createEmailPrivacy: () => {
+      if (import.meta.env.MODE === 'selfhost')
+        return createClosedEmailPrivacySource();
       const team = useCurrentTeamQuery();
       return createEmailPrivacySource(
         { ...deps, privacy: crmEmailPrivacyClient },
         () => (team.isSuccess ? team.data?.team.id : undefined),
         userId,
-        usePrimaryEmailLinkId()
+        usePrimaryEmailLinkId(),
+        useConnectedEmailLinkIds()
       );
     },
     registerTaskComposerRecord(source) {
@@ -302,6 +365,12 @@ export function createAppCrmContext(): CrmContext {
       }));
     },
     createPipelines: (teamId) => createPipelinesSource(deps, teamId),
+    createPipelineTrash: () => {
+      const team = useCurrentTeamQuery();
+      return createPipelineTrashSource(deps, () =>
+        team.isSuccess ? team.data?.team.id : undefined
+      );
+    },
     createLastPipeline: () => createLastPipeline(userId, LAST_PIPELINE),
     PipelineEditor: PipelineDatabaseEditor,
     PipelineEntries: createCrmPipelineEntries({
@@ -322,6 +391,7 @@ export function createAppCrmContext(): CrmContext {
         record
       ),
     PipelineSharing: PipelineShare,
+    sharePipeline,
     MemberAccess: CrmMemberAccess,
     createPipelineTransfer: (pipeline) =>
       createPipelineTransfer(deps, pipeline),
@@ -336,30 +406,41 @@ export function createAppCrmContext(): CrmContext {
     copyRecordLink: copyCrmRecordLink,
     copyViewLink: copyCrmViewLink,
     copyPipelineLink: copyCrmPipelineLink,
+    copyWebsiteLink: copyCrmLink,
     listsEnabled() {
       const flag = useFeatureFlag(enableCrmLists);
       return () => flag().enabled;
     },
-    createCompanyEmails: (domains, scope, signal, pageSize) =>
+    privateRecordsEnabled() {
+      const flag = useFeatureFlag(enableCrmPrivateRecords);
+      return () => flag().enabled;
+    },
+    createRecordPrivacy: (record, enabled) =>
+      createRecordPrivacySource(deps, record, enabled),
+    changeRecordPrivacy: () => createRecordPrivacyCommands(deps),
+    readRecordPrivacy: (record) => readRecordPrivacy(deps, record),
+    createCompanyEmails: (record, scope, signal, pageSize) =>
       withRowNotifications(
         useCompanyEmailsQuery(
           useSoupItemsQuery,
-          domains,
+          record,
           scope,
           signal,
           usePrimaryEmailLinkId(),
-          pageSize
+          pageSize,
+          useOwnEmailLinkIds()
         )
       ),
-    createContactEmails: (emails, scope, signal, pageSize) =>
+    createContactEmails: (record, scope, signal, pageSize) =>
       withRowNotifications(
         useContactEmailsQuery(
           useSoupItemsQuery,
-          emails,
+          record,
           scope,
           signal,
           usePrimaryEmailLinkId(),
-          pageSize
+          pageSize,
+          useOwnEmailLinkIds()
         )
       ),
     openCreateItem: (kind) => fireAndForget(openCreateItem(kind), 'crm'),
@@ -438,6 +519,7 @@ export function createAppCrmContext(): CrmContext {
     createCompanySearch: useCrmCompanyPickerSearch,
     createContactSuggestions: useQuickAccessCrmContactsQuery,
     createContactSearch: useCrmContactSearch,
+    createContactsSharingAddresses: useCrmContactsSharingAddresses,
     createExportDefinitions(enabled) {
       const query = useListPropertiesQuery(
         () => ({
@@ -524,6 +606,7 @@ export function createAppCrmContext(): CrmContext {
     editContactEmail: () => useSetContactEmailMutation(deps),
     editContactCompany: () => useSetContactCompanyMutation(deps),
     editContactLinkedin: () => useSetContactLinkedinMutation(deps),
+    editContactRole: () => useSetContactRoleMutation(deps),
     editContactPhones: () => useSetContactPhonesMutation(deps),
     editCompanyDomain: () => useEditCompanyDomainMutation(deps),
     hideCompany: (...args) => useSetCompanyHiddenMutation(deps, ...args),

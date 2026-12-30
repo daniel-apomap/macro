@@ -1,9 +1,7 @@
 use anyhow::Context;
 use document_sub_type::DocumentSubType;
 use sqlx::{Pool, Postgres};
-use {
-    system_properties_core::model::StatusOption, system_properties_core::model::SystemPropertyKey,
-};
+use system_properties_core::model::SystemPropertyKey;
 
 use shared_types::{
     activity::map_item::{map_chat_item, map_document_item},
@@ -59,7 +57,6 @@ pub async fn get_pins(db: Pool<Postgres>, user_id: &str) -> anyhow::Result<Vec<P
     }
 
     let status_property_id = SystemPropertyKey::STATUS_UUID;
-    let completed_option_id = StatusOption::COMPLETED_UUID.to_string();
 
     let result: Vec<PinnedItem> = sqlx::query!(
         r#"
@@ -90,7 +87,7 @@ pub async fn get_pins(db: Pool<Postgres>, user_id: &str) -> anyhow::Result<Vec<P
             pi.pin_index as "pin_index",
             CASE 
                 WHEN dt.sub_type = 'task' 
-                    AND ep_status.values->'value' ? $2
+                    AND ep_status.status_option_group = 'completed'
                 THEN true 
                 WHEN dt.sub_type = 'task'
                 THEN false
@@ -102,7 +99,7 @@ pub async fn get_pins(db: Pool<Postgres>, user_id: &str) -> anyhow::Result<Vec<P
             ON dt.sub_type = 'task'
             AND ep_status.entity_id = d.id 
             AND ep_status.entity_type = 'TASK'
-            AND ep_status.property_definition_id = $3
+            AND ep_status.property_definition_id = $2
         INNER JOIN PinnedItems pi ON pi.pin_item_id = d.id AND pi.pin_item_type = 'document'
         LEFT JOIN LATERAL (
             SELECT
@@ -177,7 +174,6 @@ pub async fn get_pins(db: Pool<Postgres>, user_id: &str) -> anyhow::Result<Vec<P
     ORDER BY pin_index ASC
     "#,
         user_id,
-        completed_option_id,
         status_property_id,
     )
     .try_map(|r| {
@@ -349,9 +345,13 @@ pub async fn reorder_pins(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use macro_db_migrator::MACRO_DB_MIGRATIONS;
     use sqlx::{Pool, Postgres};
 
-    #[sqlx::test(fixtures(path = "../fixtures", scripts("basic_pinned_document")))]
+    #[sqlx::test(
+        migrator = "MACRO_DB_MIGRATIONS",
+        fixtures(path = "../fixtures", scripts("basic_pinned_document"))
+    )]
     async fn test_upsert_pin(pool: Pool<Postgres>) {
         upsert_pin(
             pool.clone(),
@@ -399,7 +399,10 @@ mod tests {
         assert_eq!(time.createdAt, time.updatedAt);
     }
 
-    #[sqlx::test(fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents")))]
+    #[sqlx::test(
+        migrator = "MACRO_DB_MIGRATIONS",
+        fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents"))
+    )]
     async fn test_get_pins(pool: Pool<Postgres>) {
         let pins = get_pins(pool.clone(), "macro|user@user.com").await.unwrap();
 
@@ -427,7 +430,10 @@ mod tests {
         );
     }
 
-    #[sqlx::test(fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents")))]
+    #[sqlx::test(
+        migrator = "MACRO_DB_MIGRATIONS",
+        fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents"))
+    )]
     async fn test_get_pins_no_pins(pool: Pool<Postgres>) {
         // document doesn't exist
         let documents = get_pins(pool.clone(), "bad_user").await.unwrap();
@@ -436,7 +442,10 @@ mod tests {
         assert_eq!(documents, vec![]);
     }
 
-    #[sqlx::test(fixtures(path = "../fixtures", scripts("basic_pinned_document")))]
+    #[sqlx::test(
+        migrator = "MACRO_DB_MIGRATIONS",
+        fixtures(path = "../fixtures", scripts("basic_pinned_document"))
+    )]
     async fn test_remove_pin(pool: Pool<Postgres>) {
         // document doesn't exist
         remove_pin(
@@ -475,7 +484,10 @@ mod tests {
         .unwrap();
     }
 
-    #[sqlx::test(fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents")))]
+    #[sqlx::test(
+        migrator = "MACRO_DB_MIGRATIONS",
+        fixtures(path = "../fixtures", scripts("basic_user_with_lots_of_documents"))
+    )]
     async fn test_reorder_pins(pool: Pool<Postgres>) {
         reorder_pins(
             pool.clone(),

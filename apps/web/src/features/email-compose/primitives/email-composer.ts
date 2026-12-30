@@ -1,15 +1,8 @@
-import {
-  attachmentLimitBytes,
-  MACRO_EMAIL_SIGNATURE,
-} from '@app/features/email-compose/core/constants';
+import { attachmentLimitBytes } from '@app/features/email-compose/core/constants';
 import { startUiOperation } from '@app/observability/ui-operation';
 import { setEditorStateFromHtml } from '@core/component/LexicalMarkdown/utils/setEditorStateFromHtml';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { $generateHtmlFromNodes } from '@lexical/html';
-import {
-  $appendWatermarkNodeToLast,
-  $removeAllWatermarkNodes,
-} from '@macro-inc/lexical-core';
 import * as EmailValidator from 'email-validator';
 import type { LexicalEditor } from 'lexical';
 import {
@@ -34,22 +27,23 @@ import {
   operationBlocksSending,
   operationSending,
 } from '../../email-message/core/message-operation';
-import type {
-  EmailAttachmentStorage,
-  EmailComposeAccounts,
-  EmailComposeFeedback,
-  EmailComposeHost,
-  EmailConnectivity,
-  EmailDelivery,
-  EmailDraftLifecycleSource,
-  EmailDraftStorage,
-  EmailEditorFiles,
-  PersistedEmailIdentity,
-  QueuedSend,
+import {
+  DraftDiscardChangedElsewhere,
+  type EmailAttachmentStorage,
+  type EmailComposeAccounts,
+  type EmailComposeFeedback,
+  type EmailComposeHost,
+  type EmailConnectivity,
+  type EmailDelivery,
+  type EmailDraftLifecycleSource,
+  type EmailDraftStorage,
+  type EmailEditorFiles,
+  type PersistedEmailIdentity,
+  type QueuedSend,
 } from '../context/compose-capabilities';
 import { draftEditorHtml } from '../core/draft-editor-html';
 import type { EmailRecipient } from '../core/email-recipient';
-import { fromInboxOptions } from '../core/email-sender';
+import { fromInboxOptions, signatureForSender } from '../core/email-sender';
 import { plainTextToHtml } from '../core/plain-text-to-html';
 import { convertEmailRecipientToContactInfo } from '../core/recipient-conversion';
 import type {
@@ -62,6 +56,7 @@ import {
   type DraftFormAttachment,
 } from '../primitives/email-form-state';
 import {
+  $selectEndOfNote,
   clearEmailBody,
   hasDraftContent,
   prepareEmailBody,
@@ -78,6 +73,7 @@ import { observeDraftIdentity } from './draft-identity';
 import {
   createAlreadySentSettlement,
   createDraftPersistence,
+  createRemovedCopySettlement,
   deleteDraftForDiscard,
   type KeptAsNewDraftReason,
   recordKeptAsNewDraft,
@@ -127,7 +123,6 @@ export type EmailComposerOptions = {
   connectivity: EmailConnectivity;
   editorFiles: Pick<EmailEditorFiles, 'uploadDocuments' | 'makePublic'>;
   viewerEmail: Accessor<string | undefined>;
-  hasPaidAccess: Accessor<boolean>;
   recipients: Accessor<EmailRecipient[]>;
   recipientName(id: string): string;
   host?: EmailComposeHost;
@@ -162,7 +157,12 @@ export function createEmailComposer(props: EmailComposerOptions) {
   // view's composer for the same, still scheduled draft must leave it be.
   const restoredSnapshot =
     props.draftId && !props.draft ? composeUndo.take(props.draftId) : undefined;
-  const hasPaidAccess = props.hasPaidAccess;
+  // Undo just reopened this draft, whether from its snapshot or the draft the
+  // send queue restored: it opens where the user left off.
+  let resumesUndoneSend =
+    (props.draftId
+      ? composeUndo.recentlyReopened(props.draftId)
+      : undefined) !== undefined || restoredSnapshot !== undefined;
 
   const form = createEmailFormState(
     {
@@ -210,11 +210,16 @@ export function createEmailComposer(props: EmailComposerOptions) {
 
   const activeInboxId = () => link()?.id;
 
-  // The sending inbox's saved signature (empty for inboxes without one). New
-  // emails include it by default; the preview's dismiss drops it for this one
-  // message. The backend injects it on send (see include_signature below); the
-  // FE only renders the preview and signals an explicit dismiss.
-  const signature = () => link()?.settings.signature ?? undefined;
+  // The From address's saved signature (empty when neither it nor its inbox
+  // has one). New emails include it by default; the preview's dismiss drops it
+  // for this one message. The backend injects it on send (see
+  // include_signature below); the FE only renders the preview and signals an
+  // explicit dismiss.
+  const signature = () =>
+    signatureForSender(
+      link()?.settings,
+      form.senderEmail() ?? link()?.email_address
+    );
   const [includeSignature, setIncludeSignature] = createSignal(true);
   const [draftGeneration, setDraftGeneration] = createSignal(
     props.localDraft?.content.draft_generation ??
@@ -362,8 +367,7 @@ export function createEmailComposer(props: EmailComposerOptions) {
 
   // --- Draft persistence ---
 
-  function collectDraft(forDelivery = false) {
-    if (!forDelivery) $removeAllWatermarkNodes(editor());
+  function collectDraft() {
     const prepared = prepareEmailBody(editor());
     if (!prepared) {
       props.notices.reportError(
@@ -531,9 +535,12 @@ export function createEmailComposer(props: EmailComposerOptions) {
   const deliveryBlocked = () =>
     operationSource?.needsReload?.() ||
     operationBlocksSending(currentOperation());
+  // A move to another inbox waits for the last one to finish on the server,
+  // unless this composer is retrying that move itself.
   const inboxSwitchBlocked = () =>
-    operationSource?.needsReload?.() ||
-    operationBlocksInboxSwitch(currentOperation());
+    !draftTransfer?.pending() &&
+    (operationSource?.needsReload?.() ||
+      operationBlocksInboxSwitch(currentOperation()));
   const operationBlocked = () =>
     operationSource?.needsReload?.() ||
     operationBlocksEditing(currentOperation());
@@ -577,12 +584,18 @@ export function createEmailComposer(props: EmailComposerOptions) {
     persist: persistDraft,
     saveLocalSnapshot: async (snapshot) => {
       if (snapshot.generation !== identityVersion) return;
-      await persistence.saveLocally({
-        draft: snapshot.draft,
-        inboxId: snapshot.inboxId,
-        attachments: snapshot.attachments,
-        edit: snapshot.revision,
-      });
+      await persistence
+        .saveLocally({
+          draft: snapshot.draft,
+          inboxId: snapshot.inboxId,
+          attachments: snapshot.attachments,
+          edit: snapshot.revision,
+        })
+        .catch(async (error: unknown) => {
+          // Another tab discarded or removed this draft's copy.
+          if (!(await settleRemovedCopy(error, snapshot.generation)))
+            throw error;
+        });
     },
     paused: persistencePaused,
   });
@@ -631,25 +644,16 @@ export function createEmailComposer(props: EmailComposerOptions) {
 
   const saveForSchedule = async () => {
     if (deliveryBlocked()) return undefined;
-    const currentEditor = editor();
-    const cleanupWatermark = $appendWatermarkNodeToLast(
-      currentEditor,
-      !hasPaidAccess() ? MACRO_EMAIL_SIGNATURE : undefined
+    return persistence.confirmed(
+      await autosave.save({
+        draft: collectDraft(),
+        waitForCommit: true,
+        inboxId: activeInboxId(),
+        generation: identityVersion,
+        revision: editVersion,
+        attachments: [...form.attachments.list()],
+      })
     );
-    try {
-      return persistence.confirmed(
-        await autosave.save({
-          draft: collectDraft(true),
-          waitForCommit: true,
-          inboxId: activeInboxId(),
-          generation: identityVersion,
-          revision: editVersion,
-          attachments: [...form.attachments.list()],
-        })
-      );
-    } finally {
-      cleanupWatermark();
-    }
   };
 
   schedule = createEmailSendSchedule({
@@ -740,6 +744,19 @@ export function createEmailComposer(props: EmailComposerOptions) {
   const [initialAttachmentsPending, setInitialAttachmentsPending] =
     createSignal(false);
   let editorInitialized = false;
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(resumeTimer));
+  const handleEditorInitialized = (initialized: LexicalEditor) => {
+    addInitialAttachments();
+    if (!resumesUndoneSend) return;
+    resumesUndoneSend = false;
+    // Undo hands the keyboard back at the end of the message, not in To. The
+    // caret commits with the focus, which moves the browser's caret.
+    resumeTimer = setTimeout(() => {
+      initialized.update(() => $selectEndOfNote(undefined));
+      initialized.focus();
+    }, 0);
+  };
   const addInitialAttachments = () => {
     if (editorInitialized) return;
     editorInitialized = true;
@@ -814,7 +831,7 @@ export function createEmailComposer(props: EmailComposerOptions) {
   const [refusedRequirement, setRefusedRequirement] =
     createSignal<(typeof sendRequirements)[number]>();
 
-  // Snapshot the form before any watermark so an undo can reopen it as it was.
+  // Snapshot the form so an undo can reopen it as it was.
   const rememberForUndo = (draftId: string, inboxId: string) => {
     const currentEditor = editor();
     if (!currentEditor) return;
@@ -865,6 +882,7 @@ export function createEmailComposer(props: EmailComposerOptions) {
         inboxId,
       });
 
+    if (snapshot) composeUndo.reopen(draftId, snapshot);
     props.host?.showDraft?.(draftId);
   };
 
@@ -1116,98 +1134,74 @@ export function createEmailComposer(props: EmailComposerOptions) {
       if (pendingInlineMedia(editor()))
         return refuseSend(props.notices, 'media-not-uploaded');
 
-      // Snapshot editor state before watermark so undo-send can restore it
+      // Snapshot editor state so undo-send can restore it
       if (draftId) rememberForUndo(draftId, currentLink.id);
 
-      // Append watermark after all validation passes so failed sends don't
-      // leave orphaned watermark nodes in the editor tree.
-      const restoration = prepareEmailBody(currentEditor);
-      const restoreMacro = content();
-      const cleanupWatermark = $appendWatermarkNodeToLast(
-        currentEditor,
-        !hasPaidAccess() ? MACRO_EMAIL_SIGNATURE : undefined
-      );
-
       const prepared = prepareEmailBody(currentEditor);
-      if (!prepared) {
-        cleanupWatermark();
-        return;
-      }
+      if (!prepared) return;
 
       const bodyMacro = content();
 
-      try {
-        setSendPhase('sending');
-        const result = await props.delivery.sendMessage({
-          expectedLocalVersion,
-          clientHandles: {
-            draftId: currentDraftId()!,
-            threadId: currentThreadId(),
-          },
-          attachmentIds: form.attachments
-            .list()
-            .filter((a) => a.type === 'local' || a.type === 'remote')
-            .flatMap((a) => (a.attachmentId ? [a.attachmentId] : [])),
-          forwardedAttachmentIds: form.attachments
-            .list()
-            .filter((a) => a.type === 'forwarded' || a.type === 'native')
-            .flatMap((a) => (a.attachmentId ? [a.attachmentId] : [])),
-          restoreBodyHtml: restoration?.bodyHtml,
-          restoreBodyText: restoration?.bodyText,
-          restoreBodyMacro: restoreMacro,
-          message: {
-            sender_email: form.senderEmail() ?? currentLink.email_address,
-            to: convertToContactInfoArray(recipients.to),
-            cc:
-              recipients.cc.length > 0
-                ? convertToContactInfoArray(recipients.cc)
-                : [],
-            bcc:
-              recipients.bcc.length > 0
-                ? convertToContactInfoArray(recipients.bcc)
-                : [],
-            subject: form.subject(),
-            body_text: prepared.bodyText,
-            body_html: prepared.bodyHtml,
-            body_macro: bodyMacro,
-            db_id: draftId,
-            // Backend includes the signature by default for new emails; only signal
-            // an explicit dismiss. Omitting it falls through to the backend default.
-            include_signature: includeSignature() ? undefined : false,
-            draft_generation: draftGeneration(),
-          },
-          inboxId: currentLink.id,
-        });
+      setSendPhase('sending');
+      const result = await props.delivery.sendMessage({
+        expectedLocalVersion,
+        clientHandles: {
+          draftId: currentDraftId()!,
+          threadId: currentThreadId(),
+        },
+        attachmentIds: form.attachments
+          .list()
+          .filter((a) => a.type === 'local' || a.type === 'remote')
+          .flatMap((a) => (a.attachmentId ? [a.attachmentId] : [])),
+        forwardedAttachmentIds: form.attachments
+          .list()
+          .filter((a) => a.type === 'forwarded' || a.type === 'native')
+          .flatMap((a) => (a.attachmentId ? [a.attachmentId] : [])),
+        message: {
+          sender_email: form.senderEmail() ?? currentLink.email_address,
+          to: convertToContactInfoArray(recipients.to),
+          cc:
+            recipients.cc.length > 0
+              ? convertToContactInfoArray(recipients.cc)
+              : [],
+          bcc:
+            recipients.bcc.length > 0
+              ? convertToContactInfoArray(recipients.bcc)
+              : [],
+          subject: form.subject(),
+          body_text: prepared.bodyText,
+          body_html: prepared.bodyHtml,
+          body_macro: bodyMacro,
+          db_id: draftId,
+          // Backend includes the signature by default for new emails; only signal
+          // an explicit dismiss. Omitting it falls through to the backend default.
+          include_signature: includeSignature() ? undefined : false,
+          draft_generation: draftGeneration(),
+        },
+        inboxId: currentLink.id,
+      });
 
-        if (
-          sendGeneration !== identityVersion ||
-          session.isStale(epochBeforeSave)
-        )
-          return;
-        cleanupWatermark();
-        setSentDraftId(currentDraftId());
-        setCompleted(true);
-        // A save still queued behind one on the wire holds the sent text:
-        // after the reset it would make a new draft of it.
-        identityVersion += 1;
-        accepted = true;
-        autosave.cancel();
-        session.dispatch({ type: 'reset' });
-        setDraftGeneration(0);
-        afterSend(
-          result,
-          currentLink.id,
-          identity.kind === 'handle' ? identity.threadId : undefined
-        );
-        sent = true;
-        sendUi.afterPaint();
-      } finally {
-        if (
-          sendGeneration === identityVersion &&
-          !session.isStale(epochBeforeSave)
-        )
-          cleanupWatermark();
-      }
+      if (
+        sendGeneration !== identityVersion ||
+        session.isStale(epochBeforeSave)
+      )
+        return;
+      setSentDraftId(currentDraftId());
+      setCompleted(true);
+      // A save still queued behind one on the wire holds the sent text:
+      // after the reset it would make a new draft of it.
+      identityVersion += 1;
+      accepted = true;
+      autosave.cancel();
+      session.dispatch({ type: 'reset' });
+      setDraftGeneration(0);
+      afterSend(
+        result,
+        currentLink.id,
+        identity.kind === 'handle' ? identity.threadId : undefined
+      );
+      sent = true;
+      sendUi.afterPaint();
     } catch (error) {
       sendUi.finish('error');
       if (sendGeneration !== identityVersion && !accepted) return;
@@ -1277,7 +1271,12 @@ export function createEmailComposer(props: EmailComposerOptions) {
       const requested = currentDraftId();
       if (requested)
         await props.drafts
-          .requestDiscard?.({ draftId: requested, threadId: currentThreadId() })
+          .requestDiscard?.({
+            draftId: requested,
+            threadId: currentThreadId(),
+            expectedLocalVersion: persistence.localVersion(),
+            requestedBy: persistence.writer,
+          })
           .catch(props.notices.reportError);
       // A first save may still be creating the draft. Delete its returned ID
       // after it settles so discard cannot leave an orphan behind.
@@ -1291,8 +1290,14 @@ export function createEmailComposer(props: EmailComposerOptions) {
             draftGeneration: draftGeneration(),
             threadId: currentThreadId(),
             inboxId: activeInboxId(),
+            expectedLocalVersion: persistence.localVersion(),
+            requestedBy: persistence.writer,
           });
         } catch (error) {
+          if (error instanceof DraftDiscardChangedElsewhere) {
+            props.notices.feedback.alert(error.message);
+            return false;
+          }
           // The draft went out meanwhile, so nothing is left to discard: the
           // discard drops the text as asked instead of failing.
           if (!session.alreadySent()) {
@@ -1468,6 +1473,14 @@ export function createEmailComposer(props: EmailComposerOptions) {
     superseded: () => disposed || discarding(),
     settle: settleTerminal,
   });
+  const settleRemovedCopy = createRemovedCopySettlement({
+    session,
+    read: lifecycle.refreshIdentity,
+    identity: () => identityVersion,
+    superseded: () =>
+      disposed || discarding() || persistencePaused() || persistence.removing(),
+    settle: settleTerminal,
+  });
 
   draftTransfer = createDraftTransfer({
     draftGeneration,
@@ -1492,10 +1505,14 @@ export function createEmailComposer(props: EmailComposerOptions) {
     }
   };
   const selectInbox = async (inboxId: string, senderEmail?: string) => {
+    const sourceInboxId = activeInboxId();
+    // Another address of the same inbox changes only the sender, an edit: it
+    // saves like typed text, without locking the composer.
+    const sameInbox = inboxId === sourceInboxId;
     if (
       sendLocked() ||
       restoring() ||
-      (!draftTransfer?.pending() && inboxSwitchBlocked()) ||
+      (sameInbox ? operationBlocked() : inboxSwitchBlocked()) ||
       submitting() ||
       discarding() ||
       movingInbox() ||
@@ -1505,9 +1522,9 @@ export function createEmailComposer(props: EmailComposerOptions) {
       session.alreadySent()
     )
       return;
-    setMovingInbox(true);
+    const moveFrom = sameInbox ? undefined : sourceInboxId;
+    if (moveFrom) setMovingInbox(true);
     try {
-      const sourceInboxId = activeInboxId();
       const destination = props.accounts
         .inboxes()
         .find((inbox) => inbox.id === inboxId);
@@ -1518,10 +1535,9 @@ export function createEmailComposer(props: EmailComposerOptions) {
         );
       }
       autosave.cancel();
-      const moved =
-        sourceInboxId && sourceInboxId !== inboxId
-          ? await draftTransfer?.move(destination, sourceInboxId)
-          : undefined;
+      const moved = moveFrom
+        ? await draftTransfer?.move(destination, moveFrom)
+        : undefined;
       form.setSelectedInbox(inboxId, senderEmail);
       editVersion += 1;
       setDraftDirty(true);
@@ -1531,6 +1547,9 @@ export function createEmailComposer(props: EmailComposerOptions) {
       if (moved) showMovedDraft(moved);
       await saved;
     } catch (error) {
+      // The save reports its own failure, as for typed text; a Retry here
+      // could put back this pick after a newer one.
+      if (sameInbox) return;
       props.notices.reportError(error);
       props.notices.feedback.failure(
         error instanceof Error
@@ -1551,7 +1570,7 @@ export function createEmailComposer(props: EmailComposerOptions) {
         }
       );
     } finally {
-      setMovingInbox(false);
+      if (moveFrom) setMovingInbox(false);
     }
   };
 
@@ -1642,7 +1661,7 @@ export function createEmailComposer(props: EmailComposerOptions) {
 
     // Editor
     captureEditor: setEditor,
-    onEditorInitialized: addInitialAttachments,
+    onEditorInitialized: handleEditorInitialized,
 
     // Actions
     onSend: () => fireAndForget(onSubmit(), 'email-compose'),
@@ -1724,19 +1743,19 @@ export function createEmailComposer(props: EmailComposerOptions) {
 
     // Recipients
     recipientOptions: getRecipientOptions,
-    focusRecipientsOnMount: !hasInboxError(),
+    focusRecipientsOnMount: !hasInboxError() && !resumesUndoneSend,
 
     // Display
     fromAddress: () => form.senderEmail() ?? link()?.email_address,
     fromInboxes: () => fromInboxOptions(props.accounts.inboxes()),
     inboxesLoading: props.accounts.loading,
     selectedInboxId: () => link()?.id,
+    inboxSwitchBlocked,
     // Persist immediately on a sender switch so the draft moves to the new
     // inbox even without a text edit.
     onSelectInbox: (inboxId, senderEmail) => {
       fireAndForget(selectInbox(inboxId, senderEmail), 'email-compose');
     },
-    hasPaidAccess,
   };
   async function retryDraft() {
     if (persistencePaused()) return;

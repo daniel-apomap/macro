@@ -1,26 +1,27 @@
 import { t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { openExternalUrl } from '@core/util/url';
 import LinkIcon from '@icon/system/regular/link-simple.svg';
 import PencilIcon from '@icon/system/regular/pencil-simple.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import { propertyPillClasses } from '@property/extractors/property-pill-classes';
 import { useSearchInputFocus } from '@property/utils';
-import { Button, badgeTriggerClasses, cn, Input, Tooltip } from '@ui';
-import { createSignal, createUniqueId, type JSX, Show } from 'solid-js';
-import { linkedinLinkLabel } from '../core/contact';
+import { Button, badgeTriggerClasses, cn, TruncatedText } from '@ui';
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  type JSX,
+  Show,
+} from 'solid-js';
+import { linkedinLinkLabel, linkedinProfileUrl } from '../core/contact';
 import { ValueEditor } from './contact-email-property';
+import { LinkedinUrlInput } from './contact-field-inputs';
 import { contactPropertyTouchTarget } from './contact-property-styles';
+import { CARET_KEYS } from './record-value-editor';
+import { openExternalLink } from './record-value-row';
 import { createValueChange, type ValueChange } from './value-change';
-
-/** Plain clicks open through the app, which hands the link to the browser. */
-function openProfile(event: MouseEvent, url: string) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  openExternalUrl(url);
-}
 
 function ProfileLink(props: {
   url: string;
@@ -35,7 +36,7 @@ function ProfileLink(props: {
       rel="noopener noreferrer"
       class={props.class}
       aria-label={props['aria-label']}
-      onClick={(event) => openProfile(event, props.url)}
+      onClick={(event) => openExternalLink(event, props.url)}
     >
       <LinkIcon class="size-3 shrink-0" />
       {props.children}
@@ -66,56 +67,77 @@ function LinkedinEditor(props: {
   onClose(): void;
 }) {
   const [draft, setDraft] = createSignal(props.url ?? '');
+  // Checked from the first blur or Save on, so the first entry types freely.
+  const [checked, setChecked] = createSignal(false);
   const [input, setInput] = createSignal<HTMLInputElement>();
   const errorId = createUniqueId();
+  const problem = createMemo(
+    () => checked() && linkedinProfileUrl(draft()) === undefined
+  );
+  const error = () =>
+    problem() ? t('crm.linkedinInvalid') : props.request.error();
+  const invalid = () => problem() || props.request.invalid();
   useSearchInputFocus(input, () => !isTouchDevice());
   const save = async () => {
+    setChecked(true);
+    if (problem()) {
+      if (!isTouchDevice()) input()?.focus();
+      return;
+    }
     if (await props.request.run(draft().trim(), 'set')) props.onClose();
   };
   return (
     <form
       class="flex w-full min-w-0 flex-col gap-1.5 p-2"
       aria-label={t('crm.linkedin')}
+      noValidate
+      // The hosting menu would otherwise send Tab to its last control.
+      // It also takes Home, End and the vertical arrows as menu navigation,
+      // which keeps them from moving the caret in the link.
+      on:keydown={(event) => {
+        if (event.key === 'Tab') event.stopPropagation();
+        if (event.target === input() && CARET_KEYS.includes(event.key)) {
+          event.stopPropagation();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         fireAndForget(save(), 'crm');
       }}
     >
       <div class="flex min-w-0 items-center gap-2">
-        <Input
+        <LinkedinUrlInput
           ref={setInput}
-          type="text"
-          inputMode="url"
           size="sm"
           required
           aria-label={t('crm.linkedin')}
-          aria-invalid={!!props.request.error()}
-          aria-describedby={props.request.error() ? errorId : undefined}
-          placeholder={t('crm.linkedinPlaceholder')}
+          aria-invalid={invalid()}
+          aria-describedby={error() ? errorId : undefined}
           value={draft()}
           readOnly={props.request.saving()}
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck={false}
-          data-1p-ignore
           class="min-w-0 flex-1"
-          onInput={(event) => {
-            setDraft(event.currentTarget.value);
+          onValueChange={(next) => {
+            setDraft(next);
             props.request.clearError();
+          }}
+          onBlur={() => {
+            if (draft().trim() && document.hasFocus()) setChecked(true);
           }}
         />
         <Button
           variant="secondary"
           size="sm"
           type="submit"
-          disabled={props.request.saving()}
+          // Pressable while saving, so focus stays; the save ignores presses.
+          aria-disabled={props.request.saving() || undefined}
+          data-disabled={props.request.saving() ? '' : undefined}
         >
           {props.request.saving()
             ? t('crm.savingContact')
             : t('crm.saveLinkedin')}
         </Button>
       </div>
-      <Show when={props.request.error()}>
+      <Show when={error()}>
         {(message) => (
           <p id={errorId} role="alert" class="px-1 text-xs text-failure">
             {message()}
@@ -137,11 +159,17 @@ export function ContactLinkedinList(props: {
   url: string | null;
   save(url: string | null): Promise<void>;
   errorMessage(error: unknown): string;
+  /** Whether a refused save was about the link itself, which outlines it. */
+  invalidValue(error: unknown): boolean;
 }) {
   const [open, setOpen] = createSignal(false);
   const message = (error: unknown) => props.errorMessage(error);
   const removal = createValueChange<'remove'>(() => props.save(null), message);
-  const editing = createValueChange<'set'>((url) => props.save(url), message);
+  const editing = createValueChange<'set'>(
+    (url) => props.save(url),
+    message,
+    (error) => props.invalidValue(error)
+  );
   let addControl: HTMLButtonElement | undefined;
   let editControl: HTMLButtonElement | undefined;
   const target = () => (props.url ? editControl : addControl);
@@ -198,24 +226,25 @@ export function ContactLinkedinList(props: {
           >
             {(url) => (
               <div class="group/value flex min-w-0 items-center rounded-full not-touch:hover:bg-button-tertiary-hover not-touch:focus-within:bg-button-tertiary-hover">
-                <Tooltip label={linkedinLinkLabel(url())} class="min-w-0">
-                  <ProfileLink
-                    url={url()}
-                    class="inline-flex h-6 min-w-0 items-center gap-1 rounded-full pl-2 text-xs text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-accent/20 not-touch:group-hover/value:text-ink touch:h-9"
-                  >
-                    <span class="min-w-0 truncate">
-                      {linkedinLinkLabel(url())}
-                    </span>
-                  </ProfileLink>
-                </Tooltip>
+                <ProfileLink
+                  url={url()}
+                  class="inline-flex h-6 min-w-0 items-center gap-1 rounded-full pl-2 text-xs text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-accent/20 not-touch:group-hover/value:text-ink touch:h-9"
+                >
+                  <TruncatedText
+                    class="min-w-0"
+                    text={linkedinLinkLabel(url())}
+                  />
+                </ProfileLink>
                 <div class="ml-auto flex shrink-0 items-center gap-0.5 overflow-hidden pr-0.5 not-touch:w-0 not-touch:pr-0 not-touch:group-hover/value:w-auto not-touch:group-hover/value:pr-0.5 not-touch:group-focus-within/value:w-auto not-touch:group-focus-within/value:pr-0.5">
                   <Button
                     variant="danger-ghost"
                     size="icon-xs"
-                    class="focus-visible:ring-2 focus-visible:ring-accent/20"
+                    class="keyboard-focus:focus-visible:ring-2 keyboard-focus:focus-visible:ring-accent/20"
                     aria-label={t('crm.removeLinkedin')}
                     tooltip={t('crm.removeLinkedin')}
-                    disabled={removal.saving()}
+                    // Pressable while saving, so focus stays; the save ignores presses.
+                    aria-disabled={removal.saving() || undefined}
+                    data-disabled={removal.saving() ? '' : undefined}
                     onClick={() => fireAndForget(remove(), 'crm')}
                   >
                     <TrashIcon class="size-4" />
@@ -224,7 +253,7 @@ export function ContactLinkedinList(props: {
                     ref={editControl}
                     variant="ghost"
                     size="icon-xs"
-                    class="text-ink-extra-muted not-data-disabled:focus-visible:text-ink focus-visible:ring-2 focus-visible:ring-accent/20"
+                    class="text-ink-extra-muted keyboard:not-data-disabled:focus-visible:text-ink keyboard-focus:focus-visible:ring-2 keyboard-focus:focus-visible:ring-accent/20"
                     aria-label={t('crm.editLinkedin')}
                     tooltip={t('crm.editLinkedin')}
                     aria-haspopup="dialog"

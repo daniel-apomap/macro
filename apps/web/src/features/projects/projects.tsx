@@ -4,9 +4,11 @@ import { usePipelineRecordDisplay } from '@app/features/crm/pipeline-record-ment
 import {
   makeCopyEntityIdAction,
   makeCopyLinkAction,
+  makeFavoriteAction,
 } from '@app/features/next-soup/actions';
 import { TasksCreateAction } from '@app/features/tasks-view/tasks-create-action';
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
+import { t } from '@app/lib/i18n';
 import { createSearchParams } from '@app/lib/split-router';
 import { usePending } from '@app/observability/flow';
 import { globalSplitManager } from '@app/signal/splitLayout';
@@ -23,7 +25,9 @@ import {
 } from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
+import { fireAndForget } from '@core/util/fireAndForget';
 import { throwOnErr } from '@core/util/result';
+import type { InitiativeEntity } from '@entity';
 import { usePropertyUserDisplay } from '@property/hooks/usePropertyUserDisplay';
 import { useWholeDayDates, wholeDayZone } from '@property/utils/whole-day';
 import { queryClient } from '@queries/client';
@@ -104,7 +108,10 @@ export function createProjectsContext(): ProjectsContext {
         const result = await throwOnErr(() => applyProjectTemplate(request));
         if (result.state !== 'complete')
           throw new Error(
-            `Created ${result.completedTasks} of ${result.totalTasks} starter tasks. Retry to finish this project; clear the draft to start a different project.`
+            t('tasksView.starterTasksIncomplete', {
+              completed: result.completedTasks,
+              count: result.totalTasks,
+            })
           );
         return throwOnErr(() => initiativeClient.get(result.projectId));
       }
@@ -147,16 +154,18 @@ function ProjectsContent(props: ParentProps<{ fallback?: JSX.Element }>) {
     <ErrorBoundary
       fallback={(_, reset) => (
         <div role="alert" class="p-4">
-          Could not load projects.{' '}
+          {t('tasksView.loadProjectsFailedPeriod')}{' '}
           <Button variant="ghost" onClick={reset}>
-            Try again
+            {t('tasksView.tryAgain')}
           </Button>
         </div>
       )}
     >
       <Suspense
         fallback={
-          props.fallback ?? <Skeleton.List label="Loading projects" count={3} />
+          props.fallback ?? (
+            <Skeleton.List label={t('tasksView.loadingProjects')} count={3} />
+          )
         }
       >
         <ProjectsProvider context={context}>{props.children}</ProjectsProvider>
@@ -283,6 +292,7 @@ function ProjectsCollectionHost(props: ProjectsTabProps) {
         onCopyLink={rowMenus.onCopyLink}
         onCopyId={rowMenus.onCopyId}
         onShare={rowMenus.onShare}
+        favorite={rowMenus.favorite}
         onChangeIcon={rowMenus.changeIcon()}
       />
       <rowMenus.ShareLauncher />
@@ -296,22 +306,32 @@ function useProjectRowMenuHost() {
   const copyId = makeCopyEntityIdAction({ silent: true });
   const changeIcon = useChangeEntityIcon();
   const appearanceFlag = useFeatureFlag(enableEntityAppearance);
+  const favoriteAction = makeFavoriteAction();
   const [sharing, setSharing] = createSignal<string>();
+  const projectEntity = (project: Project): InitiativeEntity => ({
+    type: 'initiative',
+    id: project.id,
+    name: project.name,
+    ownerId: '',
+    appearance: project.appearance,
+  });
   return {
     canOpenInNewSplit: () => globalSplitManager()?.canAppendSplit() ?? false,
     onCopyLink: (id: string) => copyLink.executeByBlock(id, 'initiative'),
     onCopyId: (id: string) => copyId.executeById(id),
     onShare: (projectId: string) => setSharing(projectId),
+    favorite: {
+      isFavorited: (project: Project) =>
+        favoriteAction.isFavorited(projectEntity(project)),
+      toggle: (projects: readonly Project[]) =>
+        fireAndForget(
+          favoriteAction.execute(projects.map(projectEntity)),
+          'projects'
+        ),
+    },
     changeIcon: () =>
       appearanceFlag().enabled
-        ? (project: Project) =>
-            changeIcon({
-              type: 'initiative',
-              id: project.id,
-              name: project.name,
-              ownerId: '',
-              appearance: project.appearance,
-            })
+        ? (project: Project) => changeIcon(projectEntity(project))
         : undefined,
     ShareLauncher: () => (
       <Show when={sharing()} keyed>
@@ -335,6 +355,11 @@ type CrmRecordProjectsListProps = {
   loadingContent: JSX.Element;
   errorContent: (retry: () => Promise<void>) => JSX.Element;
   emptyContent: JSX.Element;
+  /**
+   * Called once each time the list starts failing, kept rows or not, so the
+   * record can be read again: its projects fail once it is archived.
+   */
+  onFailure?: () => void;
 };
 
 /**
@@ -368,6 +393,21 @@ function CrmRecordProjectsListHost(props: CrmRecordProjectsListProps) {
     'projects.collection',
     () => collection.state().kind === 'loading'
   );
+  createEffect(
+    on(
+      () => {
+        const state = collection.state();
+        return (
+          state.kind === 'error' ||
+          (state.kind === 'ready' && !!state.backgroundError)
+        );
+      },
+      (failed, wasFailed) => {
+        if (failed && !wasFailed) props.onFailure?.();
+      },
+      { defer: true }
+    )
+  );
   const rowMenus = useProjectRowMenuHost();
   return (
     <>
@@ -382,6 +422,7 @@ function CrmRecordProjectsListHost(props: CrmRecordProjectsListProps) {
         onCopyLink={rowMenus.onCopyLink}
         onCopyId={rowMenus.onCopyId}
         onShare={rowMenus.onShare}
+        favorite={rowMenus.favorite}
         onChangeIcon={rowMenus.changeIcon()}
         ref={props.ref}
         loadingContent={props.loadingContent}

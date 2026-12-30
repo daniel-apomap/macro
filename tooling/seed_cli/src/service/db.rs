@@ -1,5 +1,6 @@
 //! Database service wrapper.
 
+use email_links_core::ports::LinkReads;
 use std::str::FromStr;
 
 mod sql_types;
@@ -12,17 +13,16 @@ pub use SeedDb as Db;
 #[allow(unused_imports)]
 use mockall::automock;
 
+use anyhow::Context as _;
+use channels_outbound::seed::SeedChannelOptions;
 use chrono::{DateTime, Utc};
-use comms_db_client::channels::create_channel::CreateChannelOptions;
-use comms_db_client::channels::seed_channel::SeedChannelOptions;
-use comms_db_client::messages::create_message::CreateMessageOptions;
-use comms_db_client::messages::create_message_mentions::CreateMessageMentionOptions;
-use comms_db_client::messages::seed_message::SeedMessageOptions;
-use comms_db_client::model::SimpleMention;
 use email_types::email::service;
+use messages_core::models::SimpleMention;
+use messages_outbound::seed::SeedMessageOptions;
 use permissions_types::share_permission::SharePermissionV2;
 use permissions_types::share_permission::access_level::AccessLevel;
 use permissions_types::share_permission::team_share::TeamShareCreation;
+use rootcause::compat::anyhow1::IntoAnyhow;
 use shared_types::document::DocumentMetadata;
 use uuid::Uuid;
 
@@ -133,41 +133,20 @@ impl SeedDb {
         macro_db_client::document::v2::create::create_document(&self.inner, args).await
     }
 
-    /// Create a channel in the database.
-    #[tracing::instrument(skip(self), err)]
-    pub async fn create_channel(
-        &self,
-        options: CreateChannelOptions,
-    ) -> anyhow::Result<uuid::Uuid> {
-        let id =
-            comms_db_client::channels::create_channel::create_channel(&self.inner, options).await?;
-        Ok(id)
-    }
-
-    /// Seed a channel with a pre-defined UUID.
-    #[tracing::instrument(skip(self), err)]
+    /// Seed a channel, with the given id or a generated one.
+    #[tracing::instrument(skip_all, err)]
     pub async fn seed_channel(&self, options: SeedChannelOptions) -> anyhow::Result<uuid::Uuid> {
-        let id =
-            comms_db_client::channels::seed_channel::seed_channel(&self.inner, options).await?;
-        Ok(id)
+        channels_outbound::seed::seed_channel(&self.inner, options)
+            .await
+            .map_err(IntoAnyhow::into_anyhow)
     }
 
-    /// Create a message in the database.
-    #[tracing::instrument(skip(self), err)]
-    pub async fn create_message(
-        &self,
-        options: CreateMessageOptions,
-    ) -> anyhow::Result<uuid::Uuid> {
-        let message =
-            comms_db_client::messages::create_message::create_message(&self.inner, options).await?;
-        Ok(message.id)
-    }
-
-    /// Seed a message with a pre-defined UUID.
-    #[tracing::instrument(skip(self), err)]
+    /// Seed a message, with the given id or a generated one.
+    #[tracing::instrument(skip_all, fields(channel_id = %options.channel_id), err)]
     pub async fn seed_message(&self, options: SeedMessageOptions) -> anyhow::Result<uuid::Uuid> {
-        let message =
-            comms_db_client::messages::seed_message::seed_message(&self.inner, options).await?;
+        let message = messages_outbound::seed::seed_message(&self.inner, options)
+            .await
+            .context("unable to create message")?;
         Ok(message.id)
     }
 
@@ -178,15 +157,10 @@ impl SeedDb {
         message_id: uuid::Uuid,
         mentions: Vec<SimpleMention>,
     ) -> anyhow::Result<Vec<String>> {
-        let options = CreateMessageMentionOptions {
-            message_id,
-            mentions,
-        };
-        comms_db_client::messages::create_message_mentions::create_message_mentions(
-            &self.inner,
-            options,
+        Ok(
+            messages_outbound::seed::seed_message_mentions(&self.inner, message_id, &mentions)
+                .await?,
         )
-        .await
     }
 
     /// Update channel share permissions for a mentioned entity (seed-data only, no access check).
@@ -238,7 +212,9 @@ impl SeedDb {
         &self,
         link_id: uuid::Uuid,
     ) -> anyhow::Result<Option<service::link::Link>> {
-        let result = email_db_client::links::get::fetch_link_by_id(&self.inner, link_id).await?;
+        let result = email_links_outbound::PgEmailLinks::new(self.inner.clone())
+            .link_by_id(link_id)
+            .await?;
         Ok(result)
     }
 
@@ -249,7 +225,7 @@ impl SeedDb {
         link: service::link::Link,
     ) -> anyhow::Result<service::link::Link> {
         let mut conn = self.inner.acquire().await?;
-        let result = email_db_client::links::insert::upsert_link(&mut conn, link).await?;
+        let result = email_links_outbound::upsert_link(&mut conn, link).await?;
         Ok(result)
     }
 
@@ -259,8 +235,8 @@ impl SeedDb {
         &self,
         labels: Vec<service::label::Label>,
     ) -> anyhow::Result<()> {
-        email_core::message_labels::state::insert_or_update_labels(
-            &mut email_outbound::label_state_pg::PgLabelCatalog(&self.inner),
+        email_labels_core::state::insert_or_update_labels(
+            &mut email_labels_outbound::PgLabelCatalog(&self.inner),
             labels,
         )
         .await
@@ -273,7 +249,7 @@ impl SeedDb {
         thread: service::thread::Thread,
         link_id: uuid::Uuid,
     ) -> anyhow::Result<uuid::Uuid> {
-        let id = email_db_client::threads::insert::insert_thread_and_messages(
+        let id = email_messages_outbound::ingest::insert_thread_and_messages(
             &self.inner,
             thread,
             link_id,

@@ -27,7 +27,7 @@ export function DriveFileDropzone(
       }}
     >
       <Show when={dragging()}>
-        <FileDropOverlay>{t('workspaceDrive.dropFilesHere')}</FileDropOverlay>
+        <FileDropOverlay>{t('drive.dropFilesHere')}</FileDropOverlay>
       </Show>
       {props.children}
     </div>

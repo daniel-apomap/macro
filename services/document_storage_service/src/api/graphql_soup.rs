@@ -88,15 +88,20 @@ async fn graphql_handler(
             .get(MAIL_CACHE_PROFILE_HEADER)
             .and_then(|value| value.to_str().ok()),
     );
+    let person_session = person_session(auth.authorization.as_ref(), &request_parts.headers);
     let result = telemetry::observe(request.into_inner(), acting_user.is_some(), |request| {
-        let request = graphql_query_context_data(
+        let mut request = graphql_query_context_data(
             request,
             &state,
             acting_user.map(|user| user.macro_user_id.clone()),
             acting_user.and_then(|user| user.user_context.organization_id.map(i64::from)),
             acting_user.and_then(opaque_viewer_id),
+            acting_user.is_some_and(|user| user.account_manager().is_some()),
             None,
         );
+        if let Some(person_session) = person_session {
+            request = request.data(person_session);
+        }
         state.graphql_soup_schema.execute(
             request
                 .data(mail_profile)
@@ -146,6 +151,11 @@ async fn subscription_handler(
         )
             .into_response();
     };
+    // A subscription socket is authenticated once and would outlive a
+    // revoked account manager; the SDK a manager drives doesn't subscribe.
+    if let Err(refused) = macro_authorization_inbound::refuse_account_manager(acting_user) {
+        return refused.into_response();
+    }
     let session = if let Some(Extension(verifier)) = workspace {
         if !acting_user.is_human_session() || !upgrade.uses_graphql_transport_ws() {
             return StatusCode::UNAUTHORIZED.into_response();
@@ -167,7 +177,7 @@ async fn subscription_handler(
 
     let schema = state.graphql_soup_schema.clone();
     let mut data =
-        graphql_subscription_context_data(&state, macro_user_id, organization_id, viewer_id);
+        graphql_subscription_context_data(&state, macro_user_id, organization_id, viewer_id, false);
     data.insert(passwords_viewer(auth.authorization.as_ref()));
     upgrade.serve(schema, data, session)
 }
@@ -190,6 +200,25 @@ fn passwords_viewer(
     })
 }
 
+/// Whether the person's own signed-in session sent the request, judged as
+/// CRM's REST routes judge it: no agent, routine, code-mode run, API key, MCP
+/// token, account manager, bot or internal service. Only it may delete CRM
+/// records.
+fn person_session(
+    authorization: Option<&UserOrInternalServiceAuthorization>,
+    headers: &axum::http::HeaderMap,
+) -> Option<graphql_crm::PersonSession> {
+    match authorization {
+        Some(UserOrInternalServiceAuthorization::User(user))
+            if user.is_human_session()
+                && !macro_authorization_inbound::is_program_run(user.attribution(), headers) =>
+        {
+            Some(graphql_crm::PersonSession)
+        }
+        _ => None,
+    }
+}
+
 /// The viewer's opaque account id (`macro_user.id`, the FusionAuth user id),
 /// logged in place of the email-bearing Macro user id.
 fn opaque_viewer_id(user: &MacroUserAuthentication) -> Option<Uuid> {
@@ -201,6 +230,7 @@ fn graphql_subscription_context_data(
     user: MacroUserIdStr<'static>,
     organization_id: Option<i64>,
     viewer_id: Option<Uuid>,
+    account_manager: bool,
 ) -> Data {
     let mut data = Data::default();
     insert_graphql_context_data(
@@ -209,6 +239,7 @@ fn graphql_subscription_context_data(
         Some(user),
         organization_id,
         viewer_id,
+        account_manager,
         None,
     );
     data
@@ -235,6 +266,7 @@ fn graphql_query_context_data(
     macro_user_id: Option<MacroUserIdStr<'static>>,
     organization_id: Option<i64>,
     viewer_id: Option<Uuid>,
+    account_manager: bool,
     stream_page: Option<PageBudget>,
 ) -> async_graphql::Request {
     let share_provenance = macro_user_id.clone().map(|user| {
@@ -246,6 +278,7 @@ fn graphql_query_context_data(
         macro_user_id,
         organization_id,
         viewer_id,
+        account_manager,
         stream_page,
     );
     if let Some(loader) = share_provenance {
@@ -262,6 +295,7 @@ fn insert_graphql_context_data(
     macro_user_id: Option<MacroUserIdStr<'static>>,
     organization_id: Option<i64>,
     viewer_id: Option<Uuid>,
+    account_manager: bool,
     stream_page: Option<PageBudget>,
 ) {
     data.insert(state.clone());
@@ -282,7 +316,10 @@ fn insert_graphql_context_data(
     let property_reader = complete_graph::PropertiesEntityPropertyReader::new(
         state.properties_service.clone(),
         read_access.clone(),
-    );
+    )
+    .with_database_row_hydrator(std::sync::Arc::new(EntityPropertyGraphqlHydrator(
+        state.entity_property_hydrator.clone(),
+    )));
     let dependencies = complete_graph::task_dependency_loader(
         macro_user_id.clone(),
         complete_graph::PropertiesTaskDependencyReader::new(
@@ -307,6 +344,7 @@ fn insert_graphql_context_data(
     data.insert(entity_mutation_core::EntityMutationActor {
         user_id: macro_user_id.clone(),
         organization_id,
+        account_manager,
     });
     data.insert(favorites_core::models::FavoritesMutationActor {
         user_id: macro_user_id.clone(),
@@ -329,6 +367,7 @@ fn insert_graphql_context_data(
     ));
     data.insert(state.graphql_initiative_context.clone());
     data.insert(state.graphql_database_rows_context.clone());
+    data.insert(state.graphql_database_row_search_context.clone());
     data.insert(state.graphql_scheduled_action_context.clone());
     data.insert(state.graphql_contacts_context.clone());
     data.insert(state.graphql_calendar_context.clone());
@@ -468,6 +507,36 @@ fn insert_graphql_context_data(
         macro_user_id,
         state.activity_reader.clone(),
     ));
+}
+
+struct EntityPropertyGraphqlHydrator(
+    Arc<databases_outbound::pg_entity_property_hydrator::PgEntityPropertyHydrator>,
+);
+
+impl complete_graph::DatabaseRowPropertyHydrator for EntityPropertyGraphqlHydrator {
+    fn hydrate_database_rows<'a>(
+        &'a self,
+        user_id: &'a macro_user_id::user_id::MacroUserIdStr<'static>,
+        rows: &'a mut std::collections::HashMap<
+            Uuid,
+            Vec<properties_types::service::entity_property_with_definition::EntityPropertyWithDefinition>,
+        >,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), rootcause::Report>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            use databases_core::entity_property_hydration::EntityPropertyRowHydrator;
+            let mut by_row_id = rows
+                .drain()
+                .map(|(id, props)| (databases_types::RowId::from_uuid(id), props))
+                .collect();
+            self.0.hydrate_rows(user_id, &mut by_row_id).await?;
+            for (row_id, props) in by_row_id {
+                rows.insert(row_id.into_uuid(), props);
+            }
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]

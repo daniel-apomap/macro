@@ -66,6 +66,16 @@ pub trait MailboxContentReader: Send + Sync + 'static {
         token: &AccessToken,
     ) -> impl Future<Output = Result<crate::models::MailFolderCatalog, EmailApiError>> + Send;
 
+    /// The folders the provider keeps mail deleted for good in: no folder
+    /// listing shows them, while a read by id still finds their mail there
+    /// (Exchange's Recoverable Items). None for providers without them.
+    fn recoverable_folders(
+        &self,
+        _token: &AccessToken,
+    ) -> impl Future<Output = Result<Vec<ProviderId>, EmailApiError>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
+
     /// Fetch a current message snapshot. Missing means absent now, not permanently deleted.
     fn message(
         &self,
@@ -238,11 +248,6 @@ pub trait MailboxDraftClient: Send + Sync + 'static {
         token: &AccessToken,
         draft: &ProviderId,
         attachment: crate::models::AttachmentContent<'_>,
-    ) -> impl Future<Output = Result<crate::models::AttachmentUploadSession, EmailApiError>> + Send;
-    /// Recover the server's offset after an uncertain range upload.
-    fn inspect_upload(
-        &self,
-        url: &crate::models::UploadUrl,
     ) -> impl Future<Output = Result<crate::models::AttachmentUploadSession, EmailApiError>> + Send;
     /// Upload one ordered range. The final range may be shorter than the block size.
     fn upload_range(

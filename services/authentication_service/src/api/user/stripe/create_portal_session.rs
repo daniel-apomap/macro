@@ -3,7 +3,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use {
     macro_authorization_inbound::MacroAuthorizationExtractor,
-    macro_authorization_inbound::UserOrInternal,
+    macro_authorization_inbound::NotAccountManager, macro_authorization_inbound::UserOrInternal,
 };
 
 use super::{StripeOperationError, StripeSessionResponse};
@@ -30,10 +30,13 @@ pub struct CreatePortalSessionRequest {
         (status = 500, body = ErrorResponse),
     )
 )]
-#[tracing::instrument(skip(ctx, authorization), err, fields(user_id = %authorization.authorization.user.macro_user_id))]
+#[tracing::instrument(skip(ctx, authorization), err, fields(fusionauth_user_id = %authorization.authorization.user.user_context.fusion_user_id))]
 pub async fn create_portal_session(
     State(ctx): State<ApiContext>,
-    authorization: MacroAuthorizationExtractor<AuthorizationService, UserOrInternal>,
+    authorization: MacroAuthorizationExtractor<
+        AuthorizationService,
+        NotAccountManager<UserOrInternal>,
+    >,
     Json(req): Json<CreatePortalSessionRequest>,
 ) -> Result<Json<StripeSessionResponse>, StripeOperationError> {
     // Get the stripe customer ID from the database

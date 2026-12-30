@@ -5,11 +5,14 @@ import { t } from '@app/lib/i18n';
 export function DriveViewSkeleton() {
   return (
     <ViewSkeleton.Root asidePreferenceKey="documents">
-      <ViewSkeleton.Sidebar title="Drive" createLabel="New" />
+      <ViewSkeleton.Sidebar
+        title={t('nav.drive')}
+        createLabel={t('create.new')}
+      />
       <ViewSkeleton.Main
-        title={t('searchResults.myFiles')}
-        controls={[1, 1, '+ New ⌄', 1]}
-        searchPlaceholder="Search files"
+        title={t('drive.myFiles')}
+        controls={[1, 1, `+ ${t('create.new')} ⌄`, 1]}
+        searchPlaceholder={t('drive.searchFilesPlaceholder')}
       />
     </ViewSkeleton.Root>
   );

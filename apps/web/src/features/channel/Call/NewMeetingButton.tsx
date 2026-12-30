@@ -40,8 +40,7 @@ function NewMeetingMenu(props: NewMeetingActions) {
           when={props.presentation}
           fallback={
             <Dropdown.Trigger
-              aria-label={t('calls.newCall')}
-              tooltip={t('calls.newCall')}
+              aria-label="New call"
               variant="primary"
               size="sm"
               class="gap-1.5 px-2"

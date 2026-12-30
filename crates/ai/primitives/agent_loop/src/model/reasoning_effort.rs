@@ -35,12 +35,14 @@ impl ReasoningEffort {
             "anthropic/claude-sonnet-5-5"
             | "anthropic/claude-opus-5-5"
             | "anthropic/claude-haiku-5-5" => &[Default, Low, Medium, High, XHigh, Max],
-            // https://developers.openai.com/api/docs/models (2026-11-24). GPT-6.2
-            // Sol rejects `none`.
-            "openai/gpt-6.2-sol" | "openai/gpt-6-astra" => {
+            // https://developers.openai.com/api/docs/models (2026-12-14). GPT-6.2
+            // Sol and GPT-6.3 Astra reject `none`.
+            "openai/gpt-6.2-sol" | "openai/gpt-6.3-astra" => {
                 &[Default, Low, Medium, High, XHigh, Max]
             }
-            "openai/gpt-6-luna" => &[Default, None, Low, Medium, High, XHigh, Max],
+            "openai/gpt-6.1-terra" | "openai/gpt-6-luna" => {
+                &[Default, None, Low, Medium, High, XHigh, Max]
+            }
             "openai/gpt-5.5" => &[Default, None, Low, Medium, High, XHigh],
             "openai/gpt-5-mini" => &[Default, Minimal, Low, Medium, High],
             "openai/gpt-5.4-mini" => &[Default, None, Low, Medium, High, XHigh],
@@ -48,6 +50,12 @@ impl ReasoningEffort {
             // in /v1/models. Keep services/workspace-auth/ai-models.json in sync.
             "mistral/mistral-5-flash" | "mistral/mistral-5-nano" => &[Default, Low, High, Max],
             "mistral/deepseek-v4-1-flash-1017" => &[Default, None, Low, High, XHigh, Max],
+            // Gemini 3.8 Flash and Gemini 4 models accept `thinkingConfig.thinkingLevel`
+            // (`low`, `medium`, `high`).
+            "google/gemini-3.8-flash"
+            | "google/gemini-4-neon"
+            | "google/gemini-4-hydrogen"
+            | "google/gemini-4-carbon" => &[Default, Low, Medium, High],
             _ => &[],
         }
     }

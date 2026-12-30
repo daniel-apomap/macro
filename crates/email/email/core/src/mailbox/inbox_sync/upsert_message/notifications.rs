@@ -5,6 +5,16 @@ use email_utils::is_macro_notification_sender;
 use filter_ast::Expr;
 use item_filters::{SharedEmailFilter, ast::email::EmailLiteral};
 use std::sync::Arc;
+/// Whether mail from this sender raises no new-email notification. Macro's
+/// own digest and system emails describe activity the user already has
+/// in-app notifications for. Macro's sign-in emails carry the sign-in code in
+/// their subject and snippet, which a notification row, push or stream event
+/// would hand to any program or account manager reading notifications.
+pub(super) fn raises_no_new_email_notification(sender_email: &str) -> bool {
+    is_macro_notification_sender(sender_email)
+        || email_types::sign_in_email::is_macro_sign_in_sender(sender_email)
+}
+
 /// Notify downstream services about new message in a user's inbox
 #[tracing::instrument(skip(ctx, link, new_message_provider_id))]
 pub(super) async fn notify_for_new_message<L, R, G, Q, E>(
@@ -69,13 +79,10 @@ where
         .from_contact_id
         .and_then(|from_id| sender_contacts.get(&from_id));
 
-    // Macro's own digest / system emails describe activity the user already
-    // has in-app notifications for; never raise a new-email notification
-    // (in-app row or push) on top of them.
-    if sender_contact.is_some_and(|contact| is_macro_notification_sender(&contact.email)) {
+    if sender_contact.is_some_and(|contact| raises_no_new_email_notification(&contact.email)) {
         tracing::debug!(
             thread_id = %message.thread_db_id,
-            "skipping new-email notification for Macro's own notification sender"
+            "skipping new-email notification for a Macro system or sign-in sender"
         );
         return Ok(());
     }
@@ -94,18 +101,6 @@ where
     let sender_id =
         sender_contact.and_then(|contact| MacroUserIdStr::try_from_email(&contact.email).ok());
 
-    let notification = InboxSyncNotification {
-        sender,
-        to_email: link.email_address.0.as_ref().to_string(),
-        thread_id: message.thread_db_id,
-        subject: message.subject.unwrap_or_default(),
-        snippet: message.snippet.unwrap_or_default(),
-        sender_id,
-        recipients: HashSet::new(),
-        realtime: matches!(tier, NewEmailTier::Signal),
-        apns: false,
-    };
-
     let primaries = ctx
         .repository
         .primaries(link.macro_id.as_ref(), link.id)
@@ -119,39 +114,27 @@ where
             })
         })?;
 
-    let recipient_ids = build_notification_recipients(&link.macro_id, primaries);
-    let (staff_recipients, customer_recipients) = partition_email_push_recipients(recipient_ids);
-
-    if !staff_recipients.is_empty() {
-        let mut request = notification.clone();
-        request.recipients = staff_recipients;
-        request.apns = matches!(tier, NewEmailTier::Signal);
-        ctx.effects.notify(request).await;
-    }
-    if !customer_recipients.is_empty() {
-        let mut request = notification;
-        request.recipients = customer_recipients;
-        ctx.effects.notify(request).await;
-    }
+    let signal = matches!(tier, NewEmailTier::Signal);
+    ctx.effects
+        .notify(InboxSyncNotification {
+            sender,
+            to_email: link.email_address.0.as_ref().to_string(),
+            thread_id: message.thread_db_id,
+            subject: message.subject.unwrap_or_default(),
+            snippet: message.snippet.unwrap_or_default(),
+            sender_id,
+            recipients: build_notification_recipients(&link.macro_id, primaries),
+            realtime: signal,
+            apns: signal,
+        })
+        .await;
 
     Ok(())
 }
 
-/// Split recipients so only `@macro.com` users are on the APNS path.
-fn partition_email_push_recipients(
-    recipient_ids: HashSet<MacroUserIdStr<'static>>,
-) -> (
-    HashSet<MacroUserIdStr<'static>>,
-    HashSet<MacroUserIdStr<'static>>,
-) {
-    recipient_ids
-        .into_iter()
-        .partition(|id| id.is_macro_staff())
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NewEmailTier {
-    /// Everyone gets the in-app row; staff also get APNS.
+    /// Everyone gets the in-app row and a push notification.
     Signal,
     /// Staff dogfood: in-app row only.
     StaffInbox,

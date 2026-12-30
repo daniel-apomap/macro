@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use macro_user_id::user_id::MacroUserIdStr;
 use {
-    connectors_core::models::ApiHandle, connectors_core::models::ApiRequest,
-    connectors_core::models::ConnectorId, connectors_core::models::ConnectorsError,
-    connectors_core::service::ApiConnectionsService,
+    integrations_core::models::ApiHandle, integrations_core::models::ApiRequest,
+    integrations_core::models::ConnectorId, integrations_core::models::ConnectorsError,
+    integrations_core::served::Actor, integrations_core::service::ApiConnectionsService,
 };
 
 use super::rest::{
@@ -75,6 +75,7 @@ impl<S: ApiConnectionsService> NotionConnections for ConnectedNotion<S> {
     async fn for_user(
         &self,
         user: &MacroUserIdStr<'static>,
+        job: &str,
     ) -> Result<Option<Self::Api>, NotionError> {
         let app = ConnectorId::parse(NOTION_APP).map_err(|error| NotionError::Transport {
             class: TransportClass::Other,
@@ -82,7 +83,13 @@ impl<S: ApiConnectionsService> NotionConnections for ConnectedNotion<S> {
         })?;
         let Some(handle) = self
             .service
-            .connection(user, &app)
+            .connection(
+                user,
+                &app,
+                Actor::Import {
+                    job: job.to_owned(),
+                },
+            )
             .await
             .map_err(transport)?
         else {
@@ -110,7 +117,7 @@ fn transport_class(error: &ConnectorsError) -> TransportClass {
     match error {
         ConnectorsError::NeedsReauth(_) => TransportClass::NeedsReauth,
         ConnectorsError::NotFound(_) => TransportClass::NotConnected,
-        ConnectorsError::Internal(report) => report
+        ConnectorsError::Internal(report) | ConnectorsError::Upstream { report, .. } => report
             .iter_reports()
             .find_map(|report| {
                 report
@@ -128,7 +135,10 @@ fn transport_class(error: &ConnectorsError) -> TransportClass {
         | ConnectorsError::NonPublicServer(_)
         | ConnectorsError::NotHttps(_)
         | ConnectorsError::SignedInAccountOnly(_)
+        | ConnectorsError::ConnectMisconfigured(_)
         | ConnectorsError::EmptyName
+        | ConnectorsError::InvalidServerAuth(_)
+        | ConnectorsError::OAuthNotSupported
         | ConnectorsError::UnknownConnect
         | ConnectorsError::RefusedConnect(_) => TransportClass::Other,
     }

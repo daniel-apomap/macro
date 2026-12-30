@@ -119,3 +119,65 @@ test('object aliases expose concrete fields while retaining linked types and des
   expect(request).toMatch(/^> .*\[`DynamicSchema`\]\(DynamicSchema\.md\)/m);
   expect(request).toContain('## Properties');
 });
+
+test('the @readonly read hint never marks members readonly that the source does not', async () => {
+  const execution = await readFile(
+    new URL(
+      'src/entities/agent-sessions/code-execution/classes/CodeExecution.md',
+      pages
+    ),
+    'utf8'
+  );
+  // `reviews.list` carries the hint; `source` is a real `readonly` field.
+  expect(execution).toMatch(/\| `reviews\.list` \| `public` \|/);
+  expect(execution).toMatch(/`source` \| `readonly` \|/);
+  const call = await readFile(
+    new URL('src/entities/calls/call-record/classes/CallRecord.md', pages),
+    'utf8'
+  );
+  expect(call).toMatch(/\| `recording\.bytes` \| `public` \|/);
+  expect(call).toMatch(/`recording` \| `readonly` \|/);
+  const definition = await readFile(
+    new URL(
+      'src/entities/properties/property-definition/classes/PropertyDefinition.md',
+      pages
+    ),
+    'utf8'
+  );
+  expect(definition).toContain('> **get** **displayName**()');
+  // Only its `readonly id` field; none of its hinted getters.
+  expect(definition.match(/readonly/gi)).toEqual(['readonly']);
+  expect(definition).toMatch(/`id` \| `readonly` \|/);
+});
+
+test('@experimental <flag> tags render clearly in Markdown and HTML without warnings', async () => {
+  const notificationsMd = await readFile(
+    new URL(
+      'src/entities/notifications/namespace/classes/NotificationNamespace.md',
+      pages
+    ),
+    'utf8'
+  );
+  expect(notificationsMd).toContain('#### Experimental');
+  expect(notificationsMd).toContain(
+    'Gated behind feature flag `enable-agent-notifications`. May not appear in the frontend or be generally available yet; use with caution.'
+  );
+
+  const notificationsHtml = await readFile(
+    new URL(
+      'html/classes/src_entities_notifications_namespace.NotificationNamespace.html',
+      output
+    ),
+    'utf8'
+  );
+  expect(notificationsHtml).toContain('Experimental');
+  expect(notificationsHtml).toContain('enable-agent-notifications');
+
+  const passwordsMd = await readFile(
+    new URL('src/entities/passwords/namespace/classes/AgentVault.md', pages),
+    'utf8'
+  );
+  expect(passwordsMd).toContain(
+    'Gated behind feature flags `enable-passwords-v1`, `enable-agent-teammates`.'
+  );
+});

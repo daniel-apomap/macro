@@ -275,7 +275,7 @@ function ProfilePictureRow(props: { userId: string }) {
                     )}
                   </Dropdown.Item>
                   <Dropdown.Item
-                    class="text-failure"
+                    class="text-failure data-highlighted:text-failure"
                     onSelect={() => setShowRemoveConfirmModal(true)}
                   >
                     <TrashIcon class="size-4" />
@@ -359,6 +359,7 @@ function AccountPlanCard() {
 export function Account() {
   const analytics = useAnalytics();
   const email = useEmail();
+  let emailText: HTMLSpanElement | undefined;
   const userId = useUserId();
   const logout = useLogout();
   const isSettingsTabAvailable = useSettingsTabAvailable();
@@ -476,8 +477,12 @@ export function Account() {
               placement="top"
               tabIndex={0}
               class="min-w-0 max-w-full rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              measureTarget={() => emailText}
             >
-              <span class="ph-no-capture min-w-0 truncate text-sm text-ink-muted">
+              <span
+                ref={emailText}
+                class="ph-no-capture min-w-0 truncate text-sm text-ink-muted"
+              >
                 {email() ?? ''}
               </span>
             </Tooltip>

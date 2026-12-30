@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { SoupChannelDirectoryBackfillDocument } from '@service-storage/graphql/generated/graphql';
+import { print, stripIgnoredCharacters } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { syncLaneQueries } from './lane-queries';
 
@@ -35,12 +37,30 @@ describe('sync lane queries', () => {
   // A channel record missing a field the directory reads is left out of it,
   // so a streamed channel page must write every one.
   it('write every field the channel directory reads', () => {
-    expect(syncLaneQueries().SoupBackfillSyncChannels).toContain(
-      '...ChannelDirectoryFields'
+    for (const operation of [
+      'SoupBackfillSyncChannels',
+      'SoupBackfillSyncChannelsWithMembers',
+    ]) {
+      expect(syncLaneQueries()[operation], operation).toContain(
+        '...ChannelDirectoryFields'
+      );
+      expect(syncLaneQueries()[operation], operation).toContain(
+        'fragment ChannelDirectoryFields on GraphqlSoupChannel'
+      );
+    }
+  });
+
+  // Device search finds a channel by its outside members. Devices without the
+  // streamed sync fill channels through the paged backfill's channel lane, so
+  // both lanes write them.
+  it('write outside members on the paged channel lane too', () => {
+    const outsideMembers = 'outsideMembers{name email domain}';
+    expect(syncLaneQueries().SoupBackfillSyncChannelsWithMembers).toContain(
+      outsideMembers
     );
-    expect(syncLaneQueries().SoupBackfillSyncChannels).toContain(
-      'fragment ChannelDirectoryFields on GraphqlSoupChannel'
-    );
+    expect(
+      stripIgnoredCharacters(print(SoupChannelDirectoryBackfillDocument))
+    ).toContain(outsideMembers);
   });
 
   it('carry no client-only directives', () => {

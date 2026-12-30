@@ -7,12 +7,13 @@ use constant_time_eq::constant_time_eq;
 use model_user::UserContext;
 use rootcause::Report;
 use tracing::Level;
+use uuid::Uuid;
 
 use super::{
     models::{
-        AuthorizedUserApiKey, BotActingUserClaims, BotAuthentication, BotScope,
-        HarnessAuthentication, InternalAuthConfig, InternalIdentityClaims, MacroAuthorizationError,
-        ValidatedCredential,
+        AccountManagerRequest, AuthorizedUserApiKey, BotActingUserClaims, BotAuthentication,
+        BotScope, HarnessAuthentication, InternalAuthConfig, InternalIdentityClaims,
+        MacroAuthorizationError, ValidatedCredential,
     },
     ports::{
         BotAuthorizer, HarnessAuthorizer, JwtValidator, MacroAuthorizationService,
@@ -64,6 +65,14 @@ type UserApiKeyAuthorizationFuture<'a> = Pin<
 
 trait DynUserApiKeyAuthorizer: Send + Sync {
     fn authorize_user_api_key<'a>(&'a self, api_key: &'a str) -> UserApiKeyAuthorizationFuture<'a>;
+
+    fn authorize_delegated_user_api_key<'a>(
+        &'a self,
+        api_key: &'a str,
+        grant_id: Uuid,
+    ) -> UserApiKeyAuthorizationFuture<'a>;
+
+    fn record_account_manager_request(&self, request: AccountManagerRequest);
 }
 
 impl<A> DynUserApiKeyAuthorizer for A
@@ -72,6 +81,20 @@ where
 {
     fn authorize_user_api_key<'a>(&'a self, api_key: &'a str) -> UserApiKeyAuthorizationFuture<'a> {
         Box::pin(UserApiKeyAuthorizer::authorize_user_api_key(self, api_key))
+    }
+
+    fn authorize_delegated_user_api_key<'a>(
+        &'a self,
+        api_key: &'a str,
+        grant_id: Uuid,
+    ) -> UserApiKeyAuthorizationFuture<'a> {
+        Box::pin(UserApiKeyAuthorizer::authorize_delegated_user_api_key(
+            self, api_key, grant_id,
+        ))
+    }
+
+    fn record_account_manager_request(&self, request: AccountManagerRequest) {
+        UserApiKeyAuthorizer::record_account_manager_request(self, request);
     }
 }
 
@@ -169,6 +192,10 @@ where
         self.validator.validate_credential(jwt)
     }
 
+    async fn is_permission_gated(&self, jwt: &str) -> bool {
+        self.validator.permission_gated(jwt)
+    }
+
     #[tracing::instrument(
         err(level = Level::DEBUG),
         skip_all,
@@ -177,7 +204,7 @@ where
             token_id = tracing::field::Empty,
             bot_scope = tracing::field::Empty,
             team_id = tracing::field::Empty,
-            acting_user_id = tracing::field::Empty,
+            acting_fusion_user_id = tracing::field::Empty,
         )
     )]
     async fn authorize_bot(
@@ -200,8 +227,8 @@ where
         }
         if let Some(acting_user) = &bot.acting_user {
             span.record(
-                "acting_user_id",
-                tracing::field::display(&acting_user.macro_user_id),
+                "acting_fusion_user_id",
+                acting_user.user_context.fusion_user_id.as_str(),
             );
         }
 
@@ -211,7 +238,7 @@ where
     #[tracing::instrument(
         err(level = Level::DEBUG),
         skip_all,
-        fields(user_id = tracing::field::Empty)
+        fields(fusion_user_id = tracing::field::Empty)
     )]
     async fn authorize_user_api_key(
         &self,
@@ -223,8 +250,35 @@ where
             .await?;
 
         tracing::Span::current().record(
-            "user_id",
-            tracing::field::display(&authorized.user_context.user_id),
+            "fusion_user_id",
+            authorized.user_context.fusion_user_id.as_str(),
+        );
+        Ok(authorized)
+    }
+
+    fn record_account_manager_request(&self, request: AccountManagerRequest) {
+        self.user_api_key_authorizer
+            .record_account_manager_request(request);
+    }
+
+    #[tracing::instrument(
+        err(level = Level::DEBUG),
+        skip_all,
+        fields(fusion_user_id = tracing::field::Empty, account_manager_grant_id = %grant_id)
+    )]
+    async fn authorize_delegated_user_api_key(
+        &self,
+        api_key: &str,
+        grant_id: Uuid,
+    ) -> Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>> {
+        let authorized = self
+            .user_api_key_authorizer
+            .authorize_delegated_user_api_key(api_key, grant_id)
+            .await?;
+
+        tracing::Span::current().record(
+            "fusion_user_id",
+            authorized.user_context.fusion_user_id.as_str(),
         );
         Ok(authorized)
     }
@@ -235,7 +289,7 @@ where
         fields(
             harness_id = tracing::field::Empty,
             token_id = tracing::field::Empty,
-            acting_user_id = tracing::field::Empty,
+            acting_fusion_user_id = tracing::field::Empty,
         )
     )]
     async fn authorize_harness(
@@ -252,8 +306,8 @@ where
         span.record("harness_id", tracing::field::display(harness.harness_id));
         span.record("token_id", tracing::field::display(harness.token_id));
         span.record(
-            "acting_user_id",
-            tracing::field::display(&harness.acting_user.macro_user_id),
+            "acting_fusion_user_id",
+            harness.acting_user.user_context.fusion_user_id.as_str(),
         );
 
         Ok(harness)

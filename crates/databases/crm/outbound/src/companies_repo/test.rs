@@ -15,6 +15,7 @@ mod contact_phones;
 mod contact_update;
 mod create_company;
 mod create_contact;
+mod create_private;
 mod create_team_contact;
 mod default_stages;
 mod domain_directory;
@@ -33,12 +34,17 @@ mod list_companies_for_soup_plan;
 mod list_company_contacts_page;
 mod list_contacts_for_company;
 mod list_contacts_for_soup;
+mod list_contacts_sharing_addresses;
 mod mailbox_removal;
+mod member_departure;
+#[cfg(feature = "trash_purge")]
+mod orphaned_pipeline_entries;
 mod personal_emails;
 mod populate_contact;
 mod population_lifecycle;
 mod population_locks;
 mod population_scans;
+mod record_deletion;
 #[cfg(feature = "merge")]
 mod record_merge;
 mod resolve_association;
@@ -52,5 +58,8 @@ mod set_contact_name;
 mod set_email_sync;
 mod team_crm_enabled;
 mod team_settings;
+#[cfg(feature = "trash_purge")]
+mod trash_purge;
+mod visibility_change;
 
 pub(super) use super::ContactWriteGate;

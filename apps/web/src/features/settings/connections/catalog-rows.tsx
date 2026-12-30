@@ -6,19 +6,27 @@ import { ConnectorIcon } from '@core/connectors/ConnectorIcon';
 import { createConnectAction } from '@core/connectors/connect-action';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { CatalogApp, ConnectorCatalogSearch } from '@queries/connectors';
+import { catalogAppConnectable } from '@queries/connectors/availability';
 import { Button } from '@ui';
 import { Skeleton } from '@ui/components/Skeleton';
 import { type Accessor, createSignal, For, Show } from 'solid-js';
 import { ConnectAction } from '../integration-ui';
+import { confirmThirdPartyConnect } from './connection-source';
 import { connectorDescription, ImportAction } from './import-action';
-import { IntegrationListRow } from './integrations-list';
+import {
+  type IntegrationKind,
+  IntegrationListRow,
+  surfaceKinds,
+} from './integrations-list';
+import { catalogNotices, catalogStatusLabel } from './notices';
+import { RowNotices } from './row-notices';
 
-/** The directory's categories for an app, at most two. */
-function catalogCategories(entry: CatalogApp): string[] {
-  return (entry.categories ?? [])
-    .map((category) => category.trim())
-    .filter(Boolean)
-    .slice(0, 2);
+/**
+ * The badges for a catalog app: what its provider offers where the catalog
+ * says (the connector service's providers), otherwise `mcp` as before.
+ */
+export function catalogKinds(entry: CatalogApp): IntegrationKind[] {
+  return entry.surfaces ? surfaceKinds(entry.surfaces) : ['mcp'];
 }
 
 /** Catalog apps not yet connected, loading more as the list scrolls. */
@@ -58,6 +66,11 @@ export function CatalogRows(props: {
           </Button>
         </div>
       </Show>
+      <Show when={props.catalog.incomplete()}>
+        <p role="status" class="px-3 py-4 text-sm text-ink-muted">
+          Some apps can't be listed right now. Try again later.
+        </p>
+      </Show>
       <Show when={props.catalog.query.isFetching}>
         <Skeleton.Root
           label="Loading apps"
@@ -90,13 +103,66 @@ export function CatalogRows(props: {
 }
 
 function CatalogRow(props: { entry: CatalogApp }) {
+  return (
+    <Show
+      when={catalogAppConnectable(props.entry)}
+      fallback={<NotConnectableCatalogRow entry={props.entry} />}
+    >
+      <AvailableCatalogRow entry={props.entry} />
+    </Show>
+  );
+}
+
+/**
+ * An app listed that can't be connected now: greyed, no actions, with the
+ * server's notices saying why.
+ */
+export function NotConnectableCatalogRow(props: { entry: CatalogApp }) {
+  return (
+    <IntegrationListRow
+      icon={
+        <ConnectorIcon
+          appSlug={props.entry.slug}
+          iconUrl={props.entry.iconUrl}
+          class="size-5 grayscale"
+        />
+      }
+      name={props.entry.name}
+      kind={catalogKinds(props.entry)}
+      description={props.entry.description ?? ''}
+      status="available"
+      statusLabel={catalogStatusLabel(props.entry)}
+      notices={
+        <RowNotices
+          notices={catalogNotices(props.entry)}
+          app={props.entry.name}
+        />
+      }
+      provider={{
+        source: props.entry.source,
+        subject: { app: props.entry.name },
+      }}
+      muted
+    />
+  );
+}
+
+function AvailableCatalogRow(props: { entry: CatalogApp }) {
   const name = () => props.entry.name;
   const flagOn = useImportFlags();
   const { connect, busy } = createConnectAction({
     key: () => props.entry.key,
     name,
-    onConnected: () => toast.success(`${name()} connected`),
+    onConnected: () =>
+      toast.success(t('settingsIntegrations.connectedToast', { name: name() })),
   });
+  // A third party serving the app is said before anything is connected.
+  async function connectAfterNotice() {
+    const goOn = await confirmThirdPartyConnect(props.entry.source, {
+      app: name(),
+    });
+    if (goOn) await connect();
+  }
 
   return (
     <IntegrationListRow
@@ -108,10 +174,16 @@ function CatalogRow(props: { entry: CatalogApp }) {
         />
       }
       name={name()}
-      kind="mcp"
-      description={connectorDescription(props.entry.slug, name(), flagOn)}
-      categories={catalogCategories(props.entry)}
+      kind={catalogKinds(props.entry)}
+      description={
+        props.entry.description ??
+        connectorDescription(props.entry.slug, name(), flagOn)
+      }
       status="available"
+      notices={
+        <RowNotices notices={catalogNotices(props.entry)} app={name()} />
+      }
+      provider={{ source: props.entry.source, subject: { app: name() } }}
     >
       <ImportAction appSlug={props.entry.slug} name={name()} />
       <ConnectAction
@@ -122,7 +194,9 @@ function CatalogRow(props: { entry: CatalogApp }) {
             : t('settingsIntegrations.connectNamed', { app: name() })
         }
         loading={busy()}
-        onClick={() => fireAndForget(connect(), 'connections-settings')}
+        onClick={() =>
+          fireAndForget(connectAfterNotice(), 'connections-settings')
+        }
       />
     </IntegrationListRow>
   );

@@ -91,6 +91,7 @@ describe('mapCalendarOccurrence', () => {
         overrideTitle: 'Moved standup',
         overrideDescription: 'Only today',
         overrideLocation: 'Room 2',
+        overrideColorId: '11',
         overrideStatus: 'TENTATIVE',
         overrideAttendees: [attendee('me@example.com', 'ACCEPTED')],
       })
@@ -99,18 +100,48 @@ describe('mapCalendarOccurrence', () => {
       title: 'Moved standup',
       description: 'Only today',
       location: 'Room 2',
+      colorId: '11',
       status: 'tentative',
       attendees: [{ email: 'me@example.com', responseStatus: 'accepted' }],
     });
     expect(
-      item.event.sources?.map(({ title, description, location }) => ({
+      item.event.sources?.map(({ title, description, location, colorId }) => ({
         title,
         description,
         location,
+        colorId,
       }))
     ).toEqual([
-      { title: 'Moved standup', description: 'Only today', location: 'Room 2' },
-      { title: 'Moved standup', description: 'Only today', location: 'Room 2' },
+      {
+        title: 'Moved standup',
+        description: 'Only today',
+        location: 'Room 2',
+        colorId: '11',
+      },
+      {
+        title: 'Moved standup',
+        description: 'Only today',
+        location: 'Room 2',
+        colorId: '11',
+      },
+    ]);
+  });
+
+  it('clears a series colorId on an occurrence whose overrideColorId is empty', () => {
+    const series = graphqlEvent({
+      colorId: '1',
+      sources: graphqlEvent().sources.map((source) => ({
+        ...source,
+        colorId: '1',
+      })),
+    });
+    const cleared = mapCalendarOccurrence(
+      graphqlOccurrence({ event: series, overrideColorId: '' })
+    );
+    expect(cleared.event.colorId).toBeNull();
+    expect(cleared.event.sources?.map((source) => source.colorId)).toEqual([
+      null,
+      null,
     ]);
   });
 
@@ -129,6 +160,80 @@ describe('mapCalendarOccurrence', () => {
       'Room 9',
     ]);
     expect(item.event.attendees[0]?.responseStatus).toBe('needs_action');
+  });
+
+  it('re-resolves organizer RSVP from occurrence override attendees', () => {
+    const soloSeries = graphqlEvent({
+      attendees: [
+        { ...attendee('me@example.com', 'ACCEPTED'), isOrganizer: true },
+      ],
+      viewerCan: {
+        editDetails: true,
+        inviteGuests: true,
+        removeGuests: true,
+        setGuestPolicy: true,
+        rsvp: false,
+        organize: true,
+      },
+    });
+
+    const withGuest = mapCalendarOccurrence(
+      graphqlOccurrence({
+        event: soloSeries,
+        overrideAttendees: [
+          { ...attendee('me@example.com', 'ACCEPTED'), isOrganizer: true },
+          { ...attendee('guest@example.com', 'NEEDS_ACTION'), isSelf: false },
+        ],
+      })
+    );
+    expect(withGuest.event.viewerCan.rsvp).toBe(true);
+
+    const soloException = mapCalendarOccurrence(
+      graphqlOccurrence({
+        event: {
+          ...soloSeries,
+          viewerCan: { ...soloSeries.viewerCan, rsvp: true },
+        },
+        overrideAttendees: [
+          { ...attendee('me@example.com', 'ACCEPTED'), isOrganizer: true },
+        ],
+      })
+    );
+    expect(soloException.event.viewerCan.rsvp).toBe(false);
+
+    const outlookWithGuest = mapCalendarOccurrence(
+      graphqlOccurrence({
+        event: {
+          ...soloSeries,
+          viewerCan: { ...soloSeries.viewerCan, setGuestPolicy: false },
+        },
+        overrideAttendees: [
+          { ...attendee('me@example.com', 'ACCEPTED'), isOrganizer: true },
+          { ...attendee('guest@example.com', 'NEEDS_ACTION'), isSelf: false },
+        ],
+      })
+    );
+    expect(outlookWithGuest.event.viewerCan.rsvp).toBe(false);
+
+    const linkedSoloException = mapCalendarOccurrence(
+      graphqlOccurrence({
+        event: {
+          ...soloSeries,
+          viewerCan: {
+            editDetails: true,
+            inviteGuests: false,
+            removeGuests: false,
+            setGuestPolicy: false,
+            rsvp: true,
+            organize: false,
+          },
+        },
+        overrideAttendees: [
+          { ...attendee('me@example.com', 'ACCEPTED'), isOrganizer: true },
+        ],
+      })
+    );
+    expect(linkedSoloException.event.viewerCan.rsvp).toBe(false);
   });
 });
 

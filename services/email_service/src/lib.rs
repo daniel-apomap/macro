@@ -24,8 +24,11 @@ pub mod outlook_flags;
 pub mod pubsub;
 /// Self-hosted operation without cloud services (fork-owned).
 pub mod selfhost;
+mod rpc;
 mod server;
 pub mod shutdown;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod util;
 mod utils;
 

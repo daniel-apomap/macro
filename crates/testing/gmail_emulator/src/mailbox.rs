@@ -149,6 +149,8 @@ pub(crate) struct Mailbox {
     pub(crate) history_floor: u64,
     /// The history id of the last push notification queued.
     pub(crate) notified_history_id: u64,
+    /// While set, a change sends no push notification.
+    pub(crate) losing_notifications: bool,
     pub(crate) filters: Vec<(String, Value)>,
     pub(crate) send_as: Vec<SeedSendAs>,
     /// The HTML signature of the primary address: the seed's, until
@@ -194,6 +196,7 @@ impl Mailbox {
             history_id,
             history_floor: history_id,
             notified_history_id: history_id,
+            losing_notifications: false,
             filters: Vec::new(),
             send_as: seed.send_as.clone(),
             signature: seed.signature.clone().unwrap_or_default(),
@@ -253,7 +256,9 @@ impl Mailbox {
             return Err(ApiError::conflict("Label name exists or conflicts"));
         }
 
-        Ok(self.add_label(None, name))
+        let label = self.add_label(None, name);
+        self.label_list_changed();
+        Ok(label)
     }
 
     pub(crate) fn rename_label(&mut self, id: &str, name: &str) -> Result<Label, ApiError> {
@@ -263,11 +268,20 @@ impl Mailbox {
             .find(|label| label.id == id && !label.system)
             .ok_or_else(ApiError::not_found)?;
         label.name = name.to_string();
-        Ok(label.clone())
+        let label = label.clone();
+        self.label_list_changed();
+        Ok(label)
+    }
+
+    /// Gmail pushes a notification to the watch when a user label is
+    /// created, renamed or deleted, though no message changed: the mailbox's
+    /// history id moves and `history.list` has no record for it.
+    fn label_list_changed(&mut self) {
+        self.history_id += 1;
     }
 
     /// Deletes a user label and takes it off every message. Gmail records no
-    /// history for the removal.
+    /// history for the removal, but notifies the watch.
     pub(crate) fn delete_label(&mut self, id: &str) -> Result<(), ApiError> {
         let index = self
             .labels
@@ -282,6 +296,7 @@ impl Mailbox {
         for message in self.messages.values_mut() {
             message.labels.remove(id);
         }
+        self.label_list_changed();
         Ok(())
     }
 
@@ -604,7 +619,7 @@ impl Mailbox {
         }
 
         self.notified_history_id = self.history_id;
-        Some(self.history_id)
+        (!self.losing_notifications).then_some(self.history_id)
     }
 
     /// Spends quota units, or says how many seconds until they are free.

@@ -11,14 +11,27 @@ section separate from Macro tag lists. GitHub labels are also available in
 **Filter pull requests → Label** on desktop and **Open pull request filters →
 Label** on phones.
 
-A PR mention (in messages, documents and agent replies) and an agent session's
-PR chip open this view once Macro has synced the pull request: beside the
-conversation on desktop (a new split, or the pane that already shows that PR),
-in place on a phone. The hover card keeps **Open on GitHub** one click away.
-A PR Macro has not synced, or the viewer cannot read, opens on GitHub; while
-the viewer's GitHub account is not linked, a mention is a plain GitHub link.
-A PR shared on a channel message and a channel Magic Chip's PR row still open
-GitHub.
+Every pull request item opens this view once Macro has synced the pull
+request and the viewer can read it, through one shared opener
+(`usePullRequestOpener`): PR mentions (in messages, documents and agent
+replies), a PR shared on a channel message, agent PR cards and Magic Chip PR
+rows, an agent session's header chip, the PR on agent session rows (Home,
+the Agents sidebar and the phone list), the Changes pane's **View pull
+request #N** and **Pull request #N**, and a Cursor notification's `#N` chip.
+It opens beside the conversation on desktop (a new split, or the pane that
+already shows that PR; session rows open in place unless Shift is held), in
+place on a phone. A PR Macro has not synced, or the viewer cannot read, opens
+on GitHub. A click never waits on the network: before the lookup settles, an
+item with a Macro id opens its PR view and a bare GitHub link opens GitHub.
+Mentions and chips look the PR up when shown, session rows and notification
+chips on hover or focus, and a click starts any lookup still missing. None
+is a GitHub link (chips and rows are buttons; an editor mention is a mention
+chip), and each opens through the split router as other Macro items do: in its
+split or the active one, Shift beside (Shift+Option below), Cmd (Ctrl
+elsewhere) a new desktop tab where tabs are on. Middle-click and the browser's
+link menu do nothing on them. While the viewer's GitHub account is not linked, a mention is
+a plain GitHub link. Explicit **Open on GitHub** actions (hover cards, menus,
+an agent header chip before the PR syncs) are real GitHub links.
 
 Macro-linked GitHub pull requests open inside the Reviews shell. In Home's
 preview, PR title/actions contribute to the existing PreviewFrame header;
@@ -32,6 +45,14 @@ reflow automatically; desktop band/slim-bar totals stay unchanged. Switching
 tabs replaces the content in the same pane; it does not open a nested split.
 Old `/app/pr/<foreignEntityId>` links still redirect into Reviews, and copied
 links use `/app/reviews/pr/<foreignEntityId>`.
+
+A cold load shows one skeleton (`PrViewSkeleton`) built from the page's own
+loading pieces in the page's geometry: header, tab bar, Overview and, on wide
+desktop panes, Details. The Overview/Changes tabs stay an inert placeholder with
+the real tabs' footprint until the PR record arrives, so no control appears
+ahead of its content and nothing moves when the page fills in. The load is the
+`pr.page.view` flow; its phases include `pr.detail`, `pr.merge_options`,
+`pr.mergeability`, `pr.linked-sessions` and `pr.references`.
 
 ## Header and Details
 
@@ -111,6 +132,12 @@ uses a title, short supporting line, and standard-size secondary Link session ac
 the saved-views pattern. Populated sections put the add icon in the header.
 Private/deleted sessions remain non-openable, agent-created associations remain
 protected, and loading/errors retain retry behavior.
+Desktop Details (docked and floating) and the phone Details drawer end with
+**References**: the channel messages that shared this pull request, with their
+count, using the same References rows as documents, emails, calls and agent
+sessions. Like theirs, the section stays hidden while loading, on error and when
+nothing references the PR. Opening a reference from the phone drawer closes it.
+`@`-mentions of a PR are not recorded as references, so they do not appear.
 Every desktop Details section uses the same header component, insets, weight,
 size, and 20px section gaps. Checks has no summary in Details; the state-count
 tooltip stays on the title checks icon and a small ring remains in the checks-only
@@ -160,13 +187,15 @@ comment and review images use the shared Markdown image handling: natural size
 capped at the content width, or the author's `<img width/height>`, opening the
 image viewer on click. Images in Markdown or HTML table cells, mid-sentence, or
 inside a link show in place, capped at the cell or line width; clicking a linked
-image follows its link. GitHub attachments (`github.com/user-attachments/assets/…`) load
-through `GET /github_pull_requests/{id}/image?url=` with the viewer's GitHub
-App access, so private repositories' images show in the browser; other images,
-and attachments in the desktop and mobile apps (whose webview lacks the session
-cookie), use the image proxy. An attachment the route cannot serve (no App
-access) retries through the proxy, and an image that still fails to load shows
-as its link. **Hide
+image follows its link. GitHub attachments (`github.com/user-attachments/assets/…`)
+and files of the pull request's repository that a body links to
+(`github.com/{owner}/{repo}/raw|blob/{ref}/…`, `raw.githubusercontent.com/…`)
+load through `GET /github_pull_requests/{id}/image?url=` with the viewer's
+GitHub App access, so private repositories' images show in the browser; other
+images, and these in the desktop and mobile apps (whose webview lacks the
+session cookie), use the image proxy. An image the route cannot serve (no App
+access, another repository's file, SVG) retries through the proxy, and an image
+that still fails to load shows as its link. **Hide
 bots** removes bot comments while preserving human replies. If that empties
 Discussion, the plural hidden-bot count and **Show** action appear; **Show**
 disables Hide bots. A genuinely empty feed shows **No comments yet**.
@@ -383,8 +412,8 @@ A failed first load
 shows a local Retry control without blanking unrelated app chrome.
 Description and comment screenshots hosted on GitHub (including
 `blob/…?raw=true` links) render in the body, in the browser and the desktop
-app; private-repository attachments render in the browser and show as their
-link in the desktop and mobile apps. An image that cannot load shows as its
+app; private-repository attachments and linked repository files render in the
+browser and show as their link in the desktop and mobile apps. An image that cannot load shows as its
 link, never "This image could not be found."
 
 The PR page and Reviews list read the same normalized GraphQL Soup records.
@@ -396,6 +425,15 @@ including empty flat or grouped pages. The shared exchange owns recovery; the
 client never overlays or optimistically writes PR metadata.
 Mention/chip freshness is compared per stored record, so a newer personal copy
 does not suppress an update to a team copy of the same GitHub pull request.
+
+Reviews list search runs on the server: 150 ms after typing pauses, the list's
+Soup query is sent again with a `search` literal in `githubPullRequestFilter`,
+matching title, `owner/repo`, number, or author login case-insensitively within
+the active scope and filters. A search no pull request matches shows the empty
+state after one Soup request, not after paging through every pull request.
+The updated sorts order pull requests by when Macro last stored their record, not
+by GitHub's update time, so connecting an installation, which re-stores every
+open pull request, moves those to the top of "Recently updated".
 
 PR actions remain REST calls. Buttons and cards stay pending while a call runs
 and show errors on failure. A successful merge, close, or draft change does not

@@ -1,3 +1,4 @@
+import { useOptionalSplitRouter } from '@app/lib/split-router/solid/context';
 import { globalSplitManager } from '@app/signal/splitLayout';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import type {
@@ -7,6 +8,10 @@ import type {
   SplitId,
 } from '@components/app/split-layout/layoutManager';
 import { useSplitPanel } from '@components/app/split-layout/layoutUtils';
+import {
+  canOpenInNewTab,
+  openInNewTab,
+} from '@components/app/tab-layout/open-in-new-tab';
 import { toast } from '@core/component/Toast/Toast';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -15,7 +20,11 @@ import { getWebOrigin } from '@core/util/webOrigin';
 import { openEntityInSplitFromUnifiedList } from '../next-soup/utils';
 import type { CrmContext } from './context/crm-context';
 import type { CrmViewConfig } from './core/saved-view';
-import { crmRecordYieldContent } from './crm-hosted-content';
+import {
+  crmPipelineContent,
+  crmRecordYieldContent,
+} from './crm-hosted-content';
+import { leaveDeletedRecords } from './leave-deleted-records';
 import {
   CRM_VIEW_URL_PARAM,
   encodeCrmViewParam,
@@ -28,7 +37,8 @@ export function buildCrmViewShareUrl(config: CrmViewConfig): string {
 }
 
 // CRM copy controls (record headers, the pipeline Share copy button, saved
-// view rows and menus) confirm a copy in place, so these report failures only.
+// view rows and menus, company domain rows) confirm a copy in place, so these
+// report failures only.
 export async function copyCrmViewLink(config: CrmViewConfig) {
   return copyCrmLink(buildCrmViewShareUrl(config));
 }
@@ -41,7 +51,7 @@ export async function copyCrmPipelineLink(pipelineId: string) {
     ).toString()
   );
 }
-async function copyCrmLink(url: string) {
+export async function copyCrmLink(url: string) {
   try {
     await navigator.clipboard.writeText(url);
     return true;
@@ -120,11 +130,48 @@ export function openCrmRecordWithSplit(
   layout.openWithSplit(destination, openOptions);
 }
 
+/**
+ * On desktop, brings up and focuses a split other than this one that already
+ * shows the pipeline, as records yield to a split showing them. False when
+ * none does, so the caller opens it in its own split.
+ */
+export function focusShownPipeline(
+  layout: Pick<ReturnType<typeof useSplitLayout>, 'openWithSplit'>,
+  pipelineId: string,
+  splits:
+    | {
+        paneShowing(
+          content: SplitContent,
+          exclude?: SplitId
+        ): Pick<SplitHandle, 'id'> | undefined;
+        activeSplit(): Pick<SplitHandle, 'id'> | undefined;
+      }
+    | undefined,
+  splitHandle?: Pick<SplitHandle, 'id' | 'activate'>,
+  touch = isTouchDevice()
+): boolean {
+  const content = crmPipelineContent(pipelineId);
+  const openedFrom = splitHandle ?? splits?.activeSplit();
+  if (touch || splits?.paneShowing(content, openedFrom?.id) === undefined)
+    return false;
+  splitHandle?.activate();
+  layout.openWithSplit(content, {
+    referredFrom: 'sidebar',
+    activate: true,
+    preferNewSplit: false,
+    search: {},
+    allowDuplicate: false,
+    focusShownPane: true,
+  });
+  return true;
+}
+
 export function createAppCrmNavigation(): ReturnType<
   CrmContext['createNavigation']
 > {
   const layout = useSplitLayout();
   const panel = useSplitPanel();
+  const router = useOptionalSplitRouter();
   return {
     splitId: panel?.handle.id,
     openWithSplit: (target, options) => {
@@ -136,8 +183,38 @@ export function createAppCrmNavigation(): ReturnType<
         panel?.handle
       );
     },
-    showCompanies: () => {
-      layout.replaceOrInsertSplit({ type: 'component', id: 'companies' });
+    canOpenInNewSplit: () => globalSplitManager()?.canAppendSplit() ?? false,
+    canOpenInNewTab,
+    focusActiveSplit: () => globalSplitManager()?.returnFocus(),
+    focusShownPipeline: (pipelineId) =>
+      focusShownPipeline(
+        layout,
+        pipelineId,
+        globalSplitManager(),
+        panel?.handle
+      ),
+    openPipeline: (pipelineId, options) => {
+      const content = crmPipelineContent(pipelineId);
+      if (options.newTab) {
+        openInNewTab(() =>
+          layout.openWithSplit(content, {
+            referredFrom: 'sidebar',
+            activate: true,
+          })
+        );
+        return;
+      }
+      // Through the router, as records open: Customers is open in this
+      // split, so a plain open would reuse it, and a split already showing
+      // the pipeline comes forward instead of a second one.
+      layout.openWithSplit(content, {
+        referredFrom: 'sidebar',
+        activate: true,
+        preferNewSplit: true,
+        search: {},
+        allowDuplicate: false,
+        focusShownPane: true,
+      });
     },
     openEntity: (entity, options) => {
       fireAndForget(
@@ -147,6 +224,9 @@ export function createAppCrmNavigation(): ReturnType<
         }),
         'open-entity-in-split'
       );
+    },
+    leaveDeleted: async (deleted) => {
+      if (router) await leaveDeletedRecords(router, deleted);
     },
   };
 }

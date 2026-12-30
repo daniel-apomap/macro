@@ -4,13 +4,15 @@ import { MenuGroup, MenuSeparator } from '@core/component/ContextMenu';
 import { enableChannelNotificationSettings } from '@core/constant/featureFlags';
 import { useChannelDirectory } from '@core/context/channels';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { isMutedItem } from '@entity/utils/notification';
+import { indexMutePreferences, isMutedItem } from '@entity/utils/notification';
 import { NotificationMuteMenu } from '@notifications/components/NotificationMuteMenu';
 import { NotificationSettingsMenu } from '@notifications/components/NotificationSettingsMenu';
 import { queryReadyGate } from '@queries/gate';
 import { useMutedEntitiesQuery } from '@queries/notification/unsubscribes';
 import { type JSX, Show } from 'solid-js';
 import { match } from 'ts-pattern';
+import { isDirectMessageGroupKey } from '../../../core/teammate-dms';
+import { directMessageGroupIds } from '../../../primitives/teammate-dms';
 import type { ChannelSectionKey } from '../../../types';
 import { useChannelsRail } from '../ChannelsRailContext';
 import { sectionNotificationMenus } from '../hooks/section-notification-menus';
@@ -35,6 +37,14 @@ export function SectionMuteMenu(props: { section: ChannelSectionKey }) {
       );
     // A partial directory would call a section muted that is not.
     if (!directory.complete()) return [];
+    const section = props.section;
+    if (isDirectMessageGroupKey(section)) {
+      return directMessageGroupIds(
+        directory.channels(),
+        section === 'direct_messages:team' ? 'team' : 'external',
+        rail.directMessageGroupOf
+      );
+    }
     return directory
       .channels()
       .filter((channel) => {
@@ -49,12 +59,14 @@ export function SectionMuteMenu(props: { section: ChannelSectionKey }) {
       })
       .map((channel) => channel.id);
   };
-  const allMuted = () =>
-    queryReadyGate(muted) &&
-    ids().length > 0 &&
-    ids().every((id) =>
-      isMutedItem(muted.data ?? [], { item_type: 'channel', item_id: id })
+  const allMuted = () => {
+    if (!queryReadyGate(muted) || ids().length === 0) return false;
+
+    const preferences = indexMutePreferences(muted.data ?? []);
+    return ids().every((id) =>
+      isMutedItem(preferences, { item_type: 'channel', item_id: id })
     );
+  };
   return (
     <NotificationMuteMenu
       label={t('channelSections.muteAllChannels')}
@@ -93,6 +105,12 @@ export function SectionNotificationControls(props: {
     match(props.section)
       .with('favorites', () => t('channelSections.favorites'))
       .with('direct_messages', () => t('channelSections.direct_messages'))
+      .with('direct_messages:team', () =>
+        t('channelSections.teamDirectMessages')
+      )
+      .with('direct_messages:external', () =>
+        t('channelSections.externalDirectMessages')
+      )
       .with('team_channels', () => t('channelSections.team_channels'))
       .with('channels', () => t('channelSections.allChannels'))
       .otherwise(
@@ -111,7 +129,14 @@ export function SectionNotificationControls(props: {
         </MenuGroup>
       }
     >
-      <MenuGroup>{props.markRead}</MenuGroup>
+      <MenuGroup>
+        {props.markRead}
+        {/* The service stores settings by section and has no Team or
+            External, so a group mutes its own conversations instead. */}
+        <Show when={isDirectMessageGroupKey(props.section)}>
+          <SectionMuteMenu section={props.section} />
+        </Show>
+      </MenuGroup>
       <Show when={menusFor(props.section, name())}>
         {(menus) => (
           <>

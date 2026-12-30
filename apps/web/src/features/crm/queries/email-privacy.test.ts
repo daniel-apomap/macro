@@ -6,6 +6,7 @@ import { authKeys } from '@queries/auth/keys';
 import { registerActiveGraphqlSoupQuery } from '@queries/soup/graphql/active-queries';
 import { soupKeys } from '@queries/soup/keys';
 import type {
+  CrmEmailConsentResponse,
   CrmEmailPrivacyResponse,
   crmEmailPrivacyClient,
 } from '@service-storage/crm-email-privacy';
@@ -33,6 +34,9 @@ vi.mock('@queries/client', () => ({
 const settings: CrmEmailPrivacyResponse = {
   enabled: true,
   mailbox_email: 'person@example.com',
+  mailboxes: [],
+  multi_inbox_available: false,
+  shared_inboxes: [],
   team_domains: [],
   personal_domains: [],
   team_domain_warnings: {},
@@ -40,6 +44,14 @@ const settings: CrmEmailPrivacyResponse = {
   archived_team_domains: {},
   can_remove_team_domains: false,
 };
+const consentFrom = (
+  src: CrmEmailPrivacyResponse
+): CrmEmailConsentResponse => ({
+  enabled: src.enabled,
+  mailbox_email: src.mailbox_email,
+  mailbox_link_id: src.mailbox_link_id,
+  shared_link_ids: [],
+});
 const cleanups: (() => void)[] = [];
 
 afterEach(() => {
@@ -73,7 +85,7 @@ function mount(initial: Partial<CrmEmailPrivacyResponse> = {}) {
         .mockResolvedValue(ok({ ...settings, ...initial })),
       getConsent: vi
         .fn<PrivacyClient['getConsent']>()
-        .mockResolvedValue(ok({ ...settings, ...initial })),
+        .mockResolvedValue(ok(consentFrom({ ...settings, ...initial }))),
       update: vi.fn<PrivacyClient['update']>().mockResolvedValue(ok(settings)),
     };
     const feedback = { success: vi.fn(), failure: vi.fn() };
@@ -366,12 +378,13 @@ it('reads narrow consent and shares privacy updates without replacing full setti
     enabled: true,
     mailboxEmail: 'person@example.com',
     mailboxLinkId: null,
+    sharedLinkIds: [],
   });
   expect(h.source.query.data?.teamDomains).toEqual([]);
   const withdrawn = { ...settings, enabled: false };
   h.privacy.update.mockResolvedValue(ok(withdrawn));
   h.privacy.get.mockResolvedValue(ok(withdrawn));
-  h.privacy.getConsent.mockResolvedValue(ok(withdrawn));
+  h.privacy.getConsent.mockResolvedValue(ok(consentFrom(withdrawn)));
   await h.source.update.mutateAsync({ action: 'set_consent', enabled: false });
   await waitFor(() => expect(consent.data?.enabled).toBe(false));
   const consentKey = crmKeys.emailConsent(
@@ -403,7 +416,7 @@ it('prevents an older consent read from replacing a confirmed privacy write', as
     excluded: false,
   });
   expect(signal?.aborted).toBe(true);
-  held.resolve(ok(settings));
+  held.resolve(ok(consentFrom(settings)));
   await waitFor(() => expect(consent.data?.enabled).toBe(false));
   expect(h.privacy.getConsent).toHaveBeenCalledOnce();
 });
@@ -427,7 +440,7 @@ it('cancels the narrow consent read when the signed-in session changes', async (
   const signal = h.privacy.getConsent.mock.calls[0][0];
   await resetQueryAccountSession();
   await waitFor(() => expect(signal?.aborted).toBe(true));
-  held.resolve(ok(settings));
+  held.resolve(ok(consentFrom(settings)));
   expect(h.client.getQueryData(key)).toBeUndefined();
 });
 
@@ -748,4 +761,105 @@ it('cancels a private-subject read across login and never caches it for the prev
   await waitFor(() => expect(list.isSuccess).toBe(true));
   expect(list.data?.threads[0].subject).toBe('Current private subject');
   expect(h.client.getQueryData(oldKey)).toBeUndefined();
+});
+
+it('projects sharedLinkIds from own and connected shared mailboxes on mutation', async () => {
+  const h = mount({
+    enabled: false,
+    mailbox_link_id: 'link-primary',
+    mailboxes: [
+      {
+        link_id: 'link-primary',
+        email_address: 'person@example.com',
+        is_primary: true,
+        enabled: false,
+        mode: 'all',
+        can_enable: true,
+      },
+      {
+        link_id: 'link-secondary',
+        email_address: 'alt@example.org',
+        is_primary: false,
+        enabled: false,
+        mode: 'all',
+        can_enable: true,
+      },
+    ],
+  });
+  await signIn(h);
+  let consent!: ReturnType<typeof h.createConsent>;
+  createRoot((dispose) => {
+    cleanups.push(dispose);
+    consent = h.createConsent();
+  });
+  await waitFor(() => expect(consent.isSuccess).toBe(true));
+
+  const updated: CrmEmailPrivacyResponse = {
+    ...settings,
+    enabled: false,
+    mailbox_link_id: 'link-primary',
+    multi_inbox_available: true,
+    mailboxes: [
+      {
+        link_id: 'link-primary',
+        email_address: 'person@example.com',
+        is_primary: true,
+        enabled: false,
+        mode: 'all',
+        can_enable: true,
+      },
+      {
+        link_id: 'link-secondary',
+        email_address: 'alt@example.org',
+        is_primary: false,
+        enabled: true,
+        mode: 'all',
+        can_enable: true,
+      },
+    ],
+    shared_inboxes: [
+      {
+        link_id: 'link-shared-connected',
+        email_address: 'support@example.com',
+        enabled: true,
+        mode: 'all',
+        is_connected: true,
+        can_manage: true,
+        can_stop: true,
+      },
+      {
+        link_id: 'link-shared-unconnected',
+        email_address: 'ops@example.net',
+        enabled: true,
+        mode: 'all',
+        is_connected: false,
+        can_manage: false,
+        can_stop: true,
+      },
+    ],
+  };
+  h.privacy.update.mockResolvedValue(ok(updated));
+  h.privacy.get.mockResolvedValue(ok(updated));
+  h.privacy.getConsent.mockResolvedValue(
+    ok({
+      enabled: false,
+      mailbox_email: 'person@example.com',
+      mailbox_link_id: 'link-primary',
+      shared_link_ids: ['link-secondary', 'link-shared-connected'],
+    })
+  );
+
+  await h.source.update.mutateAsync({
+    action: 'set_consent',
+    enabled: true,
+    link_id: 'link-secondary',
+  });
+  await waitFor(() =>
+    expect(consent.data?.sharedLinkIds).toEqual([
+      'link-secondary',
+      'link-shared-connected',
+    ])
+  );
+  expect(h.source.query.data?.multiInboxAvailable).toBe(true);
+  expect(h.source.query.data?.sharedInboxes).toHaveLength(2);
 });

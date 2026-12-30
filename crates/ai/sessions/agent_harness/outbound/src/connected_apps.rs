@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use macro_user_id::user_id::MacroUserIdStr;
 use {
-    connectors_core::models::ConnectorId, connectors_core::models::ConnectorKey,
-    connectors_core::models::ConnectorsError, connectors_core::models::Status,
-    connectors_core::service::McpConnectionsService,
+    integrations_core::models::ConnectorId, integrations_core::models::ConnectorKey,
+    integrations_core::models::ConnectorsError, integrations_core::served::Actor,
+    integrations_core::service::McpConnectionsService,
 };
 
 use agent_harness_core::app_connections::ConnectedApps;
@@ -45,20 +45,12 @@ where
         app_slug: &str,
     ) -> Result<Option<String>, ConnectionLookupError> {
         // A string that is not an app slug names no app anyone connected.
-        let Ok(app) = ConnectorId::parse(app_slug) else {
+        let Ok(app) = ConnectorId::from_legacy(app_slug) else {
             return Ok(None);
         };
         let key = ConnectorKey::App(app);
-        let connections = self.connections.connections(user).await?;
-        if connections.status(&key) != Status::Connected {
-            return Ok(None);
-        }
+        let connections = self.connections.connections(user, Actor::User).await?;
 
-        let name = connections
-            .handles()
-            .find(|handle| *handle.key() == key)
-            .map(|handle| handle.name().to_owned());
-
-        Ok(name)
+        Ok(connections.connected_name(&key).map(str::to_owned))
     }
 }

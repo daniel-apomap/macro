@@ -916,8 +916,9 @@ export const settings = {
       surface: 'SX-02',
       fn: ['F-009'],
       state:
-        'Dialog "Remove inbox": own inbox text vs shared "Remove access to … The inbox and its data stay with its owner."',
-      trigger: 'Remove on an own inbox / on an inbox shared with the user',
+        'Dialog "Remove inbox": own inbox text vs shared "Remove access to … The inbox and its data stay with its owner." vs last with access "… No one else has access to it, so this clears all of its email data …"',
+      trigger:
+        'Remove on an own inbox / on an inbox shared with the user / on one no one else has access to',
       source: ['src/features/settings/Email.tsx'],
     },
     {
@@ -974,6 +975,19 @@ export const settings = {
       providers: ['gmail'],
     },
     {
+      id: 'STX-980',
+      surface: 'SX-04',
+      fn: ['F-148'],
+      state:
+        'Each send-as alias of the inbox listed under it with its own signature editor, below one line: "Aliases without a signature use the inbox\'s."',
+      trigger: 'a Gmail inbox with send-as aliases',
+      source: [
+        'src/features/settings/email-settings.tsx',
+        'src/features/settings/components/signature-form.tsx',
+      ],
+      providers: ['gmail'],
+    },
+    {
       id: 'STX-017',
       surface: 'SX-04',
       fn: ['F-149'],
@@ -1006,11 +1020,12 @@ export const settings = {
       surface: 'SX-04',
       fn: ['F-149'],
       state:
-        'Touch layout: preview only ("No signature saved." when empty) with "Update your signature on desktop."; no tabs, Save or Import',
+        'Touch layout: preview only ("No signature saved." when empty), with "Update your signatures on desktop." once for the whole section, not under each inbox or alias; no tabs, Save or Import',
       trigger: 'phone width on a touch device (isMobile)',
       source: [
         'src/features/settings/components/signature-workspace.tsx',
         'src/features/settings/components/signature-form.tsx',
+        'src/features/settings/email-settings.tsx',
       ],
       viewports: ['phone'],
     },

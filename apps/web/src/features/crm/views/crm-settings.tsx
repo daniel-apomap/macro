@@ -1,7 +1,8 @@
 import type { ItemDragOverlayData } from '@app/components/app/ItemDragAndDrop';
-import { t } from '@app/lib/i18n';
+import { interfaceLanguage, t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { onElementConnect } from '@core/util/onElementConnect';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import CaretUpIcon from '@icon/system/regular/caret-up.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -18,23 +19,32 @@ import {
 } from '@thisbeyond/solid-dnd';
 import { Button, ConfirmDialog, cn, Tooltip } from '@ui';
 import { Skeleton } from '@ui/components/Skeleton';
+import { Spinner } from '@ui/components/Spinner';
 import {
+  createEffect,
+  createMemo,
   createSignal,
   For,
   type JSX,
   Match,
+  on,
+  onCleanup,
   Show,
   Suspense,
   Switch,
 } from 'solid-js';
+import { SettingsSelect } from '../../settings/components/settings-select';
 import {
   SettingsCard,
   SettingsPage,
   SettingsRow,
   SettingsSection,
 } from '../../settings/primitives';
+import { returnFocusTo } from '../components/return-focus';
 import { CrmStageIcon } from '../components/stage-icon';
 import { useCrmContext } from '../context/crm-context';
+import type { SettingsPlace } from '../context/settings-place';
+import { CRM_CURRENCIES, DEFAULT_CRM_CURRENCY } from '../core/team-config';
 import {
   MailboxRemovalSettings,
   TrashRemovalSettings,
@@ -46,6 +56,7 @@ import {
   useCrmPermissions,
   useCurrentTeamQuery,
   useDefaultStages,
+  useIsTeamAdmin,
   useReplaceCrmStagesMutation,
   useResetCrmStagesMutation,
   useTeamCrmConfig,
@@ -285,25 +296,6 @@ function StageEditorRow(props: {
   );
 }
 
-/**
- * Once a confirmation has closed, focuses the first of `targets` still on the
- * page and enabled: the button that opened it, then what took its place.
- */
-function returnFocusTo(...targets: (() => HTMLElement | undefined)[]) {
-  return (event: Event) => {
-    event.preventDefault();
-    // After the dialog's own focus restore, which runs once this returns.
-    queueMicrotask(() => {
-      targets
-        .map((target) => target())
-        .find(
-          (element) => element?.isConnected && !element.matches(':disabled')
-        )
-        ?.focus({ preventScroll: true });
-    });
-  };
-}
-
 export function StagesSection() {
   let customizeButton: HTMLButtonElement | undefined;
   let resetButton: HTMLButtonElement | undefined;
@@ -539,6 +531,95 @@ export function StagesSection() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Deals                                                              */
+/* ------------------------------------------------------------------ */
+
+function currencyDisplayNames(locale: string): Intl.DisplayNames | undefined {
+  try {
+    return new Intl.DisplayNames([locale], { type: 'currency' });
+  } catch {
+    try {
+      return new Intl.DisplayNames(['en'], { type: 'currency' });
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function currencyOptionName(
+  code: string,
+  displayNames: Intl.DisplayNames | undefined
+): string {
+  try {
+    const name = displayNames?.of(code);
+    return name && name !== code ? `${code} · ${name}` : code;
+  } catch {
+    return code;
+  }
+}
+
+export function DealsSection() {
+  const isTeamAdmin = useIsTeamAdmin();
+  const settings = useTeamCrmConfig();
+  const currency = () =>
+    settings.config().defaultCurrency ?? DEFAULT_CRM_CURRENCY;
+  const options = createMemo(() => {
+    const current = currency();
+    const displayNames = currencyDisplayNames(interfaceLanguage());
+    const codes: readonly string[] = CRM_CURRENCIES.includes(
+      current as (typeof CRM_CURRENCIES)[number]
+    )
+      ? CRM_CURRENCIES
+      : [current, ...CRM_CURRENCIES];
+    return codes.map((code) => ({
+      id: code,
+      name: currencyOptionName(code, displayNames),
+    }));
+  });
+  const changeCurrency = (next: string) => {
+    if (!isTeamAdmin() || next === currency()) return;
+    settings.update.mutate({ defaultCurrency: next });
+  };
+
+  return (
+    <SettingsSection title={t('crm.dealsSettingsTitle')} target="Deals">
+      <SettingsCard>
+        <SettingsRow
+          stackOnNarrow
+          target="Default currency"
+          label={t('crm.defaultCurrency')}
+          description={
+            isTeamAdmin()
+              ? t('crm.defaultCurrencyDescription')
+              : t('crm.defaultCurrencyAdminOnly')
+          }
+        >
+          <Show when={settings.update.isPending}>
+            <Spinner
+              size="sm"
+              label={t('crm.savingSettings')}
+              class="text-ink-muted"
+            />
+          </Show>
+          <SettingsSelect
+            label={t('crm.defaultCurrency')}
+            class="min-w-0 flex-1 @[460px]:w-auto @[460px]:min-w-56 @[460px]:max-w-80 @[460px]:flex-none"
+            options={options()}
+            value={currency()}
+            onChange={changeCurrency}
+            disabled={
+              !isTeamAdmin() ||
+              settings.isLoading() ||
+              settings.update.isPending
+            }
+          />
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Page                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -556,10 +637,52 @@ function NoTeamState() {
   );
 }
 
-function CrmContent(props: { onOpenThread?: () => void }) {
+type CrmSettingsProps = {
+  onOpenThread?: () => void;
+  /** Keeps the open page and an unsaved rules edit across a remount. */
+  place?: SettingsPlace;
+};
+
+function CrmContent(props: CrmSettingsProps) {
   const { accessState, retryAccess, MemberAccess } = useCrmContext();
   const teamQuery = useCurrentTeamQuery();
-  const [trashRemoval, setTrashRemoval] = createSignal<string>();
+  const kept = props.place?.slot<string>('crm.settings.trashRemoval');
+  const [trashRemoval, setTrashRemoval] = createSignal(kept?.restored);
+  const [viewedRemoval, setViewedRemoval] = createSignal<string>();
+  // View takes away the button that opened the removal's page, so the page
+  // puts focus on its back link, unless the person has moved focus meanwhile.
+  let focusTrashBack = false;
+  const trashBack = (element: HTMLButtonElement) => {
+    if (!focusTrashBack) return;
+    onElementConnect(element, () => {
+      if (!focusTrashBack) return;
+      focusTrashBack = false;
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      element.focus();
+    });
+  };
+  // The overview is built again once its settings load, so the View keeps
+  // taking focus until the person presses a key or the pointer, or scrolls.
+  createEffect(
+    on(viewedRemoval, (removalId) => {
+      if (!removalId) return;
+      const settle = () => setViewedRemoval(undefined);
+      document.addEventListener('keydown', settle, true);
+      document.addEventListener('pointerdown', settle, true);
+      document.addEventListener('wheel', settle, {
+        capture: true,
+        passive: true,
+      });
+      onCleanup(() => {
+        document.removeEventListener('keydown', settle, true);
+        document.removeEventListener('pointerdown', settle, true);
+        document.removeEventListener('wheel', settle, true);
+      });
+    })
+  );
+  if (kept)
+    createEffect(on(trashRemoval, (id) => kept.keep(id), { defer: true }));
 
   return (
     <Show when={teamQuery.data} fallback={<NoTeamState />}>
@@ -567,13 +690,23 @@ function CrmContent(props: { onOpenThread?: () => void }) {
         {(removalId) => (
           <TrashRemovalSettings
             removalId={removalId()}
-            onBack={() => setTrashRemoval(undefined)}
+            onBack={() => {
+              focusTrashBack = false;
+              setViewedRemoval(removalId());
+              setTrashRemoval(undefined);
+            }}
+            onRestored={() => {
+              focusTrashBack = false;
+              setTrashRemoval(undefined);
+            }}
+            backRef={trashBack}
           />
         )}
       </Show>
       <Show when={!trashRemoval() || accessState() === 'denied'}>
         <CrmEmailPrivacySettings
           onOpenThread={props.onOpenThread}
+          place={props.place}
           renderOverview={(content) => (
             <SettingsPage
               title="CRM"
@@ -612,8 +745,16 @@ function CrmContent(props: { onOpenThread?: () => void }) {
               </Show>
               {/* Only a proven denial removes them; the server decides the rest. */}
               <Show when={accessState() !== 'denied'}>
-                <MailboxRemovalSettings onViewRemoval={setTrashRemoval} />
+                <MailboxRemovalSettings
+                  onViewRemoval={(removalId) => {
+                    focusTrashBack = true;
+                    setViewedRemoval(undefined);
+                    setTrashRemoval(removalId);
+                  }}
+                  viewedRemoval={viewedRemoval()}
+                />
                 <StagesSection />
+                <DealsSection />
                 <EmailSyncSection />
               </Show>
             </SettingsPage>
@@ -624,7 +765,7 @@ function CrmContent(props: { onOpenThread?: () => void }) {
   );
 }
 
-export function Crm(props: { onOpenThread?: () => void }) {
+export function Crm(props: CrmSettingsProps) {
   return (
     <Suspense
       fallback={
@@ -638,7 +779,7 @@ export function Crm(props: { onOpenThread?: () => void }) {
         </Skeleton.Root>
       }
     >
-      <CrmContent onOpenThread={props.onOpenThread} />
+      <CrmContent onOpenThread={props.onOpenThread} place={props.place} />
     </Suspense>
   );
 }

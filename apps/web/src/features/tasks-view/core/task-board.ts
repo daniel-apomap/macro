@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { match } from 'ts-pattern';
 import type { TaskGroupBy } from '../types';
 import type { TaskDueDateBucket } from './task-due-date';
@@ -13,11 +14,36 @@ export const TASK_BOARD_GROUP_OPTIONS: {
   id: TaskBoardGrouping;
   label: string;
 }[] = [
-  { id: 'status', label: 'Status' },
-  { id: 'priority', label: 'Priority' },
-  { id: 'assignee', label: 'Assignee' },
-  { id: 'project', label: 'Project' },
-  { id: 'due_date', label: 'Due date' },
+  {
+    id: 'status',
+    get label() {
+      return t('viewMenus.status');
+    },
+  },
+  {
+    id: 'priority',
+    get label() {
+      return t('viewMenus.priority');
+    },
+  },
+  {
+    id: 'assignee',
+    get label() {
+      return t('viewMenus.assignee');
+    },
+  },
+  {
+    id: 'project',
+    get label() {
+      return t('viewMenus.project');
+    },
+  },
+  {
+    id: 'due_date',
+    get label() {
+      return t('viewMenus.dueDate');
+    },
+  },
 ];
 
 /** List-only groupings display Status columns in the board layout. */
@@ -67,6 +93,8 @@ export type TaskBoardMove = {
   toLane: string;
   /** Resolved UTC instant, or null to clear; supplied before a deadline move saves. */
   dueDate?: string | null;
+  /** The destination Status option's category; supplied before a status move applies. */
+  toCategory?: string;
 };
 
 export function taskBoardGroupKeys(

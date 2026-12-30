@@ -18,12 +18,17 @@ import {
   useParams,
 } from '@app/lib/split-router';
 import { usePending } from '@app/observability/flow';
+import {
+  githubExternalUrl,
+  tryOpenGithubPullRequestExternally,
+} from '@app/preferences/github-pull-request-open';
 import { reviewsPrRoute, reviewsSplitRoute } from '@app/routes/routes';
 import { PR_ORIGIN_TOOLS } from '@block-pr/data/pr-origin';
 import {
   prLinksTarget,
   usePrLinksQuery,
 } from '@block-pr/queries/pr-links-query';
+import { pullRequestGithubUrl } from '@block-pr/util/pr-github-url';
 import { type PillTabItem, PillTabs } from '@components/app/mobile/PillTabs';
 import { useSplitLayout } from '@components/app/split-layout/layout';
 import type { SplitContent } from '@components/app/split-layout/layoutManager';
@@ -31,6 +36,7 @@ import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
 import { SplitPanel } from '@components/app/split-panel';
 import { useUserContext } from '@core/context/user';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
+import { debouncedDependent } from '@core/util/debounce';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   type GithubPullRequestEntity,
@@ -38,6 +44,7 @@ import {
 } from '@entity';
 import { GithubLabelPill } from '@entity/components/GithubLabelPill';
 import { useGithubLinkStatusQuery } from '@queries/auth/github-link';
+import { readCachedPullRequest } from '@queries/storage/pr-mention';
 import { makePersisted } from '@solid-primitives/storage';
 import { Button } from '@ui';
 import { Skeleton } from '@ui/components/Skeleton';
@@ -74,7 +81,6 @@ import {
   applyReviewLinks,
   effectiveReviewsFilters,
   hasLinkFilters,
-  searchReviews,
 } from './reviews-filter';
 import { reviewsHostedContent } from './reviews-hosted-content';
 import { reviewsTabSearch, reviewsTabSearchCodec } from './reviews-tab-search';
@@ -104,6 +110,8 @@ const REVIEW_SCOPE_TABS: PillTabItem<ReviewsScope>[] = REVIEWS_SCOPES.map(
 );
 /** The board's status filter: open pull requests on their way, and merged ones. */
 const BOARD_STATUSES = ['open', 'merged'];
+/** How long typing pauses before the list asks the server for the search. */
+const REVIEWS_SEARCH_DEBOUNCE_MS = 150;
 
 /** The status toggle above the list, for touch layouts and a hidden sidebar. */
 function ReviewsHeaderStatusTabs(props: { children: JSX.Element }) {
@@ -133,6 +141,12 @@ function ReviewsRoot() {
   const scope = (): ReviewsScope => tabSearch.tab;
   const scopeTitle = () => REVIEW_SCOPE_TITLES[scope()];
   const [search, setSearch] = createSignal('');
+  // The server searches, so the list and its empty state follow the text it
+  // was last asked for rather than every keystroke.
+  const searchedText = debouncedDependent(
+    () => search().trim(),
+    REVIEWS_SEARCH_DEBOUNCE_MS
+  );
   const [reviewsLayout, setReviewsLayout] = makePersisted(
     createSignal<ReviewsLayout>('list'),
     { name: 'reviews-layout' }
@@ -177,6 +191,7 @@ function ReviewsRoot() {
       scope: scope(),
       filters: activeFilters(),
       viewerGithubUserId: authorId(),
+      search: searchedText(),
     }),
     listEnabled
   );
@@ -224,7 +239,27 @@ function ReviewsRoot() {
       { route: reviewsSplitRoute, params: {} },
       { search: searchForTab(next) }
     );
-  const openReview = (foreignEntityId: string, newSplit: boolean) => {
+  const openReview = (
+    foreignEntityId: string,
+    newSplit: boolean,
+    options?: { url?: string; forceInApp?: boolean }
+  ) => {
+    if (!options?.forceInApp) {
+      const url =
+        githubExternalUrl(options?.url) ??
+        githubExternalUrl(
+          source.reviews().find((review) => review.id === foreignEntityId)
+            ?.metadata.url
+        ) ??
+        githubExternalUrl(
+          pullRequestGithubUrl(
+            readCachedPullRequest({ id: foreignEntityId }) ?? undefined
+          )
+        );
+      if (tryOpenGithubPullRequestExternally(url)) {
+        return;
+      }
+    }
     if (newSplit) {
       const tabSearchParams = reviewsTabSearchCodec.serialize({ tab: scope() });
       const content = reviewsHostedContent(
@@ -249,20 +284,13 @@ function ReviewsRoot() {
       'reviews-view'
     );
   };
-  // Links load for every fetched row, not just the searched ones, so the
-  // per-page cache entries stay stable while the search changes.
   const links = usePrLinksQuery(() =>
     source.reviews().map((review) => prLinksTarget(review.metadata))
   );
   const linksFor = (review: GithubPullRequestEntity) =>
     links.linksFor(prLinksTarget(review.metadata).url);
   const reviews = createMemo(() =>
-    applyReviewLinks(
-      searchReviews(source.reviews(), search()),
-      linksFor,
-      activeFilters(),
-      sort()
-    )
+    applyReviewLinks(source.reviews(), linksFor, activeFilters(), sort())
   );
   // Link filters cannot match rows before their links arrive, so an empty
   // result waits for them instead of claiming nothing matches.
@@ -291,7 +319,6 @@ function ReviewsRoot() {
     layout.openWithSplit(content, { preferNewSplit: newSplit });
   const listController = createReviewsListController(reviews, openReview);
   // Conflicts are read live, and only for the open pull requests on the board.
-  // Like links, they load for every fetched row so search keeps the cache.
   const mergeability = useReviewsMergeabilityQuery(
     () =>
       boardVisible()
@@ -431,7 +458,8 @@ function ReviewsRoot() {
                     ? undefined
                     : githubLink.data?.status
               }
-              search={search()}
+              search={searchedText()}
+              fillViewport={hasLinkFilters(activeFilters())}
               hasFilters={
                 activeReviewsFilterCount(activeFilters()) >
                 (statusTab() === 'open' ? 1 : 0)
@@ -472,7 +500,11 @@ function ReviewsRoot() {
                   companyName: links.companyName,
                   onOpen: openLink,
                 }}
-                scope={JSON.stringify([scope(), activeFilters(), search()])}
+                scope={JSON.stringify([
+                  scope(),
+                  activeFilters(),
+                  searchedText(),
+                ])}
                 hasMore={source.hasMore()}
                 isLoadingMore={source.isLoadingMore()}
                 onLoadMore={() => fireAndForget(loadMore(), 'reviews-view')}

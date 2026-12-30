@@ -188,6 +188,7 @@ impl AgentSessionRepo for FixedBotSessions {
             external: None,
             status: SessionStatus::NoMessages,
             runtime_credential_stale: false,
+            parent_session_id: None,
             created_at: chrono::Utc::now(),
             modified_at: chrono::Utc::now(),
             source: agent_session_core::model::SessionSource::User,
@@ -390,6 +391,7 @@ impl AgentSessionRepo for FixedBotSessions {
 
 fn spawn_for(kind: AgentKind) -> SpawnContainer {
     SpawnContainer {
+        reasoning_effort: None,
         session_id: AgentSessionId::new(),
         kind,
         size: SandboxSize::Default,

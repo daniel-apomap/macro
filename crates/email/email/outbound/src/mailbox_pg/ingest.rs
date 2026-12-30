@@ -1,8 +1,16 @@
 use super::*;
-use email_api_client_core::models::MailboxMessage;
+use email_api_client_core::models::{MailboxMessage, MailboxState};
 use email_core::mailbox::drafts::models::DraftCheckpoint;
 use email_core::models::label::LabelsGained;
-use email_db_client::labels::thread_gain;
+use email_labels_core::statements::LabelStatements;
+use email_labels_outbound::PgLabelState;
+
+/// Whether the stored categories are the ones Outlook gave, in any order.
+fn same_categories(stored: &[String], read: &[String]) -> bool {
+    let stored: std::collections::BTreeSet<&str> = stored.iter().map(String::as_str).collect();
+    let read: std::collections::BTreeSet<&str> = read.iter().map(String::as_str).collect();
+    stored == read
+}
 
 impl PgMailboxSync {
     async fn ingest_snapshot(
@@ -31,15 +39,15 @@ impl PgMailboxSync {
             .provider_thread_id
             .as_ref()
             .ok_or(MailboxError::Persistence)?;
-        let addresses = email_db_client::parse::service_to_db::addresses_from_message(&message);
+        let addresses = email_types::parse::service_to_db::addresses_from_message(&message);
         let recipients =
-            email_db_client::contacts::upsert_message::parse_and_upsert_message_contacts(
+            email_contacts_outbound::upsert_message::parse_and_upsert_message_contacts(
                 &self.db,
                 lease.mailbox.link_id,
                 addresses,
             )
             .await
-            .map_err(wrapped_db_error)?;
+            .map_err(db_error)?;
         let mut tx = self.begin().await.map_err(db_error)?;
         let active = sqlx::query!(r#"
             SELECT id FROM email_links WHERE id = $1 AND sync_generation = $2 AND grant_generation = $3
@@ -71,9 +79,12 @@ impl PgMailboxSync {
         }
         let existing = sqlx::query!(
             r#"
-            SELECT id,thread_id,is_sent,is_draft,provider_version,
-                COALESCE((mailbox_state->>'in_trash')::boolean,false) AS "in_trash!",
-                COALESCE((mailbox_state->>'provider_missing')::boolean,false) AS "provider_missing!"
+            SELECT id,thread_id,is_sent,is_draft,provider_version,provider_folder_id,mailbox_state,
+                COALESCE((mailbox_state->>'provider_missing')::boolean,false) AS "provider_missing!",
+                ARRAY(
+                    SELECT l.provider_label_id FROM email_message_labels ml
+                    JOIN email_labels l ON l.id = ml.label_id WHERE ml.message_id = email_messages.id
+                ) AS "categories!"
             FROM email_messages
             WHERE link_id = $1 AND provider_id = $2 FOR UPDATE
         "#,
@@ -83,17 +94,34 @@ impl PgMailboxSync {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?;
+        let deleting = sqlx::query_scalar!("SELECT resource_key FROM email_mailbox_settings_work WHERE link_id=$1 AND kind='delete_label' AND completed_revision<revision",lease.mailbox.link_id)
+            .fetch_all(&mut *tx).await.map_err(db_error)?;
+        let tags: Vec<String> = tags
+            .into_iter()
+            .filter(|tag| !deleting.contains(tag))
+            .collect();
         if let Some(existing) = &existing
             && version.is_some()
             && version == existing.provider_version
             && !existing.provider_missing
-            && existing.in_trash == state.in_trash
+            && existing.provider_folder_id.as_deref() == folder_id.as_ref().map(ProviderId::as_str)
+            && existing
+                .mailbox_state
+                .clone()
+                .and_then(|stored| serde_json::from_value::<MailboxState>(stored).ok())
+                .is_some_and(|stored| stored == state)
+            && same_categories(&existing.categories, &tags)
         {
             // The persisted version is the durable projection watermark, even
             // after its outbox row has been delivered and removed. Folder ancestry
             // can change derived trash state without changing the message ETag.
+            // Outlook keeps the ETag when only the read state changes, so the
+            // stored organization must match the read's as well.
             return tx.commit().await.map_err(db_error);
         }
+        let organization_only = existing.as_ref().is_some_and(|existing| {
+            version.is_some() && version == existing.provider_version && !existing.provider_missing
+        });
         if let Some(existing) = &existing {
             message.is_sent |= existing.is_sent;
         }
@@ -116,7 +144,7 @@ impl PgMailboxSync {
                 .execute(&mut *tx).await.map_err(db_error)?;
             let mut remote =
                 serde_json::to_value(&message).map_err(|_| MailboxError::Persistence)?;
-            email_db_client::parse::nul_characters::remove_from_json(
+            email_types::parse::nul_characters::remove_from_json(
                 &mut remote,
                 "email_mailbox_drafts.remote_snapshot",
             );
@@ -190,26 +218,23 @@ impl PgMailboxSync {
             .await
             .map_err(db_error)?
         };
-        let deleting = sqlx::query_scalar!("SELECT resource_key FROM email_mailbox_settings_work WHERE link_id=$1 AND kind='delete_label' AND completed_revision<revision",lease.mailbox.link_id)
-            .fetch_all(&mut *tx).await.map_err(db_error)?;
-        let tags: Vec<String> = tags
-            .into_iter()
-            .filter(|tag| !deleting.contains(tag))
-            .collect();
         let mut label_ids = Vec::with_capacity(tags.len());
+        let mut catalog_grew = false;
         for tag in &tags {
-            let label_id = sqlx::query_scalar!(r#"
+            let label = sqlx::query!(r#"
                 INSERT INTO email_labels (id,link_id,provider_label_id,name,type) VALUES ($1,$2,$3::text,$3::text,'User')
-                ON CONFLICT (link_id,provider_label_id) DO UPDATE SET name = EXCLUDED.name RETURNING id
+                ON CONFLICT (link_id,provider_label_id) DO UPDATE SET name = EXCLUDED.name RETURNING id,(xmax = 0) AS "inserted!"
             "#,macro_uuid::generate_uuid_v7(),lease.mailbox.link_id,tag).fetch_one(&mut *tx).await.map_err(db_error)?;
-            label_ids.push(label_id);
+            catalog_grew |= label.inserted;
+            label_ids.push(label.id);
         }
         // Before the message write below, which clears the message's own labels.
         // The inbox row held above makes reads of one thread take turns.
         let absent = if lease.is_import {
             Vec::new()
         } else {
-            thread_gain::absent_from_thread(&mut tx, lease.mailbox.link_id, thread_id, &tags)
+            PgLabelState(&mut tx)
+                .absent_from_thread(lease.mailbox.link_id, thread_id, &tags)
                 .await
                 .map_err(db_error)?
         };
@@ -233,7 +258,7 @@ impl PgMailboxSync {
                 .await
                 .map_err(db_error)?;
             }
-            email_db_client::messages::insert::insert_message_with_tx(
+            email_messages_outbound::insert::insert_message_with_tx(
                 &mut tx,
                 thread_id,
                 &mut message,
@@ -270,24 +295,25 @@ impl PgMailboxSync {
             sqlx::query!("INSERT INTO email_message_labels (message_id,label_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",message_id,label_id)
                 .execute(&mut *tx).await.map_err(db_error)?;
         }
-        let gained = thread_gain::carried_by_messages(&mut tx, &[message_id], &absent)
+        let gained = PgLabelState(&mut tx)
+            .carried_by_messages(&[message_id], &absent)
             .await
             .map_err(db_error)?;
         let labels_gained = LabelsGained::from_provider(
             gained.into_iter().map(|label| label.label_id).collect(),
             message_id,
         );
-        email_db_client::threads::update::recompute_thread_metadata(
+        email_threads_outbound::update::recompute_thread_metadata(
             &mut tx,
             thread_id,
             lease.mailbox.link_id,
         )
         .await
         .map_err(db_error)?;
-        email_db_client::threads::update::sync_thread_attachment_flags(&mut tx, thread_id)
+        email_threads_outbound::update::sync_thread_attachment_flags(&mut tx, thread_id)
             .await
             .map_err(wrapped_db_error)?;
-        email_db_client::messages::replying_to_id::update_thread_messages_replying_to(
+        email_messages_outbound::replying_to_id::update_thread_messages_replying_to(
             &mut tx,
             thread_id,
             lease.mailbox.link_id,
@@ -304,12 +330,15 @@ impl PgMailboxSync {
             "labels_gained":labels_gained,"traceparent":email_core::trace_context::current(),
         });
         // Calendar part file names come from the sender.
-        email_db_client::parse::nul_characters::remove_from_json(
+        email_types::parse::nul_characters::remove_from_json(
             &mut payload,
             "email_projection_outbox.payload",
         );
         let dedupe = if confirmed_send.is_some() {
             Some(format!("send/{}/{}", lease.mailbox.link_id, message_id))
+        } else if organization_only {
+            // The version's own event may already be projecting what it read.
+            None
         } else {
             version.map(|version| {
                 format!(
@@ -326,6 +355,11 @@ impl PgMailboxSync {
             ON CONFLICT (dedupe_key) DO NOTHING
         "#,macro_uuid::generate_uuid_v7(),lease.mailbox.link_id,lease.mailbox.sync_generation,payload,dedupe)
             .execute(&mut *tx).await.map_err(db_error)?;
+        // A new Outlook category reaches us on its message before the catalog
+        // sync lists it, and that sync then finds it already stored.
+        if catalog_grew {
+            settings::label_catalog_changed(&mut tx, lease.mailbox).await?;
+        }
         if let Some(destination) = blocked {
             use email_core::models::mailbox_action::{MailboxAction, PendingMailboxState};
             let (action, pending) = match destination {
@@ -396,7 +430,7 @@ impl PgMailboxSync {
                 )
                 .await
                 .map_err(db_error)?;
-                email_db_client::threads::update::recompute_thread_metadata(
+                email_threads_outbound::update::recompute_thread_metadata(
                     &mut tx,
                     thread_id,
                     lease.mailbox.link_id,
@@ -519,7 +553,7 @@ impl MailboxIngest for PgMailboxSync {
             WHERE link_id = $1 AND provider_id = $2 AND (NOT is_draft OR body_macro IS NULL) RETURNING id,thread_id
         "#,lease.mailbox.link_id,lease.provider_id.as_str()).fetch_all(&mut *tx).await.map_err(db_error)?;
         for row in rows {
-            email_db_client::threads::update::recompute_thread_metadata(
+            email_threads_outbound::update::recompute_thread_metadata(
                 &mut tx,
                 row.thread_id,
                 lease.mailbox.link_id,
@@ -536,7 +570,7 @@ impl MailboxIngest for PgMailboxSync {
         // is left. Written last: the candidate row lock lasts until commit, and
         // every deletion of mail with the same contact waits on it.
         let emails = email_core::crm_cleanup::candidate_emails(&mailbox_address, correspondents);
-        email_db_client::crm_cleanup::candidates::insert_candidates(
+        crate::crm_cleanup_pg::candidates::insert_candidates(
             &mut *tx,
             lease.mailbox.link_id,
             &emails,

@@ -17,6 +17,14 @@ use email_types::{db, service};
 use futures::future::BoxFuture;
 use std::collections::{HashMap, VecDeque};
 
+/// A history read with a message in it, as a push for mail reads.
+pub(super) fn mail_change() -> InboxChanges {
+    InboxChanges {
+        message_ids_to_upsert: ["m-1".to_owned()].into(),
+        ..InboxChanges::default()
+    }
+}
+
 pub(super) struct ImportState {
     pub history: Option<String>,
     pub committed: Option<service::message::SimpleMessage>,
@@ -24,6 +32,7 @@ pub(super) struct ImportState {
     pub catalog: Vec<service::label::Label>,
     /// Whether the mailbox's catalog refresh window has passed.
     pub catalog_refresh_due: bool,
+    pub catalog_delegates: Vec<String>,
     pub unlisted: Vec<String>,
     pub changes: Result<ChangeBatch, EmailApiError>,
     pub fetched: Result<Option<MessageWithCalendarParts>, EmailApiError>,
@@ -54,11 +63,9 @@ impl Default for ImportState {
             provider_catalog: Ok(vec![]),
             catalog: vec![],
             catalog_refresh_due: false,
+            catalog_delegates: Vec::new(),
             unlisted: Vec::new(),
-            changes: Ok(ChangeBatch::new(
-                InboxChanges::default(),
-                SyncCursor::gmail("101"),
-            )),
+            changes: Ok(ChangeBatch::new(mail_change(), SyncCursor::gmail("101"))),
             fetched: Ok(None),
             thread_messages: Ok(vec![]),
             thread_exists: true,
@@ -421,6 +428,17 @@ impl InboxSyncContacts for Fake {
     }
 }
 impl InboxSyncCatalogRefresh for Fake {
+    fn catalog_delegates<'a>(
+        &'a self,
+        _: Uuid,
+        owner: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Vec<String>>> {
+        Box::pin(async move {
+            self.io("catalog_delegates", owner)
+                .map_err(ConnectionSourceError::into_original)?;
+            Ok(self.0.lock().unwrap().import.catalog_delegates.clone())
+        })
+    }
     fn claim_catalog_refresh(
         &self,
         _: Uuid,

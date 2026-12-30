@@ -1,3 +1,6 @@
+import { t } from '@app/lib/i18n';
+import { isNoRuntimeAccessError } from '@app/lib/service-clients/service-agent-harness/no-runtime-access';
+import type { ResultError } from '@core/util/result';
 import { createStore } from 'solid-js/store';
 import { match } from 'ts-pattern';
 import type {
@@ -58,16 +61,12 @@ export function createInteractionController(
       const result = await source.issue(action);
       if (!result) return false;
       if (result.isErr()) {
-        source.onFailure(
-          result.error.some((error) => error.code === 'CONFLICT')
-            ? 'The agent is no longer waiting on that request'
-            : "Couldn't send your answer"
-        );
+        source.onFailure(answerFailure(result.error));
         return false;
       }
       return true;
     } catch {
-      source.onFailure("Couldn't send your answer");
+      source.onFailure(t('agentsView.answerFailed'));
       return false;
     } finally {
       setAnswering(identity, undefined);
@@ -81,4 +80,16 @@ export function createInteractionController(
     answering: (request) => answering[key(request)] === true,
     respond,
   };
+}
+
+/**
+ * Why an answer failed. A person without access to the machine the agent runs
+ * on is told so in the server's words, which name the machine.
+ */
+function answerFailure(errors: readonly ResultError<string>[]): string {
+  const noAccess = errors.find(isNoRuntimeAccessError);
+  if (noAccess?.message) return noAccess.message;
+  if (errors.some((error) => error.code === 'CONFLICT'))
+    return t('agentsView.requestNoLongerWaiting');
+  return t('agentsView.answerFailed');
 }

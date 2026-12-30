@@ -5,19 +5,19 @@
 Reusable backend libraries, domain crates and adapters, grouped one level deep
 by feature. A group's `AGENTS.md` lists its crates. Layering rules between
 groups live in [`.config/layers.toml`](../.config/layers.toml) and are checked
-by `cargo x deps`; see [Rust development](../docs/development/rust.md#crate-layers).
+by `just hakari`; see [Rust development](../docs/development/rust.md#crate-layers).
 
 ## Groups
 
 | Group | Layer | What it holds |
 | --- | --- | --- |
 | [`accounts/`](accounts/AGENTS.md) | domain | Accounts and teams: team membership and seats, onboarding, user API keys and languages, invites, account managers, system status, the native app service, last-online tracking, and the Microsoft OAuth grant and mobile welcome email stores. |
-| [`ai/`](ai/AGENTS.md) | domain | AI and agents, in subgroups: `primitives/` (the LLM loop, tools and toolsets, embeddings, memory, MCP), `sessions/` (agent sessions, the harness, triggers), `folds/` (transcript folds), `teammates/` (agent teammates, Macro computers, `macrod`), `code_mode/`, `routines/`, `suggestions/` and `cloud_agents/` (Codex and Cursor cloud agents, bots). |
+| [`ai/`](ai/AGENTS.md) | domain | AI and agents, in subgroups: `primitives/` (the LLM loop, tools and toolsets, embeddings, memory, MCP), `sessions/` (agent sessions, the harness, triggers), `folds/` (transcript folds), `teammates/` (agent teammates, Macro computers), `code_mode/`, `routines/`, `suggestions/` and `cloud_agents/` (Codex and Cursor cloud agents, bots), plus `macrod/` directly under `ai/`. |
 | [`aws/`](aws/AGENTS.md) | aws | AWS SDK adapters: one thin crate per AWS service the backend calls, plus `macro_aws_config` (shared SDK config) and `sqs_worker` (the SQS polling loop that queue consumers are built on). |
 | [`billing/`](billing/AGENTS.md) | domain | Billing: AI usage metering and quota admission (`ai_usage`, `ai_billing`, which talks to Stripe), the Stripe event inbox, and referrals. |
 | [`calendar/`](calendar/AGENTS.md) | domain | Calendar: events, sync and sharing (`calendar_events`), scheduling links (`calendar_scheduling`), and the cal.com booking webhooks (`calcom_webhooks`). |
 | [`clients/`](clients/AGENTS.md) | clients | Outbound HTTP and SDK clients: `services/` for Macro's own services (`*_service_client`, the Firecracker host API, cache and SHA-count clients) and `vendors/` for vendor SDKs (Anthropic, FusionAuth, Gmail, Loops, OpenBao, OpenSearch, Stripe) and Redis. |
-| [`comms/`](comms/AGENTS.md) | domain | Messaging: channels and their messages, labels and bots, AI chat (`ai_chat`), calls, contacts, the connection gateway port, Slack integration and external chats, WhatsApp linked devices (`whatsapp/`), mention parsing, and their shared store (`comms_db_client`). |
+| [`comms/`](comms/AGENTS.md) | domain | Messaging: channels and their messages, labels and bots, AI chat (`ai_chat`), calls, contacts, the connection gateway port, Slack integration and external chats, WhatsApp linked devices (`whatsapp/`), and mention parsing. |
 | [`databases/`](databases/AGENTS.md) | domain | Databases and their neighbours: the database domain, the SQL engine (`database_sql_engine`, also built to wasm for the browser) and its Postgres runner (`database_sql_runner`), webhooks, forms, custom properties and system properties, saved views, and CRM, which is built on databases. |
 | [`documents/`](documents/AGENTS.md) | domain | Documents: the document domain (blocks, uploads, conversions, sharing), collaborative surfaces, the native sync service domain (`document_sync`) and its router, static files, and Lexical mention extraction. |
 | [`email/`](email/AGENTS.md) | domain | Email: the email domain (sync, threads, drafts, sending, scheduled and focus processing), the Gmail and Outlook API client, its stores, formatting and validation helpers, invite and reminder emails, and Google token handling. |
@@ -29,6 +29,7 @@ by `cargo x deps`; see [Rust development](../docs/development/rust.md#crate-laye
 | [`local_cache/`](local_cache/AGENTS.md) | client | The on-device GraphQL cache that runs in the browser, Tauri and wasm: `cache-*`, `turso-opfs`, the `predicate_index` IR and the Soup filter compilers it evaluates. |
 | [`macro_db/`](macro_db/AGENTS.md) | domain | MacroDB, the main PostgreSQL database: its client (`macro_db_client`, with `migrations/`) and the embedded migrator (`macro_db_migrator`). |
 | [`notifications/`](notifications/AGENTS.md) | domain | Notifications: the notification domain (creation, fan-out, push and email delivery), its storage, the notification inbox, and `model_notifications`, the per-kind notification payloads other domains emit. |
+| [`office/`](office/AGENTS.md) | engines / testing | Shared OOXML/OPC foundation (`opc_core`) and standardized round-trip, invariant, and CRDT-convergence conformance harness (`office_conformance`) for Office format engines. |
 | [`passwords/`](passwords/AGENTS.md) | domain | Passwords: the password vault (`passwords`, backed by OpenBao), its events and realtime fan-out, and password import from other managers, with its wasm build for the web app. |
 | [`platform/`](platform/AGENTS.md) | platform | Service plumbing every backend binary shares: configuration and env vars (`macro_config`, `macro_env_var`), queue names, startup and tracing (`macro_entrypoint`, `genai_telemetry`), HTTP middleware and auth extraction, Kafka events and user events, rate limiting, single-flight coalescing and feature flags. |
 | [`projects/`](projects/AGENTS.md) | domain | Projects and folders: `project` (the product's projects: named groups of tasks) and its description surface, `folder` (folder organization in Drive), and task deduplication. |
@@ -58,7 +59,7 @@ Run both with `just checks`.
 
 - New crate: put it in the group for its feature (dir = package = lib name,
   snake_case), with an `AGENTS.md` from `.agents/templates/AGENTS.md` and a
-  `CLAUDE.md` symlink. Add it to the root `members` and run `cargo x deps`.
+  `CLAUDE.md` symlink. Add it to the root `members` and run `just hakari`.
 - Move a crate between groups: `git mv`, fix the root `members` and
   `[workspace.dependencies]` path, then `git grep -n crates/<old>` and run
-  `cargo x deps`.
+  `just hakari`.

@@ -1,3 +1,5 @@
+import type { ColumnLayout } from '@app/components/list/columns/column-layout';
+import { t } from '@app/lib/i18n';
 import { type Accessor, createMemo } from 'solid-js';
 import type { SavedViewSource } from '../../saved-views/context/saved-views-source';
 import {
@@ -23,7 +25,9 @@ export type TaskSavedViewSelection = SavedViewSelection<TaskSavedViewIssue>;
 
 export function taskSavedViewTitle(view: TaskSavedViewSelection): string {
   if (view.kind === 'saved') return view.record.name;
-  return view.kind === 'new' ? 'New view' : 'Saved view';
+  return view.kind === 'new'
+    ? t('viewMenus.newView')
+    : t('tasksView.savedView');
 }
 
 /** Task-specific encoding; confirmed revision and draft ownership are shared. */
@@ -36,19 +40,38 @@ export function createTaskSavedViewDraft(options: {
     TasksViewState,
     'tab' | 'facets' | 'layout' | 'groupBy' | 'sort' | 'dueDate' | 'startDate'
   >;
+  /** The layout the list draws: the view's own while one is open, else the device's. */
+  columns: Accessor<ColumnLayout | undefined>;
+  /** The device's layout. An unsaved list starts from it and resets to it. */
+  deviceColumns: Accessor<ColumnLayout | undefined>;
   facetContext: Accessor<TaskFacetContext>;
   apply: (
     settings: Pick<
       TasksViewState,
-      'facets' | 'layout' | 'groupBy' | 'sort' | 'dueDate' | 'startDate'
+      | 'facets'
+      | 'layout'
+      | 'groupBy'
+      | 'sort'
+      | 'dueDate'
+      | 'startDate'
+      | 'columns'
     >
   ) => void;
 }) {
   const draft = createSavedViewDraft({
     ...options,
+    // Each field by name: a spread of the view's store would read every field
+    // in it, so collapsing a task would capture the view again.
     capture: () =>
       captureTaskSavedView({
-        ...options.state,
+        tab: options.state.tab,
+        facets: options.state.facets,
+        layout: options.state.layout,
+        groupBy: options.state.groupBy,
+        sort: options.state.sort,
+        dueDate: options.state.dueDate,
+        startDate: options.state.startDate,
+        columns: options.columns(),
         context: options.facetContext(),
       }),
     defaults: () =>
@@ -58,6 +81,7 @@ export function createTaskSavedViewDraft(options: {
         groupBy: TASK_DEFAULT_GROUP_BY[options.state.tab],
         dueDate: undefined,
         startDate: undefined,
+        columns: options.deviceColumns(),
         context: options.facetContext(),
       }),
     read: readTaskSavedView,
@@ -72,6 +96,7 @@ export function createTaskSavedViewDraft(options: {
         sort: [{ id: 'updated_at' }],
         dueDate: undefined,
         startDate: undefined,
+        columns: options.deviceColumns(),
       }),
   });
   const tagBindings = createMemo<ReadonlyMap<string, string>>(

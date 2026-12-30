@@ -1,3 +1,4 @@
+import { integrationId } from '@core/connectors/integration-id';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { throwOnErr } from '@core/util/result';
 import { queryClient } from '@queries/client';
@@ -10,20 +11,26 @@ import type {
 import { queryOptions, useQuery } from '@tanstack/solid-query';
 import { type Accessor, createMemo } from 'solid-js';
 import { unwrap } from 'solid-js/store';
-import { connectorListKey } from './keys';
+import { connectorKeys, connectorListKey } from './keys';
 
 export type {
   CatalogApp,
   Connector,
+  ConnectorSource,
   ConnectorStatus,
+  ServerAuth,
+  ServerAuthInput,
 } from '@service-cognition/generated/schemas';
 
 /** GitHub's connector key. Its connection may be the Macro GitHub account link. */
 export const GITHUB_CONNECTOR_KEY = 'app/github';
 
-/** The key the server gives a catalog app. Never build a server's key. */
+/**
+ * The key the server gives a catalog app, by its integration id (an old
+ * product id becomes its integration's). Never build a server's key.
+ */
 export function appConnectorKey(slug: string): string {
-  return `app/${slug}`;
+  return `app/${integrationId(slug)}`;
 }
 
 /**
@@ -64,11 +71,14 @@ export type ConnectorsSource = {
   retry: () => void;
   /** The connector for a key the server gave, if the user holds it. */
   find: (key: string) => Connector | undefined;
-  /** The user's connector for a catalog app, by its canonical slug. */
+  /** The user's connector for a catalog app, by its integration id. */
   app: (slug: string) => Connector | undefined;
   /** Where the user stands with an app; `notConnected` when not held. */
   appStatus: (slug: string) => ConnectorStatus;
-  /** Slugs of the apps that are connected now. */
+  /**
+   * Integration ids of the apps that are connected now. Look a stored slug
+   * up with `integrationId(slug)`: it may be an old product id.
+   */
   connectedApps: Accessor<ReadonlySet<string>>;
 };
 
@@ -85,13 +95,20 @@ export function useConnectors(options?: {
   refetchInterval?: number;
   /** Defer fetching until the surface needs the list. */
   enabled?: () => boolean;
+  /**
+   * A surface that only reads notices off the list (a banner): it reuses a
+   * list read in the last minute instead of reading again on every mount.
+   */
+  background?: boolean;
 }): ConnectorsSource {
+  const background = options?.background ?? false;
   const query = useQuery(() => ({
     ...connectorsQueryOptions(options?.account?.()),
     enabled:
       import.meta.env.MODE !== 'selfhost' && (options?.enabled?.() ?? true),
-    refetchOnMount: 'always' as const,
-    refetchOnWindowFocus: 'always' as const,
+    staleTime: background ? 60 * 1000 : 0,
+    refetchOnMount: background ? true : ('always' as const),
+    refetchOnWindowFocus: background ? true : ('always' as const),
     refetchInterval: options?.refetchInterval,
     placeholderData: noConnectors,
     reconcile: 'key',
@@ -99,11 +116,13 @@ export function useConnectors(options?: {
   const ready = () => !query.isPlaceholderData && queryReadyGate(query);
   const list = (): readonly Connector[] =>
     !query.isPlaceholderData && queryReadyGate(query) ? query.data : [];
-  const app = (slug: string) =>
-    list().find(
+  const app = (slug: string) => {
+    const id = integrationId(slug);
+    return list().find(
       (connector) =>
-        connector.target.type === 'app' && connector.target.slug === slug
+        connector.target.type === 'app' && connector.target.slug === id
     );
+  };
   const connectedApps = createMemo<ReadonlySet<string>>(
     () =>
       new Set(
@@ -194,9 +213,18 @@ export function restoreConnectors(
 
 /** Read the list again for every reader. */
 export function invalidateConnectors(account?: string) {
-  return queryClient.invalidateQueries({
-    queryKey: connectorListKey(account),
-  });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: connectorListKey(account) }),
+    // A new connection of the viewer's can resolve one of their previous
+    // apps.
+    ...(account === undefined
+      ? [
+          queryClient.invalidateQueries({
+            queryKey: connectorKeys.previous.queryKey,
+          }),
+        ]
+      : []),
+  ]);
 }
 
 /** The viewer's connectors, read fresh, for a decision made on a click. */

@@ -8,13 +8,14 @@ use email_api_client_core::models::{
 };
 use live_pass::{FolderPass, LiveImportPass};
 use progress::{ImportCompleted, ImportTally};
+use recoverable_items::RecoverableItems;
 use retry::{message_retry, retry_seconds};
-use schedule::{POLL_INTERVALS, PollIntervals};
+use schedule::{POLL_SCHEDULE, PollSchedule};
 use std::future::Future;
 use std::time::Instant;
 use telemetry::{
-    claim_failed, elapsed_ms, enumerate_span, is_gate_refusal, record_abandoned, record_deferred,
-    record_done, record_failed, span_int,
+    claim_failed, defer_reason, elapsed_ms, enumerate_span, is_gate_refusal, record_abandoned,
+    record_deferred, record_done, record_failed, span_int,
 };
 use tracing::{Instrument, Span};
 use uuid::Uuid;
@@ -38,6 +39,9 @@ pub mod imap_settings;
 /// Per-delivery Gmail inbox admission and reconciliation.
 pub mod inbox_sync;
 pub mod initialization;
+/// Asks inbox sync to read Gmail's label list again when someone looks at labels.
+pub mod label_catalog_look;
+pub mod label_rename;
 pub mod lifecycle;
 /// Link-maintenance queue decisions and reconnect notification selection.
 pub mod link_manager;
@@ -46,6 +50,7 @@ mod new_mail;
 pub mod parked_work_recovery;
 pub mod progress;
 pub mod projection;
+pub mod recoverable_items;
 pub mod reimport;
 mod retry;
 pub mod schedule;
@@ -53,6 +58,7 @@ pub mod settings;
 pub mod telemetry;
 #[cfg(test)]
 mod test;
+pub mod unlisted_recheck;
 pub mod watches;
 
 #[derive(Debug, thiserror::Error)]
@@ -240,7 +246,7 @@ pub struct Notification {
     pub traceparent: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MessageLease {
     pub mailbox: MailboxKey,
     pub provider_id: ProviderId,
@@ -331,10 +337,13 @@ pub trait MailboxSyncRepository: Send + Sync + 'static {
     ) -> impl Future<Output = Result<SyncClaim<CatalogLease>, MailboxError>> + Send;
     /// Replaces a complete catalog only under its lease fence. Missing folders
     /// trigger message reconciliation, never deletion based on a partial scan.
+    /// `recoverable` replaces the folders the provider keeps mail deleted for
+    /// good in; `None` keeps the ones the last read found.
     fn commit_catalog(
         &self,
         lease: &CatalogLease,
         folders: &[MailFolder],
+        recoverable: Option<&[ProviderId]>,
     ) -> impl Future<Output = Result<Option<ImportCompleted>, MailboxError>> + Send;
     fn release_catalog(
         &self,
@@ -357,13 +366,14 @@ pub trait MailboxSyncRepository: Send + Sync + 'static {
     ) -> impl Future<Output = Result<SyncClaim<StreamLease>, MailboxError>> + Send;
     /// Atomically records every changed/removed ID and advances the opaque
     /// cursor only while this generation and lease fence are still current.
-    /// A checkpoint schedules the next poll by `polls`, unless a notification
-    /// arrived during the read, which leaves the stream due.
+    /// A checkpoint schedules the next poll by `polls` for the folder's role,
+    /// unless a notification arrived during the read, which leaves the stream
+    /// due.
     fn commit_page(
         &self,
         lease: &StreamLease,
         page: &MailboxChangePage,
-        polls: PollIntervals,
+        polls: PollSchedule,
     ) -> impl Future<Output = Result<CommittedPage, MailboxError>> + Send;
     /// Reset only this expired stream; this operation never removes messages.
     /// Its folder's live pass goes with the round it ran beside.
@@ -406,6 +416,26 @@ pub trait MailboxSyncRepository: Send + Sync + 'static {
         &self,
         mailbox: MailboxKey,
     ) -> impl Future<Output = Result<Vec<MailFolder>, MailboxError>> + Send;
+    /// The folders the provider keeps the mailbox's mail deleted for good in,
+    /// as its last discovery read them.
+    fn recoverable_folders(
+        &self,
+        mailbox: MailboxKey,
+    ) -> impl Future<Output = Result<Vec<ProviderId>, MailboxError>> + Send;
+    /// Makes the mailbox's folder catalog due, as a notification would, for a
+    /// message in a folder the catalog does not list.
+    fn wake_catalog(
+        &self,
+        mailbox: MailboxKey,
+    ) -> impl Future<Output = Result<(), MailboxError>> + Send;
+    /// When the import round of `folder` started, while the folder is still
+    /// in it: the claim of the round's first page, or now when none has been
+    /// read yet. `None` once its round has ended.
+    fn import_round_started(
+        &self,
+        mailbox: MailboxKey,
+        folder: &ProviderId,
+    ) -> impl Future<Output = Result<Option<chrono::DateTime<chrono::Utc>>, MailboxError>> + Send;
     /// Finishes only the leased revision. A newer wakeup must remain pending.
     /// Reports the import run this message finished, once per run.
     fn complete_message(
@@ -452,6 +482,14 @@ pub trait MailboxGateway: Send + Sync + 'static {
         message: &ProviderId,
         folders: &[MailFolder],
     ) -> impl Future<Output = Result<Option<MailboxMessage>, EmailApiError>> + Send;
+    /// The folders the provider keeps mail deleted for good in, which no
+    /// folder listing shows. None for providers without them.
+    fn recoverable_folders(
+        &self,
+        _mailbox: MailboxKey,
+    ) -> impl Future<Output = Result<Vec<ProviderId>, EmailApiError>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
     /// Provider requests admitted for the mailbox's sync generation, when known.
     fn admitted_requests(&self, mailbox: MailboxKey) -> impl Future<Output = Option<u64>> + Send;
     /// Housekeeping after the folder-catalog stream committed a pass; only
@@ -489,8 +527,10 @@ pub trait MailboxIngest: Send + Sync + 'static {
         lease: &MessageLease,
         snapshot: MailboxMessage,
     ) -> impl Future<Output = Result<(), MailboxError>> + Send;
-    /// A mailbox-wide GET returned 404. Preserve recoverable content, reconcile
-    /// membership, and recheck before any destructive retention decision.
+    /// A mailbox-wide GET returned 404, or found the message in a folder the
+    /// provider keeps mail deleted for good in. Preserve recoverable content,
+    /// reconcile membership, and recheck before any destructive retention
+    /// decision.
     fn absent(&self, lease: &MessageLease)
     -> impl Future<Output = Result<(), MailboxError>> + Send;
     /// Whether the mailbox already stores the leased message.
@@ -511,6 +551,7 @@ pub struct MailboxSyncService<R, P, I> {
     ingest: I,
     imports: ImportTally,
     live_pass: LiveImportPass,
+    recoverable_items: RecoverableItems,
     turns: ClaimTurns,
 }
 
@@ -523,6 +564,7 @@ impl<R, P, I> MailboxSyncService<R, P, I> {
             ingest,
             imports: ImportTally::default(),
             live_pass: LiveImportPass::default(),
+            recoverable_items: RecoverableItems::default(),
             turns: ClaimTurns::default(),
         }
     }
@@ -531,6 +573,13 @@ impl<R, P, I> MailboxSyncService<R, P, I> {
     /// `switch` is on.
     pub fn with_live_import_pass(mut self, switch: LiveImportPass) -> Self {
         self.live_pass = switch;
+        self
+    }
+
+    /// Reads the folders the provider keeps mail deleted for good in at each
+    /// discovery, and settles mail read in one as gone, while `switch` is on.
+    pub fn with_recoverable_items(mut self, switch: RecoverableItems) -> Self {
+        self.recoverable_items = switch;
         self
     }
 
@@ -567,6 +616,8 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
             outlook.stream_kind = "folder_catalog",
             outlook.folders = tracing::field::Empty,
             outlook.provider_item_count = tracing::field::Empty,
+            outlook.recoverable_folders = tracing::field::Empty,
+            outlook.recoverable_error = tracing::field::Empty,
             graph.error_code = tracing::field::Empty,
             outlook.outcome = tracing::field::Empty,
             outlook.defer_reason = tracing::field::Empty,
@@ -579,16 +630,25 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
     async fn discover(&self, lease: &CatalogLease) -> Result<bool, MailboxError> {
         let span = Span::current();
         let outcome = maintain_lease(
-            async { Ok(self.provider.folders(lease.mailbox).await?) },
+            async {
+                let catalog = self.provider.folders(lease.mailbox).await?;
+                let recoverable = match &catalog {
+                    MailFolderCatalog::Folders(_) if self.recoverable_items.enabled() => {
+                        Some(self.provider.recoverable_folders(lease.mailbox).await)
+                    }
+                    _ => None,
+                };
+                Ok((catalog, recoverable))
+            },
             || self.repo.renew(SyncLease::Catalog(lease)),
         )
         .await;
         let result = match outcome {
-            Ok(MailFolderCatalog::NoMailbox { error_code }) => {
+            Ok((MailFolderCatalog::NoMailbox { error_code }, _)) => {
                 span.record("graph.error_code", error_code.as_deref());
                 return self.park_without_mailbox(lease).await;
             }
-            Ok(MailFolderCatalog::Folders(folders)) => {
+            Ok((MailFolderCatalog::Folders(folders), recoverable)) => {
                 span.record("outlook.folders", span_int(folders.len()));
                 span.record(
                     "outlook.provider_item_count",
@@ -600,7 +660,28 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
                             .sum::<u64>(),
                     ),
                 );
-                self.repo.commit_catalog(lease, &folders).await
+                // A failed read keeps the folders the last one found, and
+                // the catalog commits all the same.
+                let recoverable = match recoverable {
+                    Some(Ok(ids)) => {
+                        span.record("outlook.recoverable_folders", span_int(ids.len()));
+                        Some(ids)
+                    }
+                    Some(Err(error)) => {
+                        let kind = defer_reason(&MailboxError::from(error));
+                        span.record("outlook.recoverable_error", kind);
+                        tracing::warn!(
+                            link_id = %lease.mailbox.link_id,
+                            error_kind = kind,
+                            "outlook recoverable items read failed"
+                        );
+                        None
+                    }
+                    None => None,
+                };
+                self.repo
+                    .commit_catalog(lease, &folders, recoverable.as_deref())
+                    .await
             }
             Err(MailboxError::Provider(error)) => {
                 let delay = if error == EmailApiError::AuthRequired {
@@ -798,7 +879,7 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
                     span_int(page.changed.len() + page.removed.len()),
                 );
                 let checkpoint = matches!(page.position, StreamPosition::Checkpoint(_));
-                let committed = self.repo.commit_page(lease, &page, POLL_INTERVALS).await;
+                let committed = self.repo.commit_page(lease, &page, POLL_SCHEDULE).await;
                 if committed.is_ok() && live_pass::opens(lease, checkpoint, &self.live_pass) {
                     self.open_live_pass(lease).await;
                 }
@@ -891,6 +972,7 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
             outlook.calendar_parts_unavailable = tracing::field::Empty,
             outlook.db_write_ms = tracing::field::Empty,
             outlook.notification_lag_ms = tracing::field::Empty,
+            outlook.read_as_import = tracing::field::Empty,
             outlook.outcome = tracing::field::Empty,
             outlook.defer_reason = tracing::field::Empty,
             outlook.defer_seconds = tracing::field::Empty,
@@ -901,6 +983,42 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
             return self.abandon_unfinished(&lease).instrument(span).await;
         }
         self.reconcile(&lease).instrument(span).await
+    }
+
+    /// The lease to store a live read's message under as import work, when the
+    /// message is its folder's import round's rather than new mail: not stored
+    /// yet, in a folder still in its import round, and received before the
+    /// round's live pass window. A change notification can name any message,
+    /// so during an import it can name old mail the round has yet to store, or
+    /// turn the round's queued read into a live one; stored as new mail, an
+    /// unread one would notify. New mail in the same folder, and every message
+    /// of a folder that has finished its round, stays live work.
+    async fn round_import(
+        &self,
+        lease: &MessageLease,
+        snapshot: &MailboxMessage,
+    ) -> Result<Option<MessageLease>, MailboxError> {
+        if lease.is_import {
+            return Ok(None);
+        }
+        let Some(folder) = snapshot.folder_id.as_ref() else {
+            return Ok(None);
+        };
+        let Some(round_started) = self
+            .repo
+            .import_round_started(lease.mailbox, folder)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let as_import =
+            live_pass::belongs_to_round(snapshot.content.message.internal_date_ts, round_started)
+                && !self.ingest.stored(lease).await?;
+        Span::current().record("outlook.read_as_import", as_import);
+        Ok(as_import.then(|| MessageLease {
+            is_import: true,
+            ..lease.clone()
+        }))
     }
 
     /// Gives up on a message without reading it, since the read is the likely
@@ -932,6 +1050,21 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
             span.record("outlook.graph_calls", i64::from(graph_calls));
             let started = Instant::now();
             let snapshot = snapshot?;
+            // Exchange keeps mail deleted for good under Recoverable Items,
+            // where Graph still reads it by id and no folder page lists it:
+            // such a message leaves the mailbox, as a 404 would settle it.
+            let deleted_for_good = match snapshot.as_ref().and_then(|s| s.folder_id.as_ref()) {
+                Some(folder)
+                    if self.recoverable_items.enabled()
+                        && !folders.iter().any(|listed| &listed.id == folder) =>
+                {
+                    self.repo
+                        .recoverable_folders(lease.mailbox)
+                        .await?
+                        .contains(folder)
+                }
+                _ => false,
+            };
             // A notification names messages in every folder, the hidden ones
             // and those created since the last discovery included, while
             // folder pages list only the catalog's folders. A message no
@@ -940,6 +1073,7 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
             let unsynced = match &snapshot {
                 Some(snapshot)
                     if lease.from_notification
+                        && !deleted_for_good
                         && !folders
                             .iter()
                             .any(|folder| Some(&folder.id) == snapshot.folder_id.as_ref()) =>
@@ -948,8 +1082,24 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
                 }
                 _ => false,
             };
+            let round_import = match &snapshot {
+                Some(snapshot) if !unsynced && !deleted_for_good => {
+                    self.round_import(lease, snapshot).await?
+                }
+                _ => None,
+            };
+            let ingest_lease = round_import.as_ref().unwrap_or(lease);
             let outcome = match snapshot {
-                Some(_) if unsynced => "unsynced",
+                Some(_) if deleted_for_good => {
+                    self.ingest.absent(lease).await?;
+                    "deleted_for_good"
+                }
+                // Its folder may be new: the catalog lists it, and the folder's
+                // import stores the message, once discovery runs.
+                Some(_) if unsynced => {
+                    self.repo.wake_catalog(lease.mailbox).await?;
+                    "unsynced"
+                }
                 Some(snapshot) => {
                     span.record(
                         "outlook.attachments",
@@ -997,10 +1147,10 @@ impl<R: MailboxSyncRepository, P: MailboxGateway, I: MailboxIngest> MailboxSyncS
                     match block_destination {
                         Some(destination) => {
                             self.ingest
-                                .ingest_blocked(lease, snapshot, destination)
+                                .ingest_blocked(ingest_lease, snapshot, destination)
                                 .await?
                         }
-                        None => self.ingest.ingest(lease, snapshot).await?,
+                        None => self.ingest.ingest(ingest_lease, snapshot).await?,
                     }
                     "imported"
                 }

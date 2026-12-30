@@ -148,20 +148,70 @@ impl EmailRuleDiscoveryReader for Reader<'_> {
             // Empty policies occupy at most one row per link, so this total cap
             // still returns a rule-overflow sentinel without losing a header.
             let rows = sqlx::query_as!(InputRow, r#"
-                SELECT l.id AS link_id,l.macro_id AS "user_id?",member.team_role::text AS "role?",
-                    c.active_rule_revision AS revision,r.kind AS "kind?",r.value AS "value?"
-                FROM unnest($2::uuid[]) selected(id)
-                CROSS JOIN LATERAL (SELECT id,macro_id FROM email_links WHERE id=selected.id AND is_primary AND deleting_at IS NULL OFFSET 0)l
-                CROSS JOIN LATERAL (SELECT active_rule_revision FROM crm_email_consent WHERE team_id=$1 AND user_id=l.macro_id AND link_id=l.id AND mode='selected' AND selected_enabled OFFSET 0)c
-                CROSS JOIN LATERAL (SELECT team_role FROM team_user WHERE team_id=$1 AND user_id=l.macro_id OFFSET 0)member
-                LEFT JOIN LATERAL (
-                    SELECT 'thread'::text kind,thread_id::text value FROM crm_email_rule_threads WHERE team_id=$1 AND user_id=l.macro_id AND revision=c.active_rule_revision
-                    UNION ALL SELECT 'address',address FROM crm_email_rule_addresses WHERE team_id=$1 AND user_id=l.macro_id AND revision=c.active_rule_revision
-                    UNION ALL SELECT 'contact',contact_id::text FROM crm_email_rule_contacts WHERE team_id=$1 AND user_id=l.macro_id AND revision=c.active_rule_revision
-                    UNION ALL SELECT 'domain',domain FROM crm_email_rule_domains WHERE team_id=$1 AND user_id=l.macro_id AND revision=c.active_rule_revision
-                    UNION ALL SELECT 'company',company_id::text FROM crm_email_rule_companies WHERE team_id=$1 AND user_id=l.macro_id AND revision=c.active_rule_revision
+                SELECT contrib.link_id, contrib.user_id AS "user_id?",
+                    contrib.role AS "role?",
+                    contrib.active_rule_revision AS revision, r.kind AS "kind?", r.value AS "value?"
+                FROM (
+                    SELECT l.id AS link_id, l.macro_id AS user_id, c.active_rule_revision,
+                        CASE
+                            WHEN c.owner_kind = 'shared' THEN
+                                CASE
+                                    WHEN EXISTS (
+                                        SELECT 1
+                                        FROM (
+                                            SELECT primary_macro_id
+                                            FROM macro_user_links
+                                            WHERE link_id = l.id AND child_macro_id = l.macro_id
+                                            OFFSET 0
+                                        ) mul
+                                        JOIN LATERAL (
+                                            SELECT 1
+                                            FROM team_user tu
+                                            WHERE tu.user_id = mul.primary_macro_id
+                                              AND tu.team_id = $1
+                                              AND tu.team_role IN ('owner', 'admin')
+                                            OFFSET 0
+                                        ) tu ON TRUE
+                                    ) THEN 'admin'
+                                    ELSE 'member'
+                                END
+                            ELSE member.team_role::text
+                        END AS role
+                    FROM unnest($2::uuid[]) selected(id)
+                    CROSS JOIN LATERAL (SELECT id, macro_id FROM email_links WHERE id = selected.id AND deleting_at IS NULL OFFSET 0) l
+                    CROSS JOIN LATERAL (SELECT owner_kind, active_rule_revision FROM crm_email_consent WHERE team_id = $1 AND link_id = l.id AND user_id = l.macro_id AND mode = 'selected' AND selected_enabled OFFSET 0) c
+                    LEFT JOIN LATERAL (SELECT team_role FROM team_user WHERE c.owner_kind = 'member' AND team_id = $1 AND user_id = l.macro_id OFFSET 0) member ON TRUE
+                    WHERE (c.owner_kind = 'member' AND member.team_role IS NOT NULL)
+                       OR (
+                           c.owner_kind = 'shared'
+                           AND EXISTS (SELECT 1 FROM promoted_shared_mailboxes p WHERE p.macro_id = l.macro_id)
+                           AND EXISTS (
+                               SELECT 1
+                               FROM (
+                                   SELECT primary_macro_id
+                                   FROM macro_user_links
+                                   WHERE link_id = l.id AND child_macro_id = l.macro_id
+                                   OFFSET 0
+                               ) mul
+                               JOIN LATERAL (
+                                   SELECT 1
+                                   FROM team_user tu
+                                   WHERE tu.user_id = mul.primary_macro_id AND tu.team_id = $1
+                                   OFFSET 0
+                               ) tu ON TRUE
+                           )
+                       )
                     OFFSET 0
-                )r ON TRUE LIMIT $3
+                ) contrib
+                LEFT JOIN LATERAL (
+                    SELECT 'thread'::text kind, thread_id::text value FROM crm_email_rule_threads WHERE team_id = $1 AND user_id = contrib.user_id AND revision = contrib.active_rule_revision
+                    UNION ALL SELECT 'address', address FROM crm_email_rule_addresses WHERE team_id = $1 AND user_id = contrib.user_id AND revision = contrib.active_rule_revision
+                    UNION ALL SELECT 'contact', contact_id::text FROM crm_email_rule_contacts WHERE team_id = $1 AND user_id = contrib.user_id AND revision = contrib.active_rule_revision
+                    UNION ALL SELECT 'domain', domain FROM crm_email_rule_domains WHERE team_id = $1 AND user_id = contrib.user_id AND revision = contrib.active_rule_revision
+                    UNION ALL SELECT 'company', company_id::text FROM crm_email_rule_companies WHERE team_id = $1 AND user_id = contrib.user_id AND revision = contrib.active_rule_revision
+                    OFFSET 0
+                ) r ON TRUE
+                LIMIT $3
             "#,request.team_id,links,(rule_limit+links.len()) as i64)
                 .fetch_all(&mut *self.connection).await.map_err(db_error)?;
             return inputs(rows);
@@ -174,23 +224,115 @@ impl EmailRuleDiscoveryReader for Reader<'_> {
         let rows = sqlx::query_as!(InputRow, r#"
             WITH contributors AS MATERIALIZED (
                 SELECT * FROM (
-                    SELECT l.id AS link_id,c.user_id,member.team_role::text AS role,c.active_rule_revision AS revision
+                    SELECT l.id AS link_id, c.user_id,
+                           CASE
+                               WHEN c.owner_kind = 'shared' THEN
+                                   CASE
+                                       WHEN EXISTS (
+                                           SELECT 1
+                                           FROM (
+                                               SELECT primary_macro_id
+                                               FROM macro_user_links
+                                               WHERE link_id = l.id AND child_macro_id = c.user_id
+                                               OFFSET 0
+                                           ) mul
+                                           JOIN LATERAL (
+                                               SELECT 1
+                                               FROM team_user tu
+                                               WHERE tu.user_id = mul.primary_macro_id
+                                                 AND tu.team_id = $1
+                                                 AND tu.team_role IN ('owner', 'admin')
+                                               OFFSET 0
+                                           ) tu ON TRUE
+                                       ) THEN 'admin'
+                                       ELSE 'member'
+                                   END
+                               ELSE member.team_role::text
+                           END AS role,
+                           c.active_rule_revision AS revision
                     FROM crm_email_consent c
                     CROSS JOIN LATERAL (
-                        SELECT id FROM email_links WHERE id=c.link_id AND macro_id=c.user_id
-                            AND is_primary AND deleting_at IS NULL OFFSET 0
-                    )l
-                    CROSS JOIN LATERAL (
-                        SELECT team_role FROM team_user WHERE team_id=c.team_id AND user_id=c.user_id OFFSET 0
-                    )member
-                    WHERE c.team_id=$1 AND c.mode='selected' AND c.selected_enabled
-                        AND ($2::uuid[] IS NULL OR l.id=ANY($2))
-                        AND ($3::text IS NULL OR c.user_id<>$3)
+                        SELECT id FROM email_links WHERE id = c.link_id AND macro_id = c.user_id
+                            AND deleting_at IS NULL OFFSET 0
+                    ) l
+                    LEFT JOIN LATERAL (
+                        SELECT team_role FROM team_user
+                        WHERE c.owner_kind = 'member' AND team_id = c.team_id AND user_id = c.user_id OFFSET 0
+                    ) member ON TRUE
+                    WHERE c.team_id = $1 AND c.mode = 'selected' AND c.selected_enabled
+                        AND ($2::uuid[] IS NULL OR l.id = ANY($2))
+                        AND ($4::uuid IS NULL OR c.link_id <> $4)
+                        AND (
+                            (c.owner_kind = 'member' AND member.team_role IS NOT NULL)
+                            OR (
+                                c.owner_kind = 'shared'
+                                AND EXISTS (SELECT 1 FROM promoted_shared_mailboxes p WHERE p.macro_id = c.user_id)
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM (
+                                        SELECT primary_macro_id
+                                        FROM macro_user_links
+                                        WHERE link_id = l.id AND child_macro_id = c.user_id
+                                        OFFSET 0
+                                    ) mul
+                                    JOIN LATERAL (
+                                        SELECT 1
+                                        FROM team_user tu
+                                        WHERE tu.user_id = mul.primary_macro_id AND tu.team_id = $1
+                                        OFFSET 0
+                                    ) tu ON TRUE
+                                )
+                            )
+                        )
                     UNION ALL
-                    SELECT l.id,member.user_id,member.team_role::text,NULL::bigint
-                    FROM email_links l JOIN team_user member ON member.user_id=l.macro_id AND member.team_id=$1
-                    WHERE l.id=$4 AND l.macro_id=$3 AND l.is_primary AND l.deleting_at IS NULL
-                )scoped LIMIT $5
+                    SELECT l.id, l.macro_id,
+                           CASE
+                               WHEN member.user_id IS NOT NULL THEN member.team_role::text
+                               WHEN EXISTS (
+                                   SELECT 1
+                                   FROM (
+                                       SELECT primary_macro_id
+                                       FROM macro_user_links
+                                       WHERE link_id = l.id AND child_macro_id = l.macro_id
+                                       OFFSET 0
+                                   ) mul
+                                   JOIN LATERAL (
+                                       SELECT 1
+                                       FROM team_user tu
+                                       WHERE tu.user_id = mul.primary_macro_id
+                                         AND tu.team_id = $1
+                                         AND tu.team_role IN ('owner', 'admin')
+                                       OFFSET 0
+                                   ) tu ON TRUE
+                               ) THEN 'admin'
+                               ELSE 'member'
+                           END,
+                           NULL::bigint
+                    FROM email_links l
+                    LEFT JOIN team_user member ON member.user_id = l.macro_id AND member.team_id = $1
+                    WHERE l.id = $4 AND l.macro_id = $3 AND l.deleting_at IS NULL
+                      AND (
+                          member.user_id IS NOT NULL
+                          OR (
+                              EXISTS (SELECT 1 FROM promoted_shared_mailboxes p WHERE p.macro_id = l.macro_id)
+                              AND EXISTS (
+                                  SELECT 1
+                                  FROM (
+                                      SELECT primary_macro_id
+                                      FROM macro_user_links
+                                      WHERE link_id = l.id AND child_macro_id = l.macro_id
+                                      OFFSET 0
+                                  ) mul
+                                  JOIN LATERAL (
+                                      SELECT 1
+                                      FROM team_user tu
+                                      WHERE tu.user_id = mul.primary_macro_id AND tu.team_id = $1
+                                      OFFSET 0
+                                  ) tu ON TRUE
+                              )
+                          )
+                      )
+                ) scoped LIMIT $5
             ), rules AS (
                 SELECT cb.link_id,r.kind,r.value FROM contributors cb
                 CROSS JOIN LATERAL (
@@ -246,14 +388,18 @@ impl EmailRuleDiscoveryReader for Reader<'_> {
         let rows=sqlx::query!(r#"
             SELECT 'contact'::text AS "kind!", c.id AS "id!",
                 (c.team_id=$1 AND (c.company_id IS NULL OR co.team_id=$1)) IS TRUE AS "in_team!",
-                (c.hidden OR co.hidden) IS TRUE AS "hidden!"
+                (c.hidden OR co.hidden) IS TRUE AS "hidden!",
+                CASE WHEN c.visibility = 'private' THEN c.user_id END AS "private_owner?",
+                CASE WHEN co.visibility = 'private' THEN co.user_id END AS "parent_private_owner?"
             FROM unnest($2::uuid[]) source(id)
-            CROSS JOIN LATERAL (SELECT id,team_id,hidden,company_id FROM crm_contacts WHERE id=source.id OFFSET 0)c
-            LEFT JOIN LATERAL (SELECT team_id,hidden FROM crm_companies WHERE id=c.company_id OFFSET 0)co ON TRUE
+            CROSS JOIN LATERAL (SELECT id,team_id,hidden,company_id,visibility,user_id FROM crm_contacts WHERE id=source.id OFFSET 0)c
+            LEFT JOIN LATERAL (SELECT team_id,hidden,visibility,user_id FROM crm_companies WHERE id=c.company_id OFFSET 0)co ON TRUE
             UNION ALL
-            SELECT 'company', c.id, c.team_id=$1, c.hidden
+            SELECT 'company', c.id, c.team_id=$1, c.hidden,
+                CASE WHEN c.visibility = 'private' THEN c.user_id END,
+                NULL::text
             FROM unnest($3::uuid[]) source(id)
-            CROSS JOIN LATERAL (SELECT id,team_id,hidden FROM crm_companies WHERE id=source.id OFFSET 0)c
+            CROSS JOIN LATERAL (SELECT id,team_id,hidden,visibility,user_id FROM crm_companies WHERE id=source.id OFFSET 0)c
         "#,team,&contacts,&companies).fetch_all(&mut *self.connection).await.map_err(db_error)?;
         Ok(rows
             .into_iter()
@@ -265,6 +411,8 @@ impl EmailRuleDiscoveryReader for Reader<'_> {
                 },
                 in_team: r.in_team,
                 hidden: r.hidden,
+                private_owner: r.private_owner,
+                parent_private_owner: r.parent_private_owner,
             })
             .collect())
     }

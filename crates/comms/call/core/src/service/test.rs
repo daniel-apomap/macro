@@ -37,7 +37,9 @@ mod meeting_participants;
 mod meeting_startup;
 mod orphan_rooms;
 mod polls;
+mod previews;
 mod recording;
+mod recording_urls;
 
 use crate::meetings::GuestId;
 use crate::models::{

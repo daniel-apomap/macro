@@ -147,7 +147,9 @@ fn said(entries: &[HistoryEntry]) -> Vec<String> {
         .filter_map(|entry| match entry {
             HistoryEntry::User { prompt, .. } => Some(prompt.text.clone()),
             HistoryEntry::Summary(text) => Some(format!("[{text}]")),
-            HistoryEntry::Assistant(_) | HistoryEntry::GeminiReplay(_) => None,
+            HistoryEntry::Assistant(_)
+            | HistoryEntry::GeminiReplay(_)
+            | HistoryEntry::Rounds(_) => None,
         })
         .collect()
 }
@@ -157,9 +159,14 @@ fn said(entries: &[HistoryEntry]) -> Vec<String> {
 fn shown(entries: &[HistoryEntry]) -> Vec<String> {
     entries
         .iter()
-        .filter(|entry| !matches!(entry, HistoryEntry::GeminiReplay(_)))
+        .filter(|entry| {
+            !matches!(
+                entry,
+                HistoryEntry::GeminiReplay(_) | HistoryEntry::Rounds(_)
+            )
+        })
         .map(|entry| match entry {
-            HistoryEntry::GeminiReplay(_) => unreachable!(),
+            HistoryEntry::GeminiReplay(_) | HistoryEntry::Rounds(_) => unreachable!(),
             HistoryEntry::User { prompt, .. } => prompt.text.clone(),
             HistoryEntry::Summary(text) => format!("[{text}]"),
             HistoryEntry::Assistant(parts) => {
@@ -683,8 +690,8 @@ fn speed_replays_only_from_confirmed_configuration() {
     let mut frames = vec![config_frame("speed", "ultrafast")];
     assert_eq!(replay_speed(&frames), ModelSpeed::Standard);
     let options = crate::model_options::session_config_options(
-        "openai/gpt-6-astra",
-        &["openai/gpt-6-astra"],
+        "openai/gpt-6.2-sol",
+        &["openai/gpt-6.2-sol"],
         ReasoningEffort::Default,
         ModelSpeed::Ultrafast,
     );

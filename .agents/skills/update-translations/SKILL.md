@@ -62,7 +62,7 @@ For a German-only update, review the stale entries and accept `de`, not `all`.
 
 1. `bun run i18n:status --accept all`, then `bun run i18n:status`: every
    language reports `up to date`.
-2. `bun run test -- src/lib/i18n` passes (stray keys, placeholders).
+2. `just apps/web/test src/lib/i18n` passes (stray keys, placeholders).
 3. `just test-i18n-browser` passes in every language. A clipped label lists
    its text: shorten that translation rather than widening the menu. The
    check renders every key in the context-menu namespaces; a label in another

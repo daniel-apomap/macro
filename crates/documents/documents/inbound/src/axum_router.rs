@@ -12,9 +12,8 @@
 //! - `POST /create_presentation` — create an empty PowerPoint deck
 //! - `GET /{document_id}/presentation`, `POST .../presentation/edits`,
 //!   `POST .../presentation/copy`, `POST .../presentation/render`,
-//!   `GET .../presentation/renders/{file_id}`, `PUT .../presentation/file` —
-//!   read, edit, copy, render, or save (on top of an expected version) a
-//!   PowerPoint deck
+//!   `GET .../presentation/renders/{file_id}` —
+//!   read, edit, copy, or render a PowerPoint deck
 //! - `GET /{document_id}/word`, `POST .../word/edits` — read or edit an uploaded
 //!   Word document's live copy
 //! - `GET /{document_id}/design`, `/photoshop`, `/illustrator` — read a design
@@ -101,6 +100,7 @@ use axum::{
     response::IntoResponse,
 };
 use entity_access_core::ports::EntityAccessService;
+use entity_access_inbound::axum_extractors::{MissingDocument, missing_document};
 use entity_registry_core::NonUserOwners;
 use lexical_client::LexicalClient;
 use model_error_response::ErrorResponse;
@@ -296,13 +296,8 @@ pub struct DocumentRouterState<T, Svc, Auth, Adapters: DocumentAdapters> {
     pub presentations: Arc<documents_core::presentation::PresentationService>,
     /// The Word document tools' live-copy read and edit use cases.
     #[cfg(feature = "ai_tools")]
-    pub word_documents: Arc<
-        documents_core::word_document::WordDocumentService<
-            T,
-            Adapters::EditingWorker,
-            Adapters::SyncDocuments,
-        >,
-    >,
+    pub word_documents:
+        Arc<documents_core::word_document::WordDocumentService<T, Adapters::EditingWorker>>,
     /// The design tool's Figma reader.
     #[cfg(feature = "ai_tools")]
     pub designs: Arc<documents_core::design::DesignService>,
@@ -493,10 +488,6 @@ where
             axum::routing::get(get_cached_snapshot_url_handler::<T, Svc, Auth, Adapters>),
         )
         .route(
-            "/{document_id}/snapshot",
-            axum::routing::put(put_snapshot_handler::<T, Svc, Auth, Adapters>),
-        )
-        .route(
             "/{document_id}/team_share",
             axum::routing::get(get_team_share_handler::<T, Svc, Auth, Adapters>)
                 .put(set_team_share_handler::<T, Svc, Auth, Adapters>),
@@ -512,10 +503,6 @@ where
         .route(
             "/{document_id}/ai-edit",
             axum::routing::post(ai_edit::ai_edit_handler::<T, Svc, Auth, Adapters>),
-        )
-        .route(
-            "/{document_id}/comments/text",
-            axum::routing::post(comment_on_text::comment_on_text_handler::<T, Svc, Auth, Adapters>),
         )
         .route(
             "/{document_id}/canvas/scene",
@@ -574,15 +561,6 @@ where
             axum::routing::get(
                 presentation::get_presentation_render_handler::<T, Svc, Auth, Adapters>,
             ),
-        )
-        .route(
-            "/{document_id}/presentation/file",
-            axum::routing::put(
-                presentation::save_presentation_file_handler::<T, Svc, Auth, Adapters>,
-            )
-            .layer(axum::extract::DefaultBodyLimit::max(
-                presentation::MAX_SAVE_BYTES,
-            )),
         )
         .route(
             "/{document_id}/word",
@@ -663,8 +641,14 @@ where
         create
     };
 
+    // Routes that authenticate before they look the document up, so they
+    // stay outside ensure_document_exists.
     let router = Router::new()
         .merge(document_id_routes)
+        .route(
+            "/{document_id}/snapshot",
+            axum::routing::put(put_snapshot_handler::<T, Svc, Auth, Adapters>),
+        )
         .route(
             "/slug/{slug}",
             axum::routing::get(get_document_by_team_slug_handler::<T, Svc, Auth, Adapters>),
@@ -716,6 +700,11 @@ where
 
     #[cfg(feature = "ai_tools")]
     let router = router.route(
+        "/{document_id}/comments/text",
+        axum::routing::post(comment_on_text::comment_on_text_handler::<T, Svc, Auth, Adapters>),
+    );
+    #[cfg(feature = "ai_tools")]
+    let router = router.route(
         "/create_spreadsheet",
         axum::routing::post(spreadsheet::create_spreadsheet_handler::<T, Svc, Auth, Adapters>),
     );
@@ -736,8 +725,10 @@ pub struct DocumentIdPathParams {
 
 /// Middleware that loads [`DocumentBasic`](shared_types::document::DocumentBasic) into request extensions.
 ///
-/// Extracts `document_id` from the path and queries the database.
-/// Returns 404 if the document does not exist.
+/// Extracts `document_id` from the path and queries the database. A missing
+/// document answers 404 only to internal callers; anyone else gets the
+/// rejection a document they can't access would give
+/// ([`missing_document`]), so ids can't be probed without access.
 #[tracing::instrument(skip(state, request, next))]
 async fn ensure_document_exists<
     T: DocumentService,
@@ -759,14 +750,23 @@ async fn ensure_document_exists<
         Err(e) => {
             match e {
                 DocumentError::NotFound(_) => {
-                    return (
-                        StatusCode::NOT_FOUND,
-                        Json(ErrorResponse {
-                            message: format!("document with id \"{}\" was not found", document_id)
+                    let (mut parts, _) = request.into_parts();
+                    return match missing_document::<_, Svc, Auth>(&mut parts, &state, &document_id)
+                        .await
+                    {
+                        MissingDocument::Reject(rejection) => rejection.into_response(),
+                        MissingDocument::RevealToInternal => (
+                            StatusCode::NOT_FOUND,
+                            Json(ErrorResponse {
+                                message: format!(
+                                    "document with id \"{}\" was not found",
+                                    document_id
+                                )
                                 .into(),
-                        }),
-                    )
-                        .into_response();
+                            }),
+                        )
+                            .into_response(),
+                    };
                 }
                 _ => {
                     // Only other type that we return here is DocumentError::Internal

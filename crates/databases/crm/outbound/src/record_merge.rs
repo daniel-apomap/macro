@@ -44,6 +44,8 @@ use {
 
 use messages_outbound::record_merge::MergedParent;
 
+use crate::database_locks::lock_tables;
+
 use super::companies_repo::{
     CompaniesRepositoryImpl, MemberRules,
     contact_merge::{ContactMergeState, MergeContact},
@@ -98,13 +100,42 @@ impl MergeChange {
 pub struct PgRecordMergeRepository<Databases> {
     pool: PgPool,
     databases: Arc<Databases>,
+    #[cfg(test)]
+    after_sharing_lock: Option<Arc<crate::companies_repo::ContactWriteGate>>,
+    #[cfg(test)]
+    after_record_lock: Option<Arc<crate::companies_repo::ContactWriteGate>>,
 }
 
 impl<Databases> PgRecordMergeRepository<Databases> {
     /// Construct at the composition root, with the databases service the
     /// CRM's pipelines write through.
     pub fn new(pool: PgPool, databases: Arc<Databases>) -> Self {
-        Self { pool, databases }
+        Self {
+            pool,
+            databases,
+            #[cfg(test)]
+            after_sharing_lock: None,
+            #[cfg(test)]
+            after_record_lock: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_after_sharing_lock(
+        mut self,
+        gate: Arc<crate::companies_repo::ContactWriteGate>,
+    ) -> Self {
+        self.after_sharing_lock = Some(gate);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_after_record_lock(
+        mut self,
+        gate: Arc<crate::companies_repo::ContactWriteGate>,
+    ) -> Self {
+        self.after_record_lock = Some(gate);
+        self
     }
 }
 
@@ -258,6 +289,7 @@ impl PeopleReviews {
 async fn people_reviews(
     conn: &mut PgConnection,
     team: Uuid,
+    actor: &str,
     state: &CompanyMergeState,
     keep_people: &[Uuid],
     lock: bool,
@@ -288,9 +320,11 @@ async fn people_reviews(
                     group.contact_ids().into_iter().filter(|id| *id != keep),
                 )?;
                 let contacts = if lock {
-                    CompaniesRepositoryImpl::lock_contact_merge(&mut *conn, team, &targets).await?
+                    CompaniesRepositoryImpl::lock_contact_merge(&mut *conn, team, actor, &targets)
+                        .await?
                 } else {
-                    CompaniesRepositoryImpl::contact_merge_state(&mut *conn, team, &targets).await?
+                    CompaniesRepositoryImpl::contact_merge_state(&mut *conn, team, actor, &targets)
+                        .await?
                 };
                 let facts = contact_facts(&mut *conn, team, &targets, contacts, lock).await?;
                 let mut review = contact_review(&targets, &facts);
@@ -533,7 +567,7 @@ fn sharing_preview(
 fn sharing_revisions(sharing: &[MemberRules]) -> impl Iterator<Item = String> + '_ {
     sharing
         .iter()
-        .map(|member| format!("{}:{}", member.user_id, member.revision))
+        .map(|member| format!("{}:{}:{}", member.user_id, member.link_id, member.revision))
 }
 
 /// The review of a company merge, and the value plan behind it.
@@ -590,6 +624,7 @@ fn company_review(
         shared_pipelines: pipelines.shared,
         conflicts: values.conflicts.clone(),
         linkedin_conflict: None,
+        role_conflict: None,
         email_sync: MergeEmailSync {
             survivor_syncs: state.survivor.email_sync,
             kept_out: state.kept_out(),
@@ -599,6 +634,7 @@ fn company_review(
             MergeRecordType::Company,
             &state.source_domains(),
         ),
+        leaving_people: Vec::new(),
         blocked: plan::same_address_block(&state.people),
         people_merges: people.map(PeopleReviews::preview),
         pipeline_moves: pipelines.moves,
@@ -707,6 +743,7 @@ fn contact_review(targets: &MergeTargets, facts: &ContactFacts) -> Review {
         shared_pipelines: pipelines.shared,
         conflicts: values.conflicts.clone(),
         linkedin_conflict: plan::plan_linkedin(&survivor, &sources).conflict,
+        role_conflict: plan::plan_role(&survivor, &sources).conflict,
         // Mail from every address follows the company of the contact that
         // stays, as mail from its own addresses does.
         email_sync: MergeEmailSync {
@@ -718,13 +755,30 @@ fn contact_review(targets: &MergeTargets, facts: &ContactFacts) -> Review {
             MergeRecordType::Contact,
             &state.source_addresses(),
         ),
+        leaving_people: plan::leaving_people(&survivor, &sources)
+            .into_iter()
+            .map(|mut person| {
+                person.label = source_names
+                    .iter()
+                    .find(|name| name.id == person.contact_id)
+                    .map(|name| {
+                        plan::leaving_person_name(
+                            name,
+                            &person.company_name,
+                            &contact_name(&state.survivor),
+                            &source_names,
+                        )
+                    });
+                person
+            })
+            .collect(),
         blocked: plan::different_companies_block(&survivor, &sources),
         people_merges: None,
         pipeline_moves: pipelines.moves,
         reference_holders: facts.owned.references.clone(),
     };
     // Which contact holds each address, and under which company, is not
-    // shown either, nor a LinkedIn profile the person who stays takes.
+    // shown either, nor a LinkedIn profile or role the person who stays takes.
     let unshown: Vec<String> = sharing_revisions(&facts.sharing)
         .chain(
             std::iter::once(&state.survivor)
@@ -743,6 +797,14 @@ fn contact_review(targets: &MergeTargets, facts: &ContactFacts) -> Review {
                 .filter_map(|contact| {
                     let url = contact.linkedin_url.as_deref()?;
                     Some(format!("linkedin:{}:{url}", contact.id))
+                }),
+        )
+        .chain(
+            std::iter::once(&state.survivor)
+                .chain(&state.sources)
+                .filter_map(|contact| {
+                    let role = contact.role.as_deref()?;
+                    Some(format!("role:{}:{role}", contact.id))
                 }),
         )
         .chain(
@@ -966,7 +1028,7 @@ async fn lock_database_cells(
         }
         // A database's row before its tables', as its writers take them: the
         // write path holds it FOR SHARE, and a table delete FOR UPDATE.
-        lock_tables(conn, &missing).await?;
+        lock_tables(conn, &missing).await.map_err(db)?;
         locked.extend(missing);
         locked.sort_unstable();
     }
@@ -1015,37 +1077,13 @@ async fn lock_pipelines_holding(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        lock_tables(conn, &tables).await?;
+        lock_tables(conn, &tables).await.map_err(db)?;
         locked.extend(missing);
         locked.sort_unstable();
         locked_tables.extend(tables);
         locked_tables.sort_unstable();
     }
     Err(CrmError::Contended.into())
-}
-
-/// Lock `tables` as their writers do: each database's row FOR SHARE, in id
-/// order, then the tables' version rows FOR UPDATE, which every writing
-/// batch holds until it commits.
-async fn lock_tables(conn: &mut PgConnection, tables: &[Uuid]) -> Result<(), MergeError> {
-    if tables.is_empty() {
-        return Ok(());
-    }
-    sqlx::query_scalar!(
-        "SELECT id FROM databases WHERE id = ANY(SELECT database_id FROM database_tables WHERE id = ANY($1)) ORDER BY id FOR SHARE",
-        tables,
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
-    sqlx::query_scalar!(
-        "SELECT id FROM database_tables WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        tables,
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
-    Ok(())
 }
 
 /// Whether `scope`'s actor is still an admin or owner of the team, read in
@@ -1577,8 +1615,20 @@ where
     ) -> Result<Folded, MergeError> {
         let team = scope.team_id;
         let targets = &command.targets;
-        let state = CompaniesRepositoryImpl::lock_company_merge(&mut *tx, team, targets).await?;
+        let actor = scope.actor.as_ref();
+        let state =
+            CompaniesRepositoryImpl::lock_company_merge(&mut *tx, team, actor, targets).await?;
+        #[cfg(test)]
+        if let Some(gate) = &self.after_record_lock {
+            gate.entered.notify_one();
+            gate.resume.notified().await;
+        }
         let facts = company_facts(&mut *tx, team, targets, state, true).await?;
+        #[cfg(test)]
+        if let Some(gate) = &self.after_sharing_lock {
+            gate.entered.notify_one();
+            gate.resume.notified().await;
+        }
         // A commit naming no people still reads them, to find the review it
         // confirmed, but without the locks their merges would take.
         let keep: Vec<Uuid> = command
@@ -1589,6 +1639,7 @@ where
         let people = people_reviews(
             &mut *tx,
             team,
+            actor,
             &facts.state,
             &keep,
             !command.people.is_empty(),
@@ -1803,9 +1854,16 @@ where
         merge_id: Uuid,
     ) -> Result<Folded, MergeError> {
         let team = scope.team_id;
+        let actor = scope.actor.as_ref();
         let targets = &command.targets;
-        let state = CompaniesRepositoryImpl::lock_contact_merge(&mut *tx, team, targets).await?;
+        let state =
+            CompaniesRepositoryImpl::lock_contact_merge(&mut *tx, team, actor, targets).await?;
         let facts = contact_facts(&mut *tx, team, targets, state, true).await?;
+        #[cfg(test)]
+        if let Some(gate) = &self.after_sharing_lock {
+            gate.entered.notify_one();
+            gate.resume.notified().await;
+        }
         let review = contact_review(targets, &facts);
         if review.preview.revision != command.revision {
             return Err(MergeError::PreviewStale);
@@ -1922,21 +1980,28 @@ where
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        sqlx::query!("SET LOCAL statement_timeout = '15s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         // A demotion after the receipt was made still hides the review.
         still_admin(&mut tx, scope, false).await?;
         let team = scope.team_id;
+        let actor = scope.actor.as_ref();
         let review = match targets.record_type() {
             MergeRecordType::Company => {
                 let state =
-                    CompaniesRepositoryImpl::company_merge_state(&mut tx, team, targets).await?;
+                    CompaniesRepositoryImpl::company_merge_state(&mut tx, team, actor, targets)
+                        .await?;
                 let facts = company_facts(&mut tx, team, targets, state, false).await?;
                 let people =
-                    people_reviews(&mut tx, team, &facts.state, keep_people, false).await?;
+                    people_reviews(&mut tx, team, actor, &facts.state, keep_people, false).await?;
                 company_review(targets, &facts, people.as_ref())
             }
             MergeRecordType::Contact => {
                 let state =
-                    CompaniesRepositoryImpl::contact_merge_state(&mut tx, team, targets).await?;
+                    CompaniesRepositoryImpl::contact_merge_state(&mut tx, team, actor, targets)
+                        .await?;
                 contact_review(
                     targets,
                     &contact_facts(&mut tx, team, targets, state, false).await?,

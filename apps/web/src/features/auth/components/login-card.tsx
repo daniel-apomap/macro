@@ -38,6 +38,12 @@ export function LoginCard(props: {
           <p class="mt-4 font-[Inter_Variable] text-sm leading-6 text-ink-muted sm:text-[15px]">
             {tagline()}
           </p>
+          <Show when={props.agentSignup}>
+            <p class="mt-2 font-[Inter_Variable] text-sm leading-6 text-ink-muted sm:text-[15px]">
+              Agent accounts are free on a team and don’t include Macro AI —
+              bring your own model key.
+            </p>
+          </Show>
         </Show>
         <div
           class={props.compact ? 'w-full text-left' : 'mt-9 w-full text-left'}

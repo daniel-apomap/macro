@@ -13,6 +13,8 @@
 #[rustfmt::skip]
 pub mod actions;
 mod actionlint;
+mod agent_language_check;
+mod agent_language_nightly;
 mod agent_runtime_rollout;
 mod alert_native_build_failures;
 mod android_apk_on_release;
@@ -52,16 +54,19 @@ mod code_check_analytics_proxy;
 mod code_check_cloud_storage;
 mod code_check_conventions;
 mod code_check_infra;
+mod code_check_proto;
 mod code_check_repository;
 mod code_check_transcription;
 pub mod composite;
 mod connectors_e2e;
+mod dependabot_auto_merge;
 mod deploy_ai_editing_worker;
 mod deploy_all_services;
 mod deploy_analytics_proxy_dev;
 mod deploy_cla_worker;
 mod deploy_fusionauth_instance;
 mod deploy_mcp_chatgpt_worker;
+mod deploy_monitoring;
 mod deploy_observability;
 mod deploy_on_push;
 mod deploy_openbao;
@@ -97,6 +102,8 @@ mod observability_aws;
 mod observability_cluster;
 mod observability_image;
 mod path_validation;
+mod post_merge_train;
+mod posthog_flag_drift;
 mod pr_ci;
 mod pr_privacy_check;
 mod publish_android_play;
@@ -106,6 +113,7 @@ mod push_local_stack_binaries;
 mod release_label_check;
 mod release_production;
 mod release_sdk;
+mod releases_s3;
 mod reusable_deploy_service;
 mod reusable_preview_service;
 mod runners;
@@ -113,9 +121,11 @@ mod sdk_check;
 mod selfhost_upstream_sync;
 pub mod semantic_diff;
 mod steps;
+mod sync_public_releases;
 mod teammate_runtime_release;
 mod test_macro_box_vm;
 mod test_macrod_update;
+mod train_bisect;
 mod vars;
 mod web_app_check_main;
 mod web_app_tests;
@@ -167,6 +177,11 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         render_yaml: || render_gh_workflow(observability_image::observability_image)(),
     },
     WorkflowFile {
+        slug: "deploy_monitoring",
+        file_name: "deploy-monitoring.yml",
+        render_yaml: || render_gh_workflow(deploy_monitoring::deploy_monitoring)(),
+    },
+    WorkflowFile {
         slug: "deploy_observability",
         file_name: "deploy-observability.yml",
         render_yaml: || render_gh_workflow(deploy_observability::deploy_observability)(),
@@ -200,6 +215,16 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         slug: "connectors_e2e",
         file_name: "connectors_e2e.yml",
         render_yaml: || render_gh_workflow(connectors_e2e::connectors_e2e)(),
+    },
+    WorkflowFile {
+        slug: "agent_language_check",
+        file_name: "agent_language_check.yml",
+        render_yaml: || render_gh_workflow(agent_language_check::agent_language_check)(),
+    },
+    WorkflowFile {
+        slug: "agent_language_nightly",
+        file_name: "agent_language_nightly.yml",
+        render_yaml: || render_gh_workflow(agent_language_nightly::agent_language_nightly)(),
     },
     WorkflowFile {
         slug: "captcha_vision_lab",
@@ -250,6 +275,11 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         slug: "desktop_release_watch",
         file_name: "desktop-release-watch.yml",
         render_yaml: || render_gh_workflow(desktop_release_watch::desktop_release_watch)(),
+    },
+    WorkflowFile {
+        slug: "sync_public_releases",
+        file_name: "sync-public-releases.yml",
+        render_yaml: || render_gh_workflow(sync_public_releases::sync_public_releases)(),
     },
     WorkflowFile {
         slug: "build_desktop_on_tag",
@@ -313,6 +343,16 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         render_yaml: || render_gh_workflow(cargo_deny_advisories::cargo_deny_advisories)(),
     },
     WorkflowFile {
+        slug: "dependabot_auto_merge",
+        file_name: "dependabot-auto-merge.yml",
+        render_yaml: || render_gh_workflow(dependabot_auto_merge::dependabot_auto_merge)(),
+    },
+    WorkflowFile {
+        slug: "posthog_flag_drift",
+        file_name: "posthog_flag_drift.yml",
+        render_yaml: || render_gh_workflow(posthog_flag_drift::posthog_flag_drift)(),
+    },
+    WorkflowFile {
         slug: "cargo_workspace_dependency_check",
         file_name: "cargo_workspace_dependency_check.yml",
         render_yaml: || {
@@ -330,6 +370,36 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         render_yaml: || render_gh_workflow(cleanup_preview::cleanup_preview)(),
     },
     WorkflowFile {
+        slug: "post_merge_train",
+        file_name: post_merge_train::COORDINATOR_FILE,
+        render_yaml: || render_gh_workflow(post_merge_train::train_coordinator)(),
+    },
+    WorkflowFile {
+        slug: "post_merge_train",
+        file_name: post_merge_train::WEB_FILE,
+        render_yaml: || render_gh_workflow(post_merge_train::train_web)(),
+    },
+    WorkflowFile {
+        slug: "post_merge_train",
+        file_name: post_merge_train::RUST_FILE,
+        render_yaml: || render_gh_workflow(post_merge_train::train_rust)(),
+    },
+    WorkflowFile {
+        slug: "post_merge_train",
+        file_name: post_merge_train::E2E_FILE,
+        render_yaml: || render_gh_workflow(post_merge_train::train_e2e)(),
+    },
+    WorkflowFile {
+        slug: "train_bisect",
+        file_name: train_bisect::FILE,
+        render_yaml: || render_gh_workflow(train_bisect::train_bisect)(),
+    },
+    WorkflowFile {
+        slug: "post_merge_train",
+        file_name: post_merge_train::STATIC_FILE,
+        render_yaml: || render_gh_workflow(post_merge_train::train_static)(),
+    },
+    WorkflowFile {
         slug: "code_check_cloud_storage",
         file_name: "code_check_cloud_storage.yml",
         render_yaml: || render_gh_workflow(code_check_cloud_storage::code_check_cloud_storage)(),
@@ -343,6 +413,11 @@ pub(crate) const WORKFLOWS: &[WorkflowFile] = &[
         slug: "code_check_conventions",
         file_name: "code_check_conventions.yml",
         render_yaml: || render_gh_workflow(code_check_conventions::code_check_conventions)(),
+    },
+    WorkflowFile {
+        slug: "code_check_proto",
+        file_name: "code_check_proto.yml",
+        render_yaml: || render_gh_workflow(code_check_proto::code_check_proto)(),
     },
     WorkflowFile {
         slug: "code_check_repository",

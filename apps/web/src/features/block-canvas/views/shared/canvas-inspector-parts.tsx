@@ -15,12 +15,10 @@ import {
 import { Button, CopyButton } from '@ui';
 import { createMemo, Show } from 'solid-js';
 import { ArtifactInspector } from '../../components/artifact-inspector';
-import { ArtifactLibraryInspector } from '../../components/artifact-library-inspector';
 import { ConnectorInspector } from '../../components/connector-inspector';
 import { SelectionLayoutInspector } from '../../components/selection-layout-inspector';
 import { StyleInspector } from '../../components/style-inspector';
 import { TextInspector } from '../../components/text-inspector';
-import { useArtifactLibrary } from '../../context/artifact-library';
 import { setDocumentDisplayCommand } from '../../core/document-display';
 import {
   selectionLayoutCommand,
@@ -63,7 +61,6 @@ export function CanvasInspectorSections(sectionProps: {
   const layout = createMemo(() =>
     selectionLayoutInfo(state.snapshot(), state.selection())
   );
-  const artifacts = useArtifactLibrary();
   const selectedArtifact = () => {
     const item = selectedItem();
     return item?.type === 'artifact' ? item : undefined;
@@ -239,40 +236,30 @@ export function CanvasInspectorSections(sectionProps: {
       </Show>
       <Show when={selectedArtifact()}>
         {(artifact) => (
-          <>
-            <ArtifactInspector
-              item={artifact()}
-              onChange={(content) =>
-                editor.execute(setArtifactCommand, {
-                  id: artifact().id,
-                  content,
-                })
-              }
-              position={
-                presentationOrder(state.document).findIndex(
-                  (item) => item.id === artifact().id
-                ) + 1
-              }
-              count={presentationOrder(state.document).length}
-              onPresent={() => view.setPresenting(artifact().id)}
-              onMove={(delta) => {
-                const ids = movedInPresentation(
-                  state.document,
-                  artifact().id,
-                  delta
-                );
-                if (ids) editor.execute(setPresentationOrderCommand, { ids });
-              }}
-            />
-            <Show when={artifacts.edit}>
-              {(edit) => (
-                <ArtifactLibraryInspector
-                  library={artifacts.library()}
-                  onEdit={edit()}
-                />
-              )}
-            </Show>
-          </>
+          <ArtifactInspector
+            item={artifact()}
+            onChange={(content) =>
+              editor.execute(setArtifactCommand, {
+                id: artifact().id,
+                content,
+              })
+            }
+            position={
+              presentationOrder(state.document).findIndex(
+                (item) => item.id === artifact().id
+              ) + 1
+            }
+            count={presentationOrder(state.document).length}
+            onPresent={() => view.setPresenting(artifact().id)}
+            onMove={(delta) => {
+              const ids = movedInPresentation(
+                state.document,
+                artifact().id,
+                delta
+              );
+              if (ids) editor.execute(setPresentationOrderCommand, { ids });
+            }}
+          />
         )}
       </Show>
       <Show when={view.imageActions()}>

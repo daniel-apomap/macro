@@ -162,10 +162,11 @@ export function DesktopCallEditor(props: CallEditorProps & { wide?: boolean }) {
                       ref={(element: HTMLButtonElement) => {
                         trigger = element;
                       }}
+                      data-composer-call=""
                       variant="row"
                       size="md"
                       class={composerSelectTriggerClasses(
-                        'h-auto min-h-9 flex-col items-start justify-center gap-0 whitespace-normal py-1 text-left focus-visible:outline-none'
+                        'h-auto min-h-9 flex-col items-start justify-center gap-0 whitespace-normal py-1 text-left keyboard:focus-visible:outline-none'
                       )}
                       fullWidth
                       aria-label={label()}
@@ -245,7 +246,7 @@ export function MobileCallEditor(props: CallEditorProps) {
             start={props.join?.start}
             end={props.join?.end}
             accountEmail={props.join?.accountEmail}
-            trigger={(content, label) => (
+            trigger={(content, label, tabIndex) => (
               <Button
                 variant="row"
                 size="lg"
@@ -253,6 +254,7 @@ export function MobileCallEditor(props: CallEditorProps) {
                   'grid h-auto grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 whitespace-normal px-3 py-1.5 text-left'
                 )}
                 fullWidth
+                tabIndex={tabIndex()}
                 aria-label={label()}
                 onClick={() => {
                   const call = editor.call();
@@ -289,6 +291,7 @@ export function MobileCallEditor(props: CallEditorProps) {
                 ref={(element: HTMLButtonElement) => {
                   trigger = element;
                 }}
+                data-composer-call=""
                 variant="row"
                 size="lg"
                 class={sheetRowButtonClasses(

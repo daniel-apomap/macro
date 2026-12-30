@@ -1,7 +1,7 @@
 use super::*;
 use email_core::scheduled::{EmailSchedulingRepo, EmailSchedulingService, ScheduleChange};
 use email_core::service::EmailServiceImpl;
-use email_db_client::messages::scheduled::get::get_and_start_processing_scheduled_message;
+use email_messages_outbound::scheduled::get::get_and_start_processing_scheduled_message;
 use macro_event_broker_core::NoopMacroEventBroker;
 
 fn identity() -> (Uuid, Uuid) {
@@ -622,6 +622,58 @@ async fn initial_schedule_prepares_signature_but_time_updates_preserve_content(
     Ok(())
 }
 
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../../fixtures", scripts("email_draft"))
+)]
+async fn scheduling_a_draft_from_an_alias_prepares_that_alias_signature(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    let (link, message) = identity();
+    sqlx::query!("INSERT INTO email_settings (link_id, signature_on_replies_forwards, signature) VALUES ($1, true, '<p>Inbox signature</p>')", link)
+        .execute(&pool).await?;
+    // The fixture draft is sent from alice@example.com; make it an alias.
+    sqlx::query!("INSERT INTO email_alias_signatures (link_id, email_address, signature) VALUES ($1, 'alice@example.com', '<p>Alias signature</p>')", link)
+        .execute(&pool).await?;
+    sqlx::query!("UPDATE email_messages SET body_html_sanitized = '<p>Hello</p>', body_text = 'Hello' WHERE id = $1", message)
+        .execute(&pool).await?;
+    let service = EmailServiceImpl::from(email_core::service::EmailServiceParts {
+        sender_provider: std::sync::Arc::new(email_core::senders::UnavailableEmailSenderProvider),
+        shared_thread_replies: std::sync::Arc::new(
+            email_core::shared_thread_replies::NoSharedThreadReplies,
+        ),
+        email_repo: EmailPgRepo::new(
+            pool.clone(),
+            std::sync::Arc::new(entity_access_outbound::PgAccessRepository::new(
+                pool.clone(),
+            )),
+        ),
+        frecency_service: (),
+        enqueuer: (),
+        crm_service: (),
+        entity_access_management_service: (),
+        macro_event_broker: NoopMacroEventBroker,
+        sent_undo_delay_secs: 5,
+    });
+    service
+        .change_schedule(actor(), link, message, future(), None, 0)
+        .await?;
+    let prepared = sqlx::query!(
+        "SELECT body_html_sanitized, body_text FROM email_messages WHERE id = $1",
+        message
+    )
+    .fetch_one(&pool)
+    .await?;
+    let html = prepared.body_html_sanitized.unwrap_or_default();
+    assert!(html.contains("Alias signature"), "got: {html}");
+    assert!(!html.contains("Inbox signature"), "got: {html}");
+    assert_eq!(
+        prepared.body_text.as_deref(),
+        Some("Hello\n\nAlias signature")
+    );
+    Ok(())
+}
+
 struct ClaimRepo(Pool<Postgres>);
 
 impl email_core::scheduled_delivery::ScheduledDeliveryRepo for ClaimRepo {
@@ -662,7 +714,7 @@ impl email_core::scheduled_delivery::ScheduledDeliveryRepo for ClaimRepo {
         panic!("unexpected pause")
     }
     async fn release(&self, claim: &Self::Claim) -> anyhow::Result<()> {
-        email_db_client::messages::scheduled::upsert::clear_scheduled_message_processing(
+        email_messages_outbound::scheduled::upsert::clear_scheduled_message_processing(
             &self.0, claim.0, claim.1,
         )
         .await?;
@@ -878,7 +930,7 @@ async fn scheduled_delivery_keeps_the_latest_invocation_after_request_completion
     }
     assert_eq!(agent_attribution::context::current(), None);
     let scheduled =
-        email_db_client::messages::scheduled::get::get_scheduled_message(&pool, link, message)
+        email_messages_outbound::scheduled::get::get_scheduled_message(&pool, link, message)
             .await?
             .unwrap();
     assert_eq!(scheduled.agent_correlation_id, Some(second));
@@ -886,7 +938,7 @@ async fn scheduled_delivery_keeps_the_latest_invocation_after_request_completion
     repo.change_schedule(link, message, &actor(), future(), None, 0)
         .await?;
     let scheduled =
-        email_db_client::messages::scheduled::get::get_scheduled_message(&pool, link, message)
+        email_messages_outbound::scheduled::get::get_scheduled_message(&pool, link, message)
             .await?
             .unwrap();
     assert_eq!(scheduled.agent_correlation_id, None);

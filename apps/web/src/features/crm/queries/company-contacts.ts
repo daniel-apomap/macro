@@ -59,10 +59,17 @@ function companyContactsQueryOptions(
     enabled: !!filter.companyId,
     // A new search keeps the previous search's rows, which the list narrows
     // itself, until its own first page arrives; another company or archive
-    // state starts from a skeleton.
+    // state starts from a skeleton. So does a list whose last read failed
+    // short of a continuation: its rows may no longer be current.
     placeholderData: (previous, previousQuery) => {
       const key = previousQuery?.queryKey;
-      return key?.[2] === filter.companyId && key?.[3] === filter.archived
+      const state = previousQuery?.state;
+      const failed =
+        state?.status === 'error' &&
+        state.fetchMeta?.fetchMore?.direction !== 'forward';
+      return key?.[2] === filter.companyId &&
+        key?.[3] === filter.archived &&
+        !failed
         ? previous
         : undefined;
     },
@@ -114,6 +121,19 @@ export function useCompanyContactsQuery(
       ? []
       : flattenCompanyContactsPages(query.data.pages)
   );
+  // A refetch forgets which read failed; the last settled one says whether it
+  // was a continuation, whose loaded rows stay current. It is kept as the time
+  // of that failure, so a list switched to never takes another list's answer.
+  const continuationFailure = createMemo<number | undefined>((previous) => {
+    if (query.fetchStatus !== 'idle') return previous;
+    return query.isFetchNextPageError ? query.errorUpdatedAt : undefined;
+  });
+  const continuationFailed = () =>
+    query.isError && continuationFailure() === query.errorUpdatedAt;
+  // A failed list read again, by Try again or another device's restore, shows
+  // as loading: its failure no longer answers and its rows may not be current.
+  const retrying = () =>
+    query.isError && query.isRefetching && !continuationFailed();
   return {
     get contacts() {
       return contacts();
@@ -124,7 +144,7 @@ export function useCompanyContactsQuery(
         : query.data.pages[0]?.search;
     },
     get isPending() {
-      return query.isPending;
+      return query.isPending || retrying();
     },
     get isSearching() {
       if (!query.isPlaceholderData) return false;
@@ -141,7 +161,7 @@ export function useCompanyContactsQuery(
     // Like `recordListFailure`: a failed refetch means the loaded rows may no
     // longer be current (access revoked), so only a continuation keeps them.
     get isError() {
-      return query.isError && !query.isFetchNextPageError;
+      return query.isError && !continuationFailed() && !retrying();
     },
     // A placeholder's cursor belongs to the previous search.
     get hasNextPage() {
@@ -151,31 +171,45 @@ export function useCompanyContactsQuery(
       return query.isFetchingNextPage;
     },
     get isFetchNextPageError() {
-      return query.isFetchNextPageError;
+      return query.isError && continuationFailed();
     },
     fetchNextPage: () => query.fetchNextPage(),
     refetch: () => query.refetch(),
   };
 }
 
-/** Whether a query is one of the Team lists of `companyId`, or of any company. */
+/**
+ * Whether a query is one of the Team lists of `companyId`, or of any company;
+ * with `archived`, only its Archived (true) or Visible (false) tab.
+ */
 export function isCompanyContactsQuery(
   queryKey: QueryKey,
-  companyId?: string | null
+  companyId?: string | null,
+  archived?: boolean
 ): boolean {
   if (queryKey[0] !== 'crm' || queryKey[1] !== 'companyContacts') return false;
+  if (archived !== undefined && queryKey[3] !== archived) return false;
   return companyId === undefined || companyOfKey(queryKey) === companyId;
 }
 
 /** Whether a cached Team list holds the contact. */
 export function companyContactsHold(data: unknown, contactId: string): boolean {
+  return companyContactsRow(data, contactId) !== undefined;
+}
+
+/** Every row a cached Team list holds. */
+export function companyContactsRows(data: unknown): CrmContactResponse[] {
   const pages = (data as CompanyContactsData | undefined)?.pages;
-  return (
-    Array.isArray(pages) &&
-    pages.some((page) =>
-      page.contacts.some((contact) => contact.id === contactId)
-    )
-  );
+  if (!Array.isArray(pages)) return [];
+  return pages.flatMap((page) => page.contacts);
+}
+
+/** The contact's row in a cached Team list, if it holds them. */
+export function companyContactsRow(
+  data: unknown,
+  contactId: string
+): CrmContactResponse | undefined {
+  return companyContactsRows(data).find((contact) => contact.id === contactId);
 }
 
 /**
@@ -208,6 +242,11 @@ export function patchCompanyContacts(
       changed = true;
       return { ...page, contacts };
     });
-    if (changed) client.setQueryData(query.queryKey, { ...data, pages });
+    if (!changed) continue;
+    const next = { ...data, pages };
+    // `setQueryData` records a successful read: a list whose read failed would
+    // show its rows as current. It keeps its failure and takes the new rows.
+    if (query.state.status === 'error') query.setState({ data: next });
+    else client.setQueryData(query.queryKey, next);
   }
 }

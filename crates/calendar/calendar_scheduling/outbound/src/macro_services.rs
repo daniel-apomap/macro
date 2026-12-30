@@ -2,12 +2,15 @@
 use calendar_events_core::ports::CalendarEventDetailsReader;
 use calendar_events_core::ports::CalendarUpdateScope;
 use calendar_scheduling_core::{
+    availability::day_start,
     booking_link_models::BookingAccount,
     models::*,
     ports::{BookingAccounts, Calendars, Directory},
 };
 use chrono::{DateTime, Duration, Utc};
+use chrono_tz::Tz;
 use manage_link::{manage_line, manage_url, relabel};
+use std::collections::HashMap;
 use std::sync::Arc;
 use sync_health::HostCalendars;
 use teams_core::model::TeamError;
@@ -17,6 +20,7 @@ use {
     calendar_events_core::meeting_links::MacroCallEventError,
     calendar_events_core::meeting_links::create_event_with_macro_call,
     calendar_events_core::meeting_links::first_macro_call_url,
+    calendar_events_core::models::CalendarAttendee,
     calendar_events_core::models::CalendarAttendeeInput,
     calendar_events_core::models::CalendarEvent, calendar_events_core::models::CalendarEventDraft,
     calendar_events_core::models::ConferenceChange, calendar_events_core::models::EventTime,
@@ -24,6 +28,7 @@ use {
     calendar_events_core::models::VisibleCalendar,
     calendar_events_core::ports::CalendarCreationRecoveryService,
     calendar_events_core::ports::CalendarDeletionScope,
+    calendar_events_core::ports::CalendarEventLabelReader,
     calendar_events_core::ports::CalendarMutationError,
     calendar_events_core::ports::CalendarOccurrenceService,
     calendar_events_core::ports::CalendarSyncHealthReader,
@@ -181,9 +186,23 @@ impl<O, M: CalendarEventDetailsReader, L> MacroCalendars<O, M, L> {
         relabel(stored.description.as_deref()?, &url, language)
     }
 }
+impl<O: CalendarOccurrenceService, M, L> MacroCalendars<O, M, L> {
+    /// The zone a host's days run in, `None` when it is unknown or cannot be
+    /// read: their all-day events then cover the day at every offset, which
+    /// never offers time they could be away.
+    async fn host_zone(&self, host: &str) -> Option<Tz> {
+        match self.occurrences.time_zone(host).await {
+            Ok(zone) => zone.map(|resolved| resolved.time_zone),
+            Err(error) => {
+                tracing::warn!(error = ?error, "host time zone unavailable for all-day busy time");
+                None
+            }
+        }
+    }
+}
 impl<O, M, L> Calendars for MacroCalendars<O, M, L>
 where
-    O: CalendarOccurrenceService + CalendarSyncHealthReader,
+    O: CalendarOccurrenceService + CalendarSyncHealthReader + CalendarEventLabelReader,
     M: CalendarCreationRecoveryService + CalendarEventDetailsReader,
     L: MeetingLinkProvider,
 {
@@ -235,6 +254,7 @@ where
             host_count = hosts.len(),
             outcome = tracing::field::Empty,
             reason = tracing::field::Empty,
+            all_day_every_offset = tracing::field::Empty,
         ),
         err(level = tracing::Level::DEBUG)
     )]
@@ -266,7 +286,7 @@ where
                 starts_at: start,
                 ends_at: end,
                 start_date: (start - Duration::days(1)).date_naive(),
-                end_date: (end + Duration::days(1)).date_naive(),
+                end_date: (end + Duration::days(2)).date_naive(),
             };
             let rows = self
                 .occurrences
@@ -277,10 +297,19 @@ where
             if rows.len() > 2000 {
                 return Err(Error::CalendarUnavailable);
             }
-            let labels = Arc::new(CalendarLabels::from_calendars(calendars));
+            let own_addresses = self
+                .occurrences
+                .own_organizers(host)
+                .await
+                .map_err(|_| Error::CalendarUnavailable)?
+                .addresses;
+            let schedule = Arc::new(HostSchedule {
+                labels: CalendarLabels::from_calendars(calendars),
+                own_addresses,
+            });
             events.extend(rows.into_iter().map(|listing| {
                 let (event, occurrence) = listing.into_occurrence_event();
-                (host.clone(), labels.clone(), event, occurrence)
+                (host.clone(), schedule.clone(), event, occurrence)
             }));
         }
         tracing::Span::current().record("outcome", served.as_str());
@@ -289,13 +318,21 @@ where
             .find(|(_, _, event, _)| Some(event.id) == exclude_event)
             .map(|(_, _, event, _)| event.ical_uid.clone());
         let mut busy = vec![];
-        for (host, labels, event, occurrence) in events {
-            let mut owned = event.attendees.iter().filter(|a| a.is_self).peekable();
-            let declined = owned.peek().is_some()
-                && owned.all(|a| {
-                    a.response_status
-                        == calendar_events_core::models::AttendeeResponseStatus::Declined
-                });
+        let mut zones: HashMap<String, Option<Tz>> = HashMap::new();
+        let mut every_offset = 0;
+        for (host, schedule, event, occurrence) in events {
+            let declined = {
+                let mut owned = event
+                    .attendees
+                    .iter()
+                    .filter(|a| schedule.is_own(a))
+                    .peekable();
+                owned.peek().is_some()
+                    && owned.all(|a| {
+                        a.response_status
+                            == calendar_events_core::models::AttendeeResponseStatus::Declined
+                    })
+            };
             if occurrence.is_cancelled
                 || Some(event.id) == exclude_event
                 || excluded_uid
@@ -303,7 +340,7 @@ where
                     .is_some_and(|uid| !uid.is_empty() && *uid == event.ical_uid)
                 || event.transparency == EventTransparency::Transparent
                 || declined
-                || !occupies_host(&labels, &event)
+                || !schedule.occupies_host(&event)
             {
                 continue;
             }
@@ -317,25 +354,45 @@ where
                 EventTime::Timed {
                     starts_at, ends_at, ..
                 } => (starts_at, ends_at),
-                // All-day dates lack a source zone; conservatively cover every UTC offset.
                 EventTime::AllDay {
                     start_date,
                     end_date,
-                } => (
-                    start_date
-                        .and_hms_opt(0, 0, 0)
-                        .ok_or(Error::CalendarUnavailable)?
-                        .and_utc()
-                        - Duration::hours(14),
-                    end_date
-                        .and_hms_opt(0, 0, 0)
-                        .ok_or(Error::CalendarUnavailable)?
-                        .and_utc()
-                        + Duration::hours(12),
-                ),
+                } => {
+                    let zone = match zones.get(&host) {
+                        Some(zone) => *zone,
+                        None => {
+                            let zone = self.host_zone(&host).await;
+                            zones.insert(host.clone(), zone);
+                            zone
+                        }
+                    };
+                    match zone.and_then(|zone| {
+                        Some((day_start(start_date, zone)?, day_start(end_date, zone)?))
+                    }) {
+                        Some(days) => days,
+                        // All-day dates without the host's zone conservatively cover
+                        // every UTC offset.
+                        None => {
+                            every_offset += 1;
+                            (
+                                start_date
+                                    .and_hms_opt(0, 0, 0)
+                                    .ok_or(Error::CalendarUnavailable)?
+                                    .and_utc()
+                                    - Duration::hours(14),
+                                end_date
+                                    .and_hms_opt(0, 0, 0)
+                                    .ok_or(Error::CalendarUnavailable)?
+                                    .and_utc()
+                                    + Duration::hours(12),
+                            )
+                        }
+                    }
+                }
             };
             busy.push(BusyRange { host, start, end });
         }
+        tracing::Span::current().record("all_day_every_offset", every_offset);
         Ok(busy)
     }
     async fn create(
@@ -643,25 +700,45 @@ async fn booking_accounts<O: CalendarOccurrenceService>(
     Ok(accounts)
 }
 
-/// Whether an occurrence takes the host's time: a calendar holding it counts
-/// toward their availability (one such copy is enough, and a copy on a
-/// calendar the listing does not know counts, as does an event naming no
-/// calendar), or they are in the meeting, as team availability reads it.
-fn occupies_host(labels: &CalendarLabels, event: &CalendarEvent) -> bool {
-    let mut calendars = event
-        .calendar_id
-        .into_iter()
-        .chain(event.sources.iter().map(|copy| copy.calendar_id))
-        .peekable();
-    let counted = calendars.peek().is_none()
-        || calendars.any(|id| labels.counts_toward_availability(id) != Some(false));
-    counted
-        || attends_meeting(
-            &event.attendees,
-            event.is_read_only,
-            event.is_snapshot,
-            |attendee| attendee.is_self,
-        )
+/// What decides whether one host's events take their time: the calendars
+/// they can see, and the addresses of the inboxes they connected themselves.
+struct HostSchedule {
+    labels: CalendarLabels,
+    own_addresses: Vec<String>,
+}
+
+impl HostSchedule {
+    /// Whether an attendee row is the host's own. The listing marks `is_self`
+    /// on the row of whichever inbox synced the copy, and an inbox another
+    /// Macro user delegated to the host is the delegator's, so only the
+    /// host's own addresses say that they are the one in the meeting.
+    fn is_own(&self, attendee: &CalendarAttendee) -> bool {
+        self.own_addresses
+            .iter()
+            .any(|address| address.eq_ignore_ascii_case(&attendee.email))
+    }
+
+    /// Whether an occurrence takes the host's time: a calendar holding it
+    /// counts toward their availability (one such copy is enough, and a copy
+    /// on a calendar the listing does not know counts, as does an event
+    /// naming no calendar), or they are in the meeting, as team availability
+    /// reads it.
+    fn occupies_host(&self, event: &CalendarEvent) -> bool {
+        let mut calendars = event
+            .calendar_id
+            .into_iter()
+            .chain(event.sources.iter().map(|copy| copy.calendar_id))
+            .peekable();
+        let counted = calendars.peek().is_none()
+            || calendars.any(|id| self.labels.counts_toward_availability(id) != Some(false));
+        counted
+            || attends_meeting(
+                &event.attendees,
+                event.is_read_only,
+                event.is_snapshot,
+                |attendee| self.is_own(attendee),
+            )
+    }
 }
 
 fn carries_url(location: Option<&str>, description: Option<&str>, url: &str) -> bool {

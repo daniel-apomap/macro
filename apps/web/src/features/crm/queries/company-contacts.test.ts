@@ -4,6 +4,7 @@ import { err, ok } from 'neverthrow';
 import {
   createComponent,
   createMemo,
+  createRenderEffect,
   createRoot,
   createSignal,
   type JSX,
@@ -49,6 +50,18 @@ const pages = (...rows: CrmContactResponse[][]) => ({
   pageParams: rows.map((_, index) => (index ? `cursor-${index - 1}` : null)),
 });
 
+/** Records what the Team tab shows for `source` each time it changes. */
+function recordShown(source: CompanyContactsSource, shown: string[]) {
+  createRenderEffect(() => {
+    const list = source.isPending
+      ? 'loading'
+      : source.isError
+        ? 'failed'
+        : 'rows';
+    shown.push(source.isFetchNextPageError ? `${list}, more failed` : list);
+  });
+}
+
 it('recognizes a Team list by company', () => {
   expect(isCompanyContactsQuery(teamKey('company-1'))).toBe(true);
   expect(isCompanyContactsQuery(teamKey('company-1'), 'company-1')).toBe(true);
@@ -85,6 +98,58 @@ it('patches and drops rows in every cached page, keeping untouched pages and cur
   expect(patched?.pages[1].contacts).toBe(second);
   expect(patched?.pageParams).toEqual([null, 'cursor-0']);
   expect(client.getQueryData(teamKey('company-2'))).toBe(other);
+  client.clear();
+});
+
+it('keeps a failed list and a failed continuation failed when an edit patches their rows', async () => {
+  let fail = false;
+  const listCompanyContactsPage: CrmRecordDependencies['storage']['listCompanyContactsPage'] =
+    async ({ query, cursor }) => {
+      if (fail) return err([{ code: 'HTTP_ERROR', message: 'unavailable' }]);
+      return ok({
+        contacts: [contact(cursor ?? query ?? 'all', 'company-1')],
+        nextCursor: cursor || query ? null : 'second',
+      });
+    };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const deps: CrmRecordDependencies = {
+    client,
+    storage: { listCompanyContactsPage } as CrmRecordDependencies['storage'],
+  };
+  const search = (text: string): CompanyContactsFilter => ({
+    companyId: 'company-1',
+    archived: false,
+    search: text,
+  });
+  const { refreshed, continued, dispose } = createRoot((dispose) => ({
+    refreshed: useCompanyContactsQuery(deps, () => search('an')),
+    continued: useCompanyContactsQuery(deps, () => search('')),
+    dispose,
+  }));
+  await vi.waitFor(() => {
+    expect(refreshed.contacts).toHaveLength(1);
+    expect(continued.contacts).toHaveLength(1);
+  });
+  fail = true;
+  await refreshed.refetch();
+  await continued.fetchNextPage();
+  expect(refreshed.isError).toBe(true);
+  expect(continued.isFetchNextPageError).toBe(true);
+
+  patchCompanyContacts(client, (row) => ({
+    ...row,
+    name: `${row.id} renamed`,
+  }));
+
+  await vi.waitFor(() => {
+    expect(continued.contacts.map((row) => row.name)).toEqual(['all renamed']);
+    expect(refreshed.contacts.map((row) => row.name)).toEqual(['an renamed']);
+  });
+  expect(refreshed.isError).toBe(true);
+  expect(continued.isFetchNextPageError).toBe(true);
+  dispose();
   client.clear();
 });
 
@@ -183,6 +248,229 @@ it('keeps loaded rows when a continuation fails, and reports a failed refetch', 
   expect(source.isError).toBe(true);
   expect(source.contacts.map((row) => row.id)).toEqual(['first']);
   expect(source.loadedSearch).toBe('a');
+  dispose();
+  client.clear();
+});
+
+it('shows a failed list read again as loading, not as its failure', async () => {
+  let fail = false;
+  let held: Promise<void> | undefined;
+  const listCompanyContactsPage: CrmRecordDependencies['storage']['listCompanyContactsPage'] =
+    async () => {
+      if (fail) return err([{ code: 'HTTP_ERROR', message: 'unavailable' }]);
+      await held;
+      return ok({
+        contacts: [contact('first', 'company-1')],
+        nextCursor: null,
+      });
+    };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const deps: CrmRecordDependencies = {
+    client,
+    storage: { listCompanyContactsPage } as CrmRecordDependencies['storage'],
+  };
+  const { source, dispose } = createRoot((dispose) => ({
+    source: useCompanyContactsQuery(deps, () => ({
+      companyId: 'company-1',
+      archived: false,
+      search: '',
+    })),
+    dispose,
+  }));
+  await vi.waitFor(() => expect(source.contacts).toHaveLength(1));
+  fail = true;
+  await source.refetch();
+  expect(source.isError).toBe(true);
+
+  fail = false;
+  let answer!: () => void;
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const retry = source.refetch();
+  await vi.waitFor(() => expect(source.isPending).toBe(true));
+  expect(source.isError).toBe(false);
+
+  answer();
+  await retry;
+  expect(source.isPending).toBe(false);
+  expect(source.isError).toBe(false);
+  expect(source.contacts.map((row) => row.id)).toEqual(['first']);
+  dispose();
+  client.clear();
+});
+
+it('keeps loaded rows while a list whose continuation failed is read again', async () => {
+  let fail = false;
+  let held: Promise<void> | undefined;
+  const listCompanyContactsPage: CrmRecordDependencies['storage']['listCompanyContactsPage'] =
+    async ({ cursor }) => {
+      if (fail) return err([{ code: 'HTTP_ERROR', message: 'unavailable' }]);
+      await held;
+      return ok({
+        contacts: [contact(cursor ?? 'first', 'company-1')],
+        nextCursor: cursor ? null : 'second',
+      });
+    };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const deps: CrmRecordDependencies = {
+    client,
+    storage: { listCompanyContactsPage } as CrmRecordDependencies['storage'],
+  };
+  const shown: string[] = [];
+  const { source, dispose } = createRoot((dispose) => {
+    const source = useCompanyContactsQuery(deps, () => ({
+      companyId: 'company-1',
+      archived: false,
+      search: '',
+    }));
+    recordShown(source, shown);
+    return { source, dispose };
+  });
+  await vi.waitFor(() => expect(source.contacts).toHaveLength(1));
+  fail = true;
+  await source.fetchNextPage();
+  expect(source.isFetchNextPageError).toBe(true);
+
+  fail = false;
+  let answer!: () => void;
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const before = shown.length;
+  const refetch = source.refetch();
+  await vi.waitFor(() => expect(shown.length).toBeGreaterThan(before));
+  expect(new Set(shown.slice(before))).toEqual(new Set(['rows, more failed']));
+  expect(source.contacts.map((row) => row.id)).toEqual(['first']);
+
+  answer();
+  await refetch;
+  expect(source.isError).toBe(false);
+  expect(source.contacts.map((row) => row.id)).toEqual(['first']);
+  dispose();
+  client.clear();
+});
+
+it("reads a list switched back to again without taking another list's failed page", async () => {
+  let fail = false;
+  let held: Promise<void> | undefined;
+  const listCompanyContactsPage: CrmRecordDependencies['storage']['listCompanyContactsPage'] =
+    async ({ query, cursor }) => {
+      if (fail) return err([{ code: 'HTTP_ERROR', message: 'unavailable' }]);
+      await held;
+      return ok({
+        contacts: [contact(cursor ?? query ?? 'all', 'company-1')],
+        nextCursor: cursor || query ? null : 'second',
+      });
+    };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const deps: CrmRecordDependencies = {
+    client,
+    storage: { listCompanyContactsPage } as CrmRecordDependencies['storage'],
+  };
+  const search = (text: string): CompanyContactsFilter => ({
+    companyId: 'company-1',
+    archived: false,
+    search: text,
+  });
+  const [filter, setFilter] = createSignal(search('an'));
+  const shown: string[] = [];
+  const { source, dispose } = createRoot((dispose) => {
+    const source = useCompanyContactsQuery(deps, filter);
+    recordShown(source, shown);
+    return { source, dispose };
+  });
+  // The search's refresh fails, so its row may no longer be current.
+  await vi.waitFor(() => expect(source.contacts).toHaveLength(1));
+  fail = true;
+  await source.refetch();
+  await vi.waitFor(() => expect(source.isError).toBe(true));
+
+  // The whole list loads, then fails its next page, which keeps its rows.
+  fail = false;
+  setFilter(search(''));
+  await vi.waitFor(() => expect(source.loadedSearch).toBe(''));
+  fail = true;
+  await source.fetchNextPage();
+  await vi.waitFor(() => expect(source.isFetchNextPageError).toBe(true));
+
+  fail = false;
+  await client.invalidateQueries({
+    queryKey: teamKey('company-1', false, 'an'),
+    refetchType: 'none',
+  });
+  let answer!: () => void;
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const before = shown.length;
+  setFilter(search('an'));
+  await vi.waitFor(() => expect(shown.length).toBeGreaterThan(before));
+  expect(new Set(shown.slice(before))).toEqual(new Set(['loading']));
+
+  answer();
+  await vi.waitFor(() => expect(source.isPending).toBe(false));
+  expect(source.isError).toBe(false);
+  expect(source.contacts.map((row) => row.id)).toEqual(['an']);
+  dispose();
+  client.clear();
+});
+
+it('starts a new search from a skeleton, not the rows of a list whose refresh failed', async () => {
+  let fail = false;
+  let held: Promise<void> | undefined;
+  const listCompanyContactsPage: CrmRecordDependencies['storage']['listCompanyContactsPage'] =
+    async ({ query }) => {
+      if (fail) return err([{ code: 'HTTP_ERROR', message: 'unavailable' }]);
+      if (query) await held;
+      return ok({
+        contacts: [contact(query ?? 'all', 'company-1')],
+        nextCursor: null,
+      });
+    };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const deps: CrmRecordDependencies = {
+    client,
+    storage: { listCompanyContactsPage } as CrmRecordDependencies['storage'],
+  };
+  const [filter, setFilter] = createSignal<CompanyContactsFilter>({
+    companyId: 'company-1',
+    archived: false,
+    search: '',
+  });
+  const shown: string[] = [];
+  const { source, dispose } = createRoot((dispose) => {
+    const source = useCompanyContactsQuery(deps, filter);
+    recordShown(source, shown);
+    return { source, dispose };
+  });
+  await vi.waitFor(() => expect(source.contacts).toHaveLength(1));
+  fail = true;
+  await source.refetch();
+  await vi.waitFor(() => expect(source.isError).toBe(true));
+
+  fail = false;
+  let answer!: () => void;
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const before = shown.length;
+  setFilter({ companyId: 'company-1', archived: false, search: 'an' });
+  await vi.waitFor(() => expect(shown.length).toBeGreaterThan(before));
+  expect(new Set(shown.slice(before))).toEqual(new Set(['loading']));
+
+  answer();
+  await vi.waitFor(() =>
+    expect(source.contacts.map((row) => row.id)).toEqual(['an'])
+  );
   dispose();
   client.clear();
 });

@@ -2,7 +2,8 @@
 
 use crate::composition::workers::CrmServiceType;
 use chrono::{DateTime, Utc};
-use email_db_client::crm_cleanup::{candidates, job};
+use email_links_core::ports::LinkReads;
+use email_outbound::crm_cleanup_pg::{candidates, job};
 use email_types::service::{
     crm_cleanup::{
         CrmCleanupCandidate, CrmCleanupJob, CrmCleanupJobStatus, CrmCleanupOperation,
@@ -65,10 +66,12 @@ impl CleanupCandidates for PgCrmCleanup {
 
 impl CleanupMailbox for PgCrmCleanup {
     async fn fetch_link_by_id(&self, link: Uuid) -> anyhow::Result<Option<Link>> {
-        email_db_client::links::get::fetch_link_by_id(&self.0, link).await
+        Ok(email_links_outbound::PgEmailLinks::new(self.0.clone())
+            .link_by_id(link)
+            .await?)
     }
     async fn link_has_any_message_with(&self, link: Uuid, email: &str) -> anyhow::Result<bool> {
-        email_db_client::contacts::get::link_has_any_message_with(&self.0, link, email).await
+        Ok(email_contacts_outbound::get::link_has_any_message_with(&self.0, link, email).await?)
     }
 }
 
@@ -78,6 +81,14 @@ pub struct CrmCleanupContacts(pub CrmServiceType);
 impl CleanupCrm for CrmCleanupContacts {
     async fn get_team_id_for_user(&self, user: &str) -> Result<Option<Uuid>, CrmError> {
         self.0.get_team_id_for_user(user).await
+    }
+    async fn get_team_ids_for_link(
+        &self,
+        link: &Uuid,
+        owner: &str,
+        active_only: bool,
+    ) -> Result<Vec<Uuid>, CrmError> {
+        self.0.get_team_ids_for_link(link, owner, active_only).await
     }
     async fn link_contact_pairs_with_sources(
         &self,

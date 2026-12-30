@@ -47,12 +47,17 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Captured {
     }
 }
 
-/// Run `script` in `sh` to its end and record its exit as a Deno child's.
-async fn record_exit(script: &str, answered: bool) -> Captured {
-    record_exit_of(script, answered, false).await
+/// Run `script` in `sh` to its end and report its exit as a Deno child's.
+async fn record_exit(script: &str, answered: bool) -> (ProcessUsage, Captured) {
+    record_exit_of(script, answered, false, false).await
 }
 
-async fn record_exit_of(script: &str, answered: bool, killed: bool) -> Captured {
+async fn record_exit_of(
+    script: &str,
+    answered: bool,
+    killed: bool,
+    out_of_memory: bool,
+) -> (ProcessUsage, Captured) {
     let status = Command::new("sh")
         .args(["-c", script])
         .status()
@@ -61,27 +66,17 @@ async fn record_exit_of(script: &str, answered: bool, killed: bool) -> Captured 
     let captured = Captured::default();
     let _guard =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
-    let span = tracing::info_span!(
-        "code_execution.process",
-        process.exit_code = tracing::field::Empty,
-        process.signal = tracing::field::Empty,
-        process.wall_ms = tracing::field::Empty,
-        process.cpu_ms = tracing::field::Empty,
-        process.peak_rss_kib = tracing::field::Empty,
-        process.killed = tracing::field::Empty,
-    );
-    ProcessExit {
+    let usage = usage(
         status,
-        wall: Duration::from_millis(1500),
-        usage: ProcessUsage {
+        Duration::from_millis(1500),
+        Sampled {
             cpu: Some(Duration::from_millis(1200)),
             peak_rss_kib: Some(180_000),
         },
-        answered,
         killed,
-    }
-    .record(&span);
-    captured
+    );
+    warn_if_abnormal(&usage, answered, out_of_memory);
+    (usage, captured)
 }
 
 fn warnings(captured: &Captured) -> Vec<Fields> {
@@ -97,13 +92,12 @@ fn warnings(captured: &Captured) -> Vec<Fields> {
 
 #[tokio::test]
 async fn a_killed_child_records_its_signal_and_warns_once() {
-    let captured = record_exit("kill -ABRT $$", false).await;
-    let span = captured.span.lock().unwrap().clone();
-    assert_eq!(span["process.signal"], "6", "{span:?}");
-    assert!(!span.contains_key("process.exit_code"), "{span:?}");
-    assert_eq!(span["process.wall_ms"], "1500");
-    assert_eq!(span["process.cpu_ms"], "1200");
-    assert_eq!(span["process.peak_rss_kib"], "180000");
+    let (usage, captured) = record_exit("kill -ABRT $$", false).await;
+    assert_eq!(usage.signal, Some(6), "{usage:?}");
+    assert_eq!(usage.exit_code, None, "{usage:?}");
+    assert_eq!(usage.wall_ms, 1500);
+    assert_eq!(usage.cpu_ms, Some(1200));
+    assert_eq!(usage.peak_memory_bytes, Some(180_000 * 1024));
     let warnings = warnings(&captured);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["process.signal"], "6");
@@ -112,38 +106,54 @@ async fn a_killed_child_records_its_signal_and_warns_once() {
 
 #[tokio::test]
 async fn an_exit_code_is_recorded_and_a_nonzero_one_warns() {
-    let captured = record_exit("exit 3", true).await;
-    let span = captured.span.lock().unwrap().clone();
-    assert_eq!(span["process.exit_code"], "3", "{span:?}");
-    assert!(!span.contains_key("process.signal"), "{span:?}");
+    let (usage, captured) = record_exit("exit 3", true).await;
+    assert_eq!(usage.exit_code, Some(3), "{usage:?}");
+    assert_eq!(usage.signal, None, "{usage:?}");
     assert_eq!(warnings(&captured).len(), 1);
 }
 
 #[tokio::test]
 async fn exiting_cleanly_without_a_result_warns() {
-    let captured = record_exit("exit 0", false).await;
-    assert_eq!(captured.span.lock().unwrap()["process.exit_code"], "0");
+    let (usage, captured) = record_exit("exit 0", false).await;
+    assert_eq!(usage.exit_code, Some(0));
     assert_eq!(warnings(&captured).len(), 1);
 }
 
 #[tokio::test]
 async fn a_finished_program_records_its_exit_quietly() {
-    let captured = record_exit("exit 0", true).await;
-    assert_eq!(captured.span.lock().unwrap()["process.exit_code"], "0");
+    let (usage, captured) = record_exit("exit 0", true).await;
+    assert_eq!(usage.exit_code, Some(0));
     assert!(warnings(&captured).is_empty());
 }
 
 #[tokio::test]
 async fn a_child_the_runner_killed_records_its_end_without_a_warning() {
-    let captured = record_exit_of("kill -KILL $$", false, true).await;
-    let span = captured.span.lock().unwrap().clone();
-    assert_eq!(span["process.signal"], "9", "{span:?}");
-    assert_eq!(span["process.killed"], "true");
-    assert_eq!(span["process.peak_rss_kib"], "180000");
+    let (usage, captured) = record_exit_of("kill -KILL $$", false, true, false).await;
+    assert_eq!(usage.signal, Some(9), "{usage:?}");
+    assert!(usage.killed);
+    assert_eq!(usage.peak_memory_bytes, Some(180_000 * 1024));
     assert!(
         warnings(&captured).is_empty(),
         "the outcome already says why"
     );
+}
+
+#[tokio::test]
+async fn reaching_the_heap_limit_records_the_signal_without_a_warning() {
+    // V8 aborts with SIGTRAP at `--max-old-space-size`, before any frame;
+    // the run's outcome says it ran out of memory.
+    let (usage, captured) = record_exit_of("kill -TRAP $$", false, false, true).await;
+    assert_eq!(usage.signal, Some(5), "{usage:?}");
+    assert!(
+        warnings(&captured).is_empty(),
+        "the run's outcome says it ran out of memory"
+    );
+}
+
+#[tokio::test]
+async fn a_trap_that_is_no_heap_limit_warns() {
+    let (_, captured) = record_exit("kill -TRAP $$", true).await;
+    assert_eq!(warnings(&captured).len(), 1);
 }
 
 #[tokio::test]
@@ -157,7 +167,7 @@ async fn a_running_child_shows_its_cpu_time_and_peak_memory() {
         .spawn()
         .unwrap();
     let pid = child.id().unwrap();
-    let mut usage = ProcessUsage::default();
+    let mut usage = Sampled::default();
     usage.sample(pid);
     assert!(usage.peak_rss_kib.is_some_and(|kib| kib > 0), "{usage:?}");
     assert!(usage.cpu.is_some(), "{usage:?}");
@@ -181,35 +191,23 @@ fn stat_and_status_parse_as_procfs_writes_them() {
     assert_eq!(cpu_ticks("garbage"), None);
 }
 
-/// The failure the field data could not explain: a program that grows past
-/// its heap limit dies without a result. Its span now says how.
+/// A program that grows past its heap limit dies without a result. Its span
+/// says how, and that it ran out of memory.
 #[tokio::test]
 #[ignore = "requires pinned Deno runtime"]
 async fn a_program_that_exhausts_its_heap_records_how_deno_died() {
-    use code_execution_core::{
-        EventKind, ExecuteRequest, ExecutionService, Limits, Outcome, RunEnvironment,
-    };
+    use code_execution_core::{EventKind, ExecuteRequest, Limits, Outcome, RunEnvironment};
     let captured = Captured::default();
     let _guard =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
-    let root = tempfile::tempdir().unwrap();
-    let binary = Command::new("which").arg("deno").output().await.unwrap();
-    assert!(binary.status.success(), "Deno 2.9.6 must be on PATH");
-    let binary = PathBuf::from(String::from_utf8(binary.stdout).unwrap().trim());
-    let runner = super::super::DenoRunner::new(binary, root.path().to_owned(), 128)
-        .await
-        .unwrap();
-    let service = ExecutionService::new(
-        Arc::new(runner),
-        Arc::new(super::super::test::Unchecked),
-        Limits::default(),
-    )
-    .unwrap();
+    let (_root, service) = super::super::test::setup(Limits::default()).await;
     let mut handle = service
         .execute(
             ExecuteRequest {
                 source: "export async function main() { const kept = []; for (;;) kept.push(new Array(100000).fill(Math.random())); }".into(),
                 timeout_ms: 30_000,
+                module: None,
+                approved_methods: None,
             },
             RunEnvironment::default(),
         )
@@ -219,7 +217,7 @@ async fn a_program_that_exhausts_its_heap_records_how_deno_died() {
             .await
             .unwrap()
             .unwrap();
-        if let EventKind::Finished { outcome } = event.kind {
+        if let EventKind::Finished { outcome, .. } = event.kind {
             break outcome;
         }
     };
@@ -237,7 +235,11 @@ async fn a_program_that_exhausts_its_heap_records_how_deno_died() {
     assert!(peak > 0, "{span:?}");
     assert!(span.contains_key("process.cpu_ms"), "{span:?}");
     assert!(span.contains_key("process.wall_ms"), "{span:?}");
-    assert_eq!(warnings(&captured).len(), 1);
+    assert_eq!(span["process.out_of_memory"], "true", "{span:?}");
+    assert!(
+        warnings(&captured).is_empty(),
+        "the outcome says it ran out of memory"
+    );
 }
 
 /// A program the deadline stops is killed by the runner; its span still
@@ -245,30 +247,18 @@ async fn a_program_that_exhausts_its_heap_records_how_deno_died() {
 #[tokio::test]
 #[ignore = "requires pinned Deno runtime"]
 async fn a_program_the_deadline_stops_records_its_end() {
-    use code_execution_core::{
-        EventKind, ExecuteRequest, ExecutionService, Limits, Outcome, RunEnvironment,
-    };
+    use code_execution_core::{EventKind, ExecuteRequest, Limits, Outcome, RunEnvironment};
     let captured = Captured::default();
     let _guard =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
-    let root = tempfile::tempdir().unwrap();
-    let binary = Command::new("which").arg("deno").output().await.unwrap();
-    assert!(binary.status.success(), "Deno 2.9.6 must be on PATH");
-    let binary = PathBuf::from(String::from_utf8(binary.stdout).unwrap().trim());
-    let runner = super::super::DenoRunner::new(binary, root.path().to_owned(), 128)
-        .await
-        .unwrap();
-    let service = ExecutionService::new(
-        Arc::new(runner),
-        Arc::new(super::super::test::Unchecked),
-        Limits::default(),
-    )
-    .unwrap();
+    let (_root, service) = super::super::test::setup(Limits::default()).await;
     let mut handle = service
         .execute(
             ExecuteRequest {
                 source: "export async function main() { for (;;) {} }".into(),
                 timeout_ms: 1_500,
+                module: None,
+                approved_methods: None,
             },
             RunEnvironment::default(),
         )
@@ -278,7 +268,7 @@ async fn a_program_the_deadline_stops_records_its_end() {
             .await
             .unwrap()
             .unwrap();
-        if let EventKind::Finished { outcome } = event.kind {
+        if let EventKind::Finished { outcome, .. } = event.kind {
             break outcome;
         }
     };

@@ -38,6 +38,10 @@ fn new_option(display_order: i32, value: PropertyOptionValue) -> PropertyOption 
         display_order,
         value,
         color: None,
+        group: None,
+        owner: None,
+        source_option_id: None,
+        archived: false,
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
     }

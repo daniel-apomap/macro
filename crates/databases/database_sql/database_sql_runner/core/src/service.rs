@@ -1,6 +1,7 @@
 //! Running a statement as a viewer: build their catalog, compile against it,
 //! refuse what they may not write, and drive the engine.
 
+mod saved_query;
 mod schema;
 #[cfg(test)]
 pub(crate) mod test;
@@ -25,7 +26,7 @@ use soup_core::ports::SoupService;
 use crate::catalog::ViewerCatalog;
 use crate::ops_sink::{ReceiptOpsSink, ReceiptWriteError};
 use crate::outcome::{SqlOutcome, shape};
-use crate::row_source::{SoupRowSource, SoupSourceError};
+use crate::row_source::{RowPropertyHydrator, SoupRowSource, SoupSourceError};
 use crate::view_only::ViewOnlyAccess;
 
 /// SQL over the databases a viewer can reach. Reads go through Soup and the
@@ -35,6 +36,7 @@ pub struct DatabasesSql<Databases, Access, Soup, Contacts> {
     entity_access: Arc<Access>,
     soup: Arc<Soup>,
     contacts: Arc<Contacts>,
+    entity_property_hydrator: Option<Arc<dyn RowPropertyHydrator>>,
     read_only: bool,
 }
 
@@ -45,6 +47,7 @@ impl<Databases, Access, Soup, Contacts> Clone for DatabasesSql<Databases, Access
             entity_access: self.entity_access.clone(),
             soup: self.soup.clone(),
             contacts: self.contacts.clone(),
+            entity_property_hydrator: self.entity_property_hydrator.clone(),
             read_only: self.read_only,
         }
     }
@@ -62,6 +65,15 @@ pub struct SqlRequest {
     /// still be at this version. A written table not listed is written
     /// blind, cell by cell, last write wins.
     pub base_versions: HashMap<TableId, TableVersion>,
+}
+
+/// Which statements a request may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Statements {
+    /// Reads, writes and schema commands.
+    Any,
+    /// `SELECT` alone.
+    ReadsOnly,
 }
 
 /// The result columns a saved question's chart plots, which its `SELECT`
@@ -97,6 +109,9 @@ pub enum SqlError {
     /// A saved query must be a read.
     #[error("a saved query must be a SELECT; it cannot change data")]
     SavedQueryNotSelect,
+    /// A read-only request carried a statement that changes data or schema.
+    #[error("only a SELECT runs here; this statement changes data")]
+    NotARead,
     /// A chart names a column the saved `SELECT` does not return.
     #[error("the chart names \"{name}\", but the query returns {}", quoted(.returned))]
     ChartColumnNotReturned {
@@ -196,8 +211,15 @@ where
             entity_access,
             soup,
             contacts,
+            entity_property_hydrator: None,
             read_only: false,
         }
+    }
+
+    /// Attach a live entity-property column hydrator for interactive SQL reads.
+    pub fn with_entity_property_hydrator(mut self, hydrator: Arc<dyn RowPropertyHydrator>) -> Self {
+        self.entity_property_hydrator = Some(hydrator);
+        self
     }
 
     /// The same SQL over access capped at view: it reads what the viewer can
@@ -209,6 +231,7 @@ where
             read_only: true,
             soup: self.soup.clone(),
             contacts: self.contacts.clone(),
+            entity_property_hydrator: self.entity_property_hydrator.clone(),
         }
     }
 
@@ -251,16 +274,41 @@ where
         viewer: Viewer,
         request: SqlRequest,
     ) -> Result<SqlOutcome, SqlError> {
+        self.run(viewer, request, Statements::Any).await
+    }
+
+    /// Run one statement that only reads. A schema command or a write is
+    /// refused before anything runs, and access is capped at view besides, so
+    /// a caller held to reads can query without being able to change data.
+    #[tracing::instrument(skip_all)]
+    pub async fn read(&self, viewer: Viewer, request: SqlRequest) -> Result<SqlOutcome, SqlError> {
+        self.view_only()
+            .run(viewer, request, Statements::ReadsOnly)
+            .await
+    }
+
+    async fn run(
+        &self,
+        viewer: Viewer,
+        request: SqlRequest,
+        statements: Statements,
+    ) -> Result<SqlOutcome, SqlError> {
         if request.sql.len() > MAX_STATEMENT_LENGTH {
             return Err(SqlError::TooLong);
         }
         if let Some(command) =
             database_sql_engine::parse::parse_schema(&request.sql).map_err(CompileError::Parse)?
         {
+            if statements == Statements::ReadsOnly {
+                return Err(SqlError::NotARead);
+            }
             return self.execute_schema(viewer, request, command).await;
         }
         let catalog = self.catalog(&viewer, request.scope).await?;
         let query = database_sql_engine::compile(catalog.catalog(), &request.sql)?;
+        if statements == Statements::ReadsOnly && !matches!(query, Query::Select(_)) {
+            return Err(SqlError::NotARead);
+        }
         let mut write_receipt = None;
         let mut written = None;
         if let Some(table) = written_table(&query) {
@@ -298,6 +346,7 @@ where
             contacts: self.contacts.as_ref(),
             viewer: &viewer.user_id,
             catalog: catalog.catalog(),
+            entity_property_hydrator: self.entity_property_hydrator.as_deref(),
         };
         let sink = ReceiptOpsSink {
             databases: self.databases.as_ref(),

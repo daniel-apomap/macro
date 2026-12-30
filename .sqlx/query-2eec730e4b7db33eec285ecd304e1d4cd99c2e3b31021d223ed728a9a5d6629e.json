@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT f.in_inbox,f.in_trash,f.in_junk,f.is_present,t.inbox_visible,t.is_signal,m.provider_version,\n                COALESCE((m.mailbox_state->>'is_draft')::boolean,false) AS \"provider_is_draft!\"\n            FROM email_messages m JOIN email_message_mailbox_facts f ON f.id = m.id JOIN email_threads t ON t.id = m.thread_id\n            WHERE m.id = $1 AND m.link_id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in_inbox",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "in_trash",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "in_junk",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_present",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "inbox_visible",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_signal",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "provider_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "provider_is_draft!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "2eec730e4b7db33eec285ecd304e1d4cd99c2e3b31021d223ed728a9a5d6629e"
+}

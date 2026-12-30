@@ -10,6 +10,7 @@ import '@fontsource-variable/playfair-display';
 // SolidDevtools retains disposed memos, causes memory leak
 // import 'solid-devtools';
 import { initializeLexical } from '@core/component/LexicalMarkdown/init';
+import { trackInputModality } from '@core/mobile/inputModality';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { markHighlightInheritance } from '@core/util/highlightInheritance';
@@ -22,12 +23,25 @@ import { initMonochromeIcons } from '@ui/utils/monochromeIcons';
 import { ErrorBoundary, render } from 'solid-js/web';
 import { FatalError } from './components/app/FatalError';
 import { applyWorkspaceFeatures } from './features/workspace-features/startup';
+import { devtoolsLatched, setDevtoolsActive } from './lib/devtools';
+import { installConsoleTap } from './lib/devtools/console-tap';
 import { interfaceLanguageReady } from './lib/i18n';
+import {
+  type HiddenStart,
+  waitWhileStartedHidden,
+} from './lib/tauri/hidden-start';
 import { prepareNotificationLaunch } from './lib/tauri/notification-launch';
 import { perfMark } from './observability/perf-marks';
 import { Root } from './routes/Root';
 
 perfMark('boot.entry-evaluated');
+
+// Devtools was on at the last visit, so record from the first log, before
+// the app knows the user. Devtools turns recording off if it denies them.
+if (devtoolsLatched()) {
+  setDevtoolsActive(true);
+  installConsoleTap();
+}
 
 installPlatformFetch();
 
@@ -43,32 +57,7 @@ const renderApp = () => {
     : 'false';
   markHighlightInheritance();
 
-  // Track current input modality (keyboard / mouse / touch) on the document element.
-  // Used by hotkeys and other modality-aware behaviors.
-  // Use capture phase to ensure we catch events even if they're stopped by handlers
-  document.addEventListener(
-    'keydown',
-    () => {
-      document.documentElement.dataset.modality = 'keyboard';
-    },
-    { capture: true }
-  );
-
-  document.addEventListener(
-    'mousedown',
-    () => {
-      document.documentElement.dataset.modality = 'mouse';
-    },
-    { capture: true }
-  );
-
-  document.addEventListener(
-    'touchstart',
-    () => {
-      document.documentElement.dataset.modality = 'touch';
-    },
-    { capture: true, passive: true }
-  );
+  trackInputModality();
 
   if (import.meta.env.MODE === 'development') {
     return render(
@@ -88,8 +77,8 @@ const renderApp = () => {
   render(() => <Root />, root);
 };
 
-async function observabilityReady() {
-  await initializeBrowserObservability();
+async function observabilityReady(hiddenStart: HiddenStart | undefined) {
+  await initializeBrowserObservability({ hiddenStart });
   perfMark('boot.observability-ready');
 }
 
@@ -99,12 +88,15 @@ async function languageReady() {
 }
 
 async function main() {
-  perfMark('boot.main');
+  // iOS reloads a killed page in the background; booting it there makes it
+  // big enough to be killed again. Wait until someone can see it.
+  const hiddenStart = await waitWhileStartedHidden();
+  perfMark('boot.main', hiddenStart && { hiddenStart: hiddenStart.wake });
   // A translated interface waits for its messages (already loading, cached
   // after the first visit) so the first screen isn't English for a moment.
   // A self-hosted workspace's admin-set feature flags apply before any read.
   await Promise.all([
-    observabilityReady(),
+    observabilityReady(hiddenStart),
     languageReady(),
     import.meta.env.MODE === 'selfhost' && applyWorkspaceFeatures(),
   ]);

@@ -169,6 +169,7 @@ test('every prod monitor is graphed on its dashboard with its thresholds', () =>
   expect(prod.map((monitor) => monitor.name).sort()).toEqual([
     'agent-harness-runtime-starvation',
     'agent-harness-task-memory',
+    'agent-prompt-cache-breaks',
     'agent-runtime-reattach-dials',
     'agent-runtime-reattach-sessions',
     'agent-tool-failures',
@@ -536,13 +537,15 @@ test('failed bulk items alert only when they last, on complete buckets', () => {
   expect(failed?.inputs.evaluationDelay).toBe(420);
 });
 
-test('OpenBao watches leader churn, snapshot age and signing, paging only prod signing', () => {
+test('OpenBao watches leader churn, quorum loss, snapshot age and signing, paging only prod quorum and signing', () => {
   const openbao = monitors().filter((r) => r.name.startsWith('openbao-'));
   expect(openbao.map((r) => r.name).sort()).toEqual([
     'openbao-jwt-sign-errors-dev',
     'openbao-jwt-sign-errors-prod',
     'openbao-leader-churn-dev',
     'openbao-leader-churn-prod',
+    'openbao-quorum-lost-dev',
+    'openbao-quorum-lost-prod',
     'openbao-snapshot-missing-dev',
     'openbao-snapshot-missing-prod',
   ]);
@@ -554,11 +557,93 @@ test('OpenBao watches leader churn, snapshot age and signing, paging only prod s
   expect(query('openbao-leader-churn-prod')).toBe(
     'logs("service:openbao-prod \\"acquired lock, enabling active operation\\"").index("*").rollup("count").last("1h") > 2'
   );
-  const signing = openbao.find(
-    (r) => r.name === 'openbao-jwt-sign-errors-prod'
+  expect(query('openbao-quorum-lost-prod')).toBe(
+    'logs("service:openbao-prod (\\"failed to contact quorum of nodes, stepping down\\" OR \\"pre-vote campaign failed\\")").index("*").rollup("count").last("5m") > 0'
   );
-  expect(signing?.inputs.message).toContain('@webhook-goalert{{/is_alert}}');
+  for (const name of [
+    'openbao-jwt-sign-errors-prod',
+    'openbao-quorum-lost-prod',
+  ]) {
+    const monitor = openbao.find((r) => r.name === name);
+    expect(monitor?.inputs.message).toContain('@webhook-goalert{{/is_alert}}');
+  }
   for (const dev of openbao.filter((r) => r.name.endsWith('-dev'))) {
     expect(handles(dev.inputs.message)).toEqual([]);
   }
+});
+
+test('prompt cache break monitor stays muted via downtime until prefix fixes deploy', () => {
+  const downtime = resources.find(
+    (r) =>
+      r.type === 'datadog:index/downtimeSchedule:DowntimeSchedule' &&
+      r.name === 'agent-prompt-cache-breaks-downtime'
+  );
+  expect(downtime?.inputs.scope).toBe('*');
+  expect(downtime?.inputs.oneTimeSchedule).toEqual({});
+});
+
+test('ALB non-200 responses excludes the scaled-to-zero legacy GraphQL ALB and resolves on missing data', () => {
+  const alb = monitors().find((r) => r.name === 'alb-non-200-responses');
+  expect(alb?.inputs.query).toBe(
+    'sum(last_1h):(sum:aws.applicationelb.httpcode_elb_5xx{(level:prod OR environment:prod*) AND NOT loadbalancer:app/macro-gql-service-lb-prod/56da482c282f5e77} by {loadbalancer}.as_count() / sum:aws.applicationelb.request_count{(level:prod OR environment:prod*) AND NOT loadbalancer:app/macro-gql-service-lb-prod/56da482c282f5e77} by {loadbalancer}.as_count()) * 100 > 90'
+  );
+  expect(alb?.inputs.onMissingData).toBe('resolve');
+});
+
+test('RDS IOPS alerts at the provisioned 12,000 IOPS, not on normal load', () => {
+  const iops = monitors().find((r) => r.name === 'rds-high-iops');
+  expect(iops?.inputs.query).toEndWith('.as_rate() > 12000');
+  expect(iops?.inputs.monitorThresholds).toEqual({
+    critical: '12000',
+    warning: '11000',
+  });
+});
+
+test('Outlook stalled monitor guards clamp_max against missing wait points and notifies once per incident', () => {
+  const stalled = monitors().find((r) => r.name === 'outlook-mailbox-stalled');
+  expect(stalled?.inputs.query).toBe(
+    'min(last_10m):clamp_max(default_zero(min:macro.outlook.mailbox.oldest_waiting_seconds{env:prod,sync_active:true,needs_reauth:false} by {link_id}.rollup(min, 60)) / 300, 1) - clamp_max(max:macro.outlook.mailbox.imported_5m{env:prod,sync_active:true,needs_reauth:false} by {link_id}.rollup(max, 60), 1) >= 1'
+  );
+  expect(stalled?.inputs.notifyBies).toEqual(['*']);
+  expect(stalled?.inputs.evaluationDelay).toBe(120);
+  expect(stalled?.inputs.message).not.toContain('{{link_id.name}}');
+  expect(stalled?.inputs.message).not.toContain('{{value}}');
+});
+
+test('per-mailbox Outlook monitors never fan out one GoAlert alert per link_id', () => {
+  const parked = monitors().find(
+    (r) => r.name === 'outlook-message-parked-too-long'
+  );
+  expect(parked?.inputs.notifyBies).toEqual(['*']);
+  expect(parked?.inputs.message).not.toContain('{{link_id.name}}');
+  expect(parked?.inputs.message).not.toContain('{{value}}');
+
+  // Monitors that do not opt into notifyBies keep Datadog's default unset.
+  const throttling = monitors().find(
+    (r) => r.name === 'outlook-graph-throttling'
+  );
+  expect(throttling?.inputs.notifyBies).toBeUndefined();
+
+  const linkIdGroupPattern =
+    /by\s*\{[^}]*\blink_id\b[^}]*\}|\.by\([^)]*link_id[^)]*\)/;
+  const matched: string[] = [];
+  for (const monitor of monitors()) {
+    const query = String(monitor.inputs.query ?? '');
+    if (!linkIdGroupPattern.test(query)) continue;
+    matched.push(monitor.name);
+    const collapsesOnlyInsideCountNotNull = !linkIdGroupPattern.test(
+      query.replace(/count_not_null\([^)]*\)/g, '')
+    );
+    expect({
+      name: monitor.name,
+      bounded:
+        collapsesOnlyInsideCountNotNull ||
+        JSON.stringify(monitor.inputs.notifyBies) === JSON.stringify(['*']),
+    }).toEqual({ name: monitor.name, bounded: true });
+  }
+  expect(matched.sort()).toEqual([
+    'outlook-mailbox-stalled',
+    'outlook-message-parked-too-long',
+    'outlook-reauthorization-spike',
+  ]);
 });

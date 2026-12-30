@@ -1,38 +1,55 @@
 //! Deterministic, timezone-aware slot generation and configuration validation.
 use super::models::*;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Offset, TimeZone, Utc};
+use chrono_tz::{GapInfo, Tz};
 use std::collections::HashSet;
+
+/// When `date` begins in `zone`: its earliest midnight, or the first instant
+/// after a transition that skips midnight.
+pub fn day_start(date: NaiveDate, zone: Tz) -> Option<DateTime<Utc>> {
+    let midnight = date.and_time(NaiveTime::MIN);
+    zone.from_local_datetime(&midnight)
+        .earliest()
+        .or_else(|| GapInfo::new(&midnight, &zone).and_then(|gap| gap.end))
+        .map(|instant| instant.with_timezone(&Utc))
+}
 
 /// Validate all persisted scheduling rules before accepting configuration.
 pub fn validate_profile(profile: &Profile, team: bool) -> Result<(), Error> {
-    if profile.name.len() > 200
-        || profile.description.len() > 4000
-        || profile.schedules.len() > 30
-        || profile.event_types.len() > 100
-    {
-        return invalid("Profile fields exceed their limits");
+    if profile.name.chars().count() > 200 {
+        return Err(SettingsRule::PageName.into());
+    }
+    if profile.description.chars().count() > 4000 {
+        return Err(SettingsRule::PageDescription.into());
+    }
+    if profile.schedules.len() > 30 {
+        return Err(SettingsRule::ScheduleCount.into());
+    }
+    if profile.event_types.len() > 100 {
+        return Err(SettingsRule::LinkCount.into());
     }
     let mut schedule_ids = HashSet::new();
     for schedule in &profile.schedules {
+        if schedule.name.trim().is_empty() || schedule.name.chars().count() > 100 {
+            return Err(SettingsRule::ScheduleName.into());
+        }
         if !schedule_ids.insert(schedule.id)
-            || schedule.name.trim().is_empty()
-            || schedule.name.len() > 100
             || schedule.weekly.len() != 7
             || schedule.overrides.len() > 366
         {
-            return invalid("Invalid availability schedule");
+            return Err(SettingsRule::Schedule.into());
         }
         let mut days = HashSet::new();
         for day in &schedule.weekly {
             if day.day > 6 || !days.insert(day.day) {
-                return invalid("Each weekday must appear exactly once");
+                return Err(SettingsRule::Weekdays.into());
             }
             validate_windows(&day.windows)?;
         }
         let mut dates = HashSet::new();
         for date in &schedule.overrides {
             if !dates.insert(date.date) {
-                return invalid("Only one override is allowed per date");
+                return Err(SettingsRule::Overrides.into());
             }
             validate_windows(&date.windows)?;
         }
@@ -41,7 +58,7 @@ pub fn validate_profile(profile: &Profile, team: bool) -> Result<(), Error> {
         .default_schedule_id
         .is_some_and(|id| !schedule_ids.contains(&id))
     {
-        return invalid("Choose an existing default availability schedule");
+        return Err(SettingsRule::DefaultSchedule.into());
     }
     let mut ids = HashSet::new();
     let mut slugs = HashSet::new();
@@ -58,45 +75,63 @@ pub fn validate_profile(profile: &Profile, team: bool) -> Result<(), Error> {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         {
-            return invalid("Booking links must have unique lowercase slugs");
+            return Err(SettingsRule::Slug.into());
         }
-        if event.title.trim().is_empty()
-            || event.title.len() > 200
-            || event.description.len() > 4000
-            || event.location.len() > 2000
-            || !(5..=480).contains(&event.duration_minutes)
-            || !(5..=480).contains(&event.interval_minutes)
-            || !(1..=365).contains(&event.horizon_days)
-            || event.before_minutes > 10080
-            || event.after_minutes > 10080
-            || event.notice_minutes > 10080
-            || event.daily_limit.is_some_and(|n| !(1..=100).contains(&n))
-        {
-            return invalid("Invalid event duration, booking limits, or text fields");
+        if event.title.trim().is_empty() || event.title.chars().count() > 200 {
+            return Err(SettingsRule::Title.into());
         }
-        if !schedule_ids.contains(&event.schedule_id)
-            || event.hosts.is_empty()
+        if event.description.chars().count() > 4000 {
+            return Err(SettingsRule::Description.into());
+        }
+        if event.location.chars().count() > 2000 {
+            return Err(SettingsRule::Location.into());
+        }
+        if !(5..=480).contains(&event.duration_minutes) {
+            return Err(SettingsRule::DurationMinutes.into());
+        }
+        if !(5..=480).contains(&event.interval_minutes) {
+            return Err(SettingsRule::IntervalMinutes.into());
+        }
+        if !(1..=365).contains(&event.horizon_days) {
+            return Err(SettingsRule::HorizonDays.into());
+        }
+        if event.before_minutes > 10080 {
+            return Err(SettingsRule::BeforeMinutes.into());
+        }
+        if event.after_minutes > 10080 {
+            return Err(SettingsRule::AfterMinutes.into());
+        }
+        if event.notice_minutes > 10080 {
+            return Err(SettingsRule::NoticeMinutes.into());
+        }
+        if event.daily_limit.is_some_and(|n| !(1..=100).contains(&n)) {
+            return Err(SettingsRule::DailyLimit.into());
+        }
+        if !schedule_ids.contains(&event.schedule_id) {
+            return Err(SettingsRule::ScheduleId.into());
+        }
+        if event.hosts.is_empty()
             || event.hosts.len() > 30
             || event.hosts.iter().collect::<HashSet<_>>().len() != event.hosts.len()
         {
-            return invalid("Choose an availability schedule and distinct hosts");
+            return Err(SettingsRule::Hosts.into());
         }
         if (!team && (event.mode != SchedulingMode::Individual || event.hosts.len() != 1))
             || (team && event.mode == SchedulingMode::Individual)
         {
-            return invalid("Scheduling type does not match the profile");
+            return Err(SettingsRule::Mode.into());
         }
         if event.macro_call && event.google_meet {
-            return invalid("Choose either a Macro call or Google Meet");
+            return Err(SettingsRule::MeetingType.into());
         }
         if team && event.email_link_id.is_some() {
-            return invalid("Team booking links book on each host's primary account");
+            return Err(SettingsRule::TeamAccount.into());
         }
         if event.questions.len() > 20
             || event
                 .questions
                 .iter()
-                .any(|q| q.label.trim().is_empty() || q.label.len() > 500)
+                .any(|q| q.label.trim().is_empty() || q.label.chars().count() > 500)
             || event
                 .questions
                 .iter()
@@ -105,23 +140,20 @@ pub fn validate_profile(profile: &Profile, team: bool) -> Result<(), Error> {
                 .len()
                 != event.questions.len()
         {
-            return invalid("Invalid booking questions");
+            return Err(SettingsRule::Questions.into());
         }
     }
     Ok(())
 }
-fn invalid<T>(message: &str) -> Result<T, Error> {
-    Err(Error::Invalid(message.into()))
-}
 fn parse_time(value: &str) -> Result<NaiveTime, Error> {
     if value.len() != 5 {
-        return invalid("Times must use HH:MM");
+        return Err(SettingsRule::TimeFormat.into());
     }
-    NaiveTime::parse_from_str(value, "%H:%M").map_err(|_| Error::Invalid("Invalid time".into()))
+    NaiveTime::parse_from_str(value, "%H:%M").map_err(|_| SettingsRule::Time.into())
 }
 fn validate_windows(windows: &[TimeWindow]) -> Result<(), Error> {
     if windows.len() > 8 {
-        return invalid("At most eight time ranges are allowed per day");
+        return Err(SettingsRule::WindowCount.into());
     }
     let mut intervals = windows
         .iter()
@@ -130,7 +162,7 @@ fn validate_windows(windows: &[TimeWindow]) -> Result<(), Error> {
     intervals.sort();
     for (index, (start, end)) in intervals.iter().enumerate() {
         if start >= end || (index > 0 && intervals[index - 1].1 > *start) {
-            return invalid("Time ranges must be positive and cannot overlap");
+            return Err(SettingsRule::Overlap.into());
         }
     }
     Ok(())
@@ -257,6 +289,42 @@ pub fn slots_for_date(
     }
     slots.sort_by_key(|s| s.starts_at);
     Ok(slots)
+}
+
+/// Keep the team slots each host's own hours allow, assigned to the hosts
+/// they allow. A host without personal hours follows the link's schedule.
+pub fn within_host_hours(
+    event: &EventType,
+    host_schedules: &[(String, Schedule)],
+    slots: Vec<Slot>,
+) -> Result<Vec<Slot>, Error> {
+    if host_schedules.is_empty() {
+        return Ok(slots);
+    }
+    let mut available = vec![];
+    for mut slot in slots {
+        let mut hosts = vec![];
+        for host in &slot.hosts {
+            let personal = host_schedules.iter().find(|(id, _)| id == host);
+            if let Some((_, schedule)) = personal
+                && !schedule_contains(schedule, slot.starts_at, slot.ends_at)?
+            {
+                continue;
+            }
+            hosts.push(host.clone());
+        }
+        let bookable = match event.mode {
+            SchedulingMode::Individual | SchedulingMode::Collective => {
+                hosts.len() == event.hosts.len()
+            }
+            SchedulingMode::RoundRobin => !hosts.is_empty(),
+        };
+        if bookable {
+            slot.hosts = hosts;
+            available.push(slot);
+        }
+    }
+    Ok(available)
 }
 
 #[cfg(test)]

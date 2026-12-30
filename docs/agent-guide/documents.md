@@ -24,7 +24,7 @@ direct sync-service WebSocket per document; on multiplexes document frames over
 a dedicated DSS `/sync/ws` socket. Confirm all DSS replicas have the sync
 endpoint before enabling; notification traffic still uses connection gateway.
 Verify two clients converge after concurrent edits, a large update, and a forced
-sync disconnect with pending edits. The historical flag name is unchanged. Local stacks can override with `VITE_SYNC_VIA_GATEWAY=true` or `false`.
+sync disconnect with pending edits. The historical flag name is unchanged. Local stacks set it in their flagPig dashboard.
 
 Self-host always uses the cookie-bound `/sync/document/{id}/connect` route,
 regardless of the multiplex flag. The DSS proxy does not bind the forwarded
@@ -50,7 +50,7 @@ horizontally and removal remains available without hover. Composer fixture
 screenshots: [desktop](media/share-images/desktop.png) and
 [phone](media/share-images/mobile.png).
 
-If account or CRM access changes while a document or file is still loading,
+If the account changes while a document or file is still loading,
 its load retries once with fresh permissions and content in both Drive and
 standalone file views. Check a cold file open
 with local storage delayed: the file should finish opening after recovery. A
@@ -326,6 +326,42 @@ while creating the document. The list reads again after the tag save commits
 and shows the document. If connectivity drops after creation, the tag save can
 queue and finish when connectivity returns.
 
+## Format a Markdown selection
+
+On desktop, the selection toolbar appears above a text selection once it
+settles (not while the mouse is still dragging), and below it when too little
+of the document is visible above. Inside a table it sits above the table,
+never over its cells (below the selection when the table top has no room). It
+hides while its selection is scrolled out of view. Esc in the editor puts it away until the selection changes, and focus
+and the selection stay; Esc on a toolbar button does the same and returns focus
+to the editor. Esc in one of its menus closes only that menu. With table cells
+selected, Esc keeps its usual meaning and collapses the selection to the focus
+cell. A press outside the editor and toolbar, or Tab past its last control,
+hides it too; the press reaches what it lands on, even with a toolbar menu
+open, and focus stays out of the editor.
+
+From left to right: **AI edit** and **Task**, the block style menu (**Body**,
+headings, lists, code, quote), **Bold**, **Italic**, **Underline**,
+**Strikethrough** and **Code**, the **Color** menu, the **Align** menu, the
+link and comment buttons, and **More**. **More** holds superscript, subscript, **Copy link to snippet**
+and **Clear formatting**. With table cells selected, **Merge cells** and
+**Split cell** follow the block style menu. When the document column is
+narrower than 680px (30px more for each table cell button shown), Underline, Strikethrough and Code move into **More**, **AI edit** and **Task**
+show only their icons, and **Color** and **Align** drop their carets. An
+applied mark shows as a pressed (tinted) button, never a filled one, and so
+does **More** while it holds one.
+
+**Color** sets a text color and a highlight color in one menu that stays open
+between picks. Shift+Cmd/Ctrl+H applies the account's last highlight color, or
+removes it when the selection already has it. **Align** sets left, center or
+right on every paragraph and heading the selection touches (Shift+Cmd/Ctrl+L,
+E, R) and is disabled when it touches neither. Each pick is its own undo step.
+Colors, highlights and alignment are saved with the document and survive reload
+and other collaborators' views. During a call, Shift+Cmd/Ctrl+E toggles the
+camera instead of centering; use the menu. Markdown downloads and copies keep
+highlights without their color, and drop text color and alignment. Inline code
+keeps bold, italic and strikethrough there, never color or highlight color.
+
 ## Create a task from a Markdown selection
 
 Select text in a Markdown document and choose **Task** in the selection toolbar
@@ -390,12 +426,56 @@ same with wide mode on or off. Toggling keeps the reader's place in the
 document. Version history keeps the standard column. The menu item then reads
 **Turn off wide mode**.
 
+Markdown documents, tasks and Word documents end in their Discussion, so a
+round arrow button jumps to either end of the page. It sits 8px above the
+pane's bottom, 16px left of the text column (of the Word page), on the
+floating-toolbar surface (`menu-surface`); a pane with no room there holds it
+16px inside its left edge. Its tooltip names the action. It exists only when
+the page scrolls. It appears while the reader scrolls (wheel, touch, scroll
+keys outside the editor, or the scrollbar; not the caret following typing or a
+jump to a linked comment) or rests the mouse within 48px of it, up to the
+column's edge (only while it sits beside the column, never over the text), and fades out 3 s after the last
+of those; it stays while the pointer is over it or it has keyboard focus. The
+arrow follows the way the reader scrolls: scrolling down shows a down arrow
+("Scroll to bottom") that smooth-scrolls to the latest message and the
+composer; scrolling up shows an up arrow ("Scroll to top"). A move back of
+12px or less doesn't turn it. At the very top it points down and at the very
+bottom up, so it never offers a jump that does nothing, and it keeps that
+arrow as the reader scrolls away from the edge. A scroll that brings the faded
+button back sets its arrow from the first move. During its own jump the arrow
+holds until the jump lands or stops short, and a jump down keeps aiming at the
+bottom while content above it grows, until the reader scrolls or types.
+Clicking it leaves focus where it was. Each split has its own. On phones it is
+the same round button with the chrome island finish, at the left, 8px above
+the floating composer and the bottom chrome. While faded it stays in the
+Tab order, and focusing it with the keyboard shows it.
+
 On a local HTTPS stack, document and image downloads use `/local-storage/`
 on the app's HTTPS origin. A request to HTTP localhost indicates a stale
 storage URL or stack configuration; hard-refresh after updating the stack.
 Markdown also needs a successful `/sync/document/.../connect` WebSocket upgrade.
 A 403 there indicates the sync origin check, which the local proxy handles for
 HTTPS machine hostnames; verify the proxy configuration before retrying.
+
+## Block menu
+
+Hover a top-level Markdown block (or a list row, which targets its item and the
+rows nested under it) to show its drag handle. A click on the handle (press and
+release within 4px) selects the block and opens the block menu; a press that
+moves drags it. Mod+/ opens the menu for the block at the caret, or for every
+block a selection touches. Items: Turn into (text blocks only), Duplicate, Copy
+link to block, Comment, and Delete. Comment on one block anchors the draft
+comment to the whole block; on several it covers their text and is hidden when
+they hold none.
+Duplicate and Delete are one undo step each; with the menu open, Mod+D
+duplicates and Backspace or Delete deletes (not while focus is in the Turn into
+submenu, which checks the blocks' current type). The menu follows its block on
+scroll, closes once the block leaves view or a collaborator changes the
+selected blocks, and does nothing in a read-only editor. Code:
+`component/misc/DraggableBlockMenu.tsx` and `plugins/draggable-block`.
+
+Turn into also offers Toggle and Callout for page-level text blocks other
+than code; several selected blocks go into one toggle or one callout.
 
 ## Collapsible sections
 
@@ -412,6 +492,32 @@ clicks, node and location links, and a caret moving into a folded section unfold
 it; folding the section holding the caret moves the caret to the heading. Code:
 `LexicalMarkdown/plugins/heading-folds`, controls in
 `component/misc/HeadingFoldControls.tsx`.
+
+Type `>> ` at the start of a line, or choose **Toggle** in the slash menu's
+Lists section, to insert an open toggle with the caret in its title. Click its chevron or press Mod+Enter in its title or body to change
+the shared open state. Closing from the body moves the caret to the title.
+Enter splits an open title into a title and first body paragraph. In a closed
+title, Enter creates an open sibling. Backspace at the start of a title
+unwraps it and its body into separate blocks. Find reveals the body when it
+jumps to a match. Print and Markdown downloads show all toggle bodies.
+
+## Callouts
+
+A callout is a tinted block of paragraphs and lists with an icon in its top
+left; its tone is Info (default), Warning or Success. Markdown saves it as a
+GitHub alert (`> [!NOTE]`, `> [!WARNING]`, `> [!TIP]`), so an alert pasted or
+imported becomes a callout (IMPORTANT reads as Info, CAUTION as Warning); an
+alert holding code, a table or an image stays a quote. **Callout** in the
+slash menu's Text section turns the current block into an Info callout.
+Editors click the icon
+for the tone menu (focus returns to the text after a choice); read-only views
+show the icon alone. Enter on an empty last line leaves the callout, Backspace
+at its start turns it back into its blocks, and Turn into Normal text lifts the
+selected blocks out. Headings, quotes and other blocks never sit in a callout:
+they move out in place. Editors of the `chat` and `calendar` types
+(`node-list.ts`) don't register callouts and read an alert as a quote. Code: `CalloutNode` and
+`transformers/callout.ts` in `packages/lexical-core`,
+`LexicalMarkdown/plugins/callout`, and `component/misc/CalloutTone.tsx`.
 
 ## Prompt blocks
 
@@ -440,20 +546,53 @@ through `LexicalMarkdown/plugins/code/prompt-blocks.ts` (`withCode({
 promptBlocks: true })` opts an editor in), `CodeBoxAccessory.tsx`, and the
 static renderer's `StaticPromptBlock`.
 
+## Slash menu and empty lines
+
+`/` opens the command menu in sections (Text, Lists, Media, Macro, Data), each
+row showing its Markdown trigger. Typing filters by word starts into one
+Results list with each row's section; Enter runs the first match, and a
+resting pointer never takes the selection. Text includes Heading 4 (`####`);
+Macro's **Date** inserts a Today mention with its picker open (typing, moving
+the caret, Escape or a click outside closes it). The empty top-level line
+holding the caret shows "Press / for commands, @ to mention", or "Heading N" on
+an empty heading; only the local user sees it, and a blank document keeps its
+own placeholder. Code: `LexicalMarkdown/plugins/actions`
+(`slash-menu-list.ts`), `component/menu/ActionsMenu.tsx`,
+`plugins/empty-line-hint`.
+
 ## Databases in documents
 
 Opening the slash menu with `/` lists Normal Text, headings, and the other
-Markdown options before Query and Database. Typing `/database` selects
-**Database**: it creates an Untitled database with its first table and Name
-column, then inserts its live editor at the command's position. Rename the
-database in the embedded header. A failed create clears its pending placeholder;
-removing the placeholder while creation runs does not insert elsewhere.
+Markdown options before Query and Database. In a document (and other
+collaborative markdown surfaces), typing `/database` selects **Database** and
+shows a dashed placeholder at the command's position with a picker: a search
+field, **New empty database**, then existing databases, newest first, five at a
+time with **Show more**. Nothing is written to the document or the drive until
+a row is confirmed, so collaborators and version history never see the
+placeholder. Esc, or moving focus out of the picker, removes it; Esc returns
+the caret to where the command ran. Deleting the placeholder's block, here or
+by a collaborator, ends the pick.
+
+Choosing an existing database embeds it without creating anything. Choosing
+**New empty database** creates an Untitled database and focuses its empty name
+field: typing saves the name, Enter or ArrowDown moves to the first cell, Esc
+returns the caret to the document below the card. When the search has no match,
+the create row uses the typed name and focus goes to the first cell instead.
+Undo right after creating removes the card and moves the new database to the
+trash; Redo restores both. Deleting the card any other way keeps the database.
+A failed create or embed removes the placeholder and shows a toast; a database
+created for a block that was deleted meanwhile is moved to the trash. Message
+composers and the New document composer still create immediately.
 
 Selecting a database from `@` inserts a compact mention. Use its **Expand database**
 icon to open the inline editor. Databases created with `/database` start expanded.
 Edit cells, add rows or columns, select a table with the **Database table** picker,
 choose a saved view with **Database view** when the table has views, filter, and
 sort in the document using the same toolbar controls as the full database app.
+An inline table fits its rows inside a rounded frame with a filled header row,
+with three rows of space when empty and up to 12 records before an **Open to
+see all records** link. Its header controls
+appear on hover or keyboard focus and stay visible on touch devices.
 The **Filter** and **Sort** icons open their panels. The pickers support keyboard
 navigation and mark the selected table. Rows added or edited elsewhere, including
 by AI, appear through the database's gateway subscription. The editor catches up after
@@ -462,6 +601,11 @@ Edits write to the original database. **Open** opens the full database; opening
 a row (its row-number button, a board card or a timeline bar) opens the full
 database at that row.
 **Collapse** converts the editor to a small mention; **Expand** brings it back.
+The database keeps its own sharing permissions when embedded. If a signed-in
+reader lacks access, the expanded card offers **Request access** for View
+permission. A pending request shows **Access requested**, including after a
+reload. The embed and its compact mention display a generic label until a
+permission-checked read returns the database name.
 Removing either reference leaves the database and its rows intact.
 
 Document permission controls changing the reference. Database permission controls
@@ -516,8 +660,8 @@ Imported Excel workbooks keep conditional formatting, data validation and notes.
 Conditional formats recolor cells and draw data bars and icons, and they update as
 values change.
 
-To add an in-cell dropdown, select the cells and choose **Format and data →
-Dropdown…** in the toolbar (sliders icon), or **Dropdown…** in the cell context
+To add an in-cell dropdown, select the cells and choose **Data → Dropdown…** on the
+ribbon, or **Dropdown…** in the cell context
 menu. The **Dropdown** dialog takes **Type the choices** (one per row, **Choice 1**,
 **Choice 2**, …: Enter on a filled choice adds the next one and Enter on an empty
 one saves, **Add choice** appends a row, and pasting several lines adds a row for
@@ -548,7 +692,7 @@ A red corner marks a cell with a note; selecting the cell shows the note, and an
 input message, beside it.
 
 To make a table, select a cell in the records (or the records with their header
-row) and choose **Format and data → Convert to table** (or **Convert to table**
+row) and choose **Insert → Table** on the ribbon (or **Convert to table**
 in the cell menu, or ⌘/Ctrl+Alt+T). It converts at once, with no dialog: one cell
 converts the block of filled cells around it, an empty cell becomes a blank table
 headed **Column1**–**Column4**, and the table is named `Table1`, `Table2`….
@@ -601,8 +745,8 @@ tables with a header row import with their names, styles, totals and value or
 condition filters and download as Excel tables; a table without a header row
 imports as ordinary cells, with its references converted to cell ranges.
 
-To add checkboxes, select the cells and choose **Checkbox** in the toolbar's
-**Insert chart, image or checkbox** menu (chart icon), or **Insert checkbox** in
+To add checkboxes, select the cells and choose **Insert → Checkbox** on the
+ribbon, or **Insert checkbox** in
 the cell context menu. Blank cells become unchecked boxes backed by `FALSE`;
 cells holding `TRUE` or `FALSE` keep their value, and other values stay visible as
 text. Each box is a `checkbox` named after its cell (`B2`) and sits centered in
@@ -640,10 +784,9 @@ category to 100% of its positive values and to 100% of its negative values.
 Scatter charts plot markers without connecting lines. A combo chart draws
 every series but the last as columns and the last series as a line on a second
 axis. Each is a `figure` named after the chart title ("Chart: Revenue") or the
-image description. The toolbar's **Insert chart, image or checkbox** menu (chart icon)
-adds a chart of the selected cells — or, from one cell, of the table around
+image description. The ribbon's **Insert** tab adds a chart (**Insert chart**) of the selected cells — or, from one cell, of the table around
 it, placed beside it — or an image file (PNG, JPEG, GIF, WebP or BMP up to
-2 MB) at the active cell. Its **More charts** submenu holds Radar, Filled
+2 MB) at the active cell (**Image…**); its **More charts** menu holds Radar, Filled
 radar, Bubble, Stock, Contour, Histogram, Waterfall, Funnel, Box and whisker,
 Treemap and Sunburst. Edit chart's type list also offers 100% stacked bar,
 stacked line, 100% stacked line, 100% stacked area, Combo, Pareto, Pie of pie
@@ -745,7 +888,7 @@ off-screen cells; verify the target is visible below the sticky column header.
 Copy within Macro and paste elsewhere to translate relative references: copying
 `=B4-C4` down becomes `=B5-C5`, while `$B$4` stays fixed. Drag the small handle
 at the selection's bottom-right corner to fill down/up or right/left. Select a
-range and use **Format and data → Fill down / Fill right** or **Cmd/Ctrl+D** /
+range and use **Home → Fill → Fill down / Fill right** or **Cmd/Ctrl+D** /
 **Cmd/Ctrl+R**. Drag fill continues arithmetic number sequences and daily,
 weekly, monthly, or quarterly date sequences (including month ends). Text and
 irregular patterns repeat; relative formula references translate. Keyboard/menu
@@ -774,11 +917,22 @@ The resize separator also supports Left/Right arrows and Enter for auto-fit.
 Use **Add rows** in the footer to append 100 rows (up to 1,000 total). Resizing
 and row additions save collaboratively and can be undone.
 
-The document title and Share button sit above a compact formatting ribbon:
-undo/redo, paste, zoom and view options, currency/percent/decimals/number format,
-font and size, text styles, text/fill color, borders, alignment, **Decrease
-indent**/**Increase indent**, wrapping, functions, format/data actions, and find.
-Icon controls expose accessible button names and tooltips. The indent buttons move
+The document title and Share button sit above the office ribbon shared with
+presentations (`@core/component/OfficeRibbon`): **Undo** and
+**Redo**, then the **Home**, **Insert**, **Data**, **Review** (with comments) and
+**View** tabs (`[data-testid="sheet-tab-<id>"]`) over the open tab's
+commands in named groups, and **Show tabs only** (Ctrl+F1, kept per person).
+**Home** has Clipboard (**Paste** with **Paste special**), Font (font, size, text
+styles, borders, fill and text color), Alignment (alignment, indent, **Wrap
+Text**), Number (**Number format**, currency, percent, decimals) and Editing
+(**Functions**, **Fill**, **Clear**, **Find**). **Insert** has Table, charts,
+**Image…** and **Checkbox**; **Data** sorting, **Trim whitespace**,
+**Dropdown…** and **Goal Seek…**; **View** zoom, **Gridlines**, **Formula bar**
+and **Formulas**. Narrow panes shrink groups to icons, then fold each into one
+button. Viewers see the commands disabled and **View only**. On a phone there is
+no ribbon: a bar at the bottom (`sheet-phone-toolbar`: **Undo**, **Redo**,
+**Format**, **Insert**, **Comment**, **More commands**) opens a tab's commands as
+tiles in a sheet (`sheet-phone-ribbon`). The indent buttons move
 each selected cell one level (three spaces) from its own level, from the cell's
 right edge when it is right-aligned and its left edge otherwise; indenting a
 centered cell aligns it left. **Number format → Accounting** shows Excel's accounting layout:
@@ -796,7 +950,8 @@ Excel black text and borders on unfilled cells follow the app's foreground color
 so imported sheets remain readable in dark mode. Explicit text/fill color pairs
 remain unchanged; theme changes never alter saved or exported workbook colors.
 
-**View options** directly toggles gridlines, the formula bar, and formula display.
+The **View** tab's **Gridlines**, **Formula bar** and **Formulas** toggle
+gridlines, the formula bar, and formula display.
 Gridlines are saved with the active sheet, undo like an edit, export as Excel's
 `showGridLines`, and are disabled for viewers; the formula bar, formula display,
 and zoom are local to the editor. **Go to cell** accepts ranges such
@@ -815,16 +970,15 @@ Press the replace toggle to expand replace-with, Replace / All, and match option
 (case, entire cell, formulas). Next/previous select each result. Formula results
 can be searched, but replacements preserve the formulas unless **Formulas** is
 checked.
-**Format and data** sorts the selected rectangle by its active column, keeping each
+The **Data** tab sorts the selected rectangle by its active column, keeping each
 row's values, styles, and relative formulas together, or trims whitespace in text
-cells. **Goal Seek…** in that menu finds the number to put in one cell so a formula
+cells. **Goal Seek…** there finds the number to put in one cell so a formula
 cell reaches a value you type: set the formula cell, the goal, and the number cell
 to change, then confirm to write that number. Cancel leaves the sheet unchanged.
-The same menu offers fill down/right, clear formatting, and clear values.
 Select data without its header when sorting. A concurrent edit cancels a pending
 sort; references elsewhere in the sheet are not rewritten to follow sorted rows.
 
-The footer's bottom-right **Import and export → Import…** accepts `.csv` and `.xlsx`.
+The footer's bottom-right **Import** button accepts `.csv` and `.xlsx`, and **Download** exports `.xlsx` and `.csv`.
 Right-click a row number or column letter for Macro's contextual menu: clipboard actions,
 clear, hide/unhide, resize and fit-to-data; columns also offer whole-sheet sorting.
 The menu keeps an existing whole-row/column selection when opened within it.
@@ -1108,9 +1262,9 @@ neither of which the local stack runs, so verify it against a deployed backend.
 ## Presentations (PowerPoint)
 
 Uploaded `.pptx` files open in the `pptx` block (`/app/pptx/<documentId>`).
-With the `enable-pptx-editor` PostHog flag (on by default in development
-builds; `ENABLE_PPTX_EDITOR` overrides it) the block is a full editor; with the
-flag off it offers the file for download, as before. The deck is parsed,
+With the `enable-pptx-editor` flag (on in hosted dev and by default on a
+local stack; set it there with `just flagpig set enable-pptx-editor on|off`)
+the block is a full editor; with the flag off it offers the file for download, as before. The deck is parsed,
 rendered, and edited by the Rust `pptx_engine` compiled to WebAssembly in a
 lazily created module worker, so the first open of a session pays a
 one-time ~6 MB module download.
@@ -2863,6 +3017,9 @@ table cells is preserved in paragraphs when the editor opens the document.
 Bullet, numbered, and check lists stay in table cells; converting a cell
 paragraph to a list keeps the text.
 
+New Markdown tables start with a header row. An accent ring follows the caret in
+a single cell. Selecting across cells highlights those cells.
+
 `@` opens the mention menu wherever the caret starts a word, including directly
 in front of existing text — the menu opens empty there instead of searching for
 the word ahead of the caret. It also opens immediately after a soft line break:
@@ -2951,9 +3108,15 @@ them.
 
 ## CRM pipeline mentions
 
-Pipelines are not in the `@` menu or the command menu. Pasting a pipeline link
-into an editor or composer inserts a document mention with a table icon and the
-pipeline's current name: the pipeline's copy-link action
+The shared `@` menu lists the pipelines you can open under **Pipelines**, after
+Contacts & Companies, in documents, tasks, channels, agent chats and email; a
+typed name filters them and ranks the closest name first, and on phones they
+rank among the other rows. The menu reads the pipeline list each time it opens,
+so a pipeline made or shared since shows. Pickers limited to particular sources
+(database and spreadsheet cells, people fields) don't list pipelines, and
+pipelines are not in the command menu. Picking one, or pasting a pipeline link
+into an editor or composer, inserts a document mention with a table icon and
+the pipeline's current name. These links all paste as one: the pipeline's copy-link action
 (`/app/companies/pipeline/<id>`), an older shared view link
 (`/app/companies?crmView=…` whose view is that pipeline) and
 `/app/pipeline/<id>` all work. Copied Customers links for other views
@@ -2968,11 +3131,17 @@ forward instead.
 The mention is stored as
 `<m-document-mention>{"documentId":"<pipeline id>","blockName":"pipeline",…}</m-document-mention>`.
 Like a project mention, it is never a channel-message reference, so mentioning
-a pipeline in a channel does not share it with the channel's members.
+a pipeline in a channel does not share it with the channel's members, and it is
+not recorded as a reference of the pipeline. In an email body it becomes a link
+to `/app/pipeline/<id>`. The
+SDK's `CrmPipeline.toMention()` writes this tag, with the pipeline's name when
+it is loaded.
 
-To verify, copy a pipeline's link in Customers, paste it into a document,
-check the chip's name, click it with Customers closed and again with Customers
-open on Companies, and open `/app/pipeline/<id>` directly.
+To verify, type `@` and part of a pipeline's name in a document, a channel and
+an agent chat, pick it with the keyboard and with the mouse, then copy a
+pipeline's link in Customers, paste it into a document, check the chip's name,
+click it with Customers closed and again with Customers open on Companies, and
+open `/app/pipeline/<id>` directly.
 
 ## CRM associations
 
@@ -2998,7 +3167,9 @@ list and no Sales view reads a custom property.
 the name that the built-in property exists and what it links, with **Use
 Contacts** (or **Use Companies**), which leaves creation and opens that
 property's value instead. For every type but **Any Entity** the note adds that
-the type can't link to CRM records. **Create** still creates the property.
+the type can't link to CRM records. **Create** still creates the property; SDK
+`properties.create` refuses those six names (trimmed, any case, every type),
+pointing agents at `task.setCustomer` or a more specific name.
 A name that is exactly a built-in property's (`Contacts`, `Status`, `Owner`, in
 any case) cannot be used: the note says the name belongs to a built-in
 property, **Create** is disabled, and **Use <name>** appears when that property
@@ -3239,6 +3410,17 @@ sidebar, the document header or empty page) returns a selected card and its
 highlighted text to their resting state; menus and dialogs opened from the card
 do not, and an unsent new comment keeps its composer. Clicking the commented
 text again selects the card again.
+Hovering highlighted text or its card raises both one step between rest and
+selected (a deeper highlight, a visible card edge in light and dark) without
+selecting them. Only one row in a card shows its actions at a time; after a
+click into a row, Tab reaches its actions. A card's header shows the time for
+today's comments and the day for older ones (`Dec 8`, with the year when it is
+not this one); the full date is its tooltip. Resting the pointer on a block's
+drag handle (editors only) shows who last edited the block in a label to the
+left of the handle, never over the text; a long name truncates, and the label
+hides when there is no room left of the handle or an edit moves the block away
+from it. In a block of more than 32 nodes (a large table) it weighs only the
+block and its first nodes. Hovering the text itself shows no edit label.
 The pinned reply keeps at least 16px of
 bottom clearance above the drawer's curve, including while the keyboard is open,
 and accounts for the home-indicator safe area when the keyboard is closed.
@@ -3303,6 +3485,27 @@ copy links should retain the document/task route and the selected comment.
 
 Document messages and anchored comments are read and written through
 `/dss/messages/document/<id>`, and both surfaces reuse the channel message components.
+
+A discussion on a whole Markdown block marks the block like its active card
+when the card is selected: a faint comment-yellow tint with a 1px outline 4px
+outside the block. A code block keeps its own surface and corner radius under
+the tint. Hovering the card shows a lighter version of the same mark.
+
+The message API accepts a whole-block anchor on a Markdown document.
+Send `{ "type": "markdown_block", "block_id": "aB_1-cDe", "block_type": "image" }`
+as the root message's `anchor`. Use the durable editor node ID from `$.id`.
+The optional `block_type` is trimmed and bounded like marked text and gives
+agents a description such as “a comment on the image block”. Creating the
+thread stores the anchor on the thread row and leaves the document content
+untouched.
+
+In the editor (with `ENABLE_MARKDOWN_COMMENTS` on), a selected image's toolbar
+starts with a `Comment` icon button for anyone who can comment; it opens a
+block discussion on the image. An image with open discussions shows a count
+pill in the picture's top right corner that opens the first one. An open or
+hovered image discussion outlines the picture itself in comment yellow; a
+selected image's accent outline and keyboard focus take precedence. A whole-block discussion on a
+paragraph that holds an inline image highlights the paragraph, not the image.
 
 Below the editor, expand `Discussion` to see messages without a text anchor.
 Its `Add to the discussion…` composer is the channel composer: the `+` (`Add`) menu,
@@ -3400,8 +3603,7 @@ starts with an empty canvas. Cancelling must leave no empty signature box.
 
 When `enable-docx-editor` is on, uploaded `.docx` files open at
 `/app/write/<id>` in an editor instead of the PDF preview. The flag is a
-PostHog flag that is on by default in dev mode; set `VITE_ENABLE_DOCX_EDITOR`
-to override it locally. The header label has a **Beta** badge. Pages are laid
+PostHog flag; locally, set it in the stack's flagPig dashboard. The header label has a **Beta** badge. Pages are laid
 out and drawn by Macro's own DOCX engine (Rust compiled to wasm, in a worker)
 as `<canvas>` sheets with Word's pagination, so the document's text is not
 in the DOM. Edits sync through the sync service as you type: every open copy
@@ -3443,25 +3645,32 @@ Document text, style names, font names and author names stay as written.
   (labelled `Document text`); it must have focus, which a click on a page
   gives it. Read text back from another tab or after a download, not from
   the page.
-- Editors get a toolbar labelled `Document formatting`, docked full width
-  under the header (like the spreadsheet toolbar; on touch below the floating
-  header, as are the open error and the `.docx` PDF preview): `Undo`, `Redo`,
-  the `Paragraph style`, `Font` and `Font size` selects, `Bold`, `Italic`,
-  `Underline`, `Strikethrough`, `Superscript`, `Subscript`, the `Text color`
-  and `Highlight` menus (`[data-docx-menu="color"]`,
-  `[data-docx-menu="highlight"]`), `Clear formatting`, `Bulleted list`,
-  `Numbered list`, the alignment buttons, `Decrease indent`, `Increase
-  indent`, the `Line spacing` menu, `Insert table` (inside a table also the
-  `Table rows and columns` menu, `[data-docx-menu="table"]`, to insert or
-  delete rows and columns or the table), the `Insert footnote or endnote`
-  menu (`[data-docx-menu="notes"]`, in the body), `Track changes`, `Hide tracked
-  changes` / `Show tracked changes`, `Comment on selection`, `Find and
-  replace` (viewers get `Find and replace`). The header's three-dot file menu
-  has **Download** on desktop and mobile, which saves the live `.docx`, or the
-  server's export before the editor has loaded.
-  While tracking is on (or the caret is on a tracked change) it also shows
-  `Accept change`, `Reject change`, `Accept all changes` and `Reject all
-  changes`.
+- The editor has the office ribbon shared with presentations and spreadsheets
+  (`@core/component/OfficeRibbon`), docked full width under the header: `Undo`
+  and `Redo`, then tabs (`[data-testid="docx-tab-<id>"]`), the open tab's
+  commands in named groups, and `Show tabs only` (Ctrl+F1, kept per person).
+  **Home**: the `Font` and `Font size` fields (`docx-menu-font`,
+  `docx-menu-size`), `Bold`, `Italic`, `Underline`, `Strikethrough`,
+  `Superscript`, `Subscript`, the `Highlight` and `Text color` menus
+  (`docx-menu-highlight`, `docx-menu-color`), `Clear formatting`; `Bulleted
+  list`, `Numbered list`, `Decrease indent`, `Increase indent`, the alignment
+  buttons and `Line spacing` (`docx-menu-line-spacing`); the `Paragraph style`
+  field (`docx-menu-style`); `Find and replace`. **Insert**: `Insert table`,
+  `Footnote`, `Endnote` (in the body), `Comment on selection`. **Review**:
+  `Comment on selection`, `Track changes`, `Show tracked changes` / `Hide
+  tracked changes`, and the `Accept changes` / `Reject changes` menus
+  (`docx-menu-accept`, `docx-menu-reject`: `Accept change` at the caret,
+  `Accept all changes`, and the same for reject). Inside a table a contextual
+  **Table** tab inserts rows and columns and its `Delete rows, columns or the
+  table` menu (`docx-menu-table-delete`) deletes them. Viewers see edit
+  commands disabled while `Find and replace` stays available. Narrow panes
+  shrink groups to icons, then fold them into one button per group. On a phone
+  there is no ribbon: a bar at the bottom (`docx-phone-toolbar`: `Undo`,
+  `Redo`, `Format`, `Insert`, `Comment on selection`, `Find and replace`,
+  `More commands`) opens a tab's commands as tiles in a sheet
+  (`docx-phone-ribbon`). The header's three-dot file menu has **Download** on
+  desktop and mobile, which saves the live `.docx`, or the server's export
+  before the editor has loaded.
 - The browser's own find cannot see canvas text, so Mod+F in the document
   (or `Find and replace`) opens the editor's find bar (`[data-docx-find]`) in
   the top right; Ctrl+H (Cmd+Shift+H on a Mac) opens it with the replace

@@ -107,6 +107,7 @@ pub async fn assert_policy<S: Storage>(storage: S) -> S {
         ],
         matching: ReferenceMatchMode::PreferFullName,
         exclude_secondary_inboxes: false,
+        match_local_part: false,
     };
     assert!(
         engine.resolve_people_references(&references).await.is_err(),
@@ -124,6 +125,9 @@ pub async fn assert_policy<S: Storage>(storage: S) -> S {
         cursor: None,
         list_priority: vec![],
         only_listed: false,
+        affinity_profile: None,
+        match_local_part: None,
+        exclude_automated: None,
     };
     assert!(
         engine.search_people(&request).await.is_err(),
@@ -172,6 +176,8 @@ pub async fn assert_policy<S: Storage>(storage: S) -> S {
                     timestamp_ms: if user == DUPLICATE { 1_000 } else { 2_000 },
                 }),
                 secondary_inbox: user == BLOCKED,
+                macro_frecency_ms: None,
+                email_frecency_ms: None,
             },
         })
         .collect();

@@ -37,10 +37,12 @@ ignores:
   - apps/web/src/features/calendar/availability/time-settings.tsx
   - apps/web/src/features/calendar-view/components/Page.tsx
   - apps/web/src/features/calendar-view/views/calendar-utility-view.tsx
+  - apps/web/src/features/calendar-view/task-due-details.tsx
   - apps/web/src/features/calendar-view/session-details.tsx
   - apps/web/src/features/calendar-view/calendar-view-skeleton.tsx
   - apps/web/src/features/calendar-time-zone/time-zone-settings.tsx
   - apps/web/src/features/block-ai/ai-block.tsx
+  - apps/web/src/features/block-artifact/artifact-block.tsx
   - apps/web/src/features/block-call/component/CallBlockAdapter.tsx
   - apps/web/src/features/block-canvas/canvas-next.tsx
   - apps/web/src/features/block-canvas/component/Block.tsx
@@ -59,16 +61,20 @@ ignores:
   - apps/web/src/features/block-pptx/pptx-block.tsx
   - apps/web/src/features/block-project/component/Block.tsx
   - apps/web/src/features/block-pr/pr-page.tsx
+  - apps/web/src/features/block-pr/pr-view-skeleton.tsx
   - apps/web/src/features/block-pr/pr-checks-dialog.tsx
   - apps/web/src/features/block-psd/psd-block.tsx
   - apps/web/src/features/block-spreadsheet/SpreadsheetBlock.tsx
+  # The loading view: the ribbon's placeholder on desktop, none on a phone.
+  - apps/web/src/features/block-spreadsheet/components/spreadsheet-block-skeleton.tsx
   - apps/web/src/features/block-unknown/component/Block.tsx
   - apps/web/src/features/block-video/video-block.tsx
   - apps/web/src/features/block-video/video-review.tsx
   - apps/web/src/features/block-write/DocxBlock.tsx
   - apps/web/src/features/crm/add-to-pipeline.tsx
-  - apps/web/src/features/crm/mailbox-removal-settings.tsx
   - apps/web/src/features/crm/pipeline-add-entry.tsx
+  # Devtools: a floating window on desktop, a sheet on touch.
+  - apps/web/src/features/devtools/components/DevtoolsRoot.tsx
   - apps/web/src/features/drive-view/drive-redesign-entry.tsx
   - apps/web/src/features/email-view/components/EmailComposeRouteView.tsx
   - apps/web/src/features/email-view/components/EmailDetailView.tsx
@@ -96,6 +102,7 @@ ignores:
   # Not yet split.
   - apps/web/src/features/activity/views/my-activity-view.tsx
   - apps/web/src/features/agent-session-activity/components/activity-row.tsx
+  - apps/web/src/features/agents-view/components/AgentSessionFrame.tsx # MACRO-5126 (3.4)
   - apps/web/src/features/agents-view/components/AgentSessionPane.tsx # MACRO-5126 (3.4)
   - apps/web/src/features/agents-view/components/AgentsSidebar.tsx
   - apps/web/src/features/agents-view/components/ChatComposer.tsx
@@ -124,7 +131,7 @@ ignores:
   - apps/web/src/features/block-pr/views/PrDetail.tsx
   - apps/web/src/features/block-spreadsheet/components/FormulaInput.tsx
   - apps/web/src/features/block-spreadsheet/components/SpreadsheetSheetTabs.tsx
-  - apps/web/src/features/block-spreadsheet/components/SpreadsheetToolbar.tsx
+  - apps/web/src/features/block-spreadsheet/components/FormulaBar.tsx
   - apps/web/src/features/block-spreadsheet/views/SpreadsheetDraftMenu.tsx
   - apps/web/src/features/block-spreadsheet/views/SpreadsheetEditor.tsx
   - apps/web/src/features/calendar-view/components/CalendarSidebar.tsx

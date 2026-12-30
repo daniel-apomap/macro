@@ -1,8 +1,9 @@
 //! The public event stream service: consumes the public Kafka topics, fans
 //! each event out to the live streams (`GET /events/stream`, its
 //! `/webhook/events/stream` alias, `/events/catalog`) held open here, and
-//! ingests the same events for persisted webhooks, which the document storage
-//! service delivers from its SQS queue.
+//! ingests the same events for persisted webhooks and MCP Events
+//! subscriptions, which the document storage service delivers from its SQS
+//! queue.
 //!
 //! Clients reach it under the document storage service's `/dss` prefix: the
 //! gateway (and the local proxy) route those paths here, and the router is
@@ -13,6 +14,7 @@
 #![recursion_limit = "256"]
 
 mod config;
+mod mcp_live_subscribers;
 mod outbound;
 
 use anyhow::Context as _;
@@ -46,8 +48,6 @@ use {
     macro_authorization_outbound::PgUserApiKeyAuthorizer,
 };
 
-/// PostHog's US origin, used when `POSTHOG_HOST` is unset.
-const DEFAULT_POSTHOG_HOST: &str = "https://us.i.posthog.com";
 /// Flag reads on the stream path fail closed promptly.
 const FLAG_TIMEOUT: Duration = Duration::from_millis(300);
 /// Requests slower than this log a warning (a stream's open, not its life).
@@ -65,19 +65,18 @@ const CONSUMER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often shutdown closes the streams admitted since the last close.
 const SHUTDOWN_CLOSE_INTERVAL: Duration = Duration::from_millis(250);
 /// Request headers the storage service's CORS allows beyond the defaults
-/// (Passwords, the CRM access signal, the mail cache profile).
+/// (Passwords, the retired CRM access signal older app bundles still send,
+/// the mail cache profile).
 const CORS_REQUEST_HEADERS: [&str; 3] = [
     "x-macro-passwords",
     "x-macro-crm-access-signal",
     "x-macro-mail-cache-profile",
 ];
-/// The CRM access hint header the storage service exposes.
-const CRM_ACCESS_HEADER: &str = "x-macro-crm-access";
 
 type EntityAccess = entity_access_core::service::EntityAccessServiceImpl<
     entity_access_outbound::PgAccessRepository,
 >;
-type Flags = feature_flags_outbound::posthog::PostHogFeatureFlags;
+type Flags = feature_flags_outbound::FeatureFlagsClient;
 type ContactReads = contacts_core::list_reads::FlaggedContactReads<
     contacts_core::service::ContactsDomainService<
         contacts_outbound::repository::DbContactsRepository,
@@ -144,13 +143,19 @@ async fn run() -> anyhow::Result<()> {
         )),
     ));
 
-    let flags = Flags::new(
-        config.posthog_host.value().unwrap_or(DEFAULT_POSTHOG_HOST),
-        config.posthog_api_key.as_ref().to_owned(),
-        FLAG_TIMEOUT,
+    let flag_settings = feature_flags_outbound::FlagSettings::new(
+        config.feature_flags_source,
+        config.feature_flags_refresh_secs,
         config.environment,
     )
     .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?;
+    let flags = Flags::new(
+        &flag_settings,
+        config.posthog_api_key.as_ref(),
+        FLAG_TIMEOUT,
+    )
+    .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?;
+    let flag_refresh = flag_settings.refresh();
 
     let entity_access = Arc::new(EntityAccess::new(
         entity_access_outbound::PgAccessRepository::new(db.clone()),
@@ -166,7 +171,7 @@ async fn run() -> anyhow::Result<()> {
         Arc::new(contacts_outbound::repository::DbContactsRepository::new(
             db.clone(),
         )),
-        contacts_core::list_reads::ContactListReads::new(flags.clone()),
+        contacts_core::list_reads::ContactListReads::new(flags.clone()).with_refresh(flag_refresh),
     ));
     let installation_claims = || {
         outbound::event_stream::InstallationClaims::new(
@@ -174,8 +179,6 @@ async fn run() -> anyhow::Result<()> {
             PgGithubSyncRepo::new(db.clone()),
         )
     };
-    let preview_flag =
-        || Arc::new(event_stream_outbound::preview_flag::FeatureFlagPreview::new(flags.clone()));
 
     let cancellation = CancellationToken::new();
     let consumers = TaskTracker::new();
@@ -201,7 +204,6 @@ async fn run() -> anyhow::Result<()> {
         registry.clone(),
         audience_resolver.clone(),
         feed.clone(),
-        preview_flag(),
         Arc::new(
             event_stream_outbound::stream_limiter::LeaseStreamLimiter::new(
                 rate_limit_outbound::redis_concurrency::RedisConcurrencyLimitAdapter {
@@ -224,7 +226,7 @@ async fn run() -> anyhow::Result<()> {
     // The email family streams live only once its default-off flag is on.
     let switches = Arc::new(event_stream_core::switches::StreamSwitches::default());
     consumers.spawn(feature_flags_core::polling::run(
-        Some(flags.clone()),
+        flags.clone(),
         feature_flags_core::polling::DefaultOffFlag {
             key: event_stream_core::switches::PUBLIC_EVENT_STREAM_EMAIL_FLAG,
             name: "live email event streams",
@@ -236,6 +238,7 @@ async fn run() -> anyhow::Result<()> {
                 move |enabled| switches.set_email(enabled)
             },
         },
+        flag_refresh,
         cancellation.clone().cancelled_owned(),
     ));
     consumers.spawn(run_live_stream_consumer(
@@ -245,29 +248,43 @@ async fn run() -> anyhow::Result<()> {
         cancellation.clone(),
     ));
 
-    // Webhook ingestion: decides which persisted webhooks each public event
-    // reaches and queues the deliveries for the document storage service.
+    // Webhook ingestion: decides which persisted webhooks and MCP Events
+    // subscriptions each public event reaches and queues the deliveries for
+    // the document storage service.
     let webhook_repository = webhook_outbound::PgRepository::new(db.clone());
+    let webhook_queue = webhook_outbound::SqsWebhookQueue::new(
+        Arc::new(sqs_client::SQS::new(aws_sdk_sqs::Client::new(&aws_config))),
+        macro_queues::WebhookEventQueue::new().to_string(),
+        WEBHOOK_QUEUE_MAX_MESSAGES,
+        WEBHOOK_QUEUE_WAIT_TIME_SECONDS,
+    );
+    let mcp_subscription_repository =
+        webhook_outbound::PgMcpSubscriptionRepository::new(db.clone());
+    let mcp_live_subscribers = webhook_core::mcp::live_subscribers::McpLiveSubscribers::default();
+    consumers.spawn(mcp_live_subscribers::run(
+        mcp_live_subscribers.clone(),
+        mcp_subscription_repository.clone(),
+        cancellation.clone(),
+    ));
     let webhook_ingestion = webhook_core::ingestion::WebhookEventIngestionServiceImpl::new(
         entity_access,
         webhook_repository.clone(),
-        webhook_outbound::SqsWebhookQueue::new(
-            Arc::new(sqs_client::SQS::new(aws_sdk_sqs::Client::new(&aws_config))),
-            macro_queues::WebhookEventQueue::new().to_string(),
-            WEBHOOK_QUEUE_MAX_MESSAGES,
-            WEBHOOK_QUEUE_WAIT_TIME_SECONDS,
-        ),
+        webhook_queue.clone(),
     )
     .with_interest(Arc::new(webhook_core::interest::CachedInterest::new(
         webhook_repository,
     )))
-    .with_preview_flag(preview_flag())
     .with_audience_directories(
         Arc::new(event_stream_outbound::pg_teams::PgTeamDirectory::new(
             db.clone(),
         )),
         Arc::new(installation_claims()),
-    );
+    )
+    .with_mcp_fanout(webhook_core::mcp::service::McpEventFanoutImpl::new(
+        mcp_subscription_repository,
+        webhook_queue,
+        mcp_live_subscribers,
+    ));
     consumers.spawn(run_webhook_ingestion_consumer(
         config.kafka_brokers.as_ref().to_owned(),
         webhook_ingestion,
@@ -291,18 +308,12 @@ async fn run() -> anyhow::Result<()> {
                 .layer(MacroRequestIdAndTracingLayer::new(SLOW_REQUEST_THRESHOLD).into_inner())
                 // The storage service's CORS, whose paths these are: browser
                 // callers send its headers to every `/dss` route.
-                .layer(
-                    macro_cors::cors_layer_with_headers(
-                        CORS_REQUEST_HEADERS
-                            .iter()
-                            .map(|name| axum::http::HeaderName::from_static(name))
-                            .collect(),
-                    )
-                    .expose_headers([
-                        axum::http::header::RETRY_AFTER,
-                        axum::http::HeaderName::from_static(CRM_ACCESS_HEADER),
-                    ]),
-                ),
+                .layer(macro_cors::cors_layer_with_headers(
+                    CORS_REQUEST_HEADERS
+                        .iter()
+                        .map(|name| axum::http::HeaderName::from_static(name))
+                        .collect(),
+                )),
         )
         // Health checks stay out of the request logs.
         .route("/health", get(health));

@@ -35,6 +35,8 @@ pub struct CompanyContactItem {
     pub name: Option<String>,
     /// The contact's LinkedIn profile link, when one was set.
     pub linkedin_url: Option<String>,
+    /// The contact's role at the company, such as Owner, when one was set.
+    pub role: Option<String>,
     /// The contact's phone numbers in E.164.
     pub phones: Vec<String>,
     /// Most recent known interaction with this contact.
@@ -48,6 +50,7 @@ impl From<CrmContact> for CompanyContactItem {
             email: contact.email,
             name: contact.name,
             linkedin_url: contact.linkedin_url,
+            role: contact.role,
             phones: contact.phones,
             last_interaction: contact.last_interaction,
         }
@@ -122,7 +125,7 @@ pub struct GetCompanyResponse {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[schemars(
     title = "GetCompany",
-    description = "Fetch one of the team's CRM companies by id, with its domains, contacts and property values (with select options). Uncopied legacy deal values are read-only and remain private on archived companies until restore. Use ListCompanies to find company ids. To change a custom property call SetEntityProperty with entity_type=company, the company id, and a property_definition_id / option id from this response. A company's deals (stage, owner, revenue) live on its pipeline entries: find them with FindPipelineEntries (recordIds = this company's id) and change them with UpdatePipelineEntries."
+    description = "Fetch one of the team's CRM companies by id, with its domains, contacts and custom property values (with select options). Legacy company deal fields (system Stage, Owner, Revenue and team single-select Deal Stage) are omitted on companies and remain frozen; do not try to set them. Use ListCompanies to find company ids. To change a custom property call SetEntityProperty with entity_type=company, the company id, and a property_definition_id / option id from this response. A company's deals (stage, owner, revenue) live on its pipeline entries: find them with FindPipelineEntries (recordIds = this company's id) and change them with UpdatePipelineEntries."
 )]
 pub struct GetCompany {
     /// The CRM company id to fetch.

@@ -11,6 +11,7 @@ export const crmKeys = createQueryKeys('crm', {
     revision,
   ],
   emailPolicyPreview: (scope: string | undefined) => [scope],
+  emailPolicyCorrespondents: (scope: string | undefined) => [scope],
   emailPrivacy: (teamId: string | undefined, userId: string | undefined) => [
     teamId,
     userId,
@@ -29,8 +30,16 @@ export const crmKeys = createQueryKeys('crm', {
   ) => [teamId, userId, session],
   // One `/saved_views` read serves CRM lists and personal views.
   savedViews: null,
-  pipelines: (teamId: string | undefined) => [teamId],
+  // The live list; its `trashed` context holds the viewer's own trashed
+  // pipelines, so whatever reads the live list again reads that one too.
+  pipelines: (teamId: string | undefined) => ({
+    queryKey: [teamId],
+    contextQueries: { trashed: null },
+  }),
   pipelineTable: (id: string) => [id],
+  // The table rows are mapped through; apart from `pipelineTable`, which view
+  // writes patch optimistically.
+  pipelineSchema: (id: string) => [id],
   stageRequirements: (id: string) => [id],
   pipelinePositions: (id: string, viewId: string | undefined) => [id, viewId],
   pipelineRows: (id: string) => [id],
@@ -47,7 +56,10 @@ export const crmKeys = createQueryKeys('crm', {
   // A company's Team list pages; the archive state and search follow the id.
   companyContacts: (companyId: string) => [companyId],
   contact: (contactId: string) => [contactId],
+  // Read only by the open Team / Just me control.
+  recordPrivacy: (kind: 'company' | 'contact', id: string) => [kind, id],
   contactByEmail: (teamId: string, email: string) => [teamId, email],
+  contactsSharingAddresses: (contactId: string) => [contactId],
   quickAccessContacts: null,
   sharedMailboxes: (teamId: string | undefined) => [teamId],
   trash: (teamId: string | undefined, userId: string | undefined) => [

@@ -20,6 +20,11 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
+/// More people than a page of a company's people, all left by one deletion.
+fn detached_people() -> Vec<Uuid> {
+    (100..351).map(id).collect()
+}
+
 /// The sharing history entry of an admin's stop.
 const STOP: Uuid = Uuid::from_u128(13);
 
@@ -29,6 +34,7 @@ fn mailbox(owner: &str, sharing: bool) -> SharedMailbox {
         email: "member@example.com".into(),
         user_id: owner.into(),
         sharing,
+        is_shared_inbox: false,
     }
 }
 
@@ -96,6 +102,8 @@ struct Repo {
     standing_stop: Option<Uuid>,
     /// The removal says it started, then waits to be resumed.
     gate: Option<(tokio::sync::Notify, tokio::sync::Notify)>,
+    /// The deletion's request key already deleted the records.
+    deletion_replayed: bool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -208,22 +216,17 @@ impl MailboxRemovalRepository for Arc<Repo> {
         }))
     }
 
-    async fn removals(
-        &self,
-        _: Uuid,
-        removed_by: Option<&str>,
-    ) -> Result<Vec<RecordRemoval>, RemovalError> {
-        self.log(format!("removals {removed_by:?}"));
+    async fn removals(&self, scope: &RemovalScope) -> Result<Vec<RecordRemoval>, RemovalError> {
+        self.log(format!("removals {:?}", scope.removed_by_filter()));
         Ok(Vec::new())
     }
 
     async fn removal(
         &self,
+        scope: &RemovalScope,
         _: Uuid,
-        _: Uuid,
-        removed_by: Option<&str>,
     ) -> Result<Option<RecordRemovalDetail>, RemovalError> {
-        self.log(format!("removal {removed_by:?}"));
+        self.log(format!("removal {:?}", scope.removed_by_filter()));
         Ok(None)
     }
 
@@ -235,6 +238,63 @@ impl MailboxRemovalRepository for Arc<Repo> {
     ) -> Result<RestoreOutcome, RemovalError> {
         self.log(format!("restore as {}", scope.actor));
         Ok(RestoreOutcome::default())
+    }
+
+    async fn deletion_set(
+        &self,
+        scope: &RemovalScope,
+        records: &[RemovedRecord],
+    ) -> Result<deletion::DeletionSet, RemovalError> {
+        self.log(format!(
+            "deletion set of {} as {}",
+            records.len(),
+            scope.actor
+        ));
+        Ok(deletion_set())
+    }
+
+    async fn delete_records(
+        &self,
+        scope: &RemovalScope,
+        _: &deletion::DeletionCommand,
+    ) -> Result<deletion::DeletionCommitted, RemovalError> {
+        self.log(format!("delete as {}", scope.actor));
+        let set = deletion_set();
+        Ok(deletion::DeletionCommitted {
+            outcome: deletion::DeletionOutcome {
+                removal_id: id(9),
+                companies: set.companies,
+                contacts: set.contacts,
+                blocked_domains: Vec::new(),
+                purge_after: chrono::DateTime::UNIX_EPOCH,
+            },
+            detached: if self.deletion_replayed {
+                Vec::new()
+            } else {
+                detached_people()
+            },
+            company_people: if self.deletion_replayed {
+                Vec::new()
+            } else {
+                vec![deletion::DeletedCompanyPeople {
+                    company: id(1),
+                    team: vec![id(2), id(3), id(4)],
+                    own: vec![id(5)],
+                }]
+            },
+            replayed: self.deletion_replayed,
+        })
+    }
+}
+
+fn deletion_set() -> deletion::DeletionSet {
+    deletion::DeletionSet {
+        companies: vec![id(1)],
+        contacts: vec![id(2), id(3)],
+        domains: vec!["acme.example".into()],
+        synced_companies: 1,
+        pipelines: 2,
+        discussions: 0,
     }
 }
 
@@ -619,4 +679,196 @@ async fn a_restore_names_at_least_one_record_and_not_too_many() {
     ));
     service.restore(&admin, id(9), None).await.unwrap();
     assert_eq!(repo.calls(), [format!("restore as {ADMIN}")]);
+}
+
+#[test]
+fn the_deletion_revision_changes_with_every_record_and_domain() {
+    let base = deletion_set().revision();
+    assert_eq!(base, deletion_set().revision());
+    let mut more = deletion_set();
+    more.contacts.push(id(4));
+    assert_ne!(base, more.revision());
+    let moved = deletion::DeletionSet {
+        companies: vec![],
+        contacts: vec![id(1), id(2), id(3)],
+        ..deletion_set()
+    };
+    assert_ne!(base, moved.revision());
+    let domain = deletion::DeletionSet {
+        domains: vec!["acme.example".into(), "acme.test".into()],
+        ..deletion_set()
+    };
+    assert_ne!(base, domain.revision());
+    // Counts shown to people are not part of it.
+    let counted = deletion::DeletionSet {
+        pipelines: 5,
+        synced_companies: 0,
+        ..deletion_set()
+    };
+    assert_eq!(base, counted.revision());
+    assert_ne!(base, records().revision(id(7)));
+}
+
+fn deletion_command(records: Vec<RemovedRecord>) -> deletion::DeletionCommand {
+    deletion::DeletionCommand {
+        records,
+        revision: deletion_set().revision(),
+        request_key: id(11),
+        block_domains: false,
+    }
+}
+
+#[tokio::test]
+async fn a_deletion_names_between_one_and_five_hundred_records() {
+    let (repo, _, service) = service(None);
+    let admin = receipt(ADMIN, TeamRole::Admin);
+    let too_many: Vec<RemovedRecord> = (0..=deletion::MAX_DELETE_RECORDS as u128)
+        .map(|n| RemovedRecord::Contact { id: id(100 + n) })
+        .collect();
+    for records in [Vec::new(), too_many] {
+        assert!(matches!(
+            service.preview_deletion(&admin, &records).await,
+            Err(RemovalError::Invalid(_))
+        ));
+        assert!(matches!(
+            service.delete(&admin, &deletion_command(records)).await,
+            Err(RemovalError::Invalid(_))
+        ));
+    }
+    assert!(repo.calls().is_empty());
+    let preview = service
+        .preview_deletion(&admin, &[RemovedRecord::Company { id: id(1) }])
+        .await
+        .unwrap();
+    assert_eq!(
+        (preview.companies, preview.contacts, preview.pipelines),
+        (1, 2, 2)
+    );
+    assert_eq!(preview.synced_companies, 1);
+    assert_eq!(preview.domains, ["acme.example"]);
+    assert_eq!(preview.revision, deletion_set().revision());
+    assert_eq!(repo.calls(), [format!("deletion set of 1 as {ADMIN}")]);
+}
+
+struct Changes(Arc<Repo>);
+
+fn users(users: &[MacroUserIdStr<'static>]) -> String {
+    users
+        .iter()
+        .map(|user| user.as_ref())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+impl std::fmt::Debug for Changes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Changes")
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::record_changes::RecordChanges for Changes {
+    fn record_changed(&self, record: crate::record_changes::ChangedRecord) {
+        self.0.log(format!("changed {record:?}"));
+    }
+
+    fn records_changed(&self, records: Vec<crate::record_changes::ChangedRecord>) {
+        self.0.log(format!("changed {} people", records.len()));
+        for record in records {
+            self.record_changed(record);
+        }
+    }
+
+    async fn viewers(
+        &self,
+        records: &[crate::record_changes::ChangedRecord],
+    ) -> Vec<crate::record_changes::RecordViewers> {
+        self.0.log(format!("viewers {records:?}"));
+        records
+            .iter()
+            .map(|&record| crate::record_changes::RecordViewers {
+                record,
+                users: vec![MacroUserIdStr::parse_from_str(MEMBER).unwrap().into_owned()],
+            })
+            .collect()
+    }
+
+    fn visibility_changed(
+        &self,
+        records: Vec<crate::record_changes::ChangedRecord>,
+        viewers_before: Vec<crate::record_changes::RecordViewers>,
+    ) {
+        let viewers: Vec<String> = viewers_before
+            .iter()
+            .map(|viewers| format!("{:?} {}", viewers.record, users(&viewers.users)))
+            .collect();
+        self.0.log(format!("tell {records:?} seen by {viewers:?}"));
+    }
+
+    fn company_visibility_changed(
+        &self,
+        company: uuid::Uuid,
+        people: Vec<uuid::Uuid>,
+        viewers_before: Vec<MacroUserIdStr<'static>>,
+    ) {
+        self.0.log(format!(
+            "tell company {company} and people {people:?} seen by {}",
+            users(&viewers_before)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn a_deletion_tells_each_company_with_its_people_the_named_people_and_the_detached_once_it_commits()
+ {
+    use crate::record_changes::ChangedRecord;
+    for replayed in [false, true] {
+        let repo = Arc::new(Repo {
+            deletion_replayed: replayed,
+            ..Repo::default()
+        });
+        let service = MailboxRemovalService::new(repo.clone())
+            .with_record_changes(Arc::new(Changes(repo.clone())));
+        let command = deletion_command(vec![
+            RemovedRecord::Contact { id: id(3) },
+            RemovedRecord::Company { id: id(1) },
+            RemovedRecord::Company { id: id(1) },
+        ]);
+        let outcome = service
+            .delete(&receipt(ADMIN, TeamRole::Admin), &command)
+            .await
+            .unwrap();
+        assert_eq!(outcome.removal_id, id(9));
+        let named = vec![ChangedRecord::Company(id(1)), ChangedRecord::Contact(id(3))];
+        let mut expected = vec![format!("viewers {named:?}"), format!("delete as {ADMIN}")];
+        // A retry of a committed deletion tells no one again.
+        if !replayed {
+            // The company's viewers stand for its Team people's; the named
+            // person keeps their own, and the admin's private person is
+            // told to the admin alone.
+            expected.push(format!(
+                "tell company {} and people {:?} seen by {MEMBER}",
+                id(1),
+                [id(2), id(4)]
+            ));
+            expected.push(format!(
+                "tell {:?} seen by {:?}",
+                [ChangedRecord::Contact(id(3)), ChangedRecord::Contact(id(5))],
+                [
+                    format!("{:?} {MEMBER}", ChangedRecord::Contact(id(3))),
+                    format!("{:?} {ADMIN}", ChangedRecord::Contact(id(5))),
+                ]
+            ));
+            // Every person the deletion left, a teammate's private ones
+            // included: their viewers' open views drop the company.
+            let detached = detached_people();
+            expected.push(format!("changed {} people", detached.len()));
+            expected.extend(
+                detached
+                    .into_iter()
+                    .map(|person| format!("changed {:?}", ChangedRecord::Contact(person))),
+            );
+        }
+        assert_eq!(repo.calls(), expected);
+    }
 }

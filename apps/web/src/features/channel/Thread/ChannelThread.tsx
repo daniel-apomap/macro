@@ -8,7 +8,7 @@ import { MessageReadVisibilityProvider } from '@notifications/components/Message
 import { queryReadyGate } from '@queries/gate';
 import { useThreadRepliesQuery } from '@queries/messages/thread-replies';
 import type { Message as EntityMessage } from '@service-storage/messages';
-import { Skeleton } from '@ui';
+import { RailElbow, Skeleton } from '@ui';
 import {
   createEffect,
   createSignal,
@@ -391,7 +391,7 @@ export function ChannelThread(props: ThreadProps) {
                 fallback={
                   <Skeleton.List
                     label="Loading message"
-                    variant="message"
+                    variant="channel-message"
                     count={1}
                   />
                 }
@@ -446,11 +446,15 @@ export function ChannelThread(props: ThreadProps) {
               </Show>
               <Suspense
                 fallback={
-                  <Skeleton.List
-                    label="Loading replies"
-                    variant="message"
-                    count={2}
-                  />
+                  <Thread.RepliesContainer
+                    flat={props.monorail || props.repliesAsRoots}
+                  >
+                    <Skeleton.List
+                      label="Loading replies"
+                      variant="channel-message"
+                      count={2}
+                    />
+                  </Thread.RepliesContainer>
                 }
               >
                 <Thread.RepliesContainer
@@ -460,7 +464,7 @@ export function ChannelThread(props: ThreadProps) {
                     fallback={
                       <Skeleton.List
                         label="Loading replies"
-                        variant="message"
+                        variant="channel-message"
                         count={2}
                       />
                     }
@@ -507,8 +511,8 @@ export function ChannelThread(props: ThreadProps) {
                           center. Once replies exist, it instead joins the
                           composer at its vertical center. */}
                       <Show when={!props.hideRail && !props.monorail}>
-                        <div
-                          class="pointer-events-none absolute top-0 -z-1 channel-rail-left channel-rail-bottom border-thread-rail rounded-bl-[14px]"
+                        <RailElbow
+                          class="top-0"
                           style={{
                             left: 'calc(var(--user-icon-width) / 2 + var(--message-padding-x) - var(--thread-shift) - var(--channel-rail-width) / 2)',
                             width:
@@ -563,7 +567,14 @@ function ThreadReadBoundary(props: ParentProps<{ available: boolean }>) {
     <MessageReadVisibilityProvider>
       <Suspense
         fallback={
-          <Skeleton.List label="Loading message" variant="message" count={1} />
+          <span class="flex w-full justify-center">
+            <Skeleton.List
+              label="Loading message"
+              variant="channel-message"
+              count={1}
+              class="macro-message-width"
+            />
+          </span>
         }
       >
         <Show when={props.available}>{props.children}</Show>

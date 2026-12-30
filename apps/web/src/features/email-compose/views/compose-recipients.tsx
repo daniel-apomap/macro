@@ -9,7 +9,10 @@ import { createSignal, type JSX, onCleanup, Show } from 'solid-js';
 import { ComposeRecipientInput } from '../components/compose-recipient-input';
 import { FromInboxSelector } from '../components/from-inbox-selector';
 import { useCompose } from '../context/compose-context';
-import type { RecipientFieldId } from '../core/email-recipient';
+import {
+  type RecipientFieldId,
+  recipientsOfOtherFields,
+} from '../core/email-recipient';
 
 type DragState = {
   recipient: EmailRecipient;
@@ -214,6 +217,7 @@ export function ComposeRecipients(props: {
       createSource={ctx.createRecipientSource}
       selfEmail={ctx.fromAddress?.()}
       selectedOptions={ctx.recipients()[field]}
+      addedElsewhere={recipientsOfOtherFields(ctx.recipients(), field)}
       setSelectedOptions={(next) => {
         ctx.setRecipients(field, next);
         if (ctx.isMobile()) {
@@ -291,8 +295,13 @@ export function ComposeRecipients(props: {
   );
 
   const expand = () => {
+    clearTimeout(collapseTimer);
     props.setShowCc(true);
     props.setShowBcc(true);
+    setActiveField('cc');
+    triggerFocusInput(() =>
+      inputEls.cc?.isConnected ? inputEls.cc : undefined
+    );
   };
 
   const fieldLabel = (text: string) => (ctx.isMobile() ? `${text}:` : text);
@@ -372,6 +381,7 @@ export function ComposeRecipients(props: {
             <div class="flex-1 min-w-0 min-h-9 flex items-center">
               <FromInboxSelector
                 disabled={ctx.disabled()}
+                inboxSwitchBlocked={ctx.inboxSwitchBlocked?.()}
                 links={ctx.fromInboxes?.() ?? []}
                 activeInboxId={ctx.selectedInboxId?.()}
                 activeEmail={ctx.fromAddress?.()}

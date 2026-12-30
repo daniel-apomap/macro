@@ -55,6 +55,8 @@ struct Endpoints {
     fusionauth_url: String,
     localstack_url: String,
     connection_gateway_ws_url: String,
+    code_execution_health_url: String,
+    compose_project: String,
     generated_env: PathBuf,
 }
 
@@ -70,6 +72,11 @@ impl Endpoints {
             fusionauth_url: format!("http://localhost:{}", instance.port(Port::FusionAuth)),
             localstack_url: format!("http://localhost:{}", instance.port(Port::LocalStack)),
             connection_gateway_ws_url: format!("{}/connection-gateway", proxy::ws_url(instance)),
+            code_execution_health_url: format!(
+                "http://localhost:{}",
+                instance.port(Port::CodeExecutionHealth)
+            ),
+            compose_project: instance.project_name().to_owned(),
             generated_env: instance.artifact_dir().join("local.generated.env"),
         }
     }
@@ -100,6 +107,20 @@ impl Endpoints {
         env.insert(
             "LOCAL_E2E_AUTHENTICATION_URL".into(),
             format!("{}/auth", self.proxy_url),
+        );
+        // The public MCP, mounted under the proxy's `/mcp` (the gateway's).
+        env.insert(
+            "LOCAL_E2E_MCP_URL".into(),
+            format!("{}/mcp/mcp", self.proxy_url),
+        );
+        env.insert(
+            "LOCAL_E2E_CODE_EXECUTION_HEALTH_URL".into(),
+            self.code_execution_health_url.clone(),
+        );
+        // Tests that stop a container find it by its Compose project.
+        env.insert(
+            "LOCAL_E2E_COMPOSE_PROJECT".into(),
+            self.compose_project.clone(),
         );
         env
     }
@@ -187,7 +208,14 @@ fn run_seed(endpoints: &Endpoints) -> Result<()> {
         .current_dir(repo_root())
         .args(["run", "--quiet", "--manifest-path"])
         .arg(repo_root().join("Cargo.toml"))
-        .args(["-p", "seed_cli", "--", "scenario", "local-e2e-smoke"])
+        .args([
+            "-p",
+            "seed_cli",
+            "--",
+            "--yes",
+            "scenario",
+            "local-e2e-smoke",
+        ])
         .envs(env)
         .env_remove("SQLX_OFFLINE");
     require_success(&mut command, "local E2E seed")
@@ -228,7 +256,10 @@ fn load_generated_env(path: &Path) -> Result<BTreeMap<String, String>> {
 }
 
 fn cargo_command() -> Command {
-    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")))
+    let mut cmd =
+        Command::new(std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")));
+    super::build::clear_cargo_run_env(&mut cmd);
+    cmd
 }
 
 fn require_success(command: &mut Command, description: &str) -> Result<()> {

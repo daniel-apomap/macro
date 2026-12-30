@@ -1,5 +1,6 @@
 use super::*;
 use email_core::mailbox::inbox_sync::CrmContactRecipient;
+use email_links_core::ports::LinkReads;
 use email_types::service::link::Link;
 
 impl BackfillRepository for PgBackfillWorker {
@@ -12,25 +13,36 @@ impl BackfillRepository for PgBackfillWorker {
     }
 
     async fn link(&self, id: Uuid) -> Result<Option<Link>, Self::Err> {
-        email_db_client::links::get::fetch_link_by_id(&self.jobs.0, id)
+        email_links_outbound::PgEmailLinks::new(self.jobs.0.clone())
+            .link_by_id(id)
             .await
             .map_err(Into::into)
     }
     async fn link_by_email(&self, owner: &str, email: &str) -> Result<Option<Link>, Self::Err> {
-        email_db_client::links::get::fetch_link_by_macro_id_and_email_address(
-            &self.jobs.0,
-            owner,
-            email,
+        email_links_outbound::PgEmailLinks::new(self.jobs.0.clone())
+            .link_by_macro_id_and_email_address(owner, email)
+            .await
+            .map_err(Into::into)
+    }
+    async fn link_ids_for_owner(
+        &self,
+        owner: &str,
+        _primary_email: &str,
+    ) -> Result<Vec<Uuid>, Self::Err> {
+        sqlx::query_scalar!(
+            "SELECT id FROM email_links WHERE macro_id = $1 ORDER BY id",
+            owner
         )
+        .fetch_all(&self.jobs.0)
         .await
-        .map_err(Into::into)
+        .map_err(|e| anyhow::Error::from(e).into())
     }
     async fn attachment_document(
         &self,
         link: Uuid,
         attachment: Uuid,
     ) -> Result<Option<String>, Self::Err> {
-        email_db_client::attachments::provider::get_document_id_by_att_id_and_link(
+        email_attachments_outbound::provider::get_document_id_by_att_id_and_link(
             &self.jobs.0,
             link,
             attachment,
@@ -39,12 +51,12 @@ impl BackfillRepository for PgBackfillWorker {
         .map_err(Into::into)
     }
     async fn has_contact_messages(&self, link: Uuid, email: &str) -> Result<bool, Self::Err> {
-        email_db_client::contacts::get::link_has_any_message_with(&self.jobs.0, link, email)
+        email_contacts_outbound::get::link_has_any_message_with(&self.jobs.0, link, email)
             .await
             .map_err(Into::into)
     }
     async fn sent_contacts(&self, link: Uuid) -> Result<Vec<CrmContactRecipient>, Self::Err> {
-        email_db_client::contacts::get::fetch_sent_message_recipient_contacts_by_link(
+        email_contacts_outbound::get::fetch_sent_message_recipient_contacts_by_link(
             &self.jobs.0,
             link,
         )
@@ -52,7 +64,7 @@ impl BackfillRepository for PgBackfillWorker {
         .map_err(Into::into)
     }
     async fn received_contacts(&self, link: Uuid) -> Result<Vec<CrmContactRecipient>, Self::Err> {
-        email_db_client::contacts::get::fetch_received_sender_contacts_by_link(&self.jobs.0, link)
+        email_contacts_outbound::get::fetch_received_sender_contacts_by_link(&self.jobs.0, link)
             .await
             .map_err(Into::into)
     }

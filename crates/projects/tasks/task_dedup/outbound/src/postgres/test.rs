@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use super::*;
 use crate::judge::LocalDuplicateJudge;
 use lexical_client::parse_markdown::EmbeddingMarkdown;
+use system_properties_core::model::StatusOption;
 use task_dedup_core::models::NewTask;
 use task_dedup_core::ports::TaskDedupNotifier;
 use task_dedup_core::service::TaskDedupService;
@@ -192,13 +193,16 @@ async fn insert_task_embedding(pool: &PgPool, document_id: &str, title: &str, bo
 async fn set_task_status(pool: &PgPool, document_id: &str, status: StatusOption) {
     sqlx::query!(
         r#"
-        INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id, values)
+        INSERT INTO entity_properties
+            (id, entity_id, entity_type, property_definition_id, values, status_option_group)
         VALUES (
             $1,
             $2,
             'TASK',
             $3,
-            jsonb_build_object('type', 'SelectOption', 'value', jsonb_build_array($4::text))
+            jsonb_build_object('type', 'SelectOption', 'value', jsonb_build_array($4::text)),
+            -- The group a Rust Status write stores with the value.
+            (SELECT option_group FROM property_options WHERE id = $4::uuid)
         )
         "#,
         Uuid::new_v4(),

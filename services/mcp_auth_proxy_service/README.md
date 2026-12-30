@@ -29,6 +29,16 @@ with `Referrer-Policy: no-referrer`, so FusionAuth sees no client origin and
 third-party clients need no entry in the FusionAuth origin list. Whether a
 client may sign in is decided only by its redirect URI.
 
+## Where the broker is served
+
+`/authorize`, `email-sign-in`, `/register`, `/oauth/callback`, `/token` and
+`/revoke` are served only under the public URL's path (the origin's root in dev
+and prod, `/mcp` locally): the discovery metadata names them there and nowhere
+else. A second mount would be a second set of paths for every rule in front of
+the broker to cover. Discovery metadata and the MCP transport stay on both the
+root and the `/mcp` prefix, since clients look for them beside the transport and
+at the path the bearer challenge names.
+
 ## How a user signs in
 
 `/authorize` first shows every client's user a chooser, because the client cannot
@@ -36,14 +46,39 @@ know how that user's account signs in. The chooser stores nothing; its form is
 the same `/authorize` request with `sign_in` added.
 
 - **Google** goes straight to Google through FusionAuth.
+- **Microsoft** goes straight to Microsoft through FusionAuth's `microsoft`
+  identity provider, the one Macro's own login uses, with `prompt=select_account`
+  as the app sends it. The chooser offers it only while the
+  `enable-mcp-microsoft-sign-in` flag is on (read by the harness for one
+  global service context, off until the first read and on a failed one) and
+  FusionAuth has that provider (local stacks without its credentials don't).
+  A stale chooser's Microsoft choice lands on FusionAuth's login page instead.
 - **Email** is the one-time code the Macro app uses. `/authorize` records the
   pending flow and redirects to `email-sign-in`, the broker's own form. The form
   calls the authentication service's public endpoints
-  (`outbound/email_sign_in.rs`), so its address checks, per-address rate limits,
-  and signup policy apply as they do in the app. An address on a single sign-on
-  domain is sent to its provider instead, on the same pending flow. The form is
-  tied to the browser like the consent form, and a mistyped code leaves the flow
+  (`outbound/email_sign_in.rs`), so its address checks and per-address rate
+  limits apply as they do in the app. An address on a single sign-on domain is
+  sent to its provider instead, on the same pending flow. The form is tied to
+  the browser like the consent form, and a mistyped code leaves the flow
   pending: only a redeemed code consumes it.
+
+  The form signs in existing accounts only. It asks for the code with
+  `existing_account_only`, so the authentication service emails a code only to
+  an address that already has an account and never creates one. It answers
+  every other address the same way, at the same speed, and emails nothing, so
+  the form neither reveals which addresses have accounts nor mails strangers.
+  New users create their account with Google (or Microsoft, where the chooser
+  offers it) or in the Macro app.
+
+  The form asks for codes server to server, so the authentication service and
+  the edge in front of it see the broker's address, never the caller's, and
+  their limits count only the address a code goes to. The broker counts the
+  caller itself before it asks (`domain/sign_in_budgets.rs`): a few codes per
+  network in ten minutes and a day (an IPv6 caller's network is its /64), and a
+  few per pending flow. The caller is the address the load balancer appends to
+  `X-Forwarded-For`; a request with more than one `X-Forwarded-For` line, or
+  none usable, counts in one budget shared by all such requests. A request the
+  budgets refuse, or cannot count, sends no code.
 - **Password** goes to FusionAuth's own login page. Accounts created by an emailed
   code have only a random password, so this is for accounts that set one, such as
   shared review accounts that cannot pass Google's challenges.
@@ -136,7 +171,9 @@ which `/authorize` sets on every flow past the chooser
   cannot read the token, and a `Sec-Fetch-Site` other than `same-origin` is
   refused outright, so no other page can approve on the user's behalf. The page
   sets `frame-ancestors 'none'` and `X-Frame-Options: DENY`, so it cannot be
-  framed for clickjacking, and loads and runs nothing.
+  framed for clickjacking, and runs nothing and loads nothing but the font
+  embedded in it. The email form runs one script, allowed by its hash, that
+  moves the caret after an address kept from a refused request.
 - **Only the browser that started a flow can finish it.** The pending
   authorization stores a digest of the secret, and `/oauth/callback` refuses a
   callback whose cookie does not match. Without this, someone could approve

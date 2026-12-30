@@ -28,6 +28,8 @@ pub mod invitations;
 #[cfg(feature = "mailbox")]
 pub mod mailbox;
 pub mod markdown_body;
+/// Current, authorized stored bodies for one email message.
+pub mod message_body;
 /// Optimistic message-label batches and provider-write compensation.
 pub mod message_labels;
 /// Synced message and thread reads with their legacy access and pagination policies.
@@ -61,6 +63,9 @@ pub mod message_source;
 
 /// Provider-neutral mailbox connection entitlements.
 pub mod inbox_entitlement;
+
+/// The token that binds finishing an inbox connect to the browser that consented.
+pub mod inbox_link_completion;
 
 /// Atomic sender changes and retirement of the original draft.
 #[cfg(feature = "mailbox")]

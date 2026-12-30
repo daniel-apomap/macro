@@ -173,12 +173,15 @@ ol.static-md > li {
   position: relative;
 }
 
+/* The number ends at the item's left edge and grows leftwards on one line, so a
+* long start such as 123456789 never wraps down over the content below. */
 ol.static-md > li:not(.list-none)::before {
   position: absolute;
-  left: -1.5rem;
+  right: 100%;
   text-align: right;
-  width: 1.5rem;
+  min-width: 1.5rem;
   padding-right: 0.25rem;
+  white-space: nowrap;
 }
 
 ol.static-md.depth-1 > li:not(.list-none) {
@@ -248,6 +251,39 @@ ol.static-md.depth-6 > li:not(.list-none)::before {
   text-decoration-thickness: max(0.1em, 1px);
 }
 
+/*
+Text and highlight colors. Text nodes store `var(--md-text-<token>)` and
+`var(--md-highlight-<token>)`, so each theme decides the look. Text colors mix
+in ink to keep 4.5:1 on the default light and dark themes, in oklab because
+ink carries a hue that an oklch mix would blend in (Yellow turns orange);
+highlights stay light enough for ink text on top. `md-colors` brings them to swatches outside the editor.
+*/
+.md,
+.md-colors {
+  --md-text-gray: var(--color-ink-subtle);
+  --md-text-red: color-mix(in oklab, var(--color-red) 75%, var(--color-ink));
+  --md-text-yellow: color-mix(in oklab, var(--color-yellow) 55%, var(--color-ink));
+  --md-text-green: color-mix(in oklab, var(--color-green) 60%, var(--color-ink));
+  --md-text-blue: color-mix(in oklab, var(--color-blue) 75%, var(--color-ink));
+  --md-text-purple: color-mix(in oklab, var(--color-purple) 75%, var(--color-ink));
+  --md-highlight-yellow: color-mix(in oklch, var(--color-yellow) 28%, transparent);
+  --md-highlight-green: color-mix(in oklch, var(--color-green) 22%, transparent);
+  --md-highlight-blue: color-mix(in oklch, var(--color-blue) 22%, transparent);
+  --md-highlight-pink: color-mix(in oklch, var(--color-pink) 22%, transparent);
+  --md-highlight-purple: color-mix(in oklch, var(--color-purple) 22%, transparent);
+}
+
+/* The highlight format alone is Yellow. */
+.md-highlight {
+  background-color: var(--md-highlight-yellow);
+  color: inherit;
+}
+
+/* Another color is a background on the outer element; let it show through. */
+.md [style*='background-color'] > .md-highlight {
+  background-color: transparent;
+}
+
 .md-subscript,
 .md-superscript {
   font-size: 75%;
@@ -277,6 +313,15 @@ sup > .md-superscript {
 
 .md-inline-mention > div {
   display: contents;
+}
+
+/* Space a pending embed's placeholder draws over (PendingEmbedPlaceholder). */
+[data-pending-embed='replace'] {
+  min-height: 72px;
+}
+
+[data-pending-embed='after'] {
+  padding-bottom: calc(72px + 0.5rem);
 }
 
 .md-code-box {
@@ -374,9 +419,19 @@ sup > .md-superscript {
 
 .md-table-scrollable-wrapper {
   overflow-x: auto;
-  margin: 1.5rem 0rem;
-  padding-bottom: 0.5rem;
+  margin: 1rem 0;
   width: 100%;
+  /* The frame of an inline database table: one rounded line, which also clips
+   * a header fill or a selection at its corners. The table inside draws only
+   * the lines between cells. */
+  border: 1px solid oklab(from var(--color-ink) l a b / 12%);
+  border-radius: var(--radius-lg);
+}
+
+/* Hidden outer borders win over every cell's, merged cells included, so the
+ * frame is the only line at the table's edge. */
+.md-table-scrollable-wrapper > .md-table {
+  border-style: hidden;
 }
 
 .md-table-alignment-center {
@@ -392,7 +447,6 @@ sup > .md-superscript {
   border-collapse: collapse;
   border-spacing: 0;
   table-layout: fixed;
-  background-color: rgb(from var(--color-failure-bg) l c h / 0.5);
   width: 100%;
   word-break: break-word;
   margin: 0;
@@ -407,7 +461,7 @@ sup > .md-superscript {
 
 .md-table-frozen-row tr:nth-of-type(1) > th {
   overflow: clip;
-  background-color: #f2f3f5;
+  background-color: var(--color-surface-2);
   position: sticky;
   z-index: 2;
   top: 44px;
@@ -443,10 +497,6 @@ sup > .md-superscript {
   height: 100%;
 }
 
-.md-table tr:nth-child(even) {
-  background-color: oklch(from var(--color-edge) l c h / 0.15);
-}
-
 .md-table-selection *::selection {
   background-color: transparent;
 }
@@ -456,13 +506,12 @@ sup > .md-superscript {
 }
 
 .md-table-cell {
-  border: 1px solid var(--color-edge);
+  /* The same line and header fill as an inline database table. */
+  border: 1px solid oklab(from var(--color-ink) l a b / 12%);
   width: fit-content;
   vertical-align: top;
   text-align: start;
-  /* Roomy enough that the floating insert/delete buttons on cell edges don't
-     cover text. */
-  padding: 0.75rem;
+  padding: 0.5rem 0.625rem;
   position: relative;
   outline: none;
   overflow: auto;
@@ -474,6 +523,18 @@ ref: https://bugzilla.mozilla.org/show_bug.cgi?id=1904159
 */
 .md-table-cell > * {
   overflow: inherit;
+}
+
+.md-table-cell > .md-p {
+  line-height: 1.4;
+}
+
+.md-table-cell > .md-p:first-child {
+  margin-block-start: 0;
+}
+
+.md-table-cell > .md-p:last-child {
+  margin-block-end: 0;
 }
 
 /*
@@ -504,6 +565,12 @@ in a cell — move the indent inside the box so markers stay visible.
 
 .md-table-cell-header {
   text-align: start;
+  font-weight: 600;
+  background-color: oklab(from var(--color-ink) l a b / 5%);
+}
+
+.md-table-cell-focused {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 .md-table-cell-selected {
@@ -516,9 +583,19 @@ in a cell — move the indent inside the box so markers stay visible.
   right: 0;
   bottom: 0;
   top: 0;
-  background-color: highlight;
+  /* The text selection tint, not the opaque system highlight over the text. */
+  background-color: oklab(from var(--color-ink) l a b / 10%);
   content: "";
   pointer-events: none;
+}
+
+/* Forced colors drop the tint; outline selected cells in the system
+ * highlight instead, at full contrast and clear of the text. */
+@media (forced-colors: active) {
+  .md-table-cell-selected::after {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .md-table-add-columns {
@@ -600,6 +677,89 @@ in a cell — move the indent inside the box so markers stay visible.
   margin-top: -1rem;
 }
 
+/* A callout's icon sits in the left padding, centered on the first line. */
+.md-callout > .md-callout-icon {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  display: flex;
+  align-items: center;
+  height: 1lh;
+  user-select: none;
+}
+
+/* Blocks inside a callout sit closer together than on the page. */
+.md-callout > :not(.md-callout-icon) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.md-callout > :not(.md-callout-icon) + :not(.md-callout-icon) {
+  margin-top: 0.5em;
+}
+
+.md-toggle {
+  position: relative;
+  padding-inline-start: 18px;
+}
+
+.md-toggle > .md-toggle-chevron,
+.md-toggle > .md-toggle-summary > .md-toggle-chevron {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -5px;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+}
+
+.md-toggle-summary {
+  min-block-size: 24px;
+}
+
+/* A toggle's body hangs off its summary, and stacked toggles read as a list. */
+.md-toggle > .md-toggle-summary + * {
+  margin-top: 0.375rem;
+}
+
+.md-toggle + .md-toggle {
+  margin-top: -0.5rem;
+}
+
+:where(html[data-touch-device="true"]) details.md-toggle > .md-toggle-summary {
+  min-block-size: 44px;
+}
+
+:where(html[data-touch-device="true"]) details.md-toggle > .md-toggle-summary > .md-toggle-chevron {
+  inset-block-start: 10px;
+}
+
+details.md-toggle:not([open]) > .md-toggle-summary > .md-toggle-chevron > svg {
+  rotate: -90deg;
+}
+
+@media screen {
+  .md-toggle[data-open="false"]:not([data-find-revealed]) > :not(.md-toggle-chevron, .md-toggle-summary) {
+    display: none;
+  }
+
+  .md-toggle[data-find-revealed] > .md-toggle-chevron svg {
+    rotate: 0deg;
+  }
+}
+
+@media print {
+  .md-toggle > .md-toggle-chevron svg,
+  details.md-toggle:not([open]) > .md-toggle-summary > .md-toggle-chevron > svg {
+    rotate: 0deg;
+  }
+
+  details.md-toggle::details-content {
+    content-visibility: visible;
+  }
+}
+
 /*
 A ReplyTarget preview acts as a header for the message body that follows it, so
 pull the next block up close. This only shrinks the *following* block's top
@@ -623,25 +783,50 @@ mark {
 }
 
 .md-mark.comment {
-  background: oklch(from var(--color-yellow) l c h / 0.1);
-  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.3);
+  background: oklch(from var(--color-yellow) l c h / 0.16);
+  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.55);
   padding-bottom: 2px;
 }
 
 .md-mark-overlap.comment {
-  background: oklch(from var(--color-yellow) l c h / 0.2);
-  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.4);
+  background: oklch(from var(--color-yellow) l c h / 0.24);
+  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.65);
+}
+
+/* Hovering the mark or its margin card: a step between rest and selected,
+   with the rest underline, so hover never reads as selection. */
+.md-mark.comment.hovered {
+  background: oklch(from var(--color-yellow) l c h / 0.22);
+}
+
+.md-mark-overlap.comment.hovered {
+  background: oklch(from var(--color-yellow) l c h / 0.3);
+}
+
+/* A whole block whose discussion card is hovered: the hover tint, spread past
+   the text like the selected block's ring. */
+[data-lexical-editor] .md-comment-hovered:not(.md-mark, .md-comment-block-selected) {
+  /* A layer over the block's own background, so a code block keeps it. */
+  background-image: linear-gradient(
+    oklch(from var(--color-yellow) l c h / 0.08),
+    oklch(from var(--color-yellow) l c h / 0.08)
+  );
+  box-shadow: 0 0 0 4px oklch(from var(--color-yellow) l c h / 0.08);
+}
+
+[data-lexical-editor] .md-comment-hovered:not(.md-mark, .md-comment-block-selected, .md-code-box) {
+  border-radius: 2px;
 }
 
 .md-mark.selected.comment {
   background: oklch(from var(--color-yellow) l c h / 0.3);
-  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.5);
+  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.7);
   color: var(--color-ink);
 }
 
 .md-mark-overlap.selected.comment {
   background: oklch(from var(--color-yellow) l c h / 0.4);
-  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.6);
+  border-bottom: 2px solid oklch(from var(--color-yellow) l c h / 0.8);
 }
 
 .md-mark.draft.comment:not(.local) {
@@ -661,9 +846,52 @@ mark {
   padding-bottom: 0;
 }
 
-.md-mark.selected.comment[data-comment-resolved] {
+.md-mark.selected.comment[data-comment-resolved],
+.md-mark.hovered.comment[data-comment-resolved] {
   border-bottom: 2px dotted oklch(from var(--color-yellow) l c h / 0.5);
   padding-bottom: 2px;
+}
+
+/* A block whose whole-block discussion is selected: a soft comment tint,
+   spread past the text, edged with the active card's 1px comment border. */
+/* The tint is a layer over the block's own background, so a code block keeps
+   its surface, and blocks with their own corners keep them. */
+.md-comment-block-selected {
+  background-image: linear-gradient(
+    oklch(from var(--color-yellow) l c h / 0.1),
+    oklch(from var(--color-yellow) l c h / 0.1)
+  );
+  box-shadow: 0 0 0 4px oklch(from var(--color-yellow) l c h / 0.1);
+  outline: 1px solid oklch(from var(--color-yellow) l c h / 0.5);
+  outline-offset: 4px;
+}
+
+.md-comment-block-selected:not(.md-code-box) {
+  border-radius: 2px;
+}
+
+/* An image's discussion marks the picture itself, not its whole block. Only an image block's own anchor (its decorator) qualifies, not a
+   paragraph holding an inline image. md-comment-hovered is set while the
+   discussion's margin card is hovered. Selecting the image (the accent outline)
+   and keyboard focus keep their own outlines. */
+[data-lexical-decorator].md-comment-block-selected:has([data-image-frame]),
+[data-lexical-editor] [data-lexical-decorator].md-comment-hovered:has([data-image-frame]) {
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+
+[data-lexical-decorator].md-comment-block-selected
+  [data-image-frame]:not(.outline-accent, :focus-visible) {
+  outline: 1px solid oklch(from var(--color-yellow) l c h / 0.5);
+  outline-offset: 4px;
+}
+
+[data-lexical-editor]
+  [data-lexical-decorator].md-comment-hovered:not(.md-comment-block-selected)
+  [data-image-frame]:not(.outline-accent, :focus-visible) {
+  outline: 1px solid oklch(from var(--color-yellow) l c h / 0.3);
+  outline-offset: 4px;
 }
 
 .md-no-comments {
@@ -688,6 +916,28 @@ mark {
 .md-highlight-selected-nodes {
   background-color: rgb(from var(--color-accent) r g b / 0.2);
   transition: background-color 0.3s ease;
+}
+
+/*
+The block menu's targets. The tint layers over a block's own fill (a callout
+keeps its tone) and bleeds past the text on both sides of an unfilled block;
+a block with its own radius keeps it.
+*/
+.md-block-menu-selected {
+  --md-block-menu-tint: var(--color-list-selected-highlighted);
+  background-image: linear-gradient(var(--md-block-menu-tint) 0 0);
+  box-shadow:
+    -6px 0 0 var(--md-block-menu-tint),
+    6px 0 0 var(--md-block-menu-tint);
+}
+
+:where(.md-block-menu-selected) {
+  border-radius: 4px;
+}
+
+/* A filled block already has its own edge. */
+.md-block-menu-selected:is(.md-callout, .md-code-box) {
+  box-shadow: none;
 }
 
 .md-highlight-replaced-nodes-background-color {
@@ -759,5 +1009,26 @@ mark {
 @media screen {
   .md-folded {
     display: none !important;
+  }
+}
+
+/* The empty line holding the caret shows a hint (emptyLineHintPlugin). It
+ * overlays the line, so nothing moves, and print leaves it out. */
+@media screen {
+  [data-empty-line-hint] {
+    position: relative;
+  }
+
+  [data-empty-line-hint]::before {
+    content: attr(data-empty-line-hint);
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    overflow: hidden;
+    color: var(--color-ink-placeholder);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    user-select: none;
   }
 }

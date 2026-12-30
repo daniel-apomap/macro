@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   fetchDefinition: vi.fn(async (_id: string): Promise<unknown> => null),
   startDates: false,
   canUseCrm: (() => true) as () => boolean,
+  addProperty: undefined as ReturnType<typeof usePropertiesContext> | undefined,
 }));
 const entityWrite = vi.fn();
 
@@ -101,6 +102,26 @@ vi.mock('@property/editor/state/propertyEditor', () => ({
   openPropertyEditor: mocks.open,
 }));
 vi.mock('@property/component/modal', () => ({ Modals: () => null }));
+// The open Add property popover; tests pick through its context.
+vi.mock('@property/component/add-property/AddPropertyPopover', async () => {
+  const { usePropertiesContext } = await import(
+    '@property/context/PropertiesContext'
+  );
+  const { Show } = await import('solid-js');
+  return {
+    AddPropertyPopover: (props: { open: boolean }) => {
+      const ctx = usePropertiesContext();
+      return (
+        <Show when={props.open}>
+          {(() => {
+            mocks.addProperty = ctx;
+            return null;
+          })()}
+        </Show>
+      );
+    },
+  };
+});
 vi.mock('@property/component/modal/CreatePropertyModal', () => ({
   CreatePropertyModal: (props: {
     initialName: string;
@@ -199,6 +220,7 @@ afterEach(() => {
   mocks.kind = 'document';
   mocks.startDates = false;
   mocks.canUseCrm = () => true;
+  mocks.addProperty = undefined;
 });
 
 const disposers: (() => void)[] = [];
@@ -252,7 +274,7 @@ function setup(initial: Property[] = [], saved?: SerializedEditorState) {
 it('pins a newly assigned property and unpins without deleting its value', async () => {
   const editor = setup();
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
-  await mocks.open.mock.lastCall?.[3]?.onPropertyAdded?.(['definition']);
+  mocks.addProperty?.addDefinitions(['definition']);
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Unpin Review notes' })
@@ -278,7 +300,7 @@ it('pins the assignment once the server names it, not its temporary id', async (
   const editor = setup();
   mocks.add.mockImplementation(() => new Promise<void>(() => {}));
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
-  await mocks.open.mock.lastCall?.[3]?.onPropertyAdded?.(['definition']);
+  mocks.addProperty?.addDefinitions(['definition']);
 
   mocks.setProperties?.([
     {
@@ -299,7 +321,7 @@ it('pins the assignment once the server names it, not its temporary id', async (
 it('repins an existing property without assigning it a second time', async () => {
   setup([property]);
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
-  await mocks.open.mock.lastCall?.[3]?.onPropertyAdded?.(['definition']);
+  mocks.addProperty?.addDefinitions(['definition']);
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Unpin Review notes' })
@@ -598,14 +620,13 @@ it("leaves Companies and Contacts out of a document's title Add property for peo
   setup();
 
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
-  expect(mocks.open.mock.lastCall?.[3]?.hiddenDefinitionIds).toEqual([
+  expect(mocks.addProperty?.selectorHiddenDefinitionIds()).toEqual([
     SYSTEM_PROPERTY_IDS.COMPANIES,
     SYSTEM_PROPERTY_IDS.CONTACTS,
   ]);
 
   setCanUseCrm(true);
-  await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
-  expect(mocks.open.mock.lastCall?.[3]?.hiddenDefinitionIds).toEqual([]);
+  expect(mocks.addProperty?.selectorHiddenDefinitionIds()).toEqual([]);
 });
 
 it('updates task title chips in place when the properties emit new objects', async () => {
@@ -783,12 +804,12 @@ it('selects a shared property and edits its draft value without an entity write'
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
   await fireEvent.click(screen.getByText('Draft notes'));
   await waitFor(() => expect(onAdd).toHaveBeenCalledWith('draft-notes'));
-  await fireEvent.input(screen.getByPlaceholderText('Enter Draft notes'), {
+  await fireEvent.input(screen.getByRole('textbox', { name: 'Draft notes' }), {
     target: { value: 'Remember this' },
   });
-  await fireEvent.click(screen.getByText('Set Draft notes', { exact: false }));
+  await fireEvent.click(screen.getByRole('button', { name: /Save/ }));
   await waitFor(() =>
-    expect(screen.queryByPlaceholderText('Enter Draft notes')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Draft notes' })).toBeNull()
   );
   expect(values['draft-notes']).toEqual({
     valueType: 'STRING',
@@ -800,7 +821,7 @@ it('selects a shared property and edits its draft value without an entity write'
   await fireEvent.click(screen.getByText('Draft notes'));
   await fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() =>
-    expect(screen.queryByPlaceholderText('Enter Draft notes')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Draft notes' })).toBeNull()
   );
   await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
   expect(screen.getByText('Draft notes')).toBeTruthy();
@@ -855,10 +876,13 @@ it('creates a property through the shared dialog and saves its value into the dr
       })
     )
   );
-  await fireEvent.input(await screen.findByPlaceholderText('Enter New notes'), {
-    target: { value: 'Created value' },
-  });
-  await fireEvent.click(screen.getByText('Set New notes', { exact: false }));
+  await fireEvent.input(
+    await screen.findByRole('textbox', { name: 'New notes' }),
+    {
+      target: { value: 'Created value' },
+    }
+  );
+  await fireEvent.click(screen.getByRole('button', { name: /Save/ }));
   expect(values['created-notes']).toEqual({
     valueType: 'STRING',
     value: 'Created value',
@@ -917,12 +941,10 @@ it('leaves creation for the built-in property the create dialog suggests', async
   expect(onAdd).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: 'Create Contact' })).toBeNull();
   await fireEvent.input(
-    await screen.findByPlaceholderText('Enter Built-in contacts'),
+    await screen.findByRole('textbox', { name: 'Built-in contacts' }),
     { target: { value: 'Ada' } }
   );
-  await fireEvent.click(
-    screen.getByText('Set Built-in contacts', { exact: false })
-  );
+  await fireEvent.click(screen.getByRole('button', { name: /Save/ }));
   expect(values['built-in-contacts']).toEqual({
     valueType: 'STRING',
     value: 'Ada',
@@ -1036,6 +1058,8 @@ it('hands focus back to the search field when the create dialog closes', async (
   useBuiltIn.focus();
   await fireEvent.click(useBuiltIn);
 
-  const value = await screen.findByPlaceholderText('Enter Built-in contacts');
+  const value = await screen.findByRole('textbox', {
+    name: 'Built-in contacts',
+  });
   expect(document.activeElement).toBe(value);
 });

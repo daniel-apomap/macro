@@ -21,11 +21,15 @@ import {
   Switch,
 } from 'solid-js';
 import { match } from 'ts-pattern';
-import type { CellTextEditorProps } from '../../../components/cell-text-editor/types';
 import {
   startUiOperation,
   type UiOperation,
 } from '../../../observability/ui-operation';
+import type {
+  DatabaseMentionPickerProps,
+  DatabaseTextEditorProps,
+} from '../../database-shared/cell-editors';
+import { SelectPill } from '../../database-shared/select-pill';
 import { useOptionEditing } from '../context/option-editing';
 import { fromCellDate, toCellDate } from '../core/cell-date';
 import { cellTimeRange, toCellTimeRange } from '../core/cell-date-range';
@@ -51,24 +55,6 @@ import { canEditCell, formatCellValue } from '../core/table';
 import { focusAdjacent } from './cell-focus';
 import { OptionPicker } from './option-picker';
 import { createPopupCellKeys, isComposingKey } from './popup-cell-keys';
-import { SelectPill } from './select-pill';
-
-export type DatabaseMentionPickerProps = {
-  anchor?: HTMLElement;
-  specificEntityType?: DatabaseEntityType;
-  value: string | null;
-  search: string;
-  onSearchChange?: (search: string) => void;
-  onSelect: (mention: DatabaseMention, direction?: 1 | -1) => void;
-  onClose: (restoreFocus?: boolean) => void;
-  /** Where the picker mounts in place of the page body. */
-  mount?: HTMLElement;
-};
-
-export type DatabaseTextEditorProps = CellTextEditorProps & {
-  inferType?: boolean;
-  onInferMention?: (mention: DatabaseMention) => void;
-};
 
 /**
  * `property` fits a label and value list, such as a record's pipeline card:
@@ -118,6 +104,8 @@ type CellLook = {
   property: boolean;
   /** Values in full ink, for a property row the viewer can edit. */
   ink: boolean;
+  /** Text values in medium weight: a grid's, unless it asks for regular. */
+  medium: boolean;
 };
 
 function cellLook(props: GridCellProps): CellLook {
@@ -127,6 +115,9 @@ function cellLook(props: GridCellProps): CellLook {
     },
     get ink() {
       return props.layout === 'property' && props.canEdit;
+    },
+    get medium() {
+      return props.layout !== 'property' && !props.regularWeight;
     },
   };
 }
@@ -334,14 +325,28 @@ export function GridCell(props: GridCellProps) {
       originalValue: props.value,
     };
     setSelectedMention(preview);
-    setEditing(false);
-    setMentionOpen(false);
+    if (isEntity()) {
+      // Close the picker first: removing the focused editor under an open menu
+      // makes it close as if dismissed, and that takes focus back to the cell.
+      setMentionOpen(false);
+      setEditing(false);
+    } else {
+      // A text editor removed while the picker is open does not save its draft.
+      setEditing(false);
+      setMentionOpen(false);
+    }
     fireAndForget(writeMention(onMention, preview), 'database');
     if (direction && props.onNavigate?.(direction)) return;
     queueMicrotask(() => {
       if (direction) focusAdjacent(trigger, direction);
       else trigger?.focus();
     });
+  };
+  const leaveMention = (direction: 1 | -1) => {
+    setMentionOpen(false);
+    setEditing(false);
+    if (props.onNavigate?.(direction)) return;
+    queueMicrotask(() => focusAdjacent(trigger, direction));
   };
   const finishEdit = (restoreFocus = true) => {
     setEditing(false);
@@ -418,7 +423,12 @@ export function GridCell(props: GridCellProps) {
   );
 
   return (
-    <div ref={cell} class="relative grid min-w-0" style={editorStyle()}>
+    <div
+      ref={cell}
+      class="relative grid min-w-0"
+      style={editorStyle()}
+      data-editing={editing() || undefined}
+    >
       <Switch>
         <Match when={cellKind() === 'editing'}>{renderEditor()}</Match>
         <Match when={cellKind() === 'boolean'}>
@@ -463,21 +473,33 @@ export function GridCell(props: GridCellProps) {
             }}
             tabindex={-1}
             data-cell-display
-            class="px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ink/50"
+            class="flex min-h-9 min-w-0 items-center px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ink/50"
             classList={{
               'min-h-8 font-normal': look.property,
               'text-ink': look.ink,
             }}
           >
             <Show
-              when={props.value !== null}
+              when={databaseCellValues(props.value, props.column).some(
+                (value) => value !== null
+              )}
               fallback={<EmptyValue look={look}>{props.emptyLabel}</EmptyValue>}
             >
-              <SelectPill
-                label={String(props.value)}
-                column={props.column}
-                ink={look.ink}
-              />
+              <span class="flex min-w-0 flex-wrap gap-1">
+                <For
+                  each={databaseCellValues(props.value, props.column)
+                    .filter((value) => value !== null)
+                    .map(String)}
+                >
+                  {(value) => (
+                    <SelectPill
+                      label={value}
+                      column={props.column}
+                      ink={look.ink}
+                    />
+                  )}
+                </For>
+              </span>
             </Show>
           </div>
         </Match>
@@ -547,6 +569,9 @@ export function GridCell(props: GridCellProps) {
           },
           onSelect: selectMention,
           onClose: closeMention,
+          get onLeave() {
+            return isEntity() ? leaveMention : undefined;
+          },
         })}
       </Show>
     </div>
@@ -654,6 +679,10 @@ export function GridCellPreview(props: {
   rowCells?: Record<string, DatabaseCellValue>;
   canEdit: boolean;
   renderMentionValue?: GridCellProps['renderMentionValue'];
+  /** Text shows on as many lines as it needs, as the live cell's does. */
+  wrap?: boolean;
+  /** Text in regular weight, as the live cell's `regularWeight` asks. */
+  regularWeight?: boolean;
 }) {
   const value = createMemo(() => props.value);
   const entityIds = createMemo(() => multiEntityIds(props.column, value()));
@@ -733,10 +762,16 @@ export function GridCellPreview(props: {
             class="flex min-h-9 min-w-0 items-center px-2.5 py-1.5 text-[13px] leading-5"
             classList={{
               'text-ink-muted': muted(),
-              'font-medium': props.column.dataType === 'STRING',
+              'font-medium':
+                props.column.dataType === 'STRING' && !props.regularWeight,
             }}
           >
-            <span class="truncate">
+            <span
+              classList={{
+                truncate: !props.wrap,
+                'min-w-0 wrap-break-word': props.wrap,
+              }}
+            >
               {formatCellValue(props.column, props.value, props.rowCells)}
             </span>
           </span>
@@ -800,7 +835,7 @@ function textCellClassList(
     'text-ink': look.ink,
     'text-ink-muted': !cell.editable && !look.ink,
     'text-ink-placeholder': cell.placeholder && !look.ink,
-    'font-medium': cell.string && !look.property,
+    'font-medium': cell.string && look.medium,
   };
 }
 
@@ -1140,7 +1175,7 @@ function InlineEditor(props: {
               class={editorClass()}
               classList={{
                 'font-medium':
-                  props.column.dataType === 'STRING' && !props.look.property,
+                  props.column.dataType === 'STRING' && props.look.medium,
               }}
             />
           }
@@ -1152,9 +1187,9 @@ function InlineEditor(props: {
                 return props.draft;
               },
               get class() {
-                // Only a text column opens this editor, so a grid keeps its medium
+                // Only a text column opens this editor, so a grid keeps its text
                 // weight even if the column's type changes while it is open.
-                return `${editorClass()}${props.look.property ? '' : ' font-medium'}`;
+                return `${editorClass()}${props.look.medium ? ' font-medium' : ''}`;
               },
               autoFocus: true,
               selectAll: props.selectAll,
@@ -1179,6 +1214,23 @@ function InlineEditor(props: {
               },
             })
           }
+        </Show>
+        {/* The text editor has no placeholder of its own: while it holds no
+            text (blank text saves as no value), it keeps the cell's label,
+            as the input's placeholder does. */}
+        <Show
+          when={
+            renderTextEditor && props.emptyLabel && props.draft.trim() === ''
+          }
+        >
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-0 flex items-center px-2.5 py-1.5 text-[13px] leading-5"
+          >
+            <span class="min-w-0">
+              <EmptyValue look={props.look}>{props.emptyLabel}</EmptyValue>
+            </span>
+          </span>
         </Show>
         <Show when={error() && !focused()}>
           <span id={errorId} class="sr-only">

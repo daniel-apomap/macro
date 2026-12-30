@@ -317,6 +317,7 @@ impl Stack {
             .unwrap_or_else(|| environment::INTERNAL_API_KEY.to_owned());
 
         let app_url = macro_services.url(APP);
+        let calendar_rpc_credentials = macro_services.calendar_rpc_credentials();
         let mut stack = Self {
             gmail,
             outlook,
@@ -368,6 +369,7 @@ impl Stack {
                 &stack.http,
                 &stack.worker_env,
                 &app_url,
+                calendar_rpc_credentials,
                 &options.env,
                 stack.db(),
                 &stack.log_dir,
@@ -418,6 +420,8 @@ impl Stack {
             attempt += 1;
             let reserved = free_port().await?;
             let port = reserved.port();
+            let reserved_rpc = free_port().await?;
+            let rpc_port = reserved_rpc.port();
             let mut env = document_storage_environment::document_storage_env(
                 &document_storage_environment::DocumentStorage {
                     port,
@@ -426,10 +430,24 @@ impl Stack {
                     email_env: &self.worker_env,
                 },
             );
+            env.insert(
+                "OVERRIDE_DOCUMENT_STORAGE_SERVICE_RPC_URL".to_owned(),
+                format!("https://127.0.0.1:{rpc_port}"),
+            );
+            // It calls the authentication service as itself, not as the
+            // email services whose environment it starts from.
+            if let Some(services) = &self.macro_services {
+                env.extend(
+                    services
+                        .document_storage_rpc_credentials()
+                        .map(|(name, value)| (name.to_owned(), value)),
+                );
+            }
             env.extend(options.env.iter().cloned());
 
-            // Held until now, so no listener of the harness took it.
+            // Held until now, so no listener of the harness took them.
             reserved.release();
+            reserved_rpc.release();
             let mut service = ServiceProcess::spawn(DOCUMENT_STORAGE, &env, &self.log_dir)?;
             let url = format!("http://127.0.0.1:{port}");
             match wait_for_health(&self.http, &url, &mut service).await {
@@ -486,6 +504,8 @@ impl Stack {
             attempt += 1;
             let reserved = free_port().await?;
             let port = reserved.port();
+            let reserved_rpc = free_port().await?;
+            let rpc_port = reserved_rpc.port();
             let mut env = document_storage_environment::document_storage_env(
                 &document_storage_environment::DocumentStorage {
                     port,
@@ -495,10 +515,22 @@ impl Stack {
                 },
             );
             env.extend(document_storage_environment::search_indexer_settings());
+            env.insert(
+                "OVERRIDE_SEARCH_PROCESSING_SERVICE_RPC_URL".to_owned(),
+                format!("https://127.0.0.1:{rpc_port}"),
+            );
+            if let Some(services) = &self.macro_services {
+                env.extend(
+                    services
+                        .search_processing_rpc_credentials()
+                        .map(|(name, value)| (name.to_owned(), value)),
+                );
+            }
             env.extend(options.env.iter().cloned());
 
-            // Held until now, so no listener of the harness took it.
+            // Held until now, so no listener of the harness took them.
             reserved.release();
+            reserved_rpc.release();
             let mut service = ServiceProcess::spawn(SEARCH_INDEXER, &env, &self.log_dir)?;
             let url = format!("http://127.0.0.1:{port}");
             match wait_for_health(&self.http, &url, &mut service).await {
@@ -621,9 +653,10 @@ impl Stack {
         .await?;
         let macro_services = MacroServices::start(
             &gmail.base_url(),
-            &outlook.base_url(),
+            outlook,
             &format!("{}/{}", aws.url(), environment::UPLOADS_BUCKET),
             options.imap,
+            options.outlook_import_live_pass || options.imap,
         )
         .await?;
 
@@ -637,6 +670,8 @@ impl Stack {
             attempt += 1;
             let reserved = free_port().await?;
             let port = reserved.port();
+            let reserved_rpc = free_port().await?;
+            let rpc_port = reserved_rpc.port();
             let api_url = format!("http://127.0.0.1:{port}");
             // Everything but the health check reaches the API through the
             // proxy, Outlook's notifications included.
@@ -655,17 +690,25 @@ impl Stack {
                 macro_services: &macro_services,
                 queues,
             });
-            if options.outlook_import_live_pass || options.imap {
-                env.insert("POSTHOG_HOST".to_owned(), macro_services.posthog_url());
-                env.insert(
-                    "POSTHOG_API_KEY".to_owned(),
-                    crate::focus::POSTHOG_PROJECT_KEY.to_owned(),
-                );
-            }
+            // The services require a PostHog key; the stand-in answers their
+            // flags.
+            env.insert(
+                "OVERRIDE_POSTHOG_URL".to_owned(),
+                macro_services.posthog_url(),
+            );
+            env.insert(
+                "POSTHOG_API_KEY".to_owned(),
+                crate::focus::POSTHOG_PROJECT_KEY.to_owned(),
+            );
+            env.insert(
+                "OVERRIDE_EMAIL_SERVICE_RPC_URL".to_owned(),
+                format!("https://localhost:{rpc_port}"),
+            );
             env.extend(options.env.iter().cloned());
 
             // Held until now, so no listener of the harness took it.
             reserved.release();
+            reserved_rpc.release();
             let mut api = ServiceProcess::spawn(API, &env, log_dir)?;
             match wait_for_health(&http, &api_url, &mut api).await {
                 Ok(()) => break (api, tls, api_proxy, env),
@@ -777,6 +820,37 @@ impl Stack {
     /// The API's base URL.
     pub fn api_url(&self) -> &str {
         &self.api_url
+    }
+
+    /// A client of the email service's internal gRPC API that presents the
+    /// agent harness's certificate, as the harness calls it (recent mail).
+    pub fn email_rpc_as_harness(
+        &self,
+    ) -> Result<email_service_rpc::client::EmailRpcClient, Report> {
+        let url = self
+            .worker_env
+            .get("OVERRIDE_EMAIL_SERVICE_RPC_URL")
+            .ok_or_else(|| report!("the stack has no email service RPC URL"))?;
+        let macro_services = self
+            .macro_services
+            .as_ref()
+            .ok_or_else(|| report!("the stack has stopped"))?;
+        let credentials = macro_services.harness_rpc_credentials();
+        let client = email_service_rpc::client::EmailRpcClient::new(&macro_rpc::client::Endpoint {
+            url: url.clone(),
+            credentials: macro_rpc::client::Credentials::CaSigned {
+                ca_bundle_pem: credentials.ca_bundle_pem.clone(),
+                certificate_pem: credentials.certificate_pem.clone(),
+                key_pem: credentials.private_key_pem.clone(),
+                server_identity: service_urls::EmailServiceRpcIdentity::default_for_environment(
+                    service_urls::macro_env::Environment::Local,
+                )
+                .to_string(),
+            },
+            connect_timeout: Duration::from_secs(5),
+        })
+        .context("could not build the email service's gRPC client")?;
+        Ok(client)
     }
 
     /// The requests the email services made to the static file service, the
@@ -1564,6 +1638,7 @@ async fn start_calendar(
     http: &reqwest::Client,
     email_env: &BTreeMap<String, String>,
     app_url: &str,
+    rpc_credentials: [(&'static str, String); 3],
     overrides: &[(String, String)],
     db: &PgPool,
     log_dir: &std::path::Path,
@@ -1573,7 +1648,13 @@ async fn start_calendar(
         attempt += 1;
         let reserved = free_port().await?;
         let port = reserved.port();
-        let env = calendar_environment::calendar_env(email_env, port, app_url, overrides);
+        let env = calendar_environment::calendar_env(
+            email_env,
+            port,
+            app_url,
+            rpc_credentials.clone(),
+            overrides,
+        );
         // Held until now, so no listener of the harness took it.
         reserved.release();
         let mut service = ServiceProcess::spawn(CALENDAR, &env, log_dir)?;

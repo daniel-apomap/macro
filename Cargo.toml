@@ -9,6 +9,7 @@ resolver = "2"
 exclude = [
   "vendor",
   "crates/passwords/import/password_import/fuzz",
+  "crates/ai/code_mode/agent_language/fuzz",
   "crates/ai/sessions/agent_harness/container/sidecar",
   "services/coding_agent_service/container/sidecar",
   ".worktrees",
@@ -30,7 +31,6 @@ members = [
   "crates/accounts/last_online_tracker/core",
   "crates/accounts/last_online_tracker/inbound",
   "crates/accounts/last_online_tracker/outbound",
-  "crates/accounts/microsoft_oauth_grant_db_utils",
   "crates/accounts/native_app_service/core",
   "crates/accounts/native_app_service/inbound",
   "crates/accounts/native_app_service/outbound",
@@ -69,9 +69,18 @@ members = [
   "crates/ai/code_mode/agent_code_mode/core",
   "crates/ai/code_mode/agent_code_mode/inbound",
   "crates/ai/code_mode/agent_code_mode/outbound",
+  "crates/ai/code_mode/agent_language",
+  "crates/ai/code_mode/agent_permissions/core",
+  "crates/ai/code_mode/agent_permissions/inbound",
+  "crates/ai/code_mode/agent_permissions/outbound",
   "crates/ai/code_mode/code_execution/core",
   "crates/ai/code_mode/code_execution/outbound",
+  "crates/ai/code_mode/code_execution_environment/core",
+  "crates/ai/code_mode/code_execution_environment/outbound",
+  "crates/ai/code_mode/code_execution_rpc",
+  "crates/ai/code_mode/code_execution_sandbox",
   "crates/ai/code_mode/code_mode_assets",
+  "crates/ai/code_mode/sdk_catalog",
   "crates/ai/code_mode/skills/core",
   "crates/ai/code_mode/skills/inbound",
   "crates/ai/code_mode/skills/outbound",
@@ -82,6 +91,8 @@ members = [
   "crates/ai/folds/agent_fold_wasm",
   "crates/ai/folds/claude_fold",
   "crates/ai/folds/codex_fold",
+  "crates/ai/macrod/cli",
+  "crates/ai/macrod/core",
   "crates/ai/primitives/agent_loop",
   "crates/ai/primitives/cognition/core",
   "crates/ai/primitives/cognition/inbound",
@@ -99,6 +110,9 @@ members = [
   "crates/ai/primitives/memory/core",
   "crates/ai/primitives/memory/inbound",
   "crates/ai/primitives/memory/outbound",
+  "crates/ai/primitives/message_translation/core",
+  "crates/ai/primitives/message_translation/inbound",
+  "crates/ai/primitives/message_translation/outbound",
   "crates/ai/primitives/shown_text",
   "crates/ai/primitives/universal_input/core",
   "crates/ai/primitives/universal_input/inbound",
@@ -116,6 +130,9 @@ members = [
   "crates/ai/sessions/agent_changes/core",
   "crates/ai/sessions/agent_changes/inbound",
   "crates/ai/sessions/agent_changes/outbound",
+  "crates/ai/sessions/agent_egress/core",
+  "crates/ai/sessions/agent_egress/inbound",
+  "crates/ai/sessions/agent_egress/outbound",
   "crates/ai/sessions/agent_harness/core",
   "crates/ai/sessions/agent_harness/inbound",
   "crates/ai/sessions/agent_harness/outbound",
@@ -151,9 +168,6 @@ members = [
   "crates/ai/teammates/agent_approvals/inbound",
   "crates/ai/teammates/agent_approvals/outbound",
   "crates/ai/teammates/agent_credentials",
-  "crates/ai/teammates/agent_egress/core",
-  "crates/ai/teammates/agent_egress/inbound",
-  "crates/ai/teammates/agent_egress/outbound",
   "crates/ai/teammates/agent_git/core",
   "crates/ai/teammates/agent_git/inbound",
   "crates/ai/teammates/agent_git/outbound",
@@ -175,7 +189,6 @@ members = [
   "crates/ai/teammates/hosted_runtimes/core",
   "crates/ai/teammates/hosted_runtimes/inbound",
   "crates/ai/teammates/hosted_runtimes/outbound",
-  "crates/ai/teammates/macrod",
   "crates/ai/teammates/team_agents/core",
   "crates/ai/teammates/team_agents/inbound",
   "crates/ai/teammates/team_agents/outbound",
@@ -213,8 +226,12 @@ members = [
   "crates/calendar/calendar_scheduling/core",
   "crates/calendar/calendar_scheduling/inbound",
   "crates/calendar/calendar_scheduling/outbound",
-  "crates/clients/services/computer_wake_client",
+  "crates/clients/services/agent_harness_rpc",
+  "crates/clients/services/authentication_service_rpc",
+  "crates/clients/services/document_storage_rpc",
+  "crates/clients/services/email_service_rpc",
   "crates/clients/services/firecracker_host_api",
+  "crates/clients/services/search_processing_rpc",
   "crates/clients/vendors/gmail_client",
   "crates/clients/vendors/loops_client",
   "crates/clients/vendors/openbao_client",
@@ -256,6 +273,7 @@ members = [
   "crates/comms/whatsapp/whatsmeow",
   "crates/comms/whatsapp/whatsmeow_proto",
   "crates/comms/whatsapp/whatsmeow_signal",
+  "crates/databases/crm/cli",
   "crates/databases/crm/core",
   "crates/databases/crm/inbound",
   "crates/databases/crm/outbound",
@@ -273,6 +291,7 @@ members = [
   "crates/databases/forms/core",
   "crates/databases/forms/inbound",
   "crates/databases/forms/outbound",
+  "crates/databases/properties/cli",
   "crates/databases/properties/core",
   "crates/databases/properties/inbound",
   "crates/databases/properties/outbound",
@@ -281,6 +300,9 @@ members = [
   "crates/databases/saved_views/outbound",
   "crates/databases/system_properties/core",
   "crates/databases/system_properties/outbound",
+  "crates/documents/artifacts/core",
+  "crates/documents/artifacts/inbound",
+  "crates/documents/artifacts/outbound",
   "crates/documents/collab_surface/core",
   "crates/documents/collab_surface/inbound",
   "crates/documents/collab_surface/outbound",
@@ -301,9 +323,29 @@ members = [
   "crates/email/email/outbound",
   "crates/email/email_api_client/core",
   "crates/email/email_api_client/outbound",
+  "crates/email/email_attachments/core",
+  "crates/email/email_attachments/outbound",
+  "crates/email/email_backfill/core",
+  "crates/email/email_backfill/outbound",
+  "crates/email/email_contacts/core",
+  "crates/email/email_contacts/outbound",
+  "crates/email/email_inbox_state/core",
+  "crates/email/email_inbox_state/outbound",
+  "crates/email/email_labels/core",
+  "crates/email/email_labels/outbound",
+  "crates/email/email_links/core",
+  "crates/email/email_links/outbound",
+  "crates/email/email_messages/core",
+  "crates/email/email_messages/outbound",
   "crates/email/email_reply_writer/core",
   "crates/email/email_reply_writer/inbound",
   "crates/email/email_reply_writer/outbound",
+  "crates/email/email_sfs_mappings/core",
+  "crates/email/email_sfs_mappings/outbound",
+  "crates/email/email_thread_summary/core",
+  "crates/email/email_thread_summary/outbound",
+  "crates/email/email_threads/core",
+  "crates/email/email_threads/outbound",
   "crates/email/generic_email_domains",
   "crates/email/google_token",
   "crates/email/imap_engine/core",
@@ -325,6 +367,7 @@ members = [
   "crates/entities/access/access_requests/core",
   "crates/entities/access/access_requests/inbound",
   "crates/entities/access/access_requests/outbound",
+  "crates/entities/access/entity_access/cli",
   "crates/entities/access/entity_access/core",
   "crates/entities/access/entity_access/inbound",
   "crates/entities/access/entity_access/outbound",
@@ -391,9 +434,6 @@ members = [
   "crates/importers/import_tracker/core",
   "crates/importers/import_tracker/outbound",
   "crates/integrations/connector_client",
-  "crates/integrations/connectors/core",
-  "crates/integrations/connectors/inbound",
-  "crates/integrations/connectors/outbound",
   "crates/integrations/git_patch",
   "crates/integrations/github/core",
   "crates/integrations/github/inbound",
@@ -404,6 +444,16 @@ members = [
   "crates/integrations/granola_sync/core",
   "crates/integrations/granola_sync/inbound",
   "crates/integrations/granola_sync/outbound",
+  "crates/integrations/integration_catalog",
+  "crates/integrations/integrations/core",
+  "crates/integrations/integrations/inbound",
+  "crates/integrations/integrations/outbound",
+  "crates/integrations/sources/source_composio",
+  "crates/integrations/sources/source_custom",
+  "crates/integrations/sources/source_macro_connect",
+  "crates/integrations/sources/source_nango",
+  "crates/integrations/sources/source_native",
+  "crates/integrations/sources/source_pipedream",
   "crates/integrations/unfurl/core",
   "crates/integrations/unfurl/inbound",
   "crates/integrations/unfurl/outbound",
@@ -426,6 +476,16 @@ members = [
   "crates/notifications/notification/outbound",
   "crates/notifications/notification_inbox/core",
   "crates/notifications/notification_inbox/outbound",
+  "crates/office/conformance",
+  "crates/office/office_assets/core",
+  "crates/office/office_assets/outbound",
+  "crates/office/office_runtime/core",
+  "crates/office/office_runtime/inbound",
+  "crates/office/office_runtime/outbound",
+  "crates/office/opc_core",
+  "crates/office/sheets/core",
+  "crates/office/slides/core",
+  "crates/office/word/core",
   "crates/passwords/import/password_import",
   "crates/passwords/import/password_import_wasm",
   "crates/passwords/password_events",
@@ -463,6 +523,7 @@ members = [
   "crates/platform/http/macro_rpc",
   "crates/platform/http/macro_rpc_build",
   "crates/platform/http/pinned_tls",
+  "crates/platform/http/public_address",
   "crates/platform/http/rate_limit/core",
   "crates/platform/http/rate_limit/inbound",
   "crates/platform/http/rate_limit/outbound",
@@ -517,6 +578,7 @@ members = [
   "crates/testing/capsolver_emulator",
   "crates/testing/connectors_e2e",
   "crates/testing/email_e2e",
+  "crates/testing/email_rpc_stand_in",
   "crates/testing/gmail_emulator",
   "crates/testing/local_e2e",
   "crates/testing/model_emulator",
@@ -539,6 +601,7 @@ members = [
   "crates/types/ids/pairing_id",
   "crates/types/ids/project_id",
   "crates/types/ids/team_id",
+  "crates/types/models/account_manager_scope",
   "crates/types/models/agent_attribution",
   "crates/types/models/agent_wake",
   "crates/types/models/ai_tool_annotations",
@@ -569,6 +632,7 @@ members = [
   "services/authentication_service",
   "services/calendar_service",
   "services/call_recording_preview_service",
+  "services/code_execution_service",
   "services/connection_gateway_service",
   "services/contacts_service",
   "services/convert_service",
@@ -609,6 +673,7 @@ members = [
   "services/user_link_cleanup_service",
   "services/whatsapp_session_service",
   "services/worker_trigger_service",
+  "tooling/local_telemetry_config",
   "tooling/native_app_server",
   "tooling/notification_sandbox",
   "tooling/seed_cli",
@@ -619,6 +684,7 @@ members = [
 ]
 
 [workspace.dependencies]
+arbitrary = "1.4.2"
 imap-proto = "0.17.0"
 hickory-resolver = "0.26.3"
 quick-xml = "0.41"
@@ -690,7 +756,7 @@ cfb = "0.7.3"
 constant_time_eq = "0.3.1"
 console_error_panic_hook = "0.1.7"
 crc32fast = "1.5"
-crossterm = "0.28"
+crossterm = "0.29"
 cookie = "0.18.1"
 cron = "0.16.0"
 csv = "1"
@@ -751,9 +817,12 @@ jsonwebtoken = { git = "https://github.com/whutchinson98/jsonwebtoken", features
   "rust_crypto",
 ] }
 lambda_runtime = "0.13.0"
+landlock = "0.4"
 lazy-regex = "3.6.1"
 lazy_static = "1.5.0"
 libc = "0.2"
+# Linux only: compiles the code-execution sandbox's seccomp filter (links the system libseccomp).
+libseccomp = "0.4"
 memchr = "2"
 # Signal's curve25519 keys and XEdDSA; see crates/comms/whatsapp/whatsmeow_signal/AGENTS.md.
 libsignal-core = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.2" }
@@ -776,23 +845,24 @@ merge = "0.2.0"
 mime = "0.3"
 mimalloc = { version = "0.1", default-features = false }
 miniz_oxide = { version = "0.8", features = ["with-alloc"] }
+regress = { version = "0.12.0", default-features = false, features = ["std"] }
 russh = { version = "0.65.1", default-features = false, features = ["ring"] }
 zlib-rs = { version = "0.6.3", default-features = false, features = ["rust-allocator"] }
 mockall = "0.13"
 nutype = { version = "0.8.0", features = ["serde", "derive_unchecked"] }
 nom = "8"
 opus-pure = "0.2.1"
-opentelemetry = { version = "0.31.0", default-features = false }
-opentelemetry-appender-tracing = { version = "0.31.1", default-features = false }
-opentelemetry-http = { version = "0.31.0", default-features = false }
-opentelemetry-otlp = { version = "0.31.0", default-features = false, features = [
+opentelemetry = { version = "0.32.0", default-features = false }
+opentelemetry-appender-tracing = { version = "0.32.0", default-features = false }
+opentelemetry-http = { version = "0.32.0", default-features = false }
+opentelemetry-otlp = { version = "0.32.0", default-features = false, features = [
   "grpc-tonic",
   "internal-logs",
   "logs",
   "metrics",
   "trace",
 ] }
-opentelemetry_sdk = { version = "0.31.0", default-features = false }
+opentelemetry_sdk = { version = "0.32.1", default-features = false }
 ordered-float = "5"
 p256 = { version = "0.13.2", default-features = false, features = ["ecdsa", "pem", "pkcs8", "std"] }
 paste = "1"
@@ -816,8 +886,12 @@ psl = "2.1"
 protox = "0.10"
 quote = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
-rand = "0.9.0"
-ratatui = "0.29"
+rand = "0.10.4"
+# libsignal-core is on rand 0.9; keep whatsmeow_signal's RNG on the same major
+# version so it satisfies libsignal-core's Rng + CryptoRng bounds and preserves
+# its recorded interop transcript.
+rand-signal = { package = "rand", version = "0.9.4" }
+ratatui = "0.30"
 # uses vendored to fix lambda builds failing.
 rdkafka = { version = "0.37", default-features = false, features = [
   "cmake-build",
@@ -913,6 +987,7 @@ tokio-util = "0.7.13"
 tokio-vsock = "0.7.2"
 tonic = { version = "0.14.6", default-features = false }
 tonic-health = { version = "0.14.6", default-features = false }
+tonic-prost = "0.14.6"
 tonic-prost-build = { version = "0.14.6", default-features = false }
 tonic-reflection = { version = "0.14.6", default-features = false }
 tonic-types = "0.14.6"
@@ -926,7 +1001,8 @@ tower-http = { version = "0.6.1", features = [
 toml = "0.8"
 toml_edit = "0.22"
 tracing = "0.1.44"
-tracing-opentelemetry = "0.32.1"
+tracing-log = "0.2.0"
+tracing-opentelemetry = "0.33.0"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }
 tracing-tree = "0.4.0"
 tui-input = { version = "0.14.0", default-features = false }
@@ -964,7 +1040,7 @@ wasm-bindgen-test = "0.3"
 web-sys = "0.3"
 web-time = "1.1.0"
 webbrowser = { version = "=1.2.2", features = ["hardened"] }
-windows-sys = "0.61"
+windows-sys = "0.101"
 worker = "0.8.1"
 x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 # this is pinned to match axum 0.7.9 dependency requirements
@@ -1013,6 +1089,7 @@ access_requests_outbound = { path = "crates/entities/access/access_requests/outb
 account_manager_core = { path = "crates/accounts/account_manager/core", default-features = false }
 account_manager_inbound = { path = "crates/accounts/account_manager/inbound", default-features = false }
 account_manager_outbound = { path = "crates/accounts/account_manager/outbound", default-features = false }
+account_manager_scope = { path = "crates/types/models/account_manager_scope", default-features = false }
 activity_core = { path = "crates/search/feeds/activity/core", default-features = false }
 activity_inbound = { path = "crates/search/feeds/activity/inbound", default-features = false }
 activity_outbound = { path = "crates/search/feeds/activity/outbound", default-features = false }
@@ -1033,9 +1110,9 @@ agent_correlation_core = { path = "crates/platform/telemetry/agent_correlation/c
 agent_correlation_inbound = { path = "crates/platform/telemetry/agent_correlation/inbound", default-features = false }
 agent_correlation_outbound = { path = "crates/platform/telemetry/agent_correlation/outbound", default-features = false }
 agent_credentials = { path = "crates/ai/teammates/agent_credentials" }
-agent_egress_core = { path = "crates/ai/teammates/agent_egress/core", default-features = false }
-agent_egress_inbound = { path = "crates/ai/teammates/agent_egress/inbound", default-features = false }
-agent_egress_outbound = { path = "crates/ai/teammates/agent_egress/outbound", default-features = false }
+agent_egress_core = { path = "crates/ai/sessions/agent_egress/core", default-features = false }
+agent_egress_inbound = { path = "crates/ai/sessions/agent_egress/inbound", default-features = false }
+agent_egress_outbound = { path = "crates/ai/sessions/agent_egress/outbound", default-features = false }
 agent_fold_core = { path = "crates/ai/folds/agent_fold/core", default-features = false }
 agent_fold_inbound = { path = "crates/ai/folds/agent_fold/inbound", default-features = false }
 agent_git_core = { path = "crates/ai/teammates/agent_git/core", default-features = false }
@@ -1044,9 +1121,11 @@ agent_git_outbound = { path = "crates/ai/teammates/agent_git/outbound", default-
 agent_harness_core = { path = "crates/ai/sessions/agent_harness/core", default-features = false }
 agent_harness_inbound = { path = "crates/ai/sessions/agent_harness/inbound", default-features = false }
 agent_harness_outbound = { path = "crates/ai/sessions/agent_harness/outbound", default-features = false }
+agent_harness_rpc = { path = "crates/clients/services/agent_harness_rpc" }
 agent_inmem_core = { path = "crates/ai/sessions/agent_inmem/core", default-features = false }
 agent_inmem_inbound = { path = "crates/ai/sessions/agent_inmem/inbound", default-features = false }
 agent_inmem_outbound = { path = "crates/ai/sessions/agent_inmem/outbound", default-features = false }
+agent_language = { path = "crates/ai/code_mode/agent_language" }
 agent_loop = { path = "crates/ai/primitives/agent_loop" }
 agent_mail_events = { path = "crates/ai/teammates/agent_mail_events" }
 agent_mail_realtime_core = { path = "crates/ai/teammates/agent_mail_realtime/core", default-features = false }
@@ -1055,6 +1134,9 @@ agent_mailbox_core = { path = "crates/ai/teammates/agent_mailbox/core", default-
 agent_mailbox_fake_vendor = { path = "crates/testing/agent_mailbox_fake_vendor" }
 agent_mailbox_inbound = { path = "crates/ai/teammates/agent_mailbox/inbound", default-features = false }
 agent_mailbox_outbound = { path = "crates/ai/teammates/agent_mailbox/outbound", default-features = false }
+agent_permissions_core = { path = "crates/ai/code_mode/agent_permissions/core" }
+agent_permissions_inbound = { path = "crates/ai/code_mode/agent_permissions/inbound" }
+agent_permissions_outbound = { path = "crates/ai/code_mode/agent_permissions/outbound" }
 agent_preview_core = { path = "crates/ai/sessions/agent_preview/core", default-features = false }
 agent_preview_inbound = { path = "crates/ai/sessions/agent_preview/inbound", default-features = false }
 agent_preview_outbound = { path = "crates/ai/sessions/agent_preview/outbound", default-features = false }
@@ -1085,11 +1167,14 @@ ai_usage_inbound = { path = "crates/billing/ai_usage/inbound", default-features 
 ai_usage_outbound = { path = "crates/billing/ai_usage/outbound", default-features = false }
 analytics_client = { path = "crates/clients/vendors/analytics_client" }
 anthropic = { path = "crates/clients/vendors/anthropic" }
+artifacts_core = { path = "crates/documents/artifacts/core", default-features = false }
+artifacts_inbound = { path = "crates/documents/artifacts/inbound", default-features = false }
+artifacts_outbound = { path = "crates/documents/artifacts/outbound", default-features = false }
 attachment = { path = "crates/ai/primitives/attachment" }
 attention_feed_core = { path = "crates/search/feeds/attention_feed/core", default-features = false }
 attention_feed_inbound = { path = "crates/search/feeds/attention_feed/inbound", default-features = false }
 attention_feed_outbound = { path = "crates/search/feeds/attention_feed/outbound", default-features = false }
-authentication_service_client = { path = "crates/clients/services/authentication_service_client" }
+authentication_service_rpc = { path = "crates/clients/services/authentication_service_rpc" }
 bearer_token = { path = "crates/types/primitives/bearer_token" }
 bot_id = { path = "crates/types/ids/bot_id" }
 bots_core = { path = "crates/ai/cloud_agents/bots/core", default-features = false }
@@ -1133,7 +1218,11 @@ chat_id = { path = "crates/types/ids/chat_id" }
 chat_message = { path = "crates/types/models/chat_message" }
 claude_fold = { path = "crates/ai/folds/claude_fold" }
 code_execution_core = { path = "crates/ai/code_mode/code_execution/core" }
+code_execution_environment_core = { path = "crates/ai/code_mode/code_execution_environment/core" }
+code_execution_environment_outbound = { path = "crates/ai/code_mode/code_execution_environment/outbound" }
 code_execution_outbound = { path = "crates/ai/code_mode/code_execution/outbound" }
+code_execution_rpc = { path = "crates/ai/code_mode/code_execution_rpc" }
+code_execution_sandbox = { path = "crates/ai/code_mode/code_execution_sandbox" }
 code_mode_assets = { path = "crates/ai/code_mode/code_mode_assets" }
 codex_cloud_agents_core = { path = "crates/ai/cloud_agents/codex_cloud_agents/core", default-features = false }
 codex_cloud_agents_inbound = { path = "crates/ai/cloud_agents/codex_cloud_agents/inbound", default-features = false }
@@ -1147,22 +1236,17 @@ cognition_outbound = { path = "crates/ai/primitives/cognition/outbound", default
 collab_surface_core = { path = "crates/documents/collab_surface/core", default-features = false }
 collab_surface_inbound = { path = "crates/documents/collab_surface/inbound", default-features = false }
 collab_surface_outbound = { path = "crates/documents/collab_surface/outbound", default-features = false }
-comms_db_client = { path = "crates/comms/comms_db_client" }
 complete_graph = { path = "crates/graphql/complete_graph" }
 computer_id = { path = "crates/types/ids/computer_id" }
 computer_screen_core = { path = "crates/ai/teammates/computer_screen/core", default-features = false }
 computer_screen_outbound = { path = "crates/ai/teammates/computer_screen/outbound", default-features = false }
 computer_types = { path = "crates/types/models/computer_types" }
-computer_wake_client = { path = "crates/clients/services/computer_wake_client" }
 connection_core = { path = "crates/comms/connection/core", default-features = false }
 connection_gateway = { path = "services/connection_gateway_service" }
 connection_gateway_client = { path = "crates/clients/services/connection_gateway_client" }
 connection_gateway_models = { path = "crates/types/models/connection_gateway_models" }
 connection_outbound = { path = "crates/comms/connection/outbound", default-features = false }
 connector_client = { path = "crates/integrations/connector_client" }
-connectors_core = { path = "crates/integrations/connectors/core", default-features = false }
-connectors_inbound = { path = "crates/integrations/connectors/inbound", default-features = false }
-connectors_outbound = { path = "crates/integrations/connectors/outbound", default-features = false }
 contacts_core = { path = "crates/comms/contacts/core" }
 contacts_inbound = { path = "crates/comms/contacts/inbound", default-features = false }
 contacts_outbound = { path = "crates/comms/contacts/outbound" }
@@ -1193,6 +1277,7 @@ dictation_inbound = { path = "crates/ai/primitives/dictation/inbound", default-f
 dictation_outbound = { path = "crates/ai/primitives/dictation/outbound", default-features = false }
 document_id = { path = "crates/types/ids/document_id" }
 document_permission_types = { path = "crates/types/models/document_permission_types", default-features = false }
+document_storage_rpc = { path = "crates/clients/services/document_storage_rpc" }
 document_storage_service_client = { path = "crates/clients/services/document_storage_service_client" }
 document_sub_type = { path = "crates/types/models/document_sub_type", default-features = false }
 document_sync_core = { path = "crates/documents/document_sync/core", default-features = false }
@@ -1209,16 +1294,35 @@ dynamodb_client = { path = "crates/aws/dynamodb_client" }
 egress_guard = { path = "crates/platform/http/egress_guard" }
 email_api_client_core = { path = "crates/email/email_api_client/core" }
 email_api_client_outbound = { path = "crates/email/email_api_client/outbound" }
+email_attachments_core = { path = "crates/email/email_attachments/core" }
+email_attachments_outbound = { path = "crates/email/email_attachments/outbound" }
+email_backfill_core = { path = "crates/email/email_backfill/core" }
+email_backfill_outbound = { path = "crates/email/email_backfill/outbound" }
+email_contacts_core = { path = "crates/email/email_contacts/core" }
+email_contacts_outbound = { path = "crates/email/email_contacts/outbound" }
 email_core = { path = "crates/email/email/core", default-features = false }
-email_db_client = { path = "crates/email/email_db_client" }
 email_formatting = { path = "crates/email/email_formatting" }
 email_inbound = { path = "crates/email/email/inbound", default-features = false }
+email_inbox_state_core = { path = "crates/email/email_inbox_state/core" }
+email_inbox_state_outbound = { path = "crates/email/email_inbox_state/outbound" }
+email_labels_core = { path = "crates/email/email_labels/core" }
+email_labels_outbound = { path = "crates/email/email_labels/outbound" }
+email_links_core = { path = "crates/email/email_links/core" }
+email_links_outbound = { path = "crates/email/email_links/outbound" }
+email_messages_core = { path = "crates/email/email_messages/core" }
+email_messages_outbound = { path = "crates/email/email_messages/outbound" }
 email_outbound = { path = "crates/email/email/outbound", default-features = false }
 email_reply_writer_core = { path = "crates/email/email_reply_writer/core" }
 email_reply_writer_inbound = { path = "crates/email/email_reply_writer/inbound" }
 email_reply_writer_outbound = { path = "crates/email/email_reply_writer/outbound" }
-email_service_client = { path = "crates/clients/services/email_service_client" }
+email_service_rpc = { path = "crates/clients/services/email_service_rpc" }
+email_sfs_mappings_core = { path = "crates/email/email_sfs_mappings/core" }
+email_sfs_mappings_outbound = { path = "crates/email/email_sfs_mappings/outbound" }
 email_thread_id = { path = "crates/types/ids/email_thread_id" }
+email_thread_summary_core = { path = "crates/email/email_thread_summary/core" }
+email_thread_summary_outbound = { path = "crates/email/email_thread_summary/outbound" }
+email_threads_core = { path = "crates/email/email_threads/core" }
+email_threads_outbound = { path = "crates/email/email_threads/outbound" }
 email_types = { path = "crates/types/models/email_types" }
 email_utils = { path = "crates/email/email_utils" }
 email_validator = { path = "crates/email/email_validator" }
@@ -1348,6 +1452,10 @@ import_outbound = { path = "crates/importers/import/outbound", default-features 
 import_tracker_core = { path = "crates/importers/import_tracker/core", default-features = false }
 import_tracker_outbound = { path = "crates/importers/import_tracker/outbound", default-features = false }
 initiative_description = { path = "crates/projects/initiative_description" }
+integration_catalog = { path = "crates/integrations/integration_catalog" }
+integrations_core = { path = "crates/integrations/integrations/core", default-features = false }
+integrations_inbound = { path = "crates/integrations/integrations/inbound", default-features = false }
+integrations_outbound = { path = "crates/integrations/integrations/outbound", default-features = false }
 invite_email = { path = "crates/email/invite_email" }
 ip_extractor = { path = "crates/platform/http/ip_extractor" }
 item-filter-index = { path = "crates/local_cache/item_filter_index" }
@@ -1362,6 +1470,7 @@ last_online_tracker_outbound = { path = "crates/accounts/last_online_tracker/out
 lexical_client = { path = "crates/clients/services/lexical_client" }
 lexical_mention_extractor = { path = "crates/documents/lexical_mention_extractor" }
 local_e2e_test_support = { path = "crates/testing/local_e2e_test_support" }
+local_telemetry_config = { path = "tooling/local_telemetry_config" }
 loops_client = { path = "crates/clients/vendors/loops_client" }
 macro_auth = { path = "crates/platform/auth/macro_auth" }
 macro_authorization_core = { path = "crates/platform/auth/macro_authorization/core", default-features = false }
@@ -1375,6 +1484,7 @@ macro_config_derive = { path = "crates/platform/config/macro_config_derive" }
 macro_cors = { path = "crates/platform/http/macro_cors" }
 macro_db_client = { path = "crates/macro_db/macro_db_client", default-features = false }
 macro_db_migrator = { path = "crates/macro_db/macro_db_migrator" }
+macro_db_operator = { path = "crates/macro_db/macro_db_operator" }
 macro_entrypoint = { path = "crates/platform/macro_entrypoint" }
 macro_env = { path = "crates/platform/config/macro_env" }
 macro_env_var = { path = "crates/platform/config/macro_env_var" }
@@ -1386,11 +1496,14 @@ macro_kms = { path = "crates/platform/auth/macro_kms" }
 macro_middleware = { path = "crates/platform/http/macro_middleware", default-features = false }
 macro_queues = { path = "crates/platform/events/macro_queues" }
 macro_redis = { path = "crates/clients/vendors/macro_redis" }
+macro_rpc = { path = "crates/platform/http/macro_rpc" }
+macro_rpc_build = { path = "crates/platform/http/macro_rpc_build" }
 macro_sha_count_client = { path = "crates/clients/services/macro_sha_count_client" }
 macro_sync_service_jwt = { path = "crates/types/models/macro_sync_service_jwt" }
 macro_tower_layers = { path = "crates/platform/http/macro_tower_layers" }
 macro_user_id = { path = "crates/types/ids/macro_user_id" }
 macro_uuid = { path = "crates/types/ids/macro_uuid" }
+macrod_core = { path = "crates/ai/macrod/core" }
 maybe_send = { path = "crates/types/primitives/maybe_send" }
 mcp_auth_proxy = { path = "services/mcp_auth_proxy_service" }
 mcp_toolset = { path = "crates/ai/primitives/mcp_toolset" }
@@ -1401,10 +1514,12 @@ memory_outbound = { path = "crates/ai/primitives/memory/outbound", default-featu
 mention_utils = { path = "crates/comms/mention_utils" }
 message_id = { path = "crates/types/ids/message_id" }
 message_parent = { path = "crates/types/models/message_parent" }
+message_translation_core = { path = "crates/ai/primitives/message_translation/core", default-features = false }
+message_translation_inbound = { path = "crates/ai/primitives/message_translation/inbound", default-features = false }
+message_translation_outbound = { path = "crates/ai/primitives/message_translation/outbound", default-features = false }
 messages_core = { path = "crates/comms/messages/core", default-features = false }
 messages_inbound = { path = "crates/comms/messages/inbound", default-features = false }
 messages_outbound = { path = "crates/comms/messages/outbound", default-features = false }
-mobile_welcome_email_db_client = { path = "crates/accounts/mobile_welcome_email_db_client" }
 model_error_response = { path = "crates/types/primitives/model_error_response" }
 model_file_type = { path = "crates/types/models/model_file_type" }
 model_notifications = { path = "crates/notifications/model_notifications" }
@@ -1416,15 +1531,21 @@ native_app_service_inbound = { path = "crates/accounts/native_app_service/inboun
 native_app_service_outbound = { path = "crates/accounts/native_app_service/outbound", default-features = false }
 non_empty = { path = "crates/types/primitives/non_empty" }
 notification_core = { path = "crates/notifications/notification/core", default-features = false }
-notification_db_client = { path = "crates/notifications/notification_db_client" }
 notification_inbound = { path = "crates/notifications/notification/inbound", default-features = false }
 notification_inbox_core = { path = "crates/notifications/notification_inbox/core", default-features = false }
 notification_inbox_outbound = { path = "crates/notifications/notification_inbox/outbound", default-features = false }
 notification_outbound = { path = "crates/notifications/notification/outbound", default-features = false }
 notification_state = { path = "crates/types/models/notification_state" }
+office_assets_core = { path = "crates/office/office_assets/core", default-features = false }
+office_assets_outbound = { path = "crates/office/office_assets/outbound", default-features = false }
+office_conformance = { path = "crates/office/conformance" }
+office_runtime_core = { path = "crates/office/office_runtime/core", default-features = false }
+office_runtime_inbound = { path = "crates/office/office_runtime/inbound", default-features = false }
+office_runtime_outbound = { path = "crates/office/office_runtime/outbound", default-features = false }
 onboarding_core = { path = "crates/accounts/onboarding/core", default-features = false }
 onboarding_inbound = { path = "crates/accounts/onboarding/inbound", default-features = false }
 onboarding_outbound = { path = "crates/accounts/onboarding/outbound", default-features = false }
+opc_core = { path = "crates/office/opc_core" }
 openbao_client = { path = "crates/clients/vendors/openbao_client" }
 opensearch_client = { path = "crates/clients/vendors/opensearch_client" }
 opensearch_query_builder = { path = "crates/clients/vendors/opensearch_query_builder" }
@@ -1456,6 +1577,7 @@ properties_inbound = { path = "crates/databases/properties/inbound", default-fea
 properties_outbound = { path = "crates/databases/properties/outbound", default-features = false }
 properties_types = { path = "crates/types/models/properties_types" }
 psd_engine = { package = "psd_native_engine", path = "crates/engines/psd/psd_engine" }
+public_address = { path = "crates/platform/http/public_address" }
 rate_limit_core = { path = "crates/platform/http/rate_limit/core", default-features = false }
 rate_limit_inbound = { path = "crates/platform/http/rate_limit/inbound", default-features = false }
 rate_limit_outbound = { path = "crates/platform/http/rate_limit/outbound", default-features = false }
@@ -1480,8 +1602,9 @@ saved_views_outbound = { path = "crates/databases/saved_views/outbound", default
 scheduled_action_core = { path = "crates/ai/routines/scheduled_action/core", default-features = false }
 scheduled_action_inbound = { path = "crates/ai/routines/scheduled_action/inbound", default-features = false }
 scheduled_action_outbound = { path = "crates/ai/routines/scheduled_action/outbound", default-features = false }
+sdk_catalog = { path = "crates/ai/code_mode/sdk_catalog", default-features = false }
 search_cursor_types = { path = "crates/types/primitives/search_cursor_types" }
-search_service_client = { path = "crates/clients/services/search_service_client" }
+search_processing_rpc = { path = "crates/clients/services/search_processing_rpc" }
 search_service_core = { path = "crates/search/search_service/core", default-features = false }
 search_service_inbound = { path = "crates/search/search_service/inbound", default-features = false }
 search_service_outbound = { path = "crates/search/search_service/outbound", default-features = false }
@@ -1495,6 +1618,7 @@ sfs_types = { path = "crates/types/models/sfs_types" }
 share_permission_db_utils = { path = "crates/entities/access/share_permission_db_utils" }
 shared_entity_registry = { path = "crates/entities/registry/shared_entity_registry" }
 shared_types = { path = "crates/types/models/shared_types", default-features = false }
+sheets_core = { path = "crates/office/sheets/core" }
 shown_text = { path = "crates/ai/primitives/shown_text" }
 single_flight = { path = "crates/platform/db/single_flight" }
 skills_core = { path = "crates/ai/code_mode/skills/core", default-features = false }
@@ -1503,6 +1627,7 @@ skills_outbound = { path = "crates/ai/code_mode/skills/outbound", default-featur
 slack_integration_core = { path = "crates/comms/slack_integration/core", default-features = false }
 slack_integration_inbound = { path = "crates/comms/slack_integration/inbound", default-features = false }
 slack_integration_outbound = { path = "crates/comms/slack_integration/outbound", default-features = false }
+slides_core = { path = "crates/office/slides/core" }
 sns_client = { path = "crates/aws/sns_client" }
 soup-filter-cache-adapter = { path = "crates/local_cache/soup_filter_cache_adapter" }
 soup-filter-projection = { path = "crates/local_cache/soup_filter_projection", default-features = false }
@@ -1515,7 +1640,13 @@ soup_realtime_inbound = { path = "crates/search/soup/soup_realtime/inbound" }
 soup_realtime_outbound = { path = "crates/search/soup/soup_realtime/outbound" }
 soup_sync_stream = { path = "crates/graphql/soup_sync_stream" }
 soup_types = { path = "crates/search/soup/soup_types" }
+source_composio = { path = "crates/integrations/sources/source_composio" }
+source_custom = { path = "crates/integrations/sources/source_custom" }
 source_items = { path = "crates/search/source_items" }
+source_macro_connect = { path = "crates/integrations/sources/source_macro_connect" }
+source_nango = { path = "crates/integrations/sources/source_nango" }
+source_native = { path = "crates/integrations/sources/source_native" }
+source_pipedream = { path = "crates/integrations/sources/source_pipedream" }
 sqs_client = { path = "crates/aws/sqs_client", default-features = false }
 sqs_worker = { path = "crates/aws/sqs_worker" }
 static_file_core = { path = "crates/documents/static_file/core", default-features = false }
@@ -1608,6 +1739,7 @@ whatsapp_store_pg = { path = "crates/comms/whatsapp/whatsapp_store_pg" }
 whatsmeow = { path = "crates/comms/whatsapp/whatsmeow" }
 whatsmeow_proto = { path = "crates/comms/whatsapp/whatsmeow_proto" }
 whatsmeow_signal = { path = "crates/comms/whatsapp/whatsmeow_signal" }
+word_core = { path = "crates/office/word/core" }
 work_feed_core = { path = "crates/search/feeds/work_feed/core", default-features = false }
 worker_rs_otel = { path = "crates/platform/telemetry/worker_rs_otel" }
 xtask_graph = { path = "tooling/xtask/crates/xtask_graph" }
@@ -1625,6 +1757,9 @@ chrono-tz = { path = "vendor/chrono-tz" }
 # A begin dropped mid-flight no longer strands its connection inside a
 # transaction; see vendor/sqlx-postgres/README-MACRO.md.
 sqlx-postgres = { path = "vendor/sqlx-postgres" }
+# Prevents PoolInner::num_idle underflow that wedges the maintenance task in a
+# CPU spin; see vendor/sqlx-core/README-MACRO.md.
+sqlx-core = { path = "vendor/sqlx-core" }
 
 # cache-turso's storage tests load thousands of rows into the embedded SQL engine
 # to assert VM step budgets. Unoptimized, the engine made them the slowest tests
@@ -1637,6 +1772,12 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.turso_ext]
+opt-level = 2
+
+# The agent-language parser is recursive descent with a fixed nesting limit;
+# unoptimized frames are about 15 times larger and would overflow a 2 MB
+# thread stack (tests, dev hosts) below that limit.
+[profile.dev.package.agent_language]
 opt-level = 2
 
 # Retain Rust DWARF for local cache profiling while keeping release-level LLVM

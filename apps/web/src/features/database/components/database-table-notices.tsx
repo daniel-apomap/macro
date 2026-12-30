@@ -2,7 +2,7 @@ import EyeSlashIcon from '@icon/system/regular/eye-slash.svg';
 import WarningIcon from '@icon/system/regular/warning-circle.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import { Button } from '@ui/components/Button';
-import { Show } from 'solid-js';
+import { type JSX, Show } from 'solid-js';
 
 /** A column change the server refused. */
 export function SchemaErrorNotice(props: { message: string }) {
@@ -75,9 +75,13 @@ export function SaveFailureNotice(props: {
 }
 
 /** Rows on screen that may be behind the server. */
-export function RefreshNotice(props: { onRefresh: () => void }) {
+export function RefreshNotice(props: {
+  onRefresh: () => void;
+  ref: (element: HTMLDivElement) => void;
+}) {
   return (
     <div
+      ref={props.ref}
       role="status"
       class="flex shrink-0 items-center gap-2 border-b border-edge-muted px-5 py-2 text-xs text-ink-muted"
     >
@@ -97,7 +101,7 @@ export function RefreshNotice(props: { onRefresh: () => void }) {
 /** A record just saved that the view does not show. */
 export function HiddenRecordNotice(props: {
   title: string;
-  message: string;
+  message: JSX.Element;
   onOpen: () => void;
   onDismiss: () => void;
 }) {

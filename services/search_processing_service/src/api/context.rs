@@ -36,5 +36,7 @@ pub(crate) struct ApiContext {
     pub backfill_gate: crate::domain::backfill_gate::BackfillGate,
     pub email_attachment_status_backfill: Arc<crate::EmailAttachmentStatusBackfill>,
     pub deleted_chat_message_repair: Arc<crate::DeletedChatMessageRepair>,
+    pub deleted_calendar_event_repair: Arc<crate::DeletedCalendarEventRepair>,
+    pub missing_document_repair: Arc<crate::MissingDocumentRepair>,
     pub macro_event_broker: SpsEventBroker,
 }

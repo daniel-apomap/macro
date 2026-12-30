@@ -333,6 +333,7 @@ mod code_mode {
                 activity_truncated: false,
                 result: Some(serde_json::json!({"data": source.len()})),
                 error: None,
+                permission: None,
             })
         }
     }
@@ -510,11 +511,11 @@ mod code_mode {
         method: &str,
         params: serde_json::Value,
     ) -> serde_json::Value {
-        rpc_with(app, user, caller, method, params, None).await
+        rpc_with(app, user, caller, method, params, &[]).await
     }
 
     /// [`rpc_as`], declaring `protocol_version` in `mcp-protocol-version`.
-    async fn rpc_with(
+    async fn rpc_versioned(
         app: axum::Router,
         user: &str,
         caller: Option<ToolCaller>,
@@ -522,14 +523,37 @@ mod code_mode {
         params: serde_json::Value,
         protocol_version: Option<String>,
     ) -> serde_json::Value {
+        match protocol_version {
+            Some(version) => {
+                rpc_with(
+                    app,
+                    user,
+                    caller,
+                    method,
+                    params,
+                    &[("mcp-protocol-version", &version), ("mcp-method", method)],
+                )
+                .await
+            }
+            None => rpc_with(app, user, caller, method, params, &[]).await,
+        }
+    }
+
+    /// An RPC as `caller` with extra headers.
+    async fn rpc_with(
+        app: axum::Router,
+        user: &str,
+        caller: Option<ToolCaller>,
+        method: &str,
+        params: serde_json::Value,
+        headers: &[(&str, &str)],
+    ) -> serde_json::Value {
         let mut request = Request::builder();
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if let Some(caller) = caller {
             request = request.extension(caller);
-        }
-        if let Some(version) = protocol_version {
-            request = request
-                .header("mcp-protocol-version", version)
-                .header("mcp-method", method);
         }
         let response = app
             .oneshot(
@@ -771,7 +795,7 @@ mod code_mode {
             for version in versions.iter() {
                 let (method, params, header) = handshake(version);
                 let response =
-                    rpc_with(app.clone(), USER, caller.clone(), method, params, header).await;
+                    rpc_versioned(app.clone(), USER, caller.clone(), method, params, header).await;
                 let instructions = response["result"]["instructions"]
                     .as_str()
                     .unwrap_or_else(|| panic!("{label} {method} {version}: {response}"));
@@ -1100,6 +1124,7 @@ mod code_mode {
             _: &MacroUserIdStr<'static>,
             _: &ToolCaller,
             _: Option<uuid::Uuid>,
+            _: bool,
         ) -> Result<code_execution_core::RunEnvironment, CodeModeError> {
             Ok(code_execution_core::RunEnvironment::default())
         }
@@ -1148,25 +1173,17 @@ mod code_mode {
             .unwrap();
         assert!(path.status.success(), "Deno 2.9.6 must be on PATH");
         let binary: std::path::PathBuf = String::from_utf8(path.stdout).unwrap().trim().into();
-        let deno = code_execution_outbound::deno::DenoRunner::new(
-            binary.clone(),
-            scratch.path().join("runs"),
-            128,
-        )
-        .await
-        .unwrap();
-        let checker = code_execution_outbound::deno::check::DenoChecker::new(
-            binary,
-            scratch.path().join("checks"),
-            1,
-            4,
-            64 * 1024,
+        let environment = code_execution_environment_outbound::in_process::start(
+            code_execution_environment_outbound::InProcessSettings {
+                deno: binary,
+                scratch: scratch.path().to_owned(),
+                heap_mb: 128,
+            },
         )
         .await
         .unwrap();
         let runner = code_execution_core::ExecutionService::new(
-            Arc::new(deno),
-            Arc::new(checker),
+            Arc::new(environment),
             code_execution_core::Limits::default(),
         )
         .unwrap();
@@ -1232,4 +1249,317 @@ mod code_mode {
         assert_eq!(receipt["status"], "succeeded", "{revised}");
         assert_eq!(receipt["result"], serde_json::json!({"data": 7}));
     }
+
+    fn discover_params() -> serde_json::Value {
+        serde_json::json!({"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }})
+    }
+
+    fn events_app() -> axum::Router {
+        events_app_with(crate::public_mcp::events::test::fake_events())
+    }
+
+    fn events_app_with(events: Arc<McpEvents>) -> axum::Router {
+        let mut config =
+            StreamableHttpServerConfig::default().with_allowed_hosts(["localhost".to_owned()]);
+        config.legacy_session_mode = false;
+        config.json_response = true;
+        let service = StreamableHttpService::new(
+            move || Ok(catalog_service().with_events(events.clone())),
+            Arc::new(LocalSessionManager::default()),
+            config,
+        );
+        axum::Router::new()
+            .nest_service("/mcp", service)
+            .layer(axum::middleware::from_fn(
+                |mut request: axum::extract::Request, next: axum::middleware::Next| async move {
+                    let user = request.headers()["x-user"].to_str().unwrap().to_owned();
+                    request
+                        .extensions_mut()
+                        .insert(MacroUserIdStr::try_from_email(&user).unwrap());
+                    request
+                        .extensions_mut()
+                        .insert(crate::public_mcp::events::test::valid_credential());
+                    next.run(request).await
+                },
+            ))
+    }
+
+    #[tokio::test]
+    async fn every_client_but_chatgpt_is_offered_events() {
+        let app = events_app();
+        let initialize = serde_json::json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        });
+        for (caller, offered) in [
+            (Some(ToolCaller::ApiKey), true),
+            (mcp_client("Claude"), true),
+            (mcp_client("ChatGPT"), false),
+            (Some(ToolCaller::McpClient { name: None }), false),
+        ] {
+            let label = format!("{caller:?}");
+            for (method, params, headers) in [
+                ("initialize", initialize.clone(), &[][..]),
+                (
+                    "server/discover",
+                    discover_params(),
+                    &[
+                        ("mcp-protocol-version", "2026-07-28"),
+                        ("mcp-method", "server/discover"),
+                    ][..],
+                ),
+            ] {
+                let answer =
+                    rpc_with(app.clone(), USER, caller.clone(), method, params, headers).await;
+                // A refused handshake would also lack the extension.
+                assert!(
+                    answer["result"]["capabilities"].is_object(),
+                    "{label} {method}: {answer}"
+                );
+                let extension = &answer["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/events"];
+                assert_eq!(extension.is_object(), offered, "{label} {method}: {answer}");
+            }
+            let listed = rpc_as(
+                app.clone(),
+                USER,
+                caller.clone(),
+                "events/list",
+                serde_json::json!({}),
+            )
+            .await;
+            if offered {
+                assert_eq!(
+                    listed["result"]["events"][0]["name"], "macro.events",
+                    "{label}"
+                );
+            } else {
+                assert_eq!(listed["error"]["code"], -32601, "{label}: {listed}");
+            }
+        }
+    }
+
+    /// Whether `initialize` and `server/discover` offer MCP Events, and
+    /// whether `events/list` answers, for an API-key caller.
+    async fn events_offered(app: &axum::Router) -> [bool; 3] {
+        let initialize = serde_json::json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        });
+        let caller = Some(ToolCaller::ApiKey);
+        let mut offered = [false; 3];
+        for (slot, (method, params, headers)) in [
+            ("initialize", initialize, &[][..]),
+            (
+                "server/discover",
+                discover_params(),
+                &[
+                    ("mcp-protocol-version", "2026-07-28"),
+                    ("mcp-method", "server/discover"),
+                ][..],
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let answer = rpc_with(app.clone(), USER, caller.clone(), method, params, headers).await;
+            assert!(
+                answer["result"]["capabilities"].is_object(),
+                "{method}: {answer}"
+            );
+            offered[slot] =
+                answer["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/events"]
+                    .is_object();
+        }
+        let listed = rpc_as(
+            app.clone(),
+            USER,
+            caller,
+            "events/list",
+            serde_json::json!({}),
+        )
+        .await;
+        offered[2] = listed["result"]["events"].is_array();
+        if !offered[2] {
+            assert_eq!(listed["error"]["code"], -32601, "{listed}");
+        }
+        offered
+    }
+
+    #[tokio::test]
+    async fn events_follow_the_users_enable_mcp_events_flag_and_fail_closed() {
+        use feature_flags_core::{FlagSnapshot, FlagValue, fake::FakeFeatureFlags};
+        let flag = |on| {
+            Ok(FlagSnapshot::new([(
+                webhook_outbound::flagged_mcp_events::MCP_EVENTS_FLAG.into(),
+                FlagValue::Boolean(on),
+            )]))
+        };
+        for (label, result, offered) in [
+            ("on", flag(true), true),
+            ("off", flag(false), false),
+            ("unset", Ok(FlagSnapshot::default()), false),
+            ("loader error", Err("posthog down".to_owned()), false),
+        ] {
+            let mut flags = FakeFeatureFlags::default();
+            flags.set(MacroUserIdStr::try_from_email(USER).unwrap(), result);
+            let rollout =
+                crate::public_mcp::events::Rollout(webhook_outbound::FlaggedMcpEvents::new(flags));
+            let app = events_app_with(crate::public_mcp::events::test::fake_events_with(Arc::new(
+                rollout,
+            )));
+            assert_eq!(
+                events_offered(&app).await,
+                [offered; 3],
+                "{label}: [initialize, server/discover, events/list]"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_events_method_is_refused_while_mcp_events_is_off() {
+        let app = events_app_with(crate::public_mcp::events::test::fake_events_with(Arc::new(
+            crate::public_mcp::events::FixedRollout(webhook_core::mcp::ports::McpEventsAccess::OFF),
+        )));
+        for method in [
+            "events/list",
+            "events/subscribe",
+            "events/unsubscribe",
+            "events/stream",
+            "events/poll",
+        ] {
+            let answer = rpc_as(
+                app.clone(),
+                USER,
+                Some(ToolCaller::ApiKey),
+                method,
+                serde_json::json!({"name": "message.posted"}),
+            )
+            .await;
+            assert_eq!(answer["error"]["code"], -32601, "{method}: {answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn chatgpt_through_its_worker_is_offered_events_whatever_its_credential() {
+        // A token refreshed without a resource reaches here as ChatGPT's own
+        // OAuth client; the Worker's methods under ChatGPT's profile still
+        // get it events.
+        let app = events_app();
+        for caller in [
+            mcp_client("ChatGPT"),
+            Some(ToolCaller::McpClient { name: None }),
+            Some(ToolCaller::ApiKey),
+        ] {
+            let listed = rpc_with(
+                app.clone(),
+                USER,
+                caller.clone(),
+                "com.macro/chatgpt/events/list",
+                serde_json::json!({}),
+                &[],
+            )
+            .await;
+            assert!(
+                listed["result"]["events"]
+                    .as_array()
+                    .is_some_and(|events| !events.is_empty()),
+                "{caller:?}: {listed}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn chatgpts_profile_needs_enable_mcp_events_chatgpt_too() {
+        use feature_flags_core::{FlagSnapshot, FlagValue, fake::FakeFeatureFlags};
+        let flags = |events, chatgpt| {
+            Ok(FlagSnapshot::new([
+                (
+                    webhook_outbound::flagged_mcp_events::MCP_EVENTS_FLAG.into(),
+                    FlagValue::Boolean(events),
+                ),
+                (
+                    webhook_outbound::flagged_mcp_events::MCP_EVENTS_CHATGPT_FLAG.into(),
+                    FlagValue::Boolean(chatgpt),
+                ),
+            ]))
+        };
+        for (label, result, chatgpt_answers, mcp_answers) in [
+            ("both on", flags(true, true), true, true),
+            ("chatgpt off", flags(true, false), false, true),
+            ("events off", flags(false, true), false, false),
+            ("loader error", Err("posthog down".to_owned()), false, false),
+        ] {
+            let mut loaded = FakeFeatureFlags::default();
+            loaded.set(MacroUserIdStr::try_from_email(USER).unwrap(), result);
+            let app = events_app_with(crate::public_mcp::events::test::fake_events_with(Arc::new(
+                crate::public_mcp::events::Rollout(webhook_outbound::FlaggedMcpEvents::new(loaded)),
+            )));
+            for method in [
+                "com.macro/chatgpt/events/list",
+                "com.macro/chatgpt/events/subscribe",
+                "com.macro/chatgpt/events/unsubscribe",
+            ] {
+                let answer = rpc_with(
+                    app.clone(),
+                    USER,
+                    mcp_client("ChatGPT"),
+                    method,
+                    serde_json::json!({}),
+                    &[],
+                )
+                .await;
+                // Refused as unknown before anything else reads the request.
+                assert_eq!(
+                    answer["error"]["code"] != -32601,
+                    chatgpt_answers,
+                    "{label} {method}: {answer}"
+                );
+            }
+            // MCP's own profile follows `enable-mcp-events` alone.
+            assert_eq!(
+                events_offered(&app).await,
+                [mcp_answers; 3],
+                "{label}: [initialize, server/discover, events/list]"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_without_events_offers_none() {
+        let app = app(Arc::new(Runs::default()));
+        let discovered = rpc_with(
+            app.clone(),
+            USER,
+            Some(ToolCaller::ApiKey),
+            "server/discover",
+            discover_params(),
+            &[
+                ("mcp-protocol-version", "2026-07-28"),
+                ("mcp-method", "server/discover"),
+            ],
+        )
+        .await;
+        assert!(
+            discovered["result"]["capabilities"].is_object(),
+            "{discovered}"
+        );
+        assert!(
+            discovered["result"]["capabilities"]
+                .get("extensions")
+                .is_none_or(|extensions| extensions
+                    .get("io.modelcontextprotocol/events")
+                    .is_none()),
+            "{discovered}"
+        );
+        let listed = rpc(app, USER, "events/list", serde_json::json!({})).await;
+        assert_eq!(listed["error"]["code"], -32601, "{listed}");
+    }
+
+    mod flag_off;
+    mod permissions;
 }

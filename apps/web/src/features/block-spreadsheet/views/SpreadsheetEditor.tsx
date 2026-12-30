@@ -1,4 +1,6 @@
-import { formatLocale, t } from '@app/lib/i18n';
+import { createOfficeImageDrop } from '@core/component/OfficeImageDrop/create-office-image-drop';
+import { OfficeImageDropOverlay } from '@core/component/OfficeImageDrop/OfficeImageDropOverlay';
+import { readAsyncClipboardImages } from '@core/component/OfficeImageDrop/office-image-clipboard';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { cellPlainText } from '@macro-inc/spreadsheet/cell-mentions';
@@ -10,6 +12,7 @@ import {
   validationReference,
 } from '@macro-inc/spreadsheet/data-validation';
 import { parseChartReference } from '@macro-inc/spreadsheet/sheet-drawings';
+import { TruncatedText } from '@ui';
 import { Button } from '@ui/components/Button';
 import {
   createDeferred,
@@ -32,6 +35,7 @@ import {
   DropdownDialog,
   type DropdownDialogState,
 } from '../components/DropdownDialog';
+import { FormulaBar } from '../components/FormulaBar';
 import {
   SpreadsheetFileMenu,
   SpreadsheetImportButton,
@@ -47,12 +51,12 @@ import {
   SpreadsheetGrid,
 } from '../components/SpreadsheetGrid';
 import type { HeaderAction } from '../components/SpreadsheetHeaderMenu';
+import {
+  SpreadsheetPhoneBar,
+  SpreadsheetRibbon,
+} from '../components/SpreadsheetRibbon';
 import { SpreadsheetSheetTabs } from '../components/SpreadsheetSheetTabs';
 import { SpreadsheetSkeleton } from '../components/SpreadsheetSkeleton';
-import {
-  FormulaBar,
-  SpreadsheetToolbar,
-} from '../components/SpreadsheetToolbar';
 import {
   SpreadsheetImportDialog,
   SpreadsheetSheetDialog,
@@ -88,7 +92,10 @@ import {
   type SpreadsheetCellStyle,
 } from '../core/spreadsheet-document';
 import { spreadsheetCursors } from '../core/spreadsheet-presence';
-import type { SpreadsheetCommand } from '../core/toolbar-types';
+import type {
+  SpreadsheetCommand,
+  SpreadsheetToolbarProps,
+} from '../core/toolbar-types';
 import { SPREADSHEET_MAX_SHEETS } from '../core/workbook-document';
 import { CSV_MAX_BYTES } from '../core/workbook-file-types';
 import { cellNumberFormat } from '../core/xlsx-styles';
@@ -112,6 +119,8 @@ export function SpreadsheetEditor(props: {
   store: SpreadsheetStore;
   mentions?: SpreadsheetMentions;
   name: string;
+  /** Whether the entry chose the phone bottom bar instead of the desktop ribbon. */
+  phone?: boolean;
   autoFocus?: boolean;
   commentLocation?: SpreadsheetCommentAnchor;
   comments?: SpreadsheetCommentsCapability;
@@ -119,6 +128,8 @@ export function SpreadsheetEditor(props: {
   ownsClipboard?: (event: ClipboardEvent) => boolean;
   onExport: (content: string) => void;
   onExportXlsx: (bytes: Uint8Array) => void;
+  /** Full-parity backend export for live `.xlsx`/`.xlsm` (`sheets_core`) workbooks. */
+  onExportOffice?: (signal: AbortSignal) => Promise<void>;
   /**
    * Hands the toolbar's downloads to actions outside it, such as the file
    * menu. The function returns false while the sheet can't be exported yet.
@@ -350,6 +361,7 @@ export function SpreadsheetEditor(props: {
     calculationReady: () => !calculation.busy() && !calculation.error(),
     commit: grid.commit,
     onExport: props.onExportXlsx,
+    onExportOffice: props.onExportOffice,
   });
   // A drawing to scroll to, select and focus; each request a new nonce.
   const [revealDrawing, setRevealDrawing] = createSignal<{
@@ -360,6 +372,7 @@ export function SpreadsheetEditor(props: {
     setRevealDrawing((current) => ({ id, nonce: (current?.nonce ?? 0) + 1 }));
   let insertedDrawing: string | undefined;
   const drawingActions = createDrawingActions({
+    documentId: props.documentId,
     store: props.store,
     canEdit: editable,
     selection: grid.selection,
@@ -550,21 +563,25 @@ export function SpreadsheetEditor(props: {
       editor?.focus({ preventScroll: true });
     } else if (grid.editing() === 'formula') {
       const editor = editorElement.querySelector<HTMLElement>(
-        '[data-spreadsheet-formula-bar] textarea, [data-spreadsheet-formula-bar] [contenteditable=true]'
+        // The input, or the mention editor a text draft uses; not the View
+        // tab's toggle of the same name.
+        '[aria-label="Formula bar"]:not(button)'
       );
       editor?.focus({ preventScroll: true });
       if (editor instanceof HTMLTextAreaElement)
         editor.setSelectionRange(editor.value.length, editor.value.length);
     } else focusGrid();
   };
-  const canExport = () =>
+  const canExport = (format: SpreadsheetDownloadFormat = 'csv') =>
     props.store.ready() &&
-    !calculation.busy() &&
-    !calculation.error() &&
+    ((format === 'xlsx' &&
+      props.store.isOfficeWorkbook() &&
+      !!props.onExportOffice) ||
+      (!calculation.busy() && !calculation.error())) &&
     !grid.editing() &&
     !workbookActions.busy();
   props.onDownloadReady?.((format) => {
-    if (!canExport()) return false;
+    if (!canExport(format)) return false;
     command(format === 'xlsx' ? 'export-xlsx' : 'export-csv');
     return true;
   });
@@ -656,7 +673,47 @@ export function SpreadsheetEditor(props: {
         fireAndForget(actions.copy(), 'spreadsheet-editor');
       })
       .with('paste', () => {
-        fireAndForget(actions.paste(), 'spreadsheet-editor');
+        const targetSheetId = props.store.activeSheetId();
+        fireAndForget(
+          (async () => {
+            const images = await readAsyncClipboardImages({
+              ignoreHtmlTables: true,
+            });
+            if (
+              editorDisposed ||
+              props.store.activeSheetId() !== targetSheetId
+            ) {
+              return;
+            }
+            if (images.length > 0 && editable()) {
+              const anchor = grid.selection().anchor;
+              for (let i = 0; i < images.length; i++) {
+                if (
+                  editorDisposed ||
+                  !editable() ||
+                  props.store.activeSheetId() !== targetSheetId
+                ) {
+                  return;
+                }
+                await drawingActions.insertImage(images[i], {
+                  row: anchor.row,
+                  column: anchor.column,
+                  x: i * 24,
+                  y: i * 24,
+                });
+              }
+              return;
+            }
+            if (
+              editorDisposed ||
+              props.store.activeSheetId() !== targetSheetId
+            ) {
+              return;
+            }
+            await actions.paste();
+          })(),
+          'spreadsheet-editor'
+        );
       })
       .with('paste-values', () => {
         fireAndForget(actions.paste(true), 'spreadsheet-editor');
@@ -917,17 +974,128 @@ export function SpreadsheetEditor(props: {
     );
   });
 
-  const addRowsLabel = () =>
-    t('spreadsheetEditor.addRowCount', {
-      count: Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount()),
-    });
-  const addColumnsLabel = () =>
-    t('spreadsheetEditor.addColumnCount', {
-      count: Math.min(26, SPREADSHEET_MAX_COLUMNS - props.store.columnCount()),
-    });
+  /** What the ribbon and the phone's command bar show and do (getters, so
+   * they stay reactive when spread). */
+  const ribbonProps: SpreadsheetToolbarProps = {
+    get onComment() {
+      return props.comments ? addComment : undefined;
+    },
+    get canComment() {
+      return props.comments?.canComment();
+    },
+    get readonly() {
+      return !editable() || actions.pending() || !!workbookActions.busy();
+    },
+    get canUndo() {
+      return props.store.canUndo();
+    },
+    get canRedo() {
+      return props.store.canRedo();
+    },
+    get cell() {
+      return {
+        ...activeCell(),
+        ...selectionToggleStyles(props.store.cells(), grid.selection()),
+      };
+    },
+    get inTable() {
+      return !!tableActions.activeTable();
+    },
+    get zoom() {
+      return zoom();
+    },
+    get showGridlines() {
+      return showGridlines();
+    },
+    get showFormulaBar() {
+      return showFormulaBar();
+    },
+    get showFormulas() {
+      return showFormulas();
+    },
+    onZoom: setZoom,
+    onCommand: menuCommand,
+    onRestoreFocus: restoreEditorFocus,
+    onStyle: (style) => {
+      grid.format(style);
+      focusGrid();
+    },
+    onInsertChart: (type) => {
+      grid.commit();
+      actions.clearNotice();
+      drawingActions.insertChart(type);
+    },
+    onInsertImage: () => imageInput.click(),
+    get onSelectDrawings() {
+      return props.store.activeSheet().metadata?.drawings?.length
+        ? () => {
+            const [first] = [
+              ...(props.store.activeSheet().metadata?.drawings ?? []),
+            ].sort(
+              (a, b) => a.from.row - b.from.row || a.from.column - b.from.column
+            );
+            if (first) showDrawing(first.id);
+          }
+        : undefined;
+    },
+  };
+
+  let editorDisposed = false;
+  onCleanup(() => {
+    editorDisposed = true;
+  });
+
+  const imageDrop = createOfficeImageDrop({
+    canEdit: editable,
+    enabled: () => props.store.ready(),
+    scopeKey: () => props.store.activeSheetId(),
+    onInsertImages: async (files, point) => {
+      if (editorDisposed) return;
+      let base = grid.selection().anchor;
+      if (point) {
+        const hit = document
+          .elementFromPoint(point.clientX, point.clientY)
+          ?.closest<HTMLElement>('[data-address]');
+        const parsed = hit?.dataset.address
+          ? positionFromAddress(hit.dataset.address)
+          : undefined;
+        if (
+          parsed &&
+          parsed.row < props.store.rowCount() &&
+          parsed.column < props.store.columnCount()
+        ) {
+          base = parsed;
+        }
+      }
+      const targetSheetId = props.store.activeSheetId();
+      for (let i = 0; i < files.length; i++) {
+        if (
+          editorDisposed ||
+          !editable() ||
+          props.store.activeSheetId() !== targetSheetId
+        ) {
+          return;
+        }
+        await drawingActions.insertImage(files[i], {
+          row: base.row,
+          column: base.column,
+          x: i * 24,
+          y: i * 24,
+        });
+      }
+      if (!editorDisposed && props.store.activeSheetId() === targetSheetId) {
+        focusGrid();
+      }
+    },
+    onError: (message) => actions.setNotice(message),
+  });
+
   return (
     <section
-      ref={editorElement}
+      ref={(el) => {
+        editorElement = el;
+        imageDrop.guardRef(el);
+      }}
       class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-panel text-ink"
       aria-label={t('spreadsheetEditor.namedSpreadsheet', { name: props.name })}
     >
@@ -1018,48 +1186,9 @@ export function SpreadsheetEditor(props: {
           </div>
         )}
       </Show>
-      <SpreadsheetToolbar
-        onComment={props.comments ? addComment : undefined}
-        canComment={props.comments?.canComment()}
-        readonly={!editable() || actions.pending() || !!workbookActions.busy()}
-        canUndo={props.store.canUndo()}
-        canRedo={props.store.canRedo()}
-        cell={{
-          ...activeCell(),
-          ...selectionToggleStyles(props.store.cells(), grid.selection()),
-        }}
-        inTable={!!tableActions.activeTable()}
-        zoom={zoom()}
-        showGridlines={showGridlines()}
-        showFormulaBar={showFormulaBar()}
-        showFormulas={showFormulas()}
-        onZoom={setZoom}
-        onCommand={menuCommand}
-        onRestoreFocus={restoreEditorFocus}
-        onStyle={(style) => {
-          grid.format(style);
-          focusGrid();
-        }}
-        onInsertChart={(type) => {
-          grid.commit();
-          actions.clearNotice();
-          drawingActions.insertChart(type);
-        }}
-        onInsertImage={() => imageInput.click()}
-        onSelectDrawings={
-          props.store.activeSheet().metadata?.drawings?.length
-            ? () => {
-                const [first] = [
-                  ...(props.store.activeSheet().metadata?.drawings ?? []),
-                ].sort(
-                  (a, b) =>
-                    a.from.row - b.from.row || a.from.column - b.from.column
-                );
-                if (first) showDrawing(first.id);
-              }
-            : undefined
-        }
-      />
+      <Show when={!props.phone}>
+        <SpreadsheetRibbon {...ribbonProps} />
+      </Show>
       <input
         ref={imageInput}
         type="file"
@@ -1141,206 +1270,238 @@ export function SpreadsheetEditor(props: {
           onReturnToGrid={focusGrid}
         />
       </Show>
-      <Show when={props.store.ready()} fallback={<SpreadsheetSkeleton />}>
-        <SpreadsheetGrid
-          mentions={props.mentions}
-          sheetId={props.store.activeSheetId()}
-          complete={calculation.complete}
-          tableReferences={tableActions.references}
-          cells={props.store.cells()}
-          zoom={zoom()}
-          showGridlines={showGridlines()}
-          showFormulas={showFormulas()}
-          rowCount={props.store.rowCount()}
-          columnCount={props.store.columnCount()}
-          defaultFont={props.store.activeSheet().metadata?.defaultFont}
-          columnWidths={props.store.layout().columnWidths}
-          rowHeights={props.store.activeSheet().metadata?.rowHeights}
-          onResizeRow={(row, height) => {
-            if (!editable()) return;
-            const metadata = props.store.activeSheet().metadata;
-            const rowHeights = { ...metadata?.rowHeights };
-            if (height === undefined) delete rowHeights[row];
-            else rowHeights[row] = height * 0.75;
-            props.store.setMetadata({ ...metadata, rowHeights });
-            focusGrid();
-          }}
-          hiddenRows={props.store.activeSheet().metadata?.hiddenRows}
-          hiddenColumns={props.store.activeSheet().metadata?.hiddenColumns}
-          canChangeStructure={props.store.canChangeStructure()}
-          onCellAction={command}
-          onHeaderAction={(axis, action) =>
-            fireAndForget(headerAction(axis, action), 'spreadsheet-editor')
-          }
-          onResizeColumn={props.store.resizeColumn}
-          onFill={grid.fill}
-          onCopyMetadata={grid.copyMetadata}
-          onMoveSelection={
-            canMoveCells()
-              ? (selection, rows, columns) => {
-                  grid.commit();
-                  actions.clearNotice();
-                  fireAndForget(
-                    rangeMove.move(selection, rows, columns),
-                    'spreadsheet-editor'
-                  );
-                }
-              : undefined
-          }
-          values={values()}
-          notes={props.store.activeSheet().metadata?.notes}
-          drawings={props.store.activeSheet().metadata?.drawings}
-          image={props.store.image}
-          chartData={(chart) =>
-            chartData(
-              chart,
-              createChartReader(
-                props.store.workbook,
-                calculation.workbookValues,
-                props.store.activeSheetId()
-              ),
-              definedNames(props.store.activeSheetId())
-            )
-          }
-          cellText={(reference) => {
-            const range = parseChartReference(reference);
-            return range
-              ? createChartReader(
+      <div
+        ref={imageDrop.ref}
+        data-testid="spreadsheet-drop-surface"
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+        <Show when={props.store.ready()} fallback={<SpreadsheetSkeleton />}>
+          <SpreadsheetGrid
+            mentions={props.mentions}
+            sheetId={props.store.activeSheetId()}
+            complete={calculation.complete}
+            tableReferences={tableActions.references}
+            cells={props.store.cells()}
+            zoom={zoom()}
+            showGridlines={showGridlines()}
+            showFormulas={showFormulas()}
+            rowCount={props.store.rowCount()}
+            columnCount={props.store.columnCount()}
+            defaultFont={props.store.activeSheet().metadata?.defaultFont}
+            columnWidths={props.store.layout().columnWidths}
+            rowHeights={props.store.activeSheet().metadata?.rowHeights}
+            onResizeRow={(row, height) => {
+              if (!editable()) return;
+              const metadata = props.store.activeSheet().metadata;
+              const rowHeights = { ...metadata?.rowHeights };
+              if (height === undefined) delete rowHeights[row];
+              else rowHeights[row] = height * 0.75;
+              props.store.setMetadata({ ...metadata, rowHeights });
+              focusGrid();
+            }}
+            hiddenRows={props.store.activeSheet().metadata?.hiddenRows}
+            hiddenColumns={props.store.activeSheet().metadata?.hiddenColumns}
+            canChangeStructure={props.store.canChangeStructure()}
+            onCellAction={command}
+            onHeaderAction={(axis, action) =>
+              fireAndForget(headerAction(axis, action), 'spreadsheet-editor')
+            }
+            onResizeColumn={props.store.resizeColumn}
+            onFill={grid.fill}
+            onCopyMetadata={grid.copyMetadata}
+            onMoveSelection={
+              canMoveCells()
+                ? (selection, rows, columns) => {
+                    grid.commit();
+                    actions.clearNotice();
+                    fireAndForget(
+                      rangeMove.move(selection, rows, columns),
+                      'spreadsheet-editor'
+                    );
+                  }
+                : undefined
+            }
+            values={values()}
+            notes={props.store.activeSheet().metadata?.notes}
+            drawings={props.store.activeSheet().metadata?.drawings}
+            image={props.store.image}
+            chartData={(chart) =>
+              chartData(
+                chart,
+                createChartReader(
                   props.store.workbook,
                   calculation.workbookValues,
                   props.store.activeSheetId()
-                )({ ...range, bottom: range.top, right: range.left })?.[0]?.text
-              : undefined;
-          }}
-          onDeleteDrawing={drawingActions.deleteDrawing}
-          onPlaceDrawing={editable() ? drawingActions.placeDrawing : undefined}
-          onEditDrawing={(id) => drawingActions.setEditing(id)}
-          revealDrawing={revealDrawing()}
-          inputMessage={inputMessage()}
-          listItems={activeList()}
-          listItemLabel={(item) => {
-            const aggregate = totalChoices()?.find((choice) => choice === item);
-            if (!aggregate) return item;
-            return aggregate === 'none'
-              ? t('spreadsheetEditor.none')
-              : tableTotalLabel(aggregate);
-          }}
-          dropdowns={dropdowns()}
-          onToggleCheckbox={(position) => {
-            actions.clearNotice();
-            grid.select(position);
-            grid.toggleCheckboxes();
-          }}
-          tables={props.store.activeSheet().metadata?.tables}
-          tableUi={tableUi}
-          onPickListItem={(item) => {
-            if (!editable()) return;
-            grid.commit();
-            if (tableActions.pickTotal(item)) return;
-            // A choice is literal text, even one that starts like a formula.
-            props.store.setCells({
-              [grid.activeAddress()]: {
-                value: item.startsWith('=') ? `'${item}` : item,
-              },
-            });
-          }}
-          datePicker={activeDatePicker()}
-          onPickDate={(day) => {
-            if (day.getTime() !== activeDatePicker()?.date?.getTime())
-              grid.setDraft(cellDateInput(activeCell()?.value ?? '', day));
-            grid.commit();
-          }}
-          pendingFormulas={
-            calculation.busy() &&
-            !(props.store.activeSheetId() in calculation.workbookValues())
-          }
-          remoteCursors={remoteCursors()}
-          comments={props.comments}
-          selection={grid.selection()}
-          editing={grid.editing() === 'cell' && grid.isEditingActiveSheet()}
-          formulaEditing={
-            !!grid.editing() &&
-            (grid.editing() === 'formula' || !grid.isEditingActiveSheet())
-          }
-          editorSelection={grid.editorSelection()}
-          referenceSelection={grid.referenceSelection()}
-          referenceHighlights={grid.referenceHighlights()}
-          draftReferences={grid.draftReferences()}
-          pickingReference={grid.pickingReference()}
-          onTextSelection={grid.setTextSelection}
-          onReferenceStart={grid.beginReference}
-          onReferenceMove={grid.updateReference}
-          onReferenceEnd={grid.endReference}
-          draft={grid.draft()}
-          readonly={!editable()}
-          onSelect={(position, extend) => {
-            actions.clearNotice();
-            grid.select(position, extend);
-          }}
-          onSelectRange={(anchor, focus) => {
-            grid.selectRange(anchor, focus);
-          }}
-          onEdit={() => {
-            if (editable()) grid.beginEdit('cell');
-          }}
-          onDraft={grid.setDraft}
-          onCommit={grid.commit}
-          onCancel={grid.cancel}
-          onMove={(row, column) => {
-            grid.move(row, column);
-          }}
-          onKeyDown={(event) => {
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key.toLowerCase() === 'f'
-            ) {
-              event.preventDefault();
-              command('find');
-              return;
+                ),
+                definedNames(props.store.activeSheetId())
+              )
             }
-            // Google Sheets' shortcut to convert to a table.
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.altKey &&
-              event.code === 'KeyT'
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-              tableActions.convert();
-              return;
+            cellText={(reference) => {
+              const range = parseChartReference(reference);
+              return range
+                ? createChartReader(
+                    props.store.workbook,
+                    calculation.workbookValues,
+                    props.store.activeSheetId()
+                  )({ ...range, bottom: range.top, right: range.left })?.[0]
+                    ?.text
+                : undefined;
+            }}
+            onDeleteDrawing={drawingActions.deleteDrawing}
+            onPlaceDrawing={
+              editable() ? drawingActions.placeDrawing : undefined
             }
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.altKey &&
-              (event.code === 'KeyM' || event.key.toLowerCase() === 'm') &&
-              props.comments?.canComment()
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-              addComment();
-              return;
+            onEditDrawing={(id) => drawingActions.setEditing(id)}
+            revealDrawing={revealDrawing()}
+            inputMessage={inputMessage()}
+            listItems={activeList()}
+            dropdowns={dropdowns()}
+            onToggleCheckbox={(position) => {
+              actions.clearNotice();
+              grid.select(position);
+              grid.toggleCheckboxes();
+            }}
+            tables={props.store.activeSheet().metadata?.tables}
+            tableUi={tableUi}
+            onPickListItem={(item) => {
+              if (!editable()) return;
+              grid.commit();
+              if (tableActions.pickTotal(item)) return;
+              // A choice is literal text, even one that starts like a formula.
+              props.store.setCells({
+                [grid.activeAddress()]: {
+                  value: item.startsWith('=') ? `'${item}` : item,
+                },
+              });
+            }}
+            datePicker={activeDatePicker()}
+            onPickDate={(day) => {
+              if (day.getTime() !== activeDatePicker()?.date?.getTime())
+                grid.setDraft(cellDateInput(activeCell()?.value ?? '', day));
+              grid.commit();
+            }}
+            pendingFormulas={
+              calculation.busy() &&
+              !(props.store.activeSheetId() in calculation.workbookValues())
             }
-            grid.keyDown(event);
-          }}
-          onCopy={actions.copyText}
-          onPaste={(text, metadata) => {
-            actions.pasteText(text, metadata);
-          }}
-          ownsClipboard={props.ownsClipboard}
-          onClear={grid.clear}
-          onGridReady={(element) => {
-            gridElement = element;
-            // The sheet loads asynchronously; never take focus from a dialog
-            // or control the user reached in the meantime.
-            const active = document.activeElement;
-            if (
-              props.autoFocus &&
-              (!active || active === document.body || active.contains(element))
-            )
-              focusGrid();
-          }}
-        />
-      </Show>
+            remoteCursors={remoteCursors()}
+            comments={props.comments}
+            selection={grid.selection()}
+            editing={grid.editing() === 'cell' && grid.isEditingActiveSheet()}
+            formulaEditing={
+              !!grid.editing() &&
+              (grid.editing() === 'formula' || !grid.isEditingActiveSheet())
+            }
+            editorSelection={grid.editorSelection()}
+            referenceSelection={grid.referenceSelection()}
+            referenceHighlights={grid.referenceHighlights()}
+            draftReferences={grid.draftReferences()}
+            pickingReference={grid.pickingReference()}
+            onTextSelection={grid.setTextSelection}
+            onReferenceStart={grid.beginReference}
+            onReferenceMove={grid.updateReference}
+            onReferenceEnd={grid.endReference}
+            draft={grid.draft()}
+            readonly={!editable()}
+            onSelect={(position, extend) => {
+              actions.clearNotice();
+              grid.select(position, extend);
+            }}
+            onSelectRange={(anchor, focus) => {
+              grid.selectRange(anchor, focus);
+            }}
+            onEdit={() => {
+              if (editable()) grid.beginEdit('cell');
+            }}
+            onDraft={grid.setDraft}
+            onCommit={grid.commit}
+            onCancel={grid.cancel}
+            onMove={(row, column) => {
+              grid.move(row, column);
+            }}
+            onKeyDown={(event) => {
+              if (
+                (event.metaKey || event.ctrlKey) &&
+                event.key.toLowerCase() === 'f'
+              ) {
+                event.preventDefault();
+                command('find');
+                return;
+              }
+              // Google Sheets' shortcut to convert to a table.
+              if (
+                (event.metaKey || event.ctrlKey) &&
+                event.altKey &&
+                event.code === 'KeyT'
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                tableActions.convert();
+                return;
+              }
+              if (
+                (event.metaKey || event.ctrlKey) &&
+                event.altKey &&
+                (event.code === 'KeyM' || event.key.toLowerCase() === 'm') &&
+                props.comments?.canComment()
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                addComment();
+                return;
+              }
+              grid.keyDown(event);
+            }}
+            onCopy={actions.copyText}
+            onPaste={(text, metadata) => {
+              actions.pasteText(text, metadata);
+            }}
+            onPasteImages={(files) => {
+              const targetSheetId = props.store.activeSheetId();
+              fireAndForget(
+                (async () => {
+                  const anchor = grid.selection().anchor;
+                  for (let i = 0; i < files.length; i++) {
+                    if (
+                      editorDisposed ||
+                      !editable() ||
+                      props.store.activeSheetId() !== targetSheetId
+                    ) {
+                      return;
+                    }
+                    await drawingActions.insertImage(files[i], {
+                      row: anchor.row,
+                      column: anchor.column,
+                      x: i * 24,
+                      y: i * 24,
+                    });
+                  }
+                })(),
+                'spreadsheet-editor'
+              );
+            }}
+            onCopyDrawing={drawingActions.copyImageDrawing}
+            onCutDrawing={drawingActions.cutImageDrawing}
+            onPasteDrawing={drawingActions.pasteImageDrawing}
+            ownsClipboard={props.ownsClipboard}
+            onClear={grid.clear}
+            onGridReady={(element) => {
+              gridElement = element;
+              // The sheet loads asynchronously; never take focus from a dialog
+              // or control the user reached in the meantime.
+              const active = document.activeElement;
+              if (
+                props.autoFocus &&
+                (!active ||
+                  active === document.body ||
+                  active.contains(element))
+              )
+                focusGrid();
+            }}
+          />
+        </Show>
+        <OfficeImageDropOverlay active={imageDrop.isDraggingOver()} />
+      </div>
       <div class="flex min-h-9 min-w-0 shrink-0 items-center gap-2 border-t border-edge-muted bg-panel px-2 text-[11px] text-ink-muted max-sm:flex-wrap max-sm:gap-x-1 max-sm:gap-y-0 max-sm:px-1 touch:min-h-[48px]">
         <SpreadsheetSheetTabs
           sheets={props.store.sheets()}
@@ -1393,7 +1554,6 @@ export function SpreadsheetEditor(props: {
           <Button
             variant="ghost"
             aria-label={addRowsLabel()}
-            tooltip={addRowsLabel()}
             size="sm"
             class="max-sm:hidden touch:min-h-[44px]"
             onClick={() => {
@@ -1402,7 +1562,8 @@ export function SpreadsheetEditor(props: {
               focusGrid();
             }}
           >
-            + {t('spreadsheetEditor.addRows')}
+            + Add {Math.min(100, SPREADSHEET_MAX_ROWS - props.store.rowCount())}{' '}
+            rows
           </Button>
         </Show>
         <Show
@@ -1412,8 +1573,7 @@ export function SpreadsheetEditor(props: {
         >
           <Button
             variant="ghost"
-            aria-label={addColumnsLabel()}
-            tooltip={addColumnsLabel()}
+            aria-label="Add 26 columns"
             size="sm"
             class="max-sm:hidden touch:min-h-[44px]"
             onClick={() => {
@@ -1422,7 +1582,7 @@ export function SpreadsheetEditor(props: {
               focusGrid();
             }}
           >
-            + {t('spreadsheetEditor.addColumns')}
+            + Add 26 columns
           </Button>
         </Show>
         <span role="status" class="w-18 min-w-0 truncate max-sm:sr-only">
@@ -1503,9 +1663,7 @@ export function SpreadsheetEditor(props: {
               </>
             }
           >
-            <span class="truncate" title={footerNotice()}>
-              {footerNotice()}
-            </span>
+            <TruncatedText text={footerNotice()} />
           </Show>
         </div>
         <div class="flex shrink-0 items-center gap-0.5 border-l border-edge-muted pl-1 max-sm:order-1">
@@ -1525,6 +1683,9 @@ export function SpreadsheetEditor(props: {
           />
         </div>
       </div>
+      <Show when={props.phone}>
+        <SpreadsheetPhoneBar {...ribbonProps} />
+      </Show>
       <ChartDialog
         settings={(() => {
           const id = drawingActions.editing();

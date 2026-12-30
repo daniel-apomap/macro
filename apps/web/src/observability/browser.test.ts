@@ -14,6 +14,7 @@ const startupSpan = vi.hoisted(() => ({
 
 vi.mock('@core/util/platform', () => ({
   getPlatform: () => 'desktop',
+  getNativeMobilePlatform: () => undefined,
   isTauri: () => true,
 }));
 vi.mock('@graphql-cache/rollout-observability', () => ({
@@ -154,6 +155,45 @@ it('drops browser and extension noise from window errors but reports app errors'
   });
 });
 
+it('drops unhandled rejections thrown entirely inside extensions but reports app rejections', async () => {
+  vi.mocked(readDesktopDiagnostics).mockResolvedValue(undefined);
+  const addEventListener = vi.spyOn(window, 'addEventListener');
+  await initializeBrowserObservability();
+  const onRejection = addEventListener.mock.calls.find(
+    ([type]) => type === 'unhandledrejection'
+  )?.[1] as (event: PromiseRejectionEvent) => void;
+  addEventListener.mockRestore();
+  const rejection = (reason: unknown) =>
+    ({ reason }) as unknown as PromiseRejectionEvent;
+  const extensionError = new TypeError(
+    "Cannot read properties of undefined (reading 'M_ID')"
+  );
+  extensionError.stack = [
+    "TypeError: Cannot read properties of undefined (reading 'M_ID')",
+    '    at e.<anonymous> (chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:2345)',
+    '    at async Promise.all (index 0)',
+    '    at chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/executors/200.js:1:999',
+  ].join('\n');
+  const appError = new Error('boom');
+  appError.stack = [
+    'Error: boom',
+    '    at load (https://macro.com/app/app-gifhAVYj.js:1:10)',
+    '    at chrome-extension://eppiocemhmnlbhjplcgkofciiegomcon/content.js:1:5',
+  ].join('\n');
+
+  onRejection(rejection(extensionError));
+  onRejection(rejection(appError));
+  onRejection(rejection('plain string'));
+
+  expect(Telemetry.error).toHaveBeenCalledTimes(2);
+  expect(Telemetry.error).toHaveBeenCalledWith(appError, {
+    'error.source': 'unhandledrejection',
+  });
+  expect(Telemetry.error).toHaveBeenCalledWith('plain string', {
+    'error.source': 'unhandledrejection',
+  });
+});
+
 it('an older binary without diagnostics still obeys the normal telemetry gate', async () => {
   sessionStorage.setItem(
     'macro-document-lifecycle',
@@ -228,7 +268,7 @@ it('registers the native provider before waiting for a single enablement decisio
     reached.resolve();
     await decide.promise;
   });
-  const initializing = initializeBrowserObservability(onProviderReady);
+  const initializing = initializeBrowserObservability({ onProviderReady });
   await reached.promise;
   expect(onProviderReady).toHaveBeenCalledOnce();
   expect(initializeUiOperationTelemetry).toHaveBeenCalledOnce();
@@ -244,7 +284,9 @@ it('registers the provider and releases native render while diagnostics remain p
     })
   );
   const ready = vi.fn();
-  const initialization = initializeBrowserObservability(ready);
+  const initialization = initializeBrowserObservability({
+    onProviderReady: ready,
+  });
   expect(Telemetry.init).toHaveBeenCalledOnce();
   expect(ready).toHaveBeenCalledOnce();
   expect(initializeUiOperationTelemetry).toHaveBeenCalledOnce();

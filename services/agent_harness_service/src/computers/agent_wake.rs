@@ -1,6 +1,8 @@
 //! Waking an agent teammate's computer for something the teammate must hear
-//! about: a message or mention (from [`messages`], the `macro.messages`
-//! consumer) or mail (from the email service, through the internal route).
+//! about. [`messages`] handles messages and mentions from `macro.messages`,
+//! credential and vault access answers from `macro.passwords`, and approval
+//! answers from `macro.agent_approvals`. The internal route also accepts
+//! explicit wake requests.
 //!
 //! - `POST /internal/computers/agents/{user_id}/wake` `{"cause": "mail_received"}`:
 //!   internal callers only (the internal API key). Answers 202
@@ -27,22 +29,73 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-pub use computer_wake_client::WakeCause;
-use computer_wake_client::{AgentWakeOutcome, WakeRequest, WakeResponse};
 use futures::FutureExt as _;
 use futures::future::{BoxFuture, Shared};
 use hosted_runtimes_core::operator::AgentWake;
 use hosted_runtimes_core::service::ComputerError;
 use macro_user_id::user_id::MacroUserIdStr;
+use serde::{Deserialize, Serialize};
 use tracing::Instrument as _;
 use {
     macro_authorization_core::ports::MacroAuthorizationService,
     macro_authorization_inbound::InternalOnly,
     macro_authorization_inbound::MacroAuthorizationExtractor,
     macro_authorization_inbound::MacroAuthorizationState,
+    macro_authorization_inbound::require_internal,
 };
 
 use super::Operator;
+
+/// What a teammate is woken to hear about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub(crate) enum WakeCause {
+    /// A message in a direct message or a thread it is in.
+    ChannelMessage,
+    /// A message that mentions it.
+    Mention,
+    /// Mail to its mailbox.
+    MailReceived,
+    /// Its payer, out of AI credits when it was refused, can spend again.
+    UsageRestored,
+    /// A person answered its credential request card.
+    CredentialRequestAnswered,
+    /// A person resolved its vault access request.
+    PasswordAccessResolved,
+    /// A person answered its approval request card.
+    ApprovalAnswered,
+}
+
+/// What the wake found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+enum AgentWakeOutcome {
+    /// No live computer runs this user as its agent.
+    NotAComputer,
+    /// The computer was not hibernated.
+    Awake,
+    /// The computer was restored now.
+    Woken,
+    /// Its host has no room yet; it is woken once it has.
+    Waiting,
+}
+
+/// The route's body.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WakeRequest {
+    /// What the teammate is woken to hear about.
+    cause: WakeCause,
+}
+
+/// The route's answer.
+#[derive(Debug, Serialize, Deserialize)]
+struct WakeResponse {
+    /// What the wake found.
+    outcome: AgentWakeOutcome,
+}
 
 /// Wakes the computer that runs an agent teammate: the computer operator.
 pub trait AgentWaker: Send + Sync + 'static {
@@ -193,10 +246,11 @@ pub fn router<Waker: AgentWaker, Auth: MacroAuthorizationService>(
     waker: Arc<CoalescedWaker<Waker>>,
     authorization_state: MacroAuthorizationState<Auth>,
 ) -> Router {
+    let auth = authorization_state.clone();
     Router::new()
         .route(
             "/internal/computers/agents/{user_id}/wake",
-            post(wake_agent::<Waker, Auth>),
+            post(wake_agent::<Waker, Auth>).layer(require_internal(auth)),
         )
         .with_state(WakeState {
             waker,

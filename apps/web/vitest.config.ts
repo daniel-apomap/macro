@@ -14,6 +14,7 @@ import solidSvg from 'vite-plugin-solid-svg';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { configDefaults, defineConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
+import { sandboxedFrameBundleForTests } from './scripts/sandboxed-frame-bundle';
 
 const MODULE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -112,6 +113,7 @@ const APP_INCLUDE = [
   'src/features/**/*.{test,spec}.{ts,tsx}',
   'src/lib/analytics/**/*.{test,spec}.{ts,tsx}',
   'src/lib/constants/**/*.{test,spec}.{ts,tsx}',
+  'src/lib/devtools/**/*.{test,spec}.{ts,tsx}',
   'src/lib/fullcalendar-solid/**/*.{test,spec}.{ts,tsx}',
   'src/lib/i18n/**/*.{test,spec}.{ts,tsx}',
   'src/lib/persistence/**/*.{test,spec}.{ts,tsx}',
@@ -291,7 +293,11 @@ export default defineConfig({
         extends: false,
         // Resolve solid-js to its reactive browser build (the default
         // server-side build is inert), needed by the solid/ bindings.
-        plugins: [tsconfigPaths(), solidPlugin()],
+        plugins: [
+          tsconfigPaths(),
+          solidPlugin(),
+          sandboxedFrameBundleForTests(),
+        ],
         ssr: {
           resolve: {
             conditions: ['browser', 'development'],
@@ -305,7 +311,11 @@ export default defineConfig({
       },
       {
         extends: false,
-        plugins: [tsconfigPaths(), solidPlugin()],
+        plugins: [
+          tsconfigPaths(),
+          solidPlugin(),
+          sandboxedFrameBundleForTests(),
+        ],
         ssr: {
           resolve: {
             conditions: ['browser', 'development'],
@@ -344,7 +354,7 @@ export default defineConfig({
       },
       {
         extends: false,
-        plugins: [tsconfigPaths()],
+        plugins: [tsconfigPaths(), sandboxedFrameBundleForTests()],
         test: {
           environment: 'jsdom',
           globals: true,

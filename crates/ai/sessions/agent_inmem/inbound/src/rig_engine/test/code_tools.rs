@@ -57,6 +57,9 @@ async fn remote_named(
 
 fn request(mcp_tools: Option<RemoteMcpToolSet>) -> TurnRequest {
     TurnRequest {
+        rounds: Vec::new(),
+        history_generation: 0,
+        action_id: None,
         gemini: None,
         feature: ai_usage_core::AiFeature::AgentSession,
         delivery: agent_inmem_core::engine::ReplyDelivery::Streamed,
@@ -75,12 +78,14 @@ fn request(mcp_tools: Option<RemoteMcpToolSet>) -> TurnRequest {
         user_input: None,
         reviewer: None,
         funding: agent_inmem_core::testing::macro_funding(),
+        code_mode_kind: agent_code_mode_core::CodeModeKind::TypeScript,
     }
 }
 
 #[tokio::test]
 async fn conversation_turns_need_every_code_tool_and_never_fall_back() {
-    assert!(code_tools_listed(&request(None)).is_err());
+    let off = agent_inmem_core::experiments::AgentExperiments::default();
+    assert!(code_tools_listed(&request(None), off).is_err());
     for names in [
         vec![],
         vec!["ExecuteCode"],
@@ -89,24 +94,38 @@ async fn conversation_turns_need_every_code_tool_and_never_fall_back() {
     ] {
         let (server, tools) = remote(&names).await;
         assert!(
-            code_tools_listed(&request(Some(tools))).is_err(),
+            code_tools_listed(&request(Some(tools)), off).is_err(),
             "{names:?}"
         );
         server.cancel().await.unwrap();
     }
     let (server, tools) = remote(&["ExecuteCode", "DescribeCodeTools", "ReadCodeDocs"]).await;
-    assert!(code_tools_listed(&request(Some(tools))).is_ok());
+    assert!(code_tools_listed(&request(Some(tools)), off).is_ok());
     server.cancel().await.unwrap();
+}
+
+#[test]
+fn unseen_conversations_require_code_tools_even_when_delegation_is_enabled() {
+    let mut turn = request(None);
+    let experiments = AgentExperiments {
+        subagent_orchestrator: true,
+        ..Default::default()
+    };
+    assert!(code_tools_listed(&turn, experiments).is_ok());
+
+    turn.delivery = agent_inmem_core::engine::ReplyDelivery::Unseen;
+    assert!(code_tools_listed(&turn, experiments).is_err());
 }
 
 #[tokio::test]
 async fn summaries_and_other_owners_need_no_code_tools() {
+    let off = agent_inmem_core::experiments::AgentExperiments::default();
     let mut summary = request(None);
     summary.purpose = TurnPurpose::Summary;
-    assert!(code_tools_listed(&summary).is_ok());
+    assert!(code_tools_listed(&summary, off).is_ok());
     let mut team = request(None);
     team.owner = Owner::Team(uuid::Uuid::now_v7());
-    assert!(code_tools_listed(&team).is_ok());
+    assert!(code_tools_listed(&team, off).is_ok());
 }
 
 /// An unseen turn advertises code mode's three tools and nothing else the
@@ -176,6 +195,12 @@ async fn code_tools_from_a_lookalike_server_are_not_listed() {
         &["ExecuteCode", "DescribeCodeTools", "ReadCodeDocs"],
     )
     .await;
-    assert!(code_tools_listed(&request(Some(tools))).is_err());
+    assert!(
+        code_tools_listed(
+            &request(Some(tools)),
+            agent_inmem_core::experiments::AgentExperiments::default(),
+        )
+        .is_err()
+    );
     drop(server);
 }

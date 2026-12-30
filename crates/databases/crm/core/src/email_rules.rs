@@ -14,7 +14,8 @@ mod test;
 
 /// Remote rollout key; missing/failed evaluations must refuse new activations.
 /// Existing stored policies remain enforced independently of this flag.
-pub const SELECTIVE_EMAIL_CONTRIBUTION_FLAG: &str = "enable-crm-selective-email-contribution";
+pub const SELECTIVE_EMAIL_CONTRIBUTION_FLAG: feature_flags_core::Flag =
+    feature_flags_core::flags::ENABLE_CRM_SELECTIVE_EMAIL_CONTRIBUTION;
 /// Supported rule format, distinct from the member's policy revision.
 pub const EMAIL_RULE_SCHEMA_VERSION: u16 = 1;
 /// Maximum authoring selectors, checked before resolving live references.
@@ -89,6 +90,25 @@ pub enum EmailRuleDefinitionError {
     /// The definition could not be encoded for storage.
     #[error("could not encode email rule definition: {0}")]
     Encoding(#[from] serde_json::Error),
+}
+
+/// Whether a normalized domain can be a Domain rule: valid labels, a
+/// registrable domain below its public suffix, and no personal provider.
+pub fn domain_rule_allowed(domain: &str) -> bool {
+    let valid_labels = domain.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    let registrable = psl::domain_str(domain);
+    valid_labels
+        && registrable.is_some()
+        && !crate::generic_email_domains::is_personal_email_domain(domain)
+        && !registrable.is_some_and(crate::generic_email_domains::is_personal_email_domain)
 }
 
 impl EmailRuleSet {

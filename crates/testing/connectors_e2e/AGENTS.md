@@ -1,6 +1,6 @@
 # connectors_e2e
 
-End-to-end suite for integrations (`crates/integrations/connectors`): Macro on dev, driven
+End-to-end suite for integrations (`crates/integrations/integrations`): Macro on dev, driven
 through its public API and an agent session, as two test accounts, against the
 real Pipedream, a native MCP server and the GitHub link.
 `tests/connectors.rs` holds the scenarios. An agent check ends its turn with a
@@ -22,7 +22,7 @@ fixture is unset skips the same way. CI reads secrets and repository variables
 
 ## Checks
 
-- `cargo nextest run -p connectors_e2e` (unit tests; the default profile leaves
+- `just rust-nextest -p connectors_e2e` (unit tests; the default profile leaves
   the scenarios out).
 - `just connectors-e2e` with the settings exported, against dev.
 - CI: `gh workflow run connectors_e2e.yml --ref <branch>`; nightly 05:00 UTC.

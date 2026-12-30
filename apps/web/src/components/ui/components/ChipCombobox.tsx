@@ -1,8 +1,10 @@
+import { MenuScrollArea } from '@core/component/ScrollArea';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import XIcon from '@icon/system/regular/x.svg';
 import { Combobox, useComboboxContext } from '@kobalte/core/combobox';
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { cn } from '../utils/classname';
+import { MENU_ITEM_DIM } from '../utils/menu-item-dim';
 import { MenuLayer } from './Layer';
 
 /** How a value reads on its suggestion row and chip. */
@@ -90,6 +92,9 @@ function Chip(props: {
 export function ChipCombobox(props: ChipComboboxProps): JSX.Element {
   const [text, setText] = createSignal('');
   const [open, setOpen] = createSignal(false);
+  // Focus stays in the input, so Kobalte scrolls this element to the
+  // highlighted option.
+  const [listViewport, setListViewport] = createSignal<HTMLDivElement>();
   let input: HTMLInputElement | undefined;
   let content: HTMLElement | undefined;
   let mountProbe: HTMLDivElement | undefined;
@@ -231,7 +236,10 @@ export function ChipCombobox(props: ChipComboboxProps): JSX.Element {
       itemComponent={(itemProps) => (
         <Combobox.Item
           item={itemProps.item}
-          class="flex min-h-8 items-center gap-2 rounded-lg px-2 text-sm text-ink outline-none data-highlighted:bg-hover touch:min-h-11"
+          class={cn(
+            'flex min-h-8 items-center gap-2 rounded-lg px-2 text-sm outline-none data-highlighted:bg-hover touch:min-h-11',
+            MENU_ITEM_DIM
+          )}
         >
           <Show when={itemProps.item.rawValue.icon}>{(icon) => icon()()}</Show>
           <Combobox.ItemLabel class="min-w-0 flex-1 truncate">
@@ -314,7 +322,12 @@ export function ChipCombobox(props: ChipComboboxProps): JSX.Element {
             }}
             class="menu-surface z-modal-content translate-y-1 p-1.5 menu-open-animation"
           >
-            <Combobox.Listbox class="flex max-h-64 flex-col gap-0.5 overflow-y-auto" />
+            <MenuScrollArea ref={setListViewport} class="max-h-64">
+              <Combobox.Listbox
+                scrollRef={listViewport}
+                class="flex flex-col gap-0.5"
+              />
+            </MenuScrollArea>
           </Combobox.Content>
         </MenuLayer>
       </Combobox.Portal>

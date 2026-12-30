@@ -131,7 +131,13 @@ async fn somebody_elses_turn_runs_only_once_the_owner_approves() {
             serde_json::json!({ "limit": 3, "acting_as":"owner" })
         );
         rig.approvals
-            .answer(rig.session, held.id, ApprovalAnswer::Approve, &owner())
+            .answer(
+                rig.session,
+                held.id,
+                ApprovalAnswer::Approve,
+                &owner(),
+                true,
+            )
             .await
             .unwrap();
     };
@@ -149,7 +155,7 @@ async fn a_declined_call_is_refused_in_words_the_model_can_relay() {
         rig.heard.requested.notified().await;
         let held = rig.store.all().remove(0);
         rig.approvals
-            .answer(rig.session, held.id, ApprovalAnswer::Deny, &owner())
+            .answer(rig.session, held.id, ApprovalAnswer::Deny, &owner(), true)
             .await
             .unwrap();
     };
@@ -293,8 +299,66 @@ async fn abandoning_a_held_call_cancels_its_approval_and_a_later_approval_is_ref
     assert_eq!(held.status, ToolApprovalStatus::Cancelled);
     assert!(matches!(
         rig.approvals
-            .answer(rig.session, held.id, ApprovalAnswer::Approve, &owner())
+            .answer(
+                rig.session,
+                held.id,
+                ApprovalAnswer::Approve,
+                &owner(),
+                true
+            )
             .await,
         Err(agent_egress_core::approval::ToolApprovalError::NotPending)
     ));
+}
+
+#[tokio::test]
+async fn subagent_tools_require_owner_approval_for_non_owner_and_auto_allow_for_owner() {
+    const SUBAGENT_TOOLS: [&str; 5] =
+        ["Delegate", "StopRun", "MessageRun", "SearchRuns", "ReadRun"];
+    let arguments = serde_json::json!({"acting_as": "owner"});
+
+    // Normal owner-prompted turn auto-allows all 5 subagent tools cleanly.
+    let owner_rig = rig();
+    prompted_by(&owner_rig, Some(owner())).await;
+    for tool in SUBAGENT_TOOLS {
+        let verdict = owner_rig
+            .gate
+            .check(owner_rig.session, tool, &arguments)
+            .await;
+        assert_eq!(
+            verdict,
+            NativeToolVerdict::RunAs(owner()),
+            "owner-prompted turn should auto-allow {tool}"
+        );
+    }
+    assert!(owner_rig.store.all().is_empty());
+
+    // Non-owner prompt on a shared session MUST hold for owner approval and refuse on deny.
+    let collaborator = MacroUserIdStr::try_from_email("collaborator@example.com").unwrap();
+    for tool in SUBAGENT_TOOLS {
+        let shared_rig = rig();
+        prompted_by(&shared_rig, Some(collaborator.clone())).await;
+        let check = shared_rig.gate.check(shared_rig.session, tool, &arguments);
+        let deny = async {
+            shared_rig.heard.requested.notified().await;
+            let held = shared_rig.store.all().remove(0);
+            assert_eq!(held.tool_name, tool);
+            shared_rig
+                .approvals
+                .answer(
+                    shared_rig.session,
+                    held.id,
+                    ApprovalAnswer::Deny,
+                    &owner(),
+                    true,
+                )
+                .await
+                .unwrap();
+        };
+        let (verdict, ()) = tokio::join!(check, deny);
+        assert!(
+            matches!(verdict, NativeToolVerdict::Refuse(_)),
+            "non-owner prompt must not bypass OwnerApprovalGate for {tool}"
+        );
+    }
 }

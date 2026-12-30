@@ -2,12 +2,14 @@
 //! Linux, macOS, and Windows.
 //!
 //! Each job builds macrod twice from the checkout, as two fake release tags,
-//! and runs `crates/ai/teammates/macrod/e2e/` against a local release mirror:
+//! and runs `crates/ai/macrod/e2e/` against a local release mirror:
 //! the hot handoff and its negative cases plus the shell installer on Linux
 //! and macOS, and the launcher layout plus `install.ps1` on Windows. Nothing
 //! is published. Runs on pull requests that touch macrod, and on demand.
 
-use gh_workflow::{Event, Job, Level, Permissions, Run, Step, Workflow, WorkflowCall};
+use gh_workflow::{
+    Event, Job, Level, Permissions, Run, Step, Workflow, WorkflowCall, WorkflowCallSecret,
+};
 use xtask_paths::RepoGlob;
 
 use crate::workflows::actions::ActionsSetupNode;
@@ -16,13 +18,13 @@ use crate::workflows::{runners, steps, vars};
 #[cfg(test)]
 mod test;
 
-const E2E: &str = "crates/ai/teammates/macrod/e2e";
+const E2E: &str = "crates/ai/macrod/e2e";
 const V1: &str = "v2020.1.1.1";
 const V2: &str = "v2020.1.1.2";
 
 /// Files whose change makes `PR CI` call this workflow.
 pub const PATHS: &[RepoGlob<'static>] = &[
-    xtask_paths::repo_glob!("crates/ai/teammates/macrod/**"),
+    xtask_paths::repo_glob!("crates/ai/macrod/**"),
     xtask_paths::repo_glob!(".github/workflows/test_macrod_update.yml"),
 ];
 
@@ -35,7 +37,19 @@ pub fn test_macrod_update() -> Workflow {
         })
         .on(Event::default()
             .workflow_dispatch(gh_workflow::WorkflowDispatch::default())
-            .workflow_call(WorkflowCall::default()))
+            .workflow_call(
+                WorkflowCall::default()
+                    .add_secret(
+                        vars::AWS_ACCESS_KEY.0,
+                        WorkflowCallSecret::default()
+                            .description("Access key ID for reading the private Nix cache."),
+                    )
+                    .add_secret(
+                        vars::AWS_SECRET_ACCESS_KEY.0,
+                        WorkflowCallSecret::default()
+                            .description("Secret access key for reading the private Nix cache."),
+                    ),
+            ))
         .add_job("linux", linux_job())
         .add_job("macos", macos_job())
         .add_job("windows", windows_job())

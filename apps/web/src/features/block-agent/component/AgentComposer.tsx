@@ -1,3 +1,4 @@
+import { ChatSessionInput } from '@app/features/agents-view/components/ChatComposer';
 import { UnifiedModelSelector } from '@app/features/agents-view/model-selector';
 import {
   resolveSelection,
@@ -13,9 +14,11 @@ import {
   preferredSpeedRevision,
   setPreferredSpeed,
 } from '@core/component/AI/signal/speed';
+
 /**
- * The block's composer container: reads the session from context and drives
- * the dumb `AgentInput` with derived props. Every in-flight state it shows
+ * The session's composer container: reads the session from context and drives
+ * the shared AI composer (`ChatSessionInput`, the same input as Home and the
+ * Agents page) with derived props. Every in-flight state it shows
  * comes from the fold. The composer also holds the model selector while a
  * combined model-and-effort change waits for runtime confirmation.
  */
@@ -34,7 +37,7 @@ import { uploadFile } from '@core/util/upload';
 import { useAgentCapabilitiesQuery } from '@queries/agents/capabilities';
 import type { AgentAction } from '@service-agent-harness/generated/schemas';
 import { isNoRuntimeAccessError } from '@service-agent-harness/no-runtime-access';
-import { type Component, createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { useAgentSession } from '../context/AgentSessionContext';
 import {
   createSessionAttachmentTracker,
@@ -51,15 +54,10 @@ import {
   selectConfigOption,
 } from '../state/session-config';
 import { shownSessionModel, shownSessionModels } from '../state/session-model';
-import {
-  AgentInput,
-  type AgentInputProps,
-  ComposerNotice,
-  type QueuedPromptItem,
-  QueuedPrompts,
-} from '../ui';
+import { ComposerNotice, type QueuedPromptItem, QueuedPrompts } from '../ui';
 import { PermissionRequest } from './PermissionRequest';
 import { promptActionOf } from './prompt-action';
+import { SubagentDock } from './SubagentDock';
 import { ToolApprovalRequest } from './ToolApprovalRequest';
 
 export function AgentComposer(props: {
@@ -68,9 +66,7 @@ export function AgentComposer(props: {
    * split layout and j/k navigation — same contract as Chat and Channel.
    */
   autofocus?: boolean;
-  input?: Component<AgentInputProps>;
 }) {
-  const Input = props.input ?? AgentInput;
   const {
     session,
     selectModel,
@@ -78,6 +74,7 @@ export function AgentComposer(props: {
     userId,
     interactions,
     toolApprovals,
+    subagents,
     issue,
     loadFailed,
     messages,
@@ -383,15 +380,23 @@ export function AgentComposer(props: {
           </div>
         )}
       </For>
-      <Input
+      <Show when={subagents.runningRuns().length > 0}>
+        <SubagentDock
+          runs={subagents.runs()}
+          readOnly={readOnly()}
+          onStop={(runId) =>
+            fireAndForget(subagents.stop(runId), 'agent-composer')
+          }
+        />
+      </Show>
+      <ChatSessionInput
         initialInput={initialInput}
         draft={persistedDraft.draft()}
         onDraftChange={persistedDraft.setDraft}
-        placeholder={
-          readOnly()
-            ? 'You have view-only access to this agent session'
-            : 'Message the agent, @mention anything'
-        }
+        // Otherwise the composer's own hint, the same as Home's.
+        {...(readOnly()
+          ? { placeholder: 'You have view-only access to this agent session' }
+          : {})}
         readOnly={readOnly()}
         autofocus={props.autofocus}
         busy={busy()}

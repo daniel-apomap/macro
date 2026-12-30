@@ -19,6 +19,8 @@ pub static BASE_URL: LazyLock<String> = LazyLock::new(|| {
 
 env_vars! {
     pub struct BaseUrl;
+    /// PostHog project key: feature flags and analytics events.
+    pub struct PosthogApiKey;
     pub struct FusionAuthApiSecretKey;
     pub struct FusionAuthClientId;
     pub struct FusionAuthClientSecretKey;
@@ -69,8 +71,6 @@ maybe_env_vars! {
     pub struct MetaPixelId;
     pub struct MetaAccessToken;
     pub struct MetaTestEventCode;
-    pub struct PosthogApiKey;
-    pub struct PosthogHost;
     pub struct LoopsApiKey;
     /// JSON array of exact email addresses allowed to sign up in Develop.
     pub struct DevelopmentSignupAllowlistJson;
@@ -207,10 +207,15 @@ pub struct Config {
     pub meta_access_token: MetaAccessToken,
     /// Meta test event code for testing (optional)
     pub meta_test_event_code: MetaTestEventCode,
-    /// PostHog API key (optional)
+    /// PostHog project key.
     pub posthog_api_key: PosthogApiKey,
-    /// PostHog host (optional)
-    pub posthog_host: PosthogHost,
+    /// Where feature flags come from (`FEATURE_FLAGS_SOURCE`): `posthog`
+    /// (unset, every deployed config) or `flagpig` (local stacks only).
+    #[macro_config_default(feature_flags_outbound::FlagsSource::PostHog)]
+    pub feature_flags_source: feature_flags_outbound::FlagsSource,
+    /// Seconds between re-reads of polled and cached flags
+    /// (`FEATURE_FLAGS_REFRESH_SECS`); unset keeps each reader's own interval.
+    pub feature_flags_refresh_secs: Option<std::num::NonZeroU64>,
     /// Loops API key (optional). When set, Macro sign-ups are added to our
     /// Loops audience.
     pub loops_api_key: LoopsApiKey,
@@ -378,13 +383,6 @@ impl Config {
         self.account_link_state_key().map(drop)
     }
 
-    /// The PostHog project key, when one is configured. A blank value counts
-    /// as none, so a deployment can switch PostHog off where its environment
-    /// file is shared with services that require a key.
-    pub(crate) fn posthog_api_key(&self) -> Option<&str> {
-        nonblank_value(self.posthog_api_key.value())
-    }
-
     /// Resolves Microsoft credentials, enforcing that all values are configured together.
     pub(crate) fn microsoft_credentials(&self) -> anyhow::Result<Option<MicrosoftCredentials>> {
         resolve_microsoft_credentials(
@@ -416,6 +414,14 @@ impl Config {
     /// Resolves the offer GTM invite links carry.
     pub(crate) fn gtm_invite_config(&self) -> anyhow::Result<GtmInviteConfig> {
         resolve_gtm_invite_config(&self.gtm_invite_promo_code, &self.gtm_invite_link_ttl_hours)
+    }
+
+    /// Load the internal gRPC mTLS certificate, key, and CA bundle from
+    /// `INTERNAL_RPC_*` unconditionally; missing credentials fail startup.
+    pub(crate) fn load_internal_rpc_credentials()
+    -> anyhow::Result<macro_rpc::tls::InternalRpcCredentials> {
+        macro_rpc::tls::InternalRpcCredentials::load()
+            .context("failed to load INTERNAL_RPC_* credentials")
     }
 }
 

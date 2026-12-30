@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { toast } from '@core/component/Toast/Toast';
 import { registerHotkey, useHotkeyDOMScope } from '@core/hotkey/hotkeys';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
@@ -10,6 +11,7 @@ import {
   useListKeyBindings,
 } from '@core/util/useListKeyBindings';
 import { isTaskEntity } from '@entity';
+import ArrowLeftIcon from '@icon/system/regular/arrow-left.svg';
 import CircleDashedEmpty from '@icon/system/regular/circle-dashed.svg';
 import PencilIcon from '@icon/system/regular/pencil-simple.svg';
 import PropertiesIcon from '@icon/system/regular/sliders-horizontal.svg';
@@ -53,6 +55,7 @@ import type { PropertyOptionResponse } from '@service-properties/generated/schem
 import type { TagScope } from '@service-properties/generated/schemas/tagScope';
 import { mergeRefs } from '@solid-primitives/refs';
 import {
+  Button,
   CommandMenuEmptyState,
   CommandMenuList,
   CommandMenuSearchInput,
@@ -63,6 +66,7 @@ import {
 } from '@ui';
 import {
   type Accessor,
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -76,12 +80,21 @@ import {
 } from 'solid-js';
 import { PickerRowsSkeleton } from '../editors/picker-skeleton';
 import { outsideTeamEntity } from '../editors/selectors/outside-assignees';
+import {
+  propertyDisplayName,
+  propertyNameInSentence,
+} from '../utils/system-labels';
 import { EntityPropertyEditor } from './entity-property-editor';
 import { createGuardedHighlight } from './guarded-highlight';
 import { useAllProperties } from './hooks/useAllProperties';
 import { useSavePropertyForMultiEntitites } from './hooks/useSaveProperties';
 import { LinkPropertyEditor } from './link-property-editor';
 import { type SavedValueState, SavedValueStatus } from './saved-value-status';
+import {
+  BooleanPropertyEditor,
+  ScalarPropertyEditor,
+} from './scalar-property-editor';
+import { isScalarPropertyType } from './scalar-value';
 import {
   closePropertyEditor,
   hasPropertyEditorPropertyAddedHandler,
@@ -254,12 +267,12 @@ export function PropertyEditorDialog(props: {
   const [attach, hotkeyScope] = useHotkeyDOMScope('property-editor');
   const [searchValue, setSearchValue] = createSignal('');
   const [selectedIndex, setSelectedIndex] = createSignal(0);
-  const [inputType, setInputType] = createSignal<'text' | 'number'>('text');
+  const [cameFromSelector, setCameFromSelector] = createSignal(false);
   const [createPropertyInitialName, setCreatePropertyInitialName] =
     createSignal<string | null>(null);
-  const defaultPlaceholder = 'Choose a property...';
   const [placeholder, setPlaceholder] = createSignal('');
   let editorRevision = 0;
+  let focusScalarControl: (() => void) | undefined;
   onCleanup(() => editorRevision++);
 
   // An editor belongs to one property on one set of items: reopened on
@@ -346,10 +359,13 @@ export function PropertyEditorDialog(props: {
     if (!props.isOpen || revision !== editorRevision) return;
     await props.onPropertyCreated?.(created);
     if (!props.isOpen || revision !== editorRevision) return;
-    props.onTargetChange(
-      toPropertyDefinitionDomain(created.definition, created.property_options)
-    );
-    props.onModeChange('direct');
+    batch(() => {
+      props.onTargetChange(
+        toPropertyDefinitionDomain(created.definition, created.property_options)
+      );
+      props.onModeChange('direct');
+      setCameFromSelector(true);
+    });
   };
 
   /** Adds a property to the selection and opens its value. */
@@ -359,8 +375,11 @@ export function PropertyEditorDialog(props: {
     const revision = editorRevision;
     await props.onPropertyAdded?.([propertyIdentity(property)]);
     if (!props.isOpen || revision !== editorRevision) return;
-    props.onTargetChange(property);
-    props.onModeChange('direct');
+    batch(() => {
+      props.onTargetChange(property);
+      props.onModeChange('direct');
+      setCameFromSelector(true);
+    });
   };
 
   /**
@@ -396,8 +415,9 @@ export function PropertyEditorDialog(props: {
 
   const { dispose: disposeHotkey } = registerHotkey({
     hotkey: ['escape'],
-    description: 'Close property editor',
-    keyDownHandler: () => {
+    description: () => t('taskProperties.closeEditor'),
+    keyDownHandler: (event) => {
+      if (event?.isComposing || event?.keyCode === 229) return false;
       props.onClose();
       return true;
     },
@@ -405,15 +425,56 @@ export function PropertyEditorDialog(props: {
   });
   onCleanup(disposeHotkey);
 
+  const editorMode = createMemo(() => props.state.mode);
+  const editorOpen = createMemo(() => props.isOpen);
+
   createEffect(
-    on([() => props.state.mode, () => props.isOpen], () => {
+    on([editorMode, editorOpen], () => {
       editorRevision++;
       setSelectedIndex(0);
       setSearchValue('');
       setPlaceholder('');
-      setInputType('text');
+      if (!editorOpen() || editorMode() === 'selector') {
+        setCameFromSelector(false);
+      }
     })
   );
+
+  const isScalarDirectMode = () =>
+    props.state.mode === 'direct' &&
+    isScalarPropertyType(props.state.targetProperty?.valueType);
+
+  const goBackToSelector = () => {
+    batch(() => {
+      setCameFromSelector(false);
+      props.onModeChange('selector');
+    });
+    queueMicrotask(() => {
+      if (!isTouchDevice()) searchInput?.focus();
+    });
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) {
+      if (event.key === 'Escape') event.stopPropagation();
+      return;
+    }
+
+    if (
+      event.key === 'Backspace' &&
+      !event.repeat &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      cameFromSelector() &&
+      props.state.mode !== 'selector' &&
+      event.currentTarget instanceof HTMLInputElement &&
+      event.currentTarget.value === ''
+    ) {
+      event.preventDefault();
+      goBackToSelector();
+    }
+  };
 
   const keybindings = useListKeyBindings(() => dialogRef());
 
@@ -423,88 +484,168 @@ export function PropertyEditorDialog(props: {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
+      onEscapeKeyDown={(event) => {
+        if (event.isComposing || event.keyCode === 229) {
+          event.preventDefault();
+        }
+      }}
+      onOpenAutoFocus={(event) => {
+        if (isTouchDevice()) return;
+        event.preventDefault();
+        if (isScalarDirectMode()) {
+          focusScalarControl?.();
+        } else {
+          searchInput?.focus();
+        }
+      }}
       contentRef={mergeRefs(attach, setDialogRef)}
     >
       <CommandMenuShell depth={2} class="rounded-xl max-h-108 text-sm">
-        <CommandMenuShell.Header>
-          <span class="pl-2 text-ink-extra-muted/55 pointer-events-none">
-            <PropertiesIcon class="size-3" />
-          </span>
-          <SearchInput
-            inputRef={(element) => {
-              searchInput = element;
-            }}
-            placeHolder={placeholder() || defaultPlaceholder}
-            value={searchValue}
-            setValue={setSearchValue}
-            focusedIndex={selectedIndex}
-            setFocusedIndex={setSelectedIndex}
-            inputType={inputType()}
-          />
-        </CommandMenuShell.Header>
-        <CommandMenuShell.Body>
-          <Switch>
-            <Match when={props.state.mode === 'selector'}>
-              <div class="overflow-scroll scrollbar-hidden">
-                <PropertyList
-                  searchTerm={searchValue()}
-                  focusedIndex={selectedIndex}
-                  setFocusedIndex={setSelectedIndex}
+        <Show
+          when={!isScalarDirectMode()}
+          fallback={
+            <Show when={valueEditorTarget()} keyed>
+              {(_target) => (
+                <PropertyValueEditor
+                  property={props.state.targetProperty}
+                  searchValue={searchValue}
+                  selectedIndex={selectedIndex}
+                  setSelectedIndex={setSelectedIndex}
                   setKeybindings={keybindings}
-                  onCreateProperty={openCreateProperty}
-                  properties={props.availableProperties}
-                  existingPropertyIds={[
-                    ...(props.properties?.map((p) => p.propertyDefinitionId) ??
-                      []),
-                    ...(props.state.hiddenDefinitionIds ?? []),
-                  ]}
-                  forEntityType={selectedEntityType()}
-                  onTagSelected={
-                    !props.onPropertyAdded &&
-                    props.state.selectedEntities.length > 0 &&
-                    props.state.selectedEntities.every(canTagEntity)
-                      ? () => props.onModeChange('tag')
-                      : undefined
-                  }
-                  onPropertySelected={selectProperty}
+                  setPlaceholder={setPlaceholder}
+                  onSave={handlePropertySave}
+                  selectedEntities={props.state.selectedEntities}
+                  properties={props.properties}
+                  onBack={cameFromSelector() ? goBackToSelector : undefined}
+                  registerFocus={(focus) => {
+                    focusScalarControl = focus;
+                  }}
                 />
-              </div>
-            </Match>
-            <Match when={props.state.mode === 'direct'}>
-              <Show when={valueEditorTarget()} keyed>
-                {(_target) => (
-                  <PropertyValueEditor
-                    property={props.state.targetProperty}
-                    searchValue={searchValue}
-                    setSearchValue={setSearchValue}
-                    selectedIndex={selectedIndex}
-                    setSelectedIndex={setSelectedIndex}
-                    setKeybindings={keybindings}
-                    setPlaceholder={setPlaceholder}
-                    setInputType={setInputType}
-                    onSave={handlePropertySave}
-                    selectedEntities={props.state.selectedEntities}
-                    properties={props.properties}
-                  />
+              )}
+            </Show>
+          }
+        >
+          <CommandMenuShell.Header>
+            <Show when={cameFromSelector() && props.state.mode !== 'selector'}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('taskProperties.backToProperties')}
+                tooltip={t('taskProperties.backToProperties')}
+                onClick={goBackToSelector}
+                class="-ml-2 shrink-0"
+              >
+                <ArrowLeftIcon class="size-3.5 shrink-0 pointer-events-none" />
+              </Button>
+            </Show>
+            <Switch
+              fallback={
+                <span class="pl-2 text-ink-extra-muted/55 pointer-events-none">
+                  <PropertiesIcon class="size-3" />
+                </span>
+              }
+            >
+              <Match
+                when={
+                  props.state.mode === 'direct' && props.state.targetProperty
+                }
+              >
+                {(targetProperty) => (
+                  <span class="shrink-0 pointer-events-none">
+                    <PropertyDataTypeIcon
+                      property={targetProperty()}
+                      class="size-4 text-ink-muted"
+                    />
+                  </span>
                 )}
-              </Show>
-            </Match>
-            <Match when={props.state.mode === 'tag'}>
-              <Show when={tagEditorTarget()} keyed>
-                {(_target) => (
-                  <TagAssignmentEditor
-                    entities={props.state.selectedEntities}
-                    searchValue={searchValue}
-                    selectedIndex={selectedIndex}
-                    setSelectedIndex={setSelectedIndex}
+              </Match>
+              <Match when={props.state.mode === 'tag'}>
+                <span class="shrink-0 text-ink-muted pointer-events-none">
+                  <TagIcon class="size-3.5" />
+                </span>
+              </Match>
+            </Switch>
+            <SearchInput
+              inputRef={(element) => {
+                searchInput = element;
+              }}
+              placeHolder={placeholder() || t('taskProperties.chooseProperty')}
+              value={searchValue}
+              setValue={setSearchValue}
+              focusedIndex={selectedIndex}
+              setFocusedIndex={setSelectedIndex}
+              onKeyDown={handleSearchKeyDown}
+            />
+          </CommandMenuShell.Header>
+          <CommandMenuShell.Body>
+            <Switch>
+              <Match when={props.state.mode === 'selector'}>
+                <div class="overflow-scroll scrollbar-hidden">
+                  <PropertyList
+                    searchTerm={searchValue()}
+                    focusedIndex={selectedIndex}
+                    setFocusedIndex={setSelectedIndex}
                     setKeybindings={keybindings}
-                    setPlaceholder={setPlaceholder}
+                    onCreateProperty={openCreateProperty}
+                    properties={props.availableProperties}
+                    existingPropertyIds={[
+                      ...(props.properties?.map(
+                        (p) => p.propertyDefinitionId
+                      ) ?? []),
+                      ...(props.state.hiddenDefinitionIds ?? []),
+                    ]}
+                    forEntityType={selectedEntityType()}
+                    onTagSelected={
+                      !props.onPropertyAdded &&
+                      props.state.selectedEntities.length > 0 &&
+                      props.state.selectedEntities.every(canTagEntity)
+                        ? () => {
+                            batch(() => {
+                              props.onModeChange('tag');
+                              setCameFromSelector(true);
+                            });
+                          }
+                        : undefined
+                    }
+                    onPropertySelected={selectProperty}
                   />
-                )}
-              </Show>
-            </Match>
-          </Switch>
-        </CommandMenuShell.Body>
+                </div>
+              </Match>
+              <Match when={props.state.mode === 'direct'}>
+                <Show when={valueEditorTarget()} keyed>
+                  {(_target) => (
+                    <PropertyValueEditor
+                      property={props.state.targetProperty}
+                      searchValue={searchValue}
+                      selectedIndex={selectedIndex}
+                      setSelectedIndex={setSelectedIndex}
+                      setKeybindings={keybindings}
+                      setPlaceholder={setPlaceholder}
+                      onSave={handlePropertySave}
+                      selectedEntities={props.state.selectedEntities}
+                      properties={props.properties}
+                    />
+                  )}
+                </Show>
+              </Match>
+              <Match when={props.state.mode === 'tag'}>
+                <Show when={tagEditorTarget()} keyed>
+                  {(_target) => (
+                    <TagAssignmentEditor
+                      entities={props.state.selectedEntities}
+                      searchValue={searchValue}
+                      selectedIndex={selectedIndex}
+                      setSelectedIndex={setSelectedIndex}
+                      setKeybindings={keybindings}
+                      setPlaceholder={setPlaceholder}
+                    />
+                  )}
+                </Show>
+              </Match>
+            </Switch>
+          </CommandMenuShell.Body>
+        </Show>
       </CommandMenuShell>
       <Show when={createPropertyInitialName()}>
         {(initialName) => (
@@ -532,12 +673,13 @@ function SearchInput(props: {
   focusedIndex: Accessor<number>;
   setFocusedIndex: Setter<number>;
   onKeyDown?: (e: KeyboardEvent) => void;
-  inputType?: 'text' | 'number';
 }) {
   let inputRef: HTMLInputElement | undefined;
 
   onMount(() => {
-    inputRef?.focus();
+    if (!isTouchDevice()) {
+      inputRef?.focus();
+    }
   });
 
   return (
@@ -546,7 +688,7 @@ function SearchInput(props: {
         inputRef = element;
         props.inputRef?.(element);
       }}
-      type={props.inputType ?? 'text'}
+      type="text"
       class="text-base"
       placeholder={props.placeHolder}
       value={props.value()}
@@ -556,7 +698,7 @@ function SearchInput(props: {
           props.onKeyDown(e);
         }
       }}
-      autofocus
+      autofocus={!isTouchDevice()}
     />
   );
 }
@@ -600,7 +742,9 @@ function PropertyList(props: {
     const name = createPropertyName().toLowerCase();
     if (!name) return false;
     return properties().some(
-      (property) => property.displayName.trim().toLowerCase() === name
+      (property) =>
+        property.displayName.trim().toLowerCase() === name ||
+        propertyDisplayName(property).trim().toLowerCase() === name
     );
   };
   const showCreatePropertyOption = () =>
@@ -687,10 +831,12 @@ function PropertyList(props: {
       fallback={
         <Show
           when={!propertiesPending()}
-          fallback={<PickerRowsSkeleton label="Loading properties" />}
+          fallback={
+            <PickerRowsSkeleton label={t('taskProperties.loadingProperties')} />
+          }
         >
           <CommandMenuEmptyState>
-            No matching properties found
+            {t('taskProperties.noMatchingProperties')}
           </CommandMenuEmptyState>
         </Show>
       }
@@ -711,14 +857,16 @@ function PropertyList(props: {
               <PencilIcon class="size-4 text-ink-muted opacity-50" />
               <div class="flex-1 text-left flex">
                 <p class="text-sm font-medium">
-                  Create property "{createPropertyName()}"
+                  {t('taskProperties.createPropertyNamed', {
+                    name: createPropertyName(),
+                  })}
                 </p>
               </div>
             </Match>
             <Match when={row.type === 'tags'}>
               <TagIcon class="size-4 text-ink-muted opacity-50" />
               <div class="flex-1 text-left flex">
-                <p class="text-sm font-medium">Tags</p>
+                <p class="text-sm font-medium">{t('viewMenus.tags')}</p>
               </div>
             </Match>
             <Match when={row.type === 'property' && row.property}>
@@ -729,7 +877,9 @@ function PropertyList(props: {
                     class="opacity-50"
                   />
                   <div class="flex-1 text-left flex">
-                    <p class="text-sm font-medium">{property().displayName}</p>
+                    <p class="text-sm font-medium">
+                      {propertyDisplayName(property())}
+                    </p>
                   </div>
                 </>
               )}
@@ -738,7 +888,10 @@ function PropertyList(props: {
         )}
       </CommandMenuList>
       <Show when={propertiesPending()}>
-        <PickerRowsSkeleton label="Loading properties" count={3} />
+        <PickerRowsSkeleton
+          label={t('taskProperties.loadingProperties')}
+          count={3}
+        />
       </Show>
     </Show>
   );
@@ -812,7 +965,7 @@ function TagAssignmentEditor(props: {
   let syncedEntityIds = props.entities.map((entity) => entity.id).join('\0');
 
   createEffect(() => {
-    props.setPlaceholder('Change or add tags...');
+    props.setPlaceholder(t('taskProperties.changeOrAddTags'));
   });
 
   createEffect(() => {
@@ -839,7 +992,8 @@ function TagAssignmentEditor(props: {
     )
   );
 
-  const teamName = () => currentTeamQuery.data?.team.name?.trim() || 'Team';
+  const teamName = () =>
+    currentTeamQuery.data?.team.name?.trim() || t('taskProperties.ownerTeam');
 
   const tagItems = createMemo<TagOptionItem[]>(() => {
     const items: TagOptionItem[] = [];
@@ -1261,15 +1415,15 @@ function TagAssignmentEditor(props: {
   return (
     <Show
       when={!tagsQuery.isLoading && !waitsForSavedTags()}
-      fallback={<PickerRowsSkeleton label="Loading tags" />}
+      fallback={<PickerRowsSkeleton label={t('taskProperties.loadingTags')} />}
     >
       <Show
         when={rowCount() > 0}
         fallback={
           <CommandMenuEmptyState>
             {(tagsQuery.data ?? []).length === 0
-              ? 'No tags available'
-              : 'No tags match your search'}
+              ? t('taskProperties.noTagsAvailable')
+              : t('taskProperties.noTagsMatch')}
           </CommandMenuEmptyState>
         }
       >
@@ -1291,13 +1445,15 @@ function TagAssignmentEditor(props: {
               <Match when={row.type === 'clear'}>
                 <CircleDashedEmpty class="size-4 text-ink-muted opacity-50" />
                 <span class="min-w-0 flex-1 truncate text-ink-muted">
-                  Clear all tags
+                  {t('taskProperties.clearAllTags')}
                 </span>
               </Match>
               <Match when={row.type === 'create'}>
                 <TagIcon class="size-4 text-ink-muted opacity-50" />
                 <span class="min-w-0 flex-1 truncate">
-                  Create new tag "{createLabel()}"
+                  {t('taskProperties.createNewTagNamed', {
+                    name: createLabel(),
+                  })}
                 </span>
               </Match>
               <Match when={row.type === 'tag' && row.item}>
@@ -1318,7 +1474,9 @@ function TagAssignmentEditor(props: {
                     </Show>
                     <button
                       type="button"
-                      aria-label={`Edit ${tagOptionLabel(item().option)}`}
+                      aria-label={t('taskProperties.editNamed', {
+                        name: tagOptionLabel(item().option),
+                      })}
                       class="ml-1 flex size-5 shrink-0 items-center justify-center rounded text-ink-extra-muted opacity-0 outline-none hover:bg-hover hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
                       onMouseDown={(event) => {
                         event.preventDefault();
@@ -1375,18 +1533,18 @@ function TagAssignmentEditor(props: {
 function PropertyValueEditor(props: {
   property?: Property | PropertyDefinitionDomain;
   searchValue: Accessor<string>;
-  setSearchValue: Setter<string>;
   selectedIndex: Accessor<number>;
   setSelectedIndex: Setter<number>;
-  setKeybindings: (binding: ListNavActions) => void;
+  setKeybindings: (binding: ListNavActions | undefined) => void;
   setPlaceholder: Setter<string>;
-  setInputType: Setter<'text' | 'number'>;
   onSave: (
     apiValues: PropertyApiValues,
     event?: KeyboardEvent | MouseEvent
   ) => void;
   selectedEntities: PropertyEditorEntity[];
   properties?: Property[];
+  onBack?: () => void;
+  registerFocus?: (focus: (() => void) | undefined) => void;
 }) {
   const propertyType = () => props.property?.valueType;
   const singleEntity = () =>
@@ -1426,6 +1584,15 @@ function PropertyValueEditor(props: {
     if (entityPropertiesQuery.error) return 'failed';
     return entityPropertiesQuery.data === undefined ? 'loading' : 'known';
   };
+
+  const scalarInputTarget = createMemo(() => {
+    const property = resolvedProperty();
+    if (!property) return undefined;
+    if (property.valueType !== 'STRING' && property.valueType !== 'NUMBER') {
+      return undefined;
+    }
+    return { property, valueType: property.valueType };
+  });
 
   const handleSubmit = (
     value: string | number | boolean | Date | EntityReference
@@ -1484,25 +1651,47 @@ function PropertyValueEditor(props: {
           savedValueState={savedValueState()}
         />
       </Match>
-      <Match
-        when={
-          propertyType() === 'STRING' ||
-          propertyType() === 'NUMBER' ||
-          propertyType() === 'DATE' ||
-          propertyType() === 'BOOLEAN'
-        }
-      >
-        <DirectEditPropertyEditor
-          property={resolvedProperty()}
-          searchValue={props.searchValue}
-          setSearchValue={props.setSearchValue}
-          selectedIndex={props.selectedIndex}
-          setSelectedIndex={props.setSelectedIndex}
-          onSubmit={handleSubmit}
-          setKeybindings={props.setKeybindings}
-          setPlaceholder={props.setPlaceholder}
-          setInputType={props.setInputType}
-        />
+      <Match when={scalarInputTarget()}>
+        {(target) => (
+          <ScalarPropertyEditor
+            property={target().property}
+            valueType={target().valueType}
+            selectedEntityCount={
+              props.properties ? 1 : props.selectedEntities.length
+            }
+            onSave={props.onSave}
+            setKeybindings={props.setKeybindings}
+            onBack={props.onBack}
+            registerFocus={props.registerFocus}
+          />
+        )}
+      </Match>
+      <Match when={propertyType() === 'BOOLEAN' && resolvedProperty()}>
+        {(property) => (
+          <BooleanPropertyEditor
+            property={property()}
+            selectedEntityCount={
+              props.properties ? 1 : props.selectedEntities.length
+            }
+            onSave={props.onSave}
+            setKeybindings={props.setKeybindings}
+            onBack={props.onBack}
+            registerFocus={props.registerFocus}
+          />
+        )}
+      </Match>
+      <Match when={propertyType() === 'DATE' && resolvedProperty()}>
+        {(property) => (
+          <DatePropertyEditor
+            property={property()}
+            searchValue={props.searchValue}
+            selectedIndex={props.selectedIndex}
+            setSelectedIndex={props.setSelectedIndex}
+            onSubmit={(date) => handleSubmit(date)}
+            setKeybindings={props.setKeybindings}
+            setPlaceholder={props.setPlaceholder}
+          />
+        )}
       </Match>
       <Match when={propertyType() === 'LINK' && resolvedProperty()}>
         {(property) => (
@@ -1555,11 +1744,17 @@ function SelectPropertyEditor(props: {
   createEffect(() => {
     if (props.property.isMultiSelect) {
       props.setPlaceholder(
-        `Add ${props.property.displayName.toLowerCase()}...`
+        t('taskProperties.addValuePlaceholder', {
+          property: propertyNameInSentence(props.property),
+        })
       );
       return;
     }
-    props.setPlaceholder(`Set ${props.property.displayName.toLowerCase()}...`);
+    props.setPlaceholder(
+      t('taskProperties.setValuePlaceholder', {
+        property: propertyNameInSentence(props.property),
+      })
+    );
   });
 
   createEffect(() => {
@@ -1758,13 +1953,13 @@ function SelectPropertyEditor(props: {
           when={waitsForSavedValue()}
           fallback={
             <CommandMenuEmptyState>
-              No matching options found
+              {t('taskProperties.noMatchingOptions')}
             </CommandMenuEmptyState>
           }
         >
           <SavedValueStatus
             state={props.savedValueState}
-            valuesLabel={props.property.displayName.toLowerCase()}
+            valuesLabel={propertyNameInSentence(props.property)}
           />
         </Show>
       }
@@ -1787,7 +1982,9 @@ function SelectPropertyEditor(props: {
             <Match when={row.type === 'clear'}>
               <CircleDashedEmpty class="size-4 text-ink-muted opacity-50" />
               <span class="min-w-0 flex-1 truncate text-ink-muted">
-                Clear all {props.property.displayName.toLowerCase()}
+                {t('taskProperties.clearAll', {
+                  property: propertyNameInSentence(props.property),
+                })}
               </span>
             </Match>
             <Match when={row.type === 'option' && row.option}>
@@ -1823,142 +2020,6 @@ function SelectPropertyEditor(props: {
   );
 }
 
-function DirectEditPropertyEditor(props: {
-  property?: Property | PropertyDefinitionDomain;
-  searchValue: Accessor<string>;
-  setSearchValue: Setter<string>;
-  selectedIndex: Accessor<number>;
-  setSelectedIndex: Setter<number>;
-  onSubmit: (value: string | number | boolean | Date) => void;
-  setKeybindings: (binding: ListNavActions) => void;
-  setPlaceholder: Setter<string>;
-  setInputType: Setter<'text' | 'number'>;
-}) {
-  // Show date picker for DATE type properties
-  if (props.property?.valueType === 'DATE') {
-    return (
-      <DatePropertyEditor
-        property={props.property}
-        searchValue={props.searchValue}
-        selectedIndex={props.selectedIndex}
-        setSelectedIndex={props.setSelectedIndex}
-        onSubmit={props.onSubmit as (value: Date) => void}
-        setKeybindings={props.setKeybindings}
-        setPlaceholder={props.setPlaceholder}
-      />
-    );
-  }
-
-  const existingValue = createMemo(() => {
-    const property = props.property;
-    if (
-      property &&
-      'value' in property &&
-      (property.valueType === 'STRING' || property.valueType === 'NUMBER')
-    ) {
-      return property.value;
-    }
-    return null;
-  });
-
-  const handleSubmit = () => {
-    const value = props.searchValue();
-    const type = props.property?.valueType;
-
-    if (type === 'NUMBER') {
-      const numValue = parseFloat(value);
-      if (!isNaN(numValue)) {
-        props.onSubmit(numValue);
-      }
-    } else if (type === 'BOOLEAN') {
-      props.onSubmit(value.toLowerCase() === 'true');
-    } else {
-      props.onSubmit(value);
-    }
-  };
-
-  // Set input type and initial value based on property type
-  createEffect(() => {
-    const type = props.property?.valueType;
-    props.setInputType(type === 'NUMBER' ? 'number' : 'text');
-  });
-
-  // Set initial value to existing value when available
-  createEffect(() => {
-    const existing = existingValue();
-    if (existing !== null && existing !== undefined) {
-      props.setSearchValue(String(existing));
-    }
-  });
-
-  createEffect(() => {
-    const name = props.property?.displayName || 'value';
-    const type = props.property?.valueType;
-    const existing = existingValue();
-
-    let placeholderText: string;
-    if (existing !== null && existing !== undefined) {
-      placeholderText = `${String(existing)}...`;
-    } else if (type === 'BOOLEAN') {
-      placeholderText = `Enter true or false for ${name}`;
-    } else if (type === 'NUMBER') {
-      placeholderText = `Enter number for ${name}`;
-    } else {
-      placeholderText = `Enter ${name}`;
-    }
-
-    props.setPlaceholder(placeholderText);
-  });
-
-  props.setKeybindings({
-    select: () => {
-      handleSubmit();
-    },
-    next: () => {},
-    previous: () => {},
-  });
-
-  const displayValue = () => {
-    const value = props.searchValue().trim();
-    return value || null;
-  };
-
-  const isValidInput = () => {
-    const value = props.searchValue().trim();
-    if (!value) return false;
-    if (props.property?.valueType === 'NUMBER') {
-      return !isNaN(parseFloat(value));
-    }
-    return true;
-  };
-
-  return (
-    <CommandMenuList
-      items={props.property ? [props.property] : []}
-      selectedIndex={0}
-      class="max-h-50"
-      itemId={() => 'property-value-option-0'}
-      itemDisabled={() => !isValidInput()}
-      onSelect={handleSubmit}
-    >
-      {() => (
-        <>
-          <PropertyDataTypeIcon property={props.property!} class="opacity-50" />
-          <div class="flex-1 text-left">
-            <p class="text-sm font-medium">
-              Set {props.property?.displayName}
-              <Show when={displayValue()}>
-                {' '}
-                to <span class="text-ink-muted">{displayValue()}</span>
-              </Show>
-            </p>
-          </div>
-        </>
-      )}
-    </CommandMenuList>
-  );
-}
-
 function DatePropertyEditor(props: {
   property: Property | PropertyDefinitionDomain;
   searchValue: Accessor<string>;
@@ -1969,7 +2030,11 @@ function DatePropertyEditor(props: {
   setPlaceholder: Setter<string>;
 }) {
   createEffect(() => {
-    props.setPlaceholder(`Set ${props.property.displayName.toLowerCase()}...`);
+    props.setPlaceholder(
+      t('taskProperties.setValuePlaceholder', {
+        property: propertyNameInSentence(props.property),
+      })
+    );
   });
 
   const dateOptions = useDateSearch({
@@ -2015,12 +2080,12 @@ function DatePropertyEditor(props: {
           when={props.searchValue().trim()}
           fallback={
             <CommandMenuEmptyState>
-              Enter a date or duration
+              {t('taskProperties.enterDateOrDuration')}
             </CommandMenuEmptyState>
           }
         >
           <CommandMenuEmptyState>
-            No dates match "{props.searchValue()}"
+            {t('taskDates.noDatesMatch', { query: props.searchValue() })}
           </CommandMenuEmptyState>
         </Show>
       }

@@ -108,6 +108,12 @@ impl PipelineService for RecordingPipelines {
     ) -> Result<Vec<AccessiblePipeline>, PipelineError> {
         unimplemented!()
     }
+    async fn trashed(
+        &self,
+        _: CrmTeamReceipt<MemberTeamRole>,
+    ) -> Result<Vec<AccessiblePipeline>, PipelineError> {
+        unimplemented!()
+    }
     async fn entries(
         &self,
         _: &MacroUserIdStr<'static>,
@@ -251,6 +257,7 @@ fn soup_crm_company(id: Uuid) -> SoupItem<()> {
         custom_logo_file_id: None,
         email_sync: true,
         hidden: false,
+        private: false,
         created_at: Default::default(),
         updated_at: Default::default(),
         viewed_at: None,
@@ -302,3 +309,5 @@ async fn a_soup_crm_company_resolves_its_pipeline_entries() {
         vec![(PipelineRecordType::Company, vec![id])]
     );
 }
+
+mod archived_company;

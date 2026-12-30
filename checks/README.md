@@ -11,6 +11,10 @@ directory names without scanning build output or untracked fixtures.
 ## Layout
 
 - `run.py`: runs every check, then the tests.
+- `proto_check.py`: validates non-vendored `.proto` files with `buf` (`build`,
+  `format`, `lint`) against root `buf.yaml`. Invoked by `just check`,
+  `just proto-check`, `just proto-fmt`, and PR CI (`code_check_proto.yml` via
+  `nix develop .#proto-lint`). Vendored WhatsApp/Signal protos are excluded.
 - `checks/python/<rule_name>.py`: one rule per file. Checks in another language
   get a sibling folder of `checks/python/`.
 - `tests/`: unittest tests proving each check fails on the mistake it guards
@@ -38,3 +42,22 @@ Markdown. It ignores case and reports each file's count and how far it exceeds
 its baseline. Use feature flags for account-specific behavior. When removing
 existing literals, lower the file's baseline count in the check or delete its
 entry if none remain.
+
+## Redundant tooltips
+
+The [tooltip similarity check](checks/python/tooltip_similarity.py) rejects new
+tooltips (`<Tooltip>`, `<Tooltip.Root>`, `tooltip=...`, and native HTML
+`title=...`) whose text is more than 70% similar to the control's visible text,
+evaluating both literals and localized `t('...')` strings across all repository
+locales (`en` plus all translated catalogs under
+`apps/web/src/lib/i18n/locales/`) with Unicode NFKC + casefold normalization.
+Dynamic text counts too: each expression it cannot resolve matches only
+itself, so a tooltip whose expression the trigger renders (`title={name()}`
+around `{name()}`, or `TruncatedText`/`TruncatedCellText text={name()}`) or whose template reads
+like the trigger's text fails, and a `Tooltip` with expression content whose own
+trigger truncates must pass `measureTarget`. Text hidden where tooltips open
+(`sr-only`, or `hidden` that only touch layouts undo) does not count as shown.
+Icon-only controls, overflow-gated (`measureTarget`, `TruncatedText`) tooltips,
+explicitly disabled tooltips, tooltips that add a keyboard shortcut, and
+tooltips with an expression the trigger never renders are allowed. Its
+baseline is empty: fix a new finding instead of adding it.

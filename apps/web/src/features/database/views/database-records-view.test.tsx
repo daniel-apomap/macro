@@ -9,6 +9,7 @@ import {
   within,
 } from '@solidjs/testing-library';
 import userEvent from '@testing-library/user-event';
+import { addDays, startOfDay } from 'date-fns';
 import {
   err,
   errAsync,
@@ -17,27 +18,27 @@ import {
   type Result,
   ResultAsync,
 } from 'neverthrow';
-import { createSignal } from 'solid-js';
+import { createSignal, onMount, Show } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Board,
   Catalog,
   Outcome,
 } from '../../../lib/core/database-sql/generated/types';
+import type { BoardPositions } from '../../database-shared/board-positions';
+import type { DatabaseMentionPickerProps } from '../../database-shared/cell-editors';
 import type { DatabaseWriteResult } from '../context/table-source';
+import { toCellTimeRange } from '../core/cell-date-range';
 import type { DatabaseViewColumn } from '../core/database-view';
 import type { DatabaseRow } from '../core/table';
 import type { ViewChange } from '../core/view-state';
 import { allRecordsView } from '../core/views';
 import type { DatabaseWriteFailure } from '../core/write-failure';
+import type { DatabaseRecordsActions } from '../primitives/record-actions';
 import { boardLane } from '../tests/board-layout';
 import { createFakeRowsSource, titleContains } from '../tests/fake-rows-source';
 import { GridResizeObserver } from '../tests/grid-resize-observer';
-import type { BoardPositions } from './database-board-view';
-import {
-  type DatabaseRecordsActions,
-  DatabaseRecordsView,
-} from './database-records-view';
+import { DatabaseRecordsView } from './database-records-view';
 
 // Date interactions are covered by the GridCell tests.
 vi.mock('@property/editors/selectors/PropertyDateSelector', () => ({
@@ -279,6 +280,54 @@ describe('database table view', () => {
     expect(screen.queryByRole('button', { name: 'Add column' })).toBeNull();
   });
 
+  it.each([false, true])(
+    'says an editable compact table matches nothing instead of offering a blank row (filtered=%s)',
+    (filtered) => {
+      const view: DatabaseView = filtered
+        ? {
+            ...allRecords,
+            query: {
+              filter: {
+                conjunction: 'and',
+                conditions: [
+                  {
+                    kind: 'condition',
+                    column: 'title',
+                    test: { kind: 'text', operator: 'contains', value: 'Plan' },
+                  },
+                ],
+              },
+              sort: [],
+            },
+          }
+        : allRecords;
+      const fixture = createFakeRowsSource({
+        columns: [columns[0]],
+        table: { version: 1, rows: [] },
+        view,
+      });
+      render(() => (
+        <DatabaseRecordsView
+          name="Embedded records"
+          source={fixture.source}
+          canEdit
+          view={view}
+          stored={false}
+          boardPositions={unplacedCards}
+          tablePreview={{ maxRecords: 5, renderFooter: () => null }}
+        />
+      ));
+      // The header row, then the blank row only when nothing filters it out.
+      expect(screen.getAllByRole('row')).toHaveLength(filtered ? 1 : 2);
+      expect(screen.queryByText('No records match this view.') !== null).toBe(
+        filtered
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Clear filters' }) !== null
+      ).toBe(filtered);
+    }
+  );
+
   it('keeps the add-column button mounted while a column is renamed', () => {
     const fixture = createFakeRowsSource({
       columns,
@@ -368,6 +417,12 @@ describe('database table view', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    // Focus lands on a cell, where arrow keys move.
+    await waitFor(() =>
+      expect(
+        document.activeElement?.closest('[role="gridcell"]')
+      ).not.toBeNull()
+    );
     expect(fixture.source.write).toHaveBeenCalledOnce();
     expect(fixture.source.snapshot()?.rows).toEqual([
       { rowId: 'created', cells: { title: 'Saved once' } },
@@ -375,6 +430,399 @@ describe('database table view', () => {
     expect(
       screen.getAllByRole('button', { name: /Name: Saved once/ })
     ).toHaveLength(1);
+  });
+
+  it('waits for a required column before creating a record from the empty row', async () => {
+    const company: DatabaseViewColumn = {
+      id: 'company',
+      name: 'Company',
+      dataType: 'ENTITY',
+      specificEntityType: 'COMPANY',
+      isMultiSelect: false,
+      options: [],
+      writable: true,
+      primary: true,
+      nullable: false,
+    };
+    // Stands in for the company picker, which needs its data services.
+    function Picker(props: DatabaseMentionPickerProps) {
+      let input!: HTMLInputElement;
+      onMount(() => input.focus());
+      return (
+        <input
+          ref={input}
+          aria-label="Find a company"
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter')
+              props.onSelect({
+                id: 'company-1',
+                entityType: 'COMPANY',
+                label: 'Acme',
+              });
+          }}
+        />
+      );
+    }
+    const notes: DatabaseViewColumn = {
+      ...columns[0],
+      id: 'notes',
+      name: 'Notes',
+    };
+    const fixture = createFakeRowsSource({
+      columns: [company, notes],
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    render(() => (
+      <DatabaseRecordsView
+        name="Pipeline"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+        renderMentionPicker={(picker) => <Picker {...picker} />}
+        renderMentionValue={(id) => <span>{id}</span>}
+      />
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /^Notes: Empty/ }));
+    const notesInput = screen.getByRole('textbox', { name: 'Edit Notes' });
+    fireEvent.input(notesInput, { target: { value: 'Renewal call' } });
+    fireEvent.keyDown(notesInput, { key: 'Enter' });
+    const required = await screen.findByRole('button', {
+      name: /^Company: Required/,
+    });
+    const typed = screen.getByRole('button', { name: /^Notes: Renewal call/ });
+    expect(typed.closest('[role="gridcell"]')?.hasAttribute('aria-busy')).toBe(
+      false
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fixture.source.write).not.toHaveBeenCalled();
+    fireEvent.click(required);
+    const search = await screen.findByRole('textbox', {
+      name: 'Find a company',
+    });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await waitFor(() => expect(fixture.source.write).toHaveBeenCalledOnce());
+    expect(vi.mocked(fixture.source.write).mock.calls[0][0]).toMatchObject({
+      kind: 'create',
+      values: { notes: 'Renewal call', company: 'company-1' },
+    });
+    await waitFor(() =>
+      expect(fixture.source.snapshot()?.rows.map((row) => row.cells)).toEqual([
+        { notes: 'Renewal call', company: 'company-1' },
+      ])
+    );
+    expect(screen.queryByRole('button', { name: /Required/ })).toBeNull();
+  });
+
+  it('keeps focus while a waiting row is emptied, and drops that row once focus leaves it', async () => {
+    const company: DatabaseViewColumn = {
+      id: 'company',
+      name: 'Company',
+      dataType: 'ENTITY',
+      specificEntityType: 'COMPANY',
+      isMultiSelect: false,
+      options: [],
+      writable: true,
+      primary: true,
+      nullable: false,
+    };
+    const notes: DatabaseViewColumn = {
+      ...columns[0],
+      id: 'notes',
+      name: 'Notes',
+    };
+    const fixture = createFakeRowsSource({
+      columns: [company, notes],
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    render(() => (
+      <DatabaseRecordsView
+        name="Pipeline"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    const rowOf = (element: Element | null) =>
+      element?.closest('[data-grid-row-id]')?.getAttribute('data-grid-row-id');
+    for (const value of ['First', 'Second']) {
+      fireEvent.click(screen.getByRole('button', { name: /^Notes: Empty/ }));
+      const input = screen.getByRole('textbox', { name: 'Edit Notes' });
+      fireEvent.input(input, { target: { value } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Edit Notes' }), {
+        key: 'Escape',
+      });
+      await screen.findByRole('button', {
+        name: new RegExp(`^Notes: ${value}`),
+      });
+    }
+    // Emptying a waiting row that isn't the last keeps focus in it.
+    const first = screen.getByRole('button', { name: /^Notes: First/ });
+    const firstRow = rowOf(first);
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Backspace' });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Notes: First/ })).toBeNull()
+    );
+    expect(rowOf(document.activeElement)).toBe(firstRow);
+    // Moving to the row below drops the emptied one and keeps focus there.
+    const second = screen.getByRole('button', { name: /^Notes: Second/ });
+    second.focus();
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-grid-row-id="${firstRow}"]`)
+      ).toBeNull()
+    );
+    expect(document.activeElement).toBe(second);
+    expect(second.isConnected).toBe(true);
+    // Emptied in its editor, then the empty row below is picked: that row stays.
+    fireEvent.click(second);
+    const editor = screen.getByRole('textbox', { name: 'Edit Notes' });
+    fireEvent.input(editor, { target: { value: '' } });
+    const blank = screen
+      .getAllByRole('button', { name: /^Notes: Empty/ })
+      .at(-1)!;
+    blank.focus();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Required/ })).toBeNull()
+    );
+    expect(blank.isConnected).toBe(true);
+    expect(document.activeElement).toBe(blank);
+    expect(fixture.source.write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Tab', 'the error', 'Notes'],
+    ['Enter', 'the error', 'Name'],
+    ['Tab', "the draft's notice", 'Name'],
+  ])(
+    "leaves focus in a discarded draft's place after %s, discarding from %s, in the %s column",
+    async (key, from, column) => {
+      const fixture = createFakeRowsSource({
+        columns: [columns[0], { ...columns[0], id: 'notes', name: 'Notes' }],
+        table: {
+          version: 1,
+          rows: [
+            { rowId: 'row', cells: { title: 'Plan launch', notes: 'Q3' } },
+          ],
+        },
+        view: allRecords,
+      });
+      fixture.persistWrites();
+      const commit = vi.mocked(fixture.source.write).getMockImplementation()!;
+      vi.mocked(fixture.source.write).mockImplementationOnce(
+        (mutation, version, createOptions) =>
+          commit(mutation, version, createOptions).andThen(() =>
+            errAsync<DatabaseWriteResult, DatabaseWriteFailure>({
+              kind: 'outcome-unknown',
+            })
+          )
+      );
+      render(() => (
+        <DatabaseRecordsView
+          name="Projects"
+          source={fixture.source}
+          canEdit
+          view={allRecords}
+          stored={false}
+          addColumn={() => null}
+          boardPositions={unplacedCards}
+        />
+      ));
+      fireEvent.click(screen.getByRole('button', { name: /^Name: Empty/ }));
+      const input = screen.getByRole('textbox', { name: 'Edit Name' });
+      fireEvent.input(input, { target: { value: 'Typed' } });
+      fireEvent.keyDown(input, { key });
+      await screen.findByText('This row may already be saved.');
+      const draft = screen
+        .getAllByRole('button', { name: /^Name: Typed/ })
+        .find((button) =>
+          button
+            .closest('[data-grid-row-id]')
+            ?.getAttribute('data-grid-row-id')
+            ?.startsWith('draft:')
+        );
+      // After Tab the draft's Notes editor stays open; after Enter, go back to the draft.
+      if (key === 'Enter') draft?.focus();
+      // The notice's buttons wait while the table refreshes after the lost answer;
+      // a person's press comes after the save has settled.
+      const press = async (name: string) => {
+        const button = () =>
+          screen.getByRole('button', { name }) as HTMLButtonElement;
+        await waitFor(() => expect(button().disabled).toBe(false));
+        await new Promise((resolve) => setTimeout(resolve));
+        fireEvent.click(button());
+      };
+      if (from === "the draft's notice") {
+        // Dismissing the error leaves the draft's own notice, and focus in the draft.
+        await press('Dismiss save error');
+        await screen.findByText(
+          'This row may already be saved. Check the latest rows, then discard this draft.'
+        );
+      } else
+        expect(
+          screen.getByText(/^Check the latest rows against your draft/)
+        ).toBeTruthy();
+      await press('Discard draft');
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      await waitFor(() =>
+        expect(
+          document.activeElement
+            ?.closest('[data-grid-row-id]')
+            ?.getAttribute('data-grid-row-id')
+        ).toMatch(/^draft:/)
+      );
+      expect(
+        screen.getAllByRole('button', { name: new RegExp(`^${column}: Empty`) })
+      ).toContain(document.activeElement);
+    }
+  );
+
+  it('moves focus off a record whose failed delete is retried', async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: {
+        version: 1,
+        rows: [
+          { rowId: 'row', cells: { title: 'Plan launch', status: 'To do' } },
+          { rowId: 'other', cells: { title: 'Keep this record' } },
+        ],
+      },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    vi.mocked(fixture.source.write).mockReturnValueOnce(
+      errAsync(lostConnection)
+    );
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    const rowOf = () =>
+      document.activeElement
+        ?.closest('[data-grid-row-id]')
+        ?.getAttribute('data-grid-row-id');
+    screen.getByRole('button', { name: /^Name: Plan launch/ }).focus();
+    fireEvent.contextMenu(
+      screen.getByRole('button', { name: 'Open Plan launch' })
+    );
+    const item = await screen.findByRole('menuitem', { name: 'Delete record' });
+    item.focus();
+    fireEvent.keyDown(item, { key: 'Enter' });
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete record?',
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await within(dialog).findByRole('alert');
+    const cancel = () =>
+      within(dialog).getByRole('button', {
+        name: 'Cancel',
+      }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel().disabled).toBe(false));
+    fireEvent.click(cancel());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const retry = () =>
+      screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement;
+    await waitFor(() => expect(retry().disabled).toBe(false));
+    fireEvent.click(retry());
+    await waitFor(() =>
+      expect(fixture.source.snapshot()?.rows.map((row) => row.rowId)).toEqual([
+        'other',
+      ])
+    );
+    await waitFor(() => expect(rowOf()).toBe('other'));
+  });
+
+  it('keeps an emptied waiting row while its own picker is open', async () => {
+    const company: DatabaseViewColumn = {
+      ...columns[0],
+      id: 'company',
+      name: 'Company',
+      primary: true,
+      nullable: false,
+    };
+    const notes: DatabaseViewColumn = {
+      ...columns[0],
+      id: 'notes',
+      name: 'Notes',
+    };
+    const stage: DatabaseViewColumn = {
+      ...columns[1],
+      id: 'stage',
+      name: 'Stage',
+    };
+    const fixture = createFakeRowsSource({
+      columns: [company, notes, stage],
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    render(() => (
+      <DatabaseRecordsView
+        name="Pipeline"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /^Notes: Empty/ }));
+    const input = screen.getByRole('textbox', { name: 'Edit Notes' });
+    fireEvent.input(input, { target: { value: 'Oops' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Edit Notes' }), {
+      key: 'Escape',
+    });
+    const typed = await screen.findByRole('button', { name: /^Notes: Oops/ });
+    const row = typed.closest('[data-grid-row-id]')!;
+    typed.focus();
+    fireEvent.keyDown(typed, { key: 'Backspace' });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Notes: Oops/ })).toBeNull()
+    );
+    expect(within(row as HTMLElement).queryByText('Required')).toBeNull();
+    const stageCell = () =>
+      within(row as HTMLElement).getByRole('button', { name: /^Stage:/ });
+    // Opening a picker on the emptied row moves focus out of the table.
+    stageCell().focus();
+    fireEvent.click(stageCell());
+    fireEvent.click(await screen.findByRole('option', { name: 'Done' }));
+    await waitFor(() =>
+      expect(stageCell().getAttribute('aria-label')).toMatch(/^Stage: Done/)
+    );
+    expect(row.isConnected).toBe(true);
+    // Clearing its only value from the picker keeps it too.
+    stageCell().focus();
+    fireEvent.click(stageCell());
+    await screen.findByRole('listbox');
+    fireEvent.click(screen.getByRole('button', { name: /clear/i }));
+    await waitFor(() =>
+      expect(stageCell().getAttribute('aria-label')).not.toMatch(/Done/)
+    );
+    expect(row.isConnected).toBe(true);
+    // jsdom doesn't return focus from the picker; the browser spec checks it.
+    expect(stageCell().isConnected).toBe(true);
+    expect(fixture.source.write).not.toHaveBeenCalled();
   });
 
   it('opens a compact record editor with its title only once and tabs into the next field', async () => {
@@ -1725,6 +2173,106 @@ describe('database table view', () => {
     expect(source.write).toHaveBeenCalledTimes(1);
   });
 
+  it('unmounts cleanly while focus is on the refresh notice', async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: {
+        version: 1,
+        rows: [{ rowId: 'one', cells: { title: 'Launch' } }],
+      },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    vi.mocked(fixture.source.refresh).mockReturnValue(
+      errAsync({ kind: 'fetch', message: 'Connection lost' })
+    );
+    const [host, setHost] = createSignal<
+      { view: typeof allRecords } | undefined
+    >({ view: allRecords });
+    render(() => (
+      <Show when={host()}>
+        {(shown) => (
+          <DatabaseRecordsView
+            name="Projects"
+            source={fixture.source}
+            canEdit
+            view={shown().view}
+            stored={false}
+            addColumn={() => null}
+            boardPositions={unplacedCards}
+          />
+        )}
+      </Show>
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /^Name: Launch/ }));
+    const input = screen.getByRole('textbox', { name: 'Edit Name' });
+    fireEvent.input(input, { target: { value: 'Launch plan' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('The latest data could not be refreshed.');
+    screen.getByRole('button', { name: 'Refresh' }).focus();
+    expect(() => setHost(undefined)).not.toThrow();
+    expect(screen.queryByRole('grid')).toBeNull();
+  });
+
+  it.each([
+    ['its Refresh button', true],
+    ['a reload in the background', false],
+  ])(
+    'returns focus to a cell when the refresh notice clears after %s',
+    async (_name, pressRefresh) => {
+      const [refreshing, setRefreshing] = createSignal(false);
+      const fixture = createFakeRowsSource({
+        columns,
+        table: {
+          version: 1,
+          rows: [
+            { rowId: 'one', cells: { title: 'Launch' } },
+            { rowId: 'two', cells: { title: 'Review' } },
+          ],
+        },
+        view: allRecords,
+      });
+      fixture.persistWrites();
+      vi.mocked(fixture.source.refresh).mockReturnValueOnce(
+        errAsync({ kind: 'fetch', message: 'Connection lost' })
+      );
+      render(() => (
+        <DatabaseRecordsView
+          name="Projects"
+          source={{ ...fixture.source, refreshing }}
+          canEdit
+          view={allRecords}
+          stored={false}
+          addColumn={() => null}
+          boardPositions={unplacedCards}
+        />
+      ));
+      fireEvent.click(screen.getByRole('button', { name: /^Name: Launch/ }));
+      const input = screen.getByRole('textbox', { name: 'Edit Name' });
+      fireEvent.input(input, { target: { value: 'Launch plan' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await screen.findByText('The latest data could not be refreshed.');
+      const lastCell = document.activeElement?.closest('[role="gridcell"]');
+      expect(lastCell).toBeTruthy();
+      const refresh = screen.getByRole('button', { name: 'Refresh' });
+      refresh.focus();
+      if (pressRefresh) fireEvent.click(refresh);
+      else {
+        setRefreshing(true);
+        await Promise.resolve();
+        setRefreshing(false);
+      }
+      await waitFor(() =>
+        expect(
+          screen.queryByText('The latest data could not be refreshed.')
+        ).toBeNull()
+      );
+      await waitFor(() =>
+        expect(lastCell?.contains(document.activeElement)).toBe(true)
+      );
+    }
+  );
+
   it.each([
     { kind: 'editable title', schema: columns, editsTitle: true },
     {
@@ -1892,6 +2440,219 @@ describe('database table view', () => {
         false
       )
     );
+  });
+
+  it("names a company's card controls and record by the company's name, as the card shows it", async () => {
+    const company: DatabaseViewColumn = {
+      id: 'company',
+      name: 'Company',
+      dataType: 'ENTITY',
+      specificEntityType: 'COMPANY',
+      isMultiSelect: false,
+      options: [],
+      writable: true,
+      primary: true,
+    };
+    const { source } = createFakeRowsSource({
+      columns: [company, columns[1]],
+      table: {
+        version: 1,
+        rows: [{ rowId: 'row', cells: { company: 'acme', status: 'To do' } }],
+      },
+      view: allRecords,
+    });
+    render(() => (
+      <DatabaseRecordsView
+        name="Sales"
+        source={source}
+        canEdit
+        view={{
+          ...allRecords,
+          layout: {
+            kind: 'board',
+            title: 'company',
+            groupBy: 'status',
+            lanes: [{ key: { kind: 'option', id: 'todo' }, hidden: false }],
+            cardFields: [],
+            hideEmptyLanes: false,
+          },
+        }}
+        stored
+        boardPositions={unplacedCards}
+        addColumn={() => null}
+        renderMentionValue={(id) => <span>{id === 'acme' ? 'Acme' : id}</span>}
+      />
+    ));
+    const open = await screen.findByRole('button', { name: 'Open Acme' });
+    expect(screen.getByRole('button', { name: 'Move Acme' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Drag Acme' })).toBeTruthy();
+    fireEvent.click(open);
+    expect(await screen.findByRole('dialog', { name: 'Acme' })).toBeTruthy();
+  });
+
+  describe("a company's name, wherever a row is named", () => {
+    const company: DatabaseViewColumn = {
+      id: 'company',
+      name: 'Company',
+      dataType: 'ENTITY',
+      specificEntityType: 'COMPANY',
+      isMultiSelect: false,
+      options: [],
+      writable: true,
+      primary: true,
+    };
+    const acme = (id: string) => (
+      <span>{id === 'acme' ? 'Acme' : id === 'globex' ? 'Globex' : id}</span>
+    );
+    const companyTable = () => {
+      const fixture = createFakeRowsSource({
+        columns: [company, { ...columns[0], primary: false }, columns[1]],
+        table: {
+          version: 1,
+          rows: [
+            {
+              rowId: 'row',
+              cells: { company: 'acme', title: 'Plan launch', status: 'To do' },
+            },
+          ],
+        },
+        view: allRecords,
+      });
+      fixture.setAnswer(
+        () => (rows: DatabaseRow[]) => rows.filter((row) => row.rowId === 'row')
+      );
+      fixture.persistWrites();
+      render(() => (
+        <DatabaseRecordsView
+          name="Sales"
+          source={fixture.source}
+          canEdit
+          view={{
+            ...allRecords,
+            query: {
+              filter: {
+                conjunction: 'and',
+                conditions: [
+                  {
+                    kind: 'condition',
+                    column: 'title',
+                    test: {
+                      kind: 'text',
+                      operator: 'contains',
+                      value: 'launch',
+                    },
+                  },
+                ],
+              },
+              sort: [],
+            },
+          }}
+          stored
+          boardPositions={unplacedCards}
+          addColumn={() => null}
+          renderMentionValue={acme}
+        />
+      ));
+    };
+    const chooseRowAction = async (name: string) => {
+      fireEvent.contextMenu(
+        await screen.findByRole('button', { name: 'Open Acme' })
+      );
+      const item = await screen.findByRole('menuitem', { name });
+      item.focus();
+      fireEvent.keyDown(item, { key: 'Enter' });
+    };
+
+    it('names the row and its delete confirmation', async () => {
+      companyTable();
+      await chooseRowAction('Delete record');
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Delete record?',
+      });
+      expect(dialog.textContent).toContain('“Acme” will be deleted.');
+    });
+
+    it('names a copy that the filters hide', async () => {
+      companyTable();
+      await chooseRowAction('Duplicate');
+      const notice = (
+        await screen.findByText('Record created outside this view')
+      ).closest('[role="status"]');
+      expect(notice?.textContent).toContain(
+        '“Acme” doesn’t match your filters.'
+      );
+    });
+
+    it('names timeline bars, undated chips and their menus', async () => {
+      const when: DatabaseViewColumn = {
+        id: 'when',
+        name: 'When',
+        dataType: 'DATE_RANGE',
+        isMultiSelect: false,
+        options: [],
+        writable: true,
+      };
+      const today = startOfDay(new Date());
+      const timeline: DatabaseView = {
+        ...allRecords,
+        layout: {
+          kind: 'timeline',
+          range: 'when',
+          title: 'company',
+          groupBy: null,
+          barFields: [],
+          colorBy: null,
+        },
+      };
+      const fixture = createFakeRowsSource({
+        columns: [company, when],
+        table: {
+          version: 1,
+          rows: [
+            {
+              rowId: 'dated',
+              cells: {
+                company: 'acme',
+                when: toCellTimeRange({
+                  allDay: true,
+                  start: today,
+                  end: addDays(today, 2),
+                }),
+              },
+            },
+            { rowId: 'undated', cells: { company: 'globex', when: null } },
+          ],
+        },
+        view: timeline,
+      });
+      render(() => (
+        <DatabaseRecordsView
+          name="Sales"
+          source={fixture.source}
+          canEdit
+          view={timeline}
+          stored
+          addColumn={() => null}
+          boardPositions={unplacedCards}
+          renderMentionValue={acme}
+        />
+      ));
+      expect(
+        await screen.findByRole('button', { name: 'Globex No dates' })
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'More actions for Globex' })
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('button', {
+          name: 'Acme',
+          description: /^\w{3} \d+, \d{4} → /,
+        })
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'More actions for Acme' })
+      ).toBeTruthy();
+    });
   });
 
   it.each([
@@ -2154,6 +2915,269 @@ describe('database table view', () => {
     expect(hireTeam.textContent).toContain(
       'Your change to Name was not saved.'
     );
+  });
+
+  it('marks a table cell as saving until its edit is saved', async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: {
+        version: 1,
+        rows: [
+          { rowId: 'row', cells: { title: 'Plan launch', status: 'To do' } },
+        ],
+      },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    const commit = vi.mocked(fixture.source.write).getMockImplementation()!;
+    let complete!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    vi.mocked(fixture.source.write).mockImplementationOnce(
+      (mutation, version, createOptions) =>
+        ResultAsync.fromSafePromise(saving).andThen(() =>
+          commit(mutation, version, createOptions)
+        )
+    );
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /Name: Plan launch/ }));
+    const input = screen.getByRole('textbox', { name: 'Edit Name' });
+    fireEvent.input(input, { target: { value: 'Plan the launch' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const cell = (name: RegExp) =>
+      screen.getByRole('button', { name }).closest('[role="gridcell"]');
+    await waitFor(() =>
+      expect(cell(/Name: Plan the launch/)?.getAttribute('aria-busy')).toBe(
+        'true'
+      )
+    );
+    expect(cell(/Status: To do/)?.hasAttribute('aria-busy')).toBe(false);
+    complete();
+    await waitFor(() =>
+      expect(cell(/Name: Plan the launch/)?.hasAttribute('aria-busy')).toBe(
+        false
+      )
+    );
+  });
+
+  it.each(['Retry', 'Dismiss save error'])(
+    'returns focus to the failed cell after %s',
+    async (action) => {
+      const fixture = createFakeRowsSource({
+        columns,
+        table: {
+          version: 1,
+          rows: [
+            { rowId: 'row', cells: { title: 'Plan launch', status: 'To do' } },
+          ],
+        },
+        view: allRecords,
+      });
+      fixture.persistWrites();
+      vi.mocked(fixture.source.write).mockReturnValueOnce(
+        errAsync(lostConnection)
+      );
+      render(() => (
+        <DatabaseRecordsView
+          name="Projects"
+          source={fixture.source}
+          canEdit
+          view={allRecords}
+          stored={false}
+          addColumn={() => null}
+          boardPositions={unplacedCards}
+        />
+      ));
+      fireEvent.click(
+        screen.getByRole('button', { name: /Name: Plan launch/ })
+      );
+      const input = screen.getByRole('textbox', { name: 'Edit Name' });
+      fireEvent.input(input, { target: { value: 'Plan the launch' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await screen.findByText('Could not save Name.');
+      const button = screen.getByRole<HTMLButtonElement>('button', {
+        name: action,
+      });
+      await waitFor(() => expect(button.disabled).toBe(false));
+      button.focus();
+      fireEvent.click(button);
+      const cell = screen
+        .getByRole('button', { name: /^Name: Plan/ })
+        .closest('[role="gridcell"]');
+      expect(cell?.contains(document.activeElement)).toBe(true);
+    }
+  );
+
+  it("marks a new record's cells as saving until they are saved", async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    const commit = vi.mocked(fixture.source.write).getMockImplementation()!;
+    const holdNextWrite = () => {
+      let complete!: () => void;
+      const saving = new Promise<void>((resolve) => {
+        complete = resolve;
+      });
+      vi.mocked(fixture.source.write).mockImplementationOnce(
+        (mutation, version, createOptions) =>
+          ResultAsync.fromSafePromise(saving).andThen(() =>
+            commit(mutation, version, createOptions)
+          )
+      );
+      return complete;
+    };
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    const cell = (name: RegExp) =>
+      screen.getByRole('button', { name }).closest('[role="gridcell"]');
+    const rename = (from: RegExp, to: string) => {
+      fireEvent.click(screen.getByRole('button', { name: from }));
+      const input = screen.getByRole('textbox', { name: 'Edit Name' });
+      fireEvent.input(input, { target: { value: to } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+
+    const create = holdNextWrite();
+    rename(/Name: Empty/, 'Plan review');
+    await waitFor(() =>
+      expect(cell(/Name: Plan review/)?.getAttribute('aria-busy')).toBe('true')
+    );
+    create();
+    await waitFor(() =>
+      expect(cell(/Name: Plan review/)?.hasAttribute('aria-busy')).toBe(false)
+    );
+
+    const edit = holdNextWrite();
+    rename(/Name: Plan review/, 'Plan the review');
+    await waitFor(() =>
+      expect(cell(/Name: Plan the review/)?.getAttribute('aria-busy')).toBe(
+        'true'
+      )
+    );
+    edit();
+    await waitFor(() =>
+      expect(cell(/Name: Plan the review/)?.hasAttribute('aria-busy')).toBe(
+        false
+      )
+    );
+  });
+
+  it("returns focus to a new record's cell after Retry", async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.persistWrites();
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    const rename = (from: RegExp, to: string) => {
+      fireEvent.click(screen.getByRole('button', { name: from }));
+      const input = screen.getByRole('textbox', { name: 'Edit Name' });
+      fireEvent.input(input, { target: { value: to } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+    rename(/Name: Empty/, 'Plan review');
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: /Name: Plan review/ })
+          .closest('[role="gridcell"]')
+          ?.hasAttribute('aria-busy')
+      ).toBe(false)
+    );
+    vi.mocked(fixture.source.write).mockReturnValueOnce(
+      errAsync(lostConnection)
+    );
+    rename(/Name: Plan review/, 'Plan the review');
+    await screen.findByText(/^Could not save/);
+    const retry = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Retry',
+    });
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    retry.focus();
+    fireEvent.click(retry);
+    const cell = screen
+      .getByRole('button', { name: /^Name: Plan/ })
+      .closest('[role="gridcell"]');
+    expect(cell?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves focus on Refresh, which keeps its notice open', async () => {
+    const fixture = createFakeRowsSource({
+      columns,
+      table: { version: 1, rows: [] },
+      view: allRecords,
+    });
+    fixture.setColumns([columns[0]]);
+    fixture.persistWrites();
+    const commit = vi.mocked(fixture.source.write).getMockImplementation()!;
+    vi.mocked(fixture.source.write).mockImplementationOnce(
+      (mutation, version, createOptions) =>
+        commit(mutation, version, createOptions).andThen(() =>
+          errAsync<DatabaseWriteResult, DatabaseWriteFailure>({
+            kind: 'outcome-unknown',
+          })
+        )
+    );
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+      />
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /Name: Empty/ }));
+    const input = screen.getByRole('textbox', { name: 'Edit Name' });
+    fireEvent.input(input, { target: { value: 'Saved once' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('This row may already be saved.');
+    const refresh = screen.getByRole<HTMLButtonElement>('button', {
+      name: /^Refresh$/,
+    });
+    await waitFor(() => expect(refresh.disabled).toBe(false));
+    refresh.focus();
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(fixture.source.refresh).toHaveBeenCalledTimes(2)
+    );
+    expect(document.activeElement).toBe(refresh);
   });
 
   it('uses an explicit first-property action when the table has no schema', () => {
@@ -2752,5 +3776,142 @@ describe('database table view', () => {
       false
     );
     await createdRecord;
+  });
+});
+
+describe('records someone may edit but not add to', () => {
+  const oneRecord = () =>
+    createFakeRowsSource({
+      columns,
+      table: {
+        version: 1,
+        rows: [
+          { rowId: 'row', cells: { title: 'Plan launch', status: 'To do' } },
+        ],
+      },
+      view: allRecords,
+    });
+
+  it('shows a table without its blank row or Duplicate, and keeps its records editable', async () => {
+    const fixture = oneRecord();
+    let actions!: DatabaseRecordsActions;
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        canAddRows={false}
+        view={allRecords}
+        stored={false}
+        addColumn={() => null}
+        boardPositions={unplacedCards}
+        actionsRef={(ready) => {
+          actions = ready;
+        }}
+      />
+    ));
+    const open = await screen.findByRole('button', {
+      name: 'Open Plan launch',
+    });
+    expect(
+      screen.getByRole('button', { name: 'Name: Plan launch. Click to edit' })
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Name: Empty/ })).toBeNull();
+    fireEvent.contextMenu(open);
+    await screen.findByRole('menuitem', { name: 'Delete record' });
+    expect(screen.queryByRole('menuitem', { name: 'Duplicate' })).toBeNull();
+    await expect(actions.createRecord()).resolves.toBe(false);
+    await expect(actions.createRow({ open: false })).resolves.toBe(false);
+    expect(fixture.source.write).not.toHaveBeenCalled();
+  });
+
+  it('shows a board without a lane’s add or New, while its cards still move', async () => {
+    const fixture = oneRecord();
+    let actions!: DatabaseRecordsActions;
+    render(() => (
+      <DatabaseRecordsView
+        name="Projects"
+        source={fixture.source}
+        canEdit
+        canAddRows={false}
+        view={statusBoard}
+        stored
+        boardPositions={unplacedCards}
+        addColumn={() => null}
+        actionsRef={(ready) => {
+          actions = ready;
+        }}
+      />
+    ));
+    const move = await screen.findByRole('button', {
+      name: 'Move Plan launch',
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Add record to Done' })
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New record' })).toBeNull();
+    fireEvent.keyDown(move, { key: 'n' });
+    await expect(actions.createRecord()).resolves.toBe(false);
+    expect(
+      screen.queryByRole('textbox', { name: 'New record title' })
+    ).toBeNull();
+    expect(fixture.source.write).not.toHaveBeenCalled();
+  });
+
+  it('shows a timeline without its add hint or Duplicate', async () => {
+    const dated: DatabaseViewColumn[] = [
+      ...columns,
+      {
+        id: 'when',
+        name: 'When',
+        dataType: 'DATE_RANGE',
+        isMultiSelect: false,
+        options: [],
+        writable: true,
+      },
+    ];
+    const timeline: DatabaseView = {
+      ...allRecords,
+      layout: {
+        kind: 'timeline',
+        range: 'when',
+        title: 'title',
+        groupBy: null,
+        barFields: [],
+        colorBy: null,
+      },
+    };
+    const renderTimeline = (canAddRows: boolean, rows: DatabaseRow[]) => {
+      const fixture = createFakeRowsSource({
+        columns: dated,
+        table: { version: 1, rows },
+        view: timeline,
+      });
+      return render(() => (
+        <DatabaseRecordsView
+          name="Projects"
+          source={fixture.source}
+          canEdit
+          canAddRows={canAddRows}
+          view={timeline}
+          stored
+          addColumn={() => null}
+          boardPositions={unplacedCards}
+        />
+      ));
+    };
+    const empty = renderTimeline(true, []);
+    await screen.findByRole('status');
+    empty.unmount();
+    renderTimeline(false, []);
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    cleanup();
+    renderTimeline(false, [
+      { rowId: 'row', cells: { title: 'Plan launch', status: 'To do' } },
+    ]);
+    const record = await screen.findByLabelText('Plan launch: No dates');
+    fireEvent.contextMenu(record);
+    await screen.findByRole('menuitem', { name: 'Open record' });
+    expect(screen.queryByRole('menuitem', { name: 'Duplicate' })).toBeNull();
   });
 });

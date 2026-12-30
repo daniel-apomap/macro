@@ -96,7 +96,7 @@ impl GraphqlCrmPipelineEntry {
                     system_default: if self.0.pipeline.pipeline.commercial_fields.outcome
                         == Some(self.0.columns[index].column.id)
                     {
-                        Some("Open")
+                        Some("Open".into())
                     } else if self
                         .0
                         .pipeline
@@ -106,7 +106,7 @@ impl GraphqlCrmPipelineEntry {
                         .iter()
                         .any(|pair| pair.currency == self.0.columns[index].column.id)
                     {
-                        Some("USD")
+                        Some(self.0.pipeline.pipeline.default_currency.clone())
                     } else {
                         None
                     },
@@ -183,7 +183,7 @@ pub struct GraphqlCrmPipelineColumn {
     columns: Arc<[ColumnDetail]>,
     index: usize,
     currency_column: Option<databases_core::models::ColumnId>,
-    system_default: Option<&'static str>,
+    system_default: Option<String>,
 }
 
 impl GraphqlCrmPipelineColumn {
@@ -207,7 +207,7 @@ impl GraphqlCrmPipelineColumn {
 
     /// Default for a CRM system select; its options and name are fixed.
     async fn system_default(&self) -> Option<&str> {
-        self.system_default
+        self.system_default.as_deref()
     }
 
     /// The property definition the column binds.
@@ -230,9 +230,11 @@ impl GraphqlCrmPipelineColumn {
         self.detail().is_multi_valued()
     }
 
-    /// Whether the column's cells take writes; derived columns are computed.
+    /// Whether the column's cells take writes; derived and entity-property columns are read-only.
     async fn writable(&self) -> bool {
-        self.detail().writable && self.detail().column.formula().is_none()
+        self.detail().writable
+            && self.detail().column.formula().is_none()
+            && !self.detail().column.is_entity_property()
     }
 
     /// The required entity type for a reference column, when constrained.

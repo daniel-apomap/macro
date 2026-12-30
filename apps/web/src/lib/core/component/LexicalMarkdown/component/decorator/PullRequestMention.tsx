@@ -1,3 +1,4 @@
+import { usePullRequestOpener } from '@app/features/block-pr/hooks/usePullRequestOpener';
 import { pullRequestGithubUrl } from '@app/features/block-pr/util/pr-github-url';
 import {
   parseGithubPrUrl,
@@ -5,10 +6,8 @@ import {
   toGithubKey,
 } from '@app/features/block-pr/util/prKey';
 import { t } from '@app/lib/i18n';
-import { useSplitLayout } from '@components/app/split-layout/layout';
 import { HoverCard } from '@core/component/HoverCard';
 import { toast } from '@core/component/Toast/Toast';
-import { openInNewSplitForMention } from '@core/util/openInNewSplit';
 import { openExternalUrl } from '@core/util/url';
 import {
   useNativeSplitNavigationHandler,
@@ -25,8 +24,13 @@ import {
   isGithubPullRequestUrl,
   type PullRequestMentionDecoratorProps,
 } from '@macro-inc/lexical-core';
-import { useGithubLinkStatusQuery } from '@queries/auth/github-link';
+import {
+  type GithubLink,
+  useGithubLinkStatusQuery,
+} from '@queries/auth/github-link';
+import { authKeys } from '@queries/auth/keys';
 import { queryReadyGate } from '@queries/gate';
+import { pullRequestMentionKeys } from '@queries/storage/keys';
 import {
   usePrMentionQuery,
   usePullRequestByGithubKeyQuery,
@@ -36,6 +40,7 @@ import type {
   GithubPullRequestCheckRun,
   GithubPullRequestComment,
 } from '@service-storage/generated/schemas';
+import { type QueryClient, useQueryClient } from '@tanstack/solid-query';
 import { buttonClasses, CopyButton, cn, Skeleton, Surface } from '@ui';
 import {
   $getNodeByKey,
@@ -512,6 +517,130 @@ export function UnsyncedPullRequestPreviewCard(props: {
   );
 }
 
+function PullRequestMentionFace(props: {
+  id: string;
+  label: string;
+  parts: PullRequestParts;
+  status: string;
+  reservesTitleWidth: boolean;
+}) {
+  return (
+    <span
+      data-pr-mention="true"
+      data-pr-id={props.id}
+      data-pr-label={props.label}
+      class={cn(
+        'pointer-events-auto inline-flex max-w-[min(32em,100%)] items-baseline',
+        props.reservesTitleWidth && 'w-[32em]'
+      )}
+    >
+      <span class="relative top-[0.125em] size-[1em] shrink-0 inline-flex mx-1">
+        <PullRequestStatusIcon status={props.status} />
+      </span>
+      <span class="flex min-w-0 items-baseline text-ink underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-2">
+        <span class="min-w-0 truncate">{props.parts.name}</span>
+        <Show when={props.parts.number}>
+          {(number) => (
+            <span class="shrink-0 whitespace-pre text-ink-extra-muted text-[0.8em]">{` ${number()}`}</span>
+          )}
+        </Show>
+      </span>
+    </span>
+  );
+}
+
+function useOptionalQueryClient(): QueryClient | undefined {
+  try {
+    return useQueryClient();
+  } catch {
+    return undefined;
+  }
+}
+
+function readCachedEntityFromClient(
+  client: QueryClient | undefined,
+  props: Pick<PullRequestMentionDecoratorProps, 'id' | 'url'>
+): ForeignEntity | undefined {
+  if (!client) return undefined;
+  if (props.id) {
+    return (
+      client.getQueryData<ForeignEntity | null>(
+        pullRequestMentionKeys.foreignEntity(props.id).queryKey
+      ) ?? undefined
+    );
+  }
+  const githubKey = githubKeyFromUrl(props.url);
+  if (!githubKey) return undefined;
+  return (
+    client.getQueryData<ForeignEntity | null>(
+      pullRequestMentionKeys.byGithubKey(githubKey).queryKey
+    ) ?? undefined
+  );
+}
+
+function PullRequestPlainLink(props: { url?: string; label: string }) {
+  return (
+    <a
+      href={props.url}
+      target="_blank"
+      rel="noreferrer"
+      class="text-ink underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-2 hover:decoration-current"
+    >
+      {props.label}
+    </a>
+  );
+}
+
+/** Lightweight pull request mention face that skips all backend fetches. */
+export function PullRequestMentionStatic(
+  props: PullRequestMentionDecoratorProps
+) {
+  const lexicalWrapper = useContext(LexicalWrapperContext);
+  const client = useOptionalQueryClient();
+  const cached = () => readCachedEntityFromClient(client, props);
+  const fallback = () => mentionFallbackLabel(props);
+  const shouldRenderAsPlainLink = () => {
+    if (lexicalWrapper?.skipPreviewFetch || !props.url || !client) return false;
+    const link = client.getQueryData<GithubLink>(
+      authKeys.githubLinkStatus.queryKey
+    );
+    return link !== undefined && link.status !== 'linked';
+  };
+  const label = createMemo(
+    () => pullRequestLabel(cached()) ?? fallbackLabel(fallback())
+  );
+  const parts = createMemo(() => pullRequestParts(cached(), fallback()));
+  const status = createMemo(() => {
+    const resolved = cached();
+    return resolved ? pullRequestStatus(resolved) : 'unknown';
+  });
+  const reservesTitleWidth = () => !labelParts(fallback()).number;
+
+  return (
+    <Show
+      when={!shouldRenderAsPlainLink()}
+      fallback={
+        <PullRequestPlainLink
+          url={props.url}
+          label={fallbackLabel(fallback())}
+        />
+      }
+    >
+      <span class="relative">
+        <span class="size-full py-0.5 cursor-default rounded-xs">
+          <PullRequestMentionFace
+            id={props.id}
+            label={label()}
+            parts={parts()}
+            status={status()}
+            reservesTitleWidth={reservesTitleWidth()}
+          />
+        </span>
+      </span>
+    </Show>
+  );
+}
+
 function PullRequestMentionContent(props: PullRequestMentionDecoratorProps) {
   const lexicalWrapper = useContext(LexicalWrapperContext);
   const editor = lexicalWrapper?.editor;
@@ -568,27 +697,13 @@ function PullRequestMentionContent(props: PullRequestMentionDecoratorProps) {
     !labelParts(mentionFallbackLabel(props)).number;
 
   return (
-    <span
-      data-pr-mention="true"
-      data-pr-id={props.id}
-      data-pr-label={label()}
-      class={cn(
-        'pointer-events-auto inline-flex max-w-[min(32em,100%)] items-baseline',
-        reservesTitleWidth() && 'w-[32em]'
-      )}
-    >
-      <span class="relative top-[0.125em] size-[1em] shrink-0 inline-flex mx-1">
-        <PullRequestStatusIcon status={status()} />
-      </span>
-      <span class="flex min-w-0 items-baseline text-ink underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-2">
-        <span class="min-w-0 truncate">{parts().name}</span>
-        <Show when={parts().number}>
-          {(number) => (
-            <span class="shrink-0 whitespace-pre text-ink-extra-muted text-[0.8em]">{` ${number()}`}</span>
-          )}
-        </Show>
-      </span>
-    </span>
+    <PullRequestMentionFace
+      id={props.id}
+      label={label()}
+      parts={parts()}
+      status={status()}
+      reservesTitleWidth={reservesTitleWidth()}
+    />
   );
 }
 
@@ -596,7 +711,7 @@ export function PullRequestMention(props: PullRequestMentionDecoratorProps) {
   const lexicalWrapper = useContext(LexicalWrapperContext);
   const editor = lexicalWrapper?.editor;
   const selection = () => lexicalWrapper?.selection;
-  const { openWithSplit } = useSplitLayout()!;
+  const pullRequests = usePullRequestOpener();
 
   const githubLinkQuery = useGithubLinkStatusQuery({
     enabled: () => !lexicalWrapper?.skipPreviewFetch,
@@ -640,17 +755,16 @@ export function PullRequestMention(props: PullRequestMentionDecoratorProps) {
   // has not synced (or the viewer cannot read) opens on GitHub, as does any
   // mention shown as a plain GitHub link (Enter included).
   const open = (e: MouseEvent | KeyboardEvent | null) => {
-    const synced = syncedEntity();
     const url = githubUrl();
-    if ((!synced || shouldRenderAsPlainLink()) && url) {
+    if (shouldRenderAsPlainLink() && url) {
       openExternalUrl(url);
       return;
     }
-    const id = synced?.id ?? entityId();
-    if (!id) return;
-    openWithSplit(
-      { type: 'pr', id },
-      { preferNewSplit: openInNewSplitForMention(e?.shiftKey, e != null) }
+    const synced = syncedEntity();
+    // Until its lookup settles, the opener resolves the PR itself.
+    pullRequests.open(
+      synced ? { entity: synced, url } : { id: props.id, url },
+      e
     );
   };
 
@@ -679,14 +793,10 @@ export function PullRequestMention(props: PullRequestMentionDecoratorProps) {
     <Show
       when={!shouldRenderAsPlainLink()}
       fallback={
-        <a
-          href={props.url}
-          target="_blank"
-          rel="noreferrer"
-          class="text-ink underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-2 hover:decoration-current"
-        >
-          {fallbackLabel(mentionFallbackLabel(props))}
-        </a>
+        <PullRequestPlainLink
+          url={props.url}
+          label={fallbackLabel(mentionFallbackLabel(props))}
+        />
       }
     >
       <HoverCard
@@ -730,28 +840,20 @@ export function PullRequestMention(props: PullRequestMentionDecoratorProps) {
 /**
  * The mention's face for a pull request already in hand, outside any
  * editor: the status icon and `title #N` pill with the same hover preview,
- * opening the PR on GitHub on click. For surfaces that resolve the entity
- * themselves - a pull request shared on a channel message - rather than
- * carrying a mention node.
+ * opening the PR in its PR view as a mention does (the hover card keeps
+ * Open on GitHub). For surfaces that resolve the entity themselves - a pull
+ * request shared on a channel message - rather than carrying a mention node.
  */
 export function PullRequestEntityLink(props: {
   entity: ForeignEntity;
   class?: string;
 }) {
-  const { openWithSplit } = useSplitLayout()!;
+  const pullRequests = usePullRequestOpener();
   const parts = createMemo(() => pullRequestParts(props.entity, undefined));
   const status = createMemo(() => pullRequestStatus(props.entity));
   const open = (e: MouseEvent | KeyboardEvent) => {
     e.stopPropagation();
-    const url = pullRequestGithubUrl(props.entity);
-    if (url) {
-      openExternalUrl(url);
-      return;
-    }
-    openWithSplit(
-      { type: 'pr', id: props.entity.id },
-      { preferNewSplit: openInNewSplitForMention(e.shiftKey, true) }
-    );
+    pullRequests.open({ entity: props.entity }, e);
   };
   const navHandlers = useSplitNavigationHandler<HTMLButtonElement>(open);
 

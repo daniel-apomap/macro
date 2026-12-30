@@ -1248,6 +1248,62 @@ describe('Quick Access source integration', () => {
     expect(snapshots.every((ids) => ids.join() === expected.join())).toBe(true);
   });
 
+  it('matches typed words as unbroken runs only in a list that asks, in the cache and while it answers', async () => {
+    const names = ['Seamus snip', 'Some early afternoon music'];
+    mocks.history = names.map((name, index) => ({
+      id: `mention-${index}`,
+      name,
+      type: 'document',
+      fileType: 'md',
+      ownerId: 'owner',
+    }));
+    const results: SearchCachePage = {
+      documents: names.map((name, index) => ({
+        profile: 'quick-access-v1',
+        recordKey: `GraphqlSoupDocument:mention-${index}`,
+        bucket: 'note',
+        searchText: name.toLowerCase(),
+        timestampMs: 1,
+        sourceHash: 'hash',
+      })),
+      nextCursor: null,
+    };
+    mocks.search.mockResolvedValue(results);
+    const [query, setQuery] = createSignal('seam');
+    const lists = setup((source) => ({
+      runs: source.useList({
+        buckets: ['note'],
+        searchTerm: query,
+        unbrokenTermsOnly: true,
+      }),
+      loose: source.useList({ buckets: ['note'], searchTerm: query }),
+    }));
+    await vi.waitFor(() => {
+      expect(lists.runs.isLoading()).toBe(false);
+      expect(lists.loose.isLoading()).toBe(false);
+    });
+    const tokenMatches = mocks.search.mock.calls.map(
+      ([args]) => args.tokenMatch
+    );
+    expect(tokenMatches).toContain('unbrokenRun');
+    expect(tokenMatches).toContain(undefined);
+    // The mock answers as a native engine older than `tokenMatch` would, with
+    // the looser match's rows: the strict list still lists only its own.
+    const ids = (list: typeof lists.runs) =>
+      list.items().map((item) => item.id);
+    expect(ids(lists.runs)).toEqual(['mention-0']);
+    expect(ids(lists.loose)).toEqual(['mention-0', 'mention-1']);
+
+    const pending = Promise.withResolvers<SearchCachePage>();
+    mocks.search.mockReturnValue(pending.promise);
+    setQuery('seamu');
+    expect(ids(lists.runs)).toEqual(['mention-0']);
+    expect(ids(lists.loose)).toEqual(['mention-0', 'mention-1']);
+    pending.resolve(results);
+    await vi.waitFor(() => expect(lists.runs.isLoading()).toBe(false));
+    expect(ids(lists.runs)).toEqual(['mention-0']);
+  });
+
   it('lets initially empty cached channels populate during hydration and replays the last change', async () => {
     const first = retainedQueryData.channels;
     const latest = [{ ...first[0], name: 'Updated channel' }];
@@ -2508,6 +2564,17 @@ describe('personal people windows', () => {
     expect(command()).toMatchObject({ mode: 'command' });
     expect(command().listPriority).toBeUndefined();
   });
+
+  it('forwards recipient mode to the people window', () => {
+    mocks.personPolicies = [];
+    setup((source) => [
+      source.useList({ buckets: ['person'], peopleMode: 'recipient' }),
+      source.useList({ buckets: ['person'], peopleMode: 'property' }),
+    ]);
+    const [recipient, property] = mocks.personPolicies;
+    expect(recipient()).toMatchObject({ mode: 'recipient' });
+    expect(property()).toMatchObject({ mode: 'property' });
+  });
 });
 
 describe('CRM contacts', () => {
@@ -2746,54 +2813,43 @@ it('conceals CRM rows and excludes CRM search buckets after access is revoked', 
   );
 });
 
-it.each([false, true])(
-  'retires cached CRM lookups until fresh rows arrive (read while denied: %s)',
-  (readWhileDenied) => {
-    const [allowed, setAllowed] = createSignal(true);
-    mocks.crmAllowed = allowed;
-    mocks.cacheEnabled = false;
-    mocks.companies = [restCompany];
-    mocks.crmContacts = [
-      {
-        type: 'crm_contact',
-        id: 'contact-1',
-        name: 'Contact',
-        ownerId: 'owner',
-        companyId: restCompany.id,
-        email: 'contact@example.com',
-        hidden: false,
-      },
-    ];
-    mocks.history = retainedHistory;
-    const { source, list } = setup((source) => {
-      const list = source.useList('crm_company', 'crm_contact', 'note');
-      list.items();
-      return { source, list };
-    });
-    expect(source.getById(restCompany.id)?.bucket).toBe('crm_company');
-    expect(source.getById('contact-1')?.bucket).toBe('crm_contact');
-    expect(source.getById('older-note')?.bucket).toBe('note');
-    setAllowed(false);
-    if (readWhileDenied) {
-      expect(source.getById(restCompany.id)).toBeUndefined();
-      expect(source.getById('contact-1')).toBeUndefined();
-      expect(list.items().some((item) => item.bucket.startsWith('crm_'))).toBe(
-        false
-      );
-    }
-    expect(source.getById('older-note')?.bucket).toBe('note');
-    setAllowed(true);
-    expect(source.getById(restCompany.id)).toBeUndefined();
-    expect(source.getById('contact-1')).toBeUndefined();
-    mocks.companies = [{ ...restCompany, name: 'Fresh company' }];
-    mocks.crmContacts = [{ ...mocks.crmContacts[0], name: 'Fresh contact' }];
+it('hides cached CRM lookups while access is denied, without dropping them', () => {
+  const [allowed, setAllowed] = createSignal(true);
+  mocks.crmAllowed = allowed;
+  mocks.cacheEnabled = false;
+  mocks.companies = [restCompany];
+  mocks.crmContacts = [
+    {
+      type: 'crm_contact',
+      id: 'contact-1',
+      name: 'Contact',
+      ownerId: 'owner',
+      companyId: restCompany.id,
+      email: 'contact@example.com',
+      hidden: false,
+    },
+  ];
+  mocks.history = retainedHistory;
+  const { source, list } = setup((source) => {
+    const list = source.useList('crm_company', 'crm_contact', 'note');
     list.items();
-    expect(source.getById(restCompany.id)?.data).toMatchObject({
-      name: 'Fresh company',
-    });
-    expect(source.getById('contact-1')?.data).toMatchObject({
-      name: 'Fresh contact',
-    });
-    expect(source.getById('older-note')?.bucket).toBe('note');
-  }
-);
+    return { source, list };
+  });
+  expect(source.getById(restCompany.id)?.bucket).toBe('crm_company');
+  expect(source.getById('contact-1')?.bucket).toBe('crm_contact');
+  expect(source.getById('older-note')?.bucket).toBe('note');
+  setAllowed(false);
+  expect(source.getById(restCompany.id)).toBeUndefined();
+  expect(source.getById('contact-1')).toBeUndefined();
+  expect(list.items().some((item) => item.bucket.startsWith('crm_'))).toBe(
+    false
+  );
+  expect(source.getById('older-note')?.bucket).toBe('note');
+  setAllowed(true);
+  list.items();
+  expect(source.getById(restCompany.id)?.data).toMatchObject({
+    name: restCompany.name,
+  });
+  expect(source.getById('contact-1')?.bucket).toBe('crm_contact');
+  expect(source.getById('older-note')?.bucket).toBe('note');
+});

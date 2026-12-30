@@ -37,7 +37,7 @@ use {
     macro_authorization_core::models::MacroUserAuthentication,
     macro_authorization_core::models::ValidatedIdentity,
     macro_authorization_core::ports::BotAuthorizer, macro_authorization_core::ports::JwtValidator,
-    macro_authorization_core::ports::NoUserApiKeyAuthorizer,
+    macro_authorization_core::ports::UserApiKeyAuthorizer,
     macro_authorization_core::service::MacroAuthorizationServiceImpl,
     macro_authorization_inbound::BOT_FOR_FUSIONAUTH_USER_ID_HEADER,
     macro_authorization_inbound::BOT_FOR_MACRO_USER_ID_HEADER,
@@ -172,7 +172,7 @@ impl BotService for TestBotService {
         _caller: MacroUserIdStr<'static>,
         _req: CreateAgentRequest,
     ) -> Result<Agent, BotError> {
-        unimplemented!()
+        Err(BotError::NotFound("reached the service".into()))
     }
 
     async fn update_agent(
@@ -181,7 +181,7 @@ impl BotService for TestBotService {
         _bot_id: BotId,
         _req: UpdateAgentRequest,
     ) -> Result<Agent, BotError> {
-        unimplemented!()
+        Err(BotError::NotFound("reached the service".into()))
     }
 
     async fn manageable_agent(
@@ -198,7 +198,7 @@ impl BotService for TestBotService {
         _bot_id: BotId,
         _req: PatchAgentRequest,
     ) -> Result<Agent, BotError> {
-        unimplemented!()
+        Err(BotError::NotFound("reached the service".into()))
     }
 
     async fn list_agents(&self, _caller: MacroUserIdStr<'static>) -> Result<Vec<Agent>, BotError> {
@@ -210,7 +210,7 @@ impl BotService for TestBotService {
         _caller: MacroUserIdStr<'static>,
         _req: CreateBotRequest,
     ) -> Result<Bot, BotError> {
-        unimplemented!()
+        Err(BotError::NotFound("reached the service".into()))
     }
 
     async fn create_channel_scoped_bot(
@@ -773,6 +773,46 @@ impl JwtValidator for FakeJwtValidator {
 
 type TestAuthorizationService = MacroAuthorizationServiceImpl<FakeJwtValidator>;
 
+/// An account manager's key for [`DEFAULT_BEARER_TOKEN`]'s account.
+const MANAGER_KEY: &str = "mak_manager";
+/// [`DEFAULT_BEARER_TOKEN`]'s own API key.
+const OWN_KEY: &str = "mak_own";
+
+/// Admits [`MANAGER_KEY`] and [`OWN_KEY`], both acting as
+/// [`DEFAULT_BEARER_TOKEN`].
+#[derive(Clone)]
+struct TestUserApiKeyAuthorizer;
+
+impl UserApiKeyAuthorizer for TestUserApiKeyAuthorizer {
+    async fn authorize_user_api_key(
+        &self,
+        api_key: &str,
+    ) -> Result<
+        macro_authorization_core::models::AuthorizedUserApiKey,
+        Report<MacroAuthorizationError>,
+    > {
+        let account_manager = match api_key {
+            OWN_KEY => None,
+            MANAGER_KEY => Some(macro_authorization_core::models::AccountManagerCredential {
+                grant_id: Uuid::nil(),
+                manager_user_id: MacroUserIdStr::parse_from_str("macro|agent@example.com").unwrap(),
+                via: macro_authorization_core::models::AccountManagerVia::LegacyKey,
+                scopes: macro_authorization_core::models::ScopeSet::ALL,
+            }),
+            _ => return Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
+        };
+        Ok(macro_authorization_core::models::AuthorizedUserApiKey {
+            user_context: model_user::UserContext {
+                user_id: DEFAULT_BEARER_TOKEN.to_owned(),
+                fusion_user_id: "fusion-user".to_owned(),
+                permissions: None,
+                organization_id: None,
+            },
+            account_manager,
+        })
+    }
+}
+
 fn authorization_state(
     bot_authorizer: TestBotAuthorizer,
 ) -> MacroAuthorizationState<TestAuthorizationService> {
@@ -783,7 +823,7 @@ fn authorization_state(
             default_user_id: None,
         },
         bot_authorizer,
-        NoUserApiKeyAuthorizer,
+        TestUserApiKeyAuthorizer,
     );
     MacroAuthorizationState::new(Arc::new(service))
 }
@@ -967,6 +1007,42 @@ async fn an_agents_program_cannot_create_a_scoped_bot_with_its_token() {
         TestChannelPoster::new(),
         EntityParticipantRole::Admin,
     )
+    .oneshot(request)
+    .await
+    .unwrap();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(service.create_calls.load(Ordering::SeqCst), 0);
+}
+
+/// An account manager's credential authenticates as the channel admin, but
+/// another account's agent holds it: the minted token's secret would reach
+/// it, so the mint is refused, as `/bots/{id}/tokens` refuses it.
+#[tokio::test]
+async fn an_account_manager_cannot_create_a_scoped_bot() {
+    let bot_id = BotId::new_from_uuid(Uuid::new_v4());
+    let service = TestBotService::for_create(scoped_bot_response(bot_id));
+    let channel_id = Uuid::new_v4();
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/channels/{channel_id}/bots/scoped"))
+        .header("content-type", "application/json")
+        .header(
+            macro_authorization_inbound::USER_API_KEY_HEADER,
+            MANAGER_KEY,
+        )
+        .body(scoped_bot_request_body())
+        .unwrap();
+
+    // No default bearer: the manager's key is the request's only credential.
+    let response = channel_scoped_bot_router(ChannelBotWebhookRouterState::new(
+        service.clone(),
+        Arc::new(TestChannelPoster::new()),
+        TestAccessService::new(EntityParticipantRole::Admin),
+        authorization_state(TestBotAuthorizer::rejecting(
+            MacroAuthorizationError::InvalidCredentials,
+        )),
+    ))
     .oneshot(request)
     .await
     .unwrap();
@@ -1636,5 +1712,274 @@ async fn channel_webhook_router_empty_content_returns_bad_request_without_authen
             .lock()
             .expect("posted message mutex poisoned")
             .is_empty()
+    );
+}
+
+/// The scoped-bot mint without the default bearer, so a request can carry a
+/// user API key instead.
+fn keyed_router(service: TestBotService) -> Router {
+    channel_scoped_bot_router(ChannelBotWebhookRouterState::new(
+        service,
+        Arc::new(TestChannelPoster::new()),
+        TestAccessService::new(EntityParticipantRole::Admin),
+        authorization_state(rejecting_bot_authorizer()),
+    ))
+}
+
+/// The scoped mint returns a lasting bot token: an account manager's key may
+/// not mint one, while the person's own key and session still do.
+#[tokio::test]
+async fn an_account_managers_key_cannot_create_a_scoped_bot() {
+    let channel_id = Uuid::new_v4();
+    let scoped = |key: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/channels/{channel_id}/bots/scoped"))
+            .header("content-type", "application/json")
+            .header("x-macro-user-api-key", key)
+            .body(scoped_bot_request_body())
+            .unwrap()
+    };
+
+    let service =
+        TestBotService::for_create(scoped_bot_response(BotId::new_from_uuid(Uuid::new_v4())));
+    let response = keyed_router(service.clone())
+        .oneshot(scoped(MANAGER_KEY))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&body)
+            .contains(macro_authorization_inbound::ACCOUNT_MANAGER_NEVER_REFUSAL)
+    );
+    assert_eq!(service.create_calls.load(Ordering::SeqCst), 0);
+
+    let response = keyed_router(service.clone())
+        .oneshot(scoped(OWN_KEY))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(service.create_calls.load(Ordering::SeqCst), 1);
+}
+
+/// Bots and agent definitions (MCP servers, the computer, auto-accepted
+/// permissions) outlast the manager's access: its key is refused on create
+/// and edit, while the person's own key and session reach the service.
+#[tokio::test]
+async fn an_account_managers_key_cannot_create_or_edit_bots_and_agents() {
+    let agent_id = Uuid::new_v4();
+    let agent = serde_json::json!({
+        "team_id": null,
+        "name": "Helper",
+        "handle": "helper",
+        "description": null,
+        "avatar_url": null,
+        "instructions": "Help.",
+        "harness": "claude",
+        "default_model": "model",
+        "channel_scope": "all",
+        "is_coding": false,
+    });
+    let routes = [
+        ("POST", "/agents".to_owned(), agent.clone()),
+        ("PUT", format!("/agents/{agent_id}"), agent),
+        (
+            "PATCH",
+            format!("/agents/{agent_id}"),
+            serde_json::json!({}),
+        ),
+        (
+            "POST",
+            "/bots".to_owned(),
+            serde_json::json!({"team_id": null, "name": "Bot", "handle": "bot"}),
+        ),
+    ];
+    let router = crate::axum_router::bots_router(crate::axum_router::BotsRouterState::new(
+        TestBotService::for_create(scoped_bot_response(BotId::new_from_uuid(Uuid::new_v4()))),
+        TestAccessService::new(EntityParticipantRole::Admin),
+        authorization_state(rejecting_bot_authorizer()),
+    ));
+    for (method, uri, body) in routes {
+        for (header, value, status) in [
+            (
+                "x-macro-user-api-key",
+                MANAGER_KEY.to_owned(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "x-macro-user-api-key",
+                OWN_KEY.to_owned(),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "authorization",
+                format!("Bearer {DEFAULT_BEARER_TOKEN}"),
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(&uri)
+                        .header("content-type", "application/json")
+                        .header(header, &value)
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status, "{method} {uri} {header}");
+        }
+    }
+}
+
+/// Captures formatted events and closed spans (with their fields) while alive.
+struct CapturedTelemetry {
+    output: Arc<Mutex<Vec<u8>>>,
+    _guard: tracing::subscriber::DefaultGuard,
+}
+
+impl CapturedTelemetry {
+    fn start() -> Self {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::CLOSE)
+            .with_writer(move || CaptureWriter(writer.clone()))
+            .finish();
+        // Callsites cache their interest globally, from whichever thread
+        // reaches them first: a parallel test with no subscriber would turn
+        // them off for good. A global subscriber that wants everything keeps
+        // them on; each test still captures only its own thread.
+        static GLOBAL: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        GLOBAL.get_or_init(|| {
+            let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry());
+        });
+        let guard = tracing::subscriber::set_default(subscriber);
+        Self {
+            output,
+            _guard: guard,
+        }
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.output.lock().expect("capture mutex poisoned").clone())
+            .expect("captured telemetry is UTF-8")
+    }
+}
+
+struct CaptureWriter(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for CaptureWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .expect("capture mutex poisoned")
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn channel_webhook_router_invalid_token_is_an_outcome_not_an_error_log() {
+    let channel_id = Uuid::new_v4();
+    let bot_id = BotId::new_from_uuid(Uuid::new_v4());
+    let service = TestBotService::for_webhook(channel_id, "mbot_test_valid", bot_id);
+    let request = webhook_request(channel_id)
+        .header(CHANNEL_BOT_TOKEN_HEADER, "mbot_test_invalid")
+        .body(Body::from(
+            serde_json::json!({ "content": "hello" }).to_string(),
+        ))
+        .unwrap();
+    let telemetry = CapturedTelemetry::start();
+
+    let response = webhook_router(service, TestChannelPoster::new())
+        .oneshot(request)
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let text = telemetry.text();
+    assert!(
+        !text.contains("ERROR"),
+        "a refused caller logged an error: {text}"
+    );
+    assert!(text.contains("outcome=\"unauthorized\""), "{text}");
+}
+
+#[tokio::test]
+async fn channel_webhook_router_span_never_records_the_acting_users_email() {
+    let channel_id = Uuid::new_v4();
+    let bot_id = BotId::new_from_uuid(Uuid::new_v4());
+    let token = "mbot_test_acting_user";
+    let claims = AuthorizationBotActingUserClaims {
+        user_id: Some("macro|acting-bot@example.com".to_string()),
+        fusion_user_id: Some("fusion-acting-bot".to_string()),
+        organization_id: Some(42),
+    };
+    let authorizer = TestBotAuthorizer::authorized(
+        token,
+        Some(claims.clone()),
+        bot_authentication_with_acting_user(bot_id),
+    );
+    let request = webhook_request(channel_id)
+        .header(BOT_TOKEN_HEADER, token)
+        .header(BOT_SCOPE_HEADER, BotScope::User.as_str())
+        .header(
+            BOT_FOR_MACRO_USER_ID_HEADER,
+            claims.user_id.as_deref().unwrap(),
+        )
+        .header(
+            BOT_FOR_FUSIONAUTH_USER_ID_HEADER,
+            claims.fusion_user_id.as_deref().unwrap(),
+        )
+        .header(
+            BOT_FOR_ORGANIZATION_ID_HEADER,
+            claims.organization_id.unwrap(),
+        )
+        .body(Body::from(
+            serde_json::json!({ "content": "verified user" }).to_string(),
+        ))
+        .unwrap();
+    let telemetry = CapturedTelemetry::start();
+
+    let response = webhook_router_with_authorizer(
+        TestBotService::for_preferred_webhook(channel_id, bot_id),
+        TestChannelPoster::new(),
+        authorizer,
+    )
+    .oneshot(request)
+    .await
+    .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = telemetry.text();
+    // Only this handler's span: the authorization service's spans are its own.
+    let handler_span = text
+        .lines()
+        .find(|line| line.contains("post_channel_webhook_handler{"))
+        .unwrap_or_else(|| panic!("no webhook handler span: {text}"));
+    assert!(
+        handler_span.contains("outcome=\"posted\""),
+        "{handler_span}"
+    );
+    assert!(
+        handler_span.contains(&format!("bot_id={bot_id}")),
+        "{handler_span}"
+    );
+    assert!(
+        !handler_span.contains("acting-bot@example.com"),
+        "{handler_span}"
     );
 }

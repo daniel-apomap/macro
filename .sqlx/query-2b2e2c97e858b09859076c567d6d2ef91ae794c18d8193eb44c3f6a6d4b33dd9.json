@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO hosted_runtime_timer (computer_id, kind, fire_at) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "computer_timer_kind",
+            "kind": {
+              "Enum": [
+                "daemon_missing",
+                "restart_due",
+                "power_on_retry",
+                "capacity_changed",
+                "billing_ends",
+                "past_due_grace",
+                "retention_expired",
+                "agent_start_due",
+                "charge_unsettled",
+                "agent_redeliver"
+              ]
+            }
+          }
+        },
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b2e2c97e858b09859076c567d6d2ef91ae794c18d8193eb44c3f6a6d4b33dd9"
+}

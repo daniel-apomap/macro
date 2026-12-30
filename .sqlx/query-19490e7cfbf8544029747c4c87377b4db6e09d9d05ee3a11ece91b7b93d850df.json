@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            m.thread_id,\n            m.draft_generation,\n            m.is_draft,\n            m.is_sent,\n            m.replying_to_id,\n            m.body_html_sanitized,\n            m.body_text,\n            a.signature AS \"sender_signature?\"\n        FROM\n            email_messages m\n            LEFT JOIN email_contacts c ON c.id = m.from_contact_id\n            LEFT JOIN email_alias_signatures a ON a.link_id = m.link_id\n                AND a.email_address = lower(c.email_address)\n        WHERE\n            m.id = $1\n            AND m.link_id = $2\n        FOR UPDATE OF m\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thread_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "draft_generation",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_draft",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_sent",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "replying_to_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "body_html_sanitized",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "body_text",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "sender_signature?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "19490e7cfbf8544029747c4c87377b4db6e09d9d05ee3a11ece91b7b93d850df"
+}

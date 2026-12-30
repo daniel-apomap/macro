@@ -1,4 +1,25 @@
-//! Redis implementation of [`CommandForwarder`].
+//! Command forwarding adapters: replica-addressed `macro_rpc` mTLS gRPC
+//! ([`rpc::RpcCommandForwarder`]) plus the legacy Redis pub/sub publisher
+//! ([`RedisCommandForwarder`]) retained for rolling-deploy fallback and
+//! unrelated runtime-bus events.
+
+pub mod address;
+pub mod codec;
+pub mod rpc;
+
+#[cfg(test)]
+mod test;
+
+pub use address::{
+    ExpectedPort, InvalidPeerAddress, PeerAddressPolicy, ValidatedPeerAddress,
+    discover_replica_address, format_replica_address, validate_advertised_address_for_listener,
+    validate_peer_address,
+};
+pub use codec::{
+    command_kind, decode_command, encode_command, error_to_rpc, outcome_from_rpc, outcome_to_rpc,
+    rpc_error_to_harness, target_to_rpc,
+};
+pub use rpc::{PeerResolver, PgPeerResolver, ResolvedPeer, RpcCommandForwarder};
 
 use agent_session_core::model::AgentSessionId;
 use harness_id::HarnessId;
@@ -9,6 +30,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 use agent_harness_core::error::{HarnessError, Result};
 use agent_harness_core::model::{CommandOutcome, HarnessCommand};
 use agent_harness_core::ports::{CommandForwarder, CommandTarget};
+use agent_session_core::error::AgentSessionError;
 
 /// Broadcasts commands to the responsible harness replica over Redis.
 #[derive(Clone)]
@@ -30,6 +52,21 @@ impl CommandForwarder for RedisCommandForwarder {
         command: HarnessCommand,
         target: CommandTarget,
     ) -> Result<CommandOutcome> {
+        // Fire-and-forget PubSub cannot wait for `session/load` history replay
+        // or surface remote errors; refusing it here ensures callers never get
+        // a false `Completed` with an unattached orphan session.
+        if matches!(command, HarnessCommand::AttachAdopted) {
+            tracing::warn!(
+                %session,
+                ?target,
+                "refusing fire-and-forget Redis forwarding for AttachAdopted"
+            );
+            return Err(HarnessError::Session(
+                AgentSessionError::RuntimeUnavailable(
+                    "the agent runtime is temporarily unavailable; please retry",
+                ),
+            ));
+        }
         let request = RuntimeCommandRequest {
             request_id: macro_uuid::Uuid::new_v4(),
             target: RuntimeCommandTarget::from(target),

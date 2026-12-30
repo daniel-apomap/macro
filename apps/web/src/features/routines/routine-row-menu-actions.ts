@@ -1,13 +1,12 @@
+import { openChatWithAgent } from '@app/features/chat/ChatWithAgentButton';
 import { openOwnedBulkEditModal } from '@app/features/entity/bulk-edit/BulkEditEntityModal';
 import {
   makeCopyEntityIdAction,
   makeCopyLinkAction,
 } from '@app/features/next-soup/actions';
-import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import { globalSplitManager } from '@app/signal/splitLayout';
 import { toast } from '@core/component/Toast/Toast';
-import { enableRoutineSharing } from '@core/constant/featureFlags';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ArrowSquareOutIcon from '@icon/system/regular/arrow-square-out.svg';
 import { copyFromMenu } from '@ui';
@@ -40,7 +39,6 @@ export function useRoutineRowMenuActions(
   host: RoutineListHost
 ): RoutineRowMenuActions {
   const owner = getOwner();
-  const sharing = useFeatureFlag(enableRoutineSharing);
   // The row menu closes on select: no check and no toast.
   const copyLink = makeCopyLinkAction({ silent: true });
   const copyId = makeCopyEntityIdAction({ silent: true });
@@ -104,12 +102,19 @@ export function useRoutineRowMenuActions(
     const count = await operations.createdCount(id);
     if (count !== undefined) setCount(count);
   };
+  const askMacro = (row: RoutineRow) =>
+    fireAndForget(
+      openChatWithAgent({ type: 'routine', id: row.id, name: row.name }),
+      'routines'
+    );
   const openInNewSplit = host.openInNewSplit;
   const openInNewTab = host.openInNewTab;
   return {
     onOpenInNewSplit: openInNewSplit && ((row) => openInNewSplit(row.id)),
     canOpenInNewSplit: () => globalSplitManager()?.canAppendSplit() ?? false,
     onOpenInNewTab: openInNewTab && ((row) => openInNewTab(row.id)),
+    // The conversation opens in a split beside the list.
+    onAskMacro: openInNewSplit && askMacro,
     onRun: (row) => operations.run(row.id),
     runPending: (row) => operations.runPending(row.id),
     onStop: (row) => operations.stop(row.id),
@@ -127,9 +132,7 @@ export function useRoutineRowMenuActions(
         'routines'
       ),
     // Sharing turns a routine into a template others can start from.
-    get onShare() {
-      return sharing().enabled ? share : undefined;
-    },
+    onShare: share,
     onDelete: remove,
     entity: (row) => operations.entity(row.id),
   };

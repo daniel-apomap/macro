@@ -240,10 +240,17 @@ fn property_queries_hoist_definition_and_option_lookups() {
         );
         let sql = query.sql();
         assert!(!sql.contains("JOIN property_definitions"));
-        assert_eq!(sql.matches("JOIN property_options po_group").count(), 1);
+        assert_eq!(sql.matches("JOIN property_options po_group ").count(), 1);
+        assert_eq!(
+            sql.matches("JOIN property_options po_group_source ON po_group_source.id = po_group.source_option_id").count(),
+            1
+        );
         assert!(!sql.contains("SELECT po.display_order"));
         assert!(sql.contains("CASE WHEN po_group.id IS NOT NULL"));
-        assert!(sql.contains("po_group.display_order::double precision"));
+        assert!(sql.contains(
+            "COALESCE(po_group_source.display_order, po_group.display_order)::double precision"
+        ));
+        assert!(sql.contains("COALESCE(po_group.source_option_id::text, ep_group.val#>>'{}')"));
         assert_eq!(
             sql.contains("TopItems AS MATERIALIZED ("),
             matches!(sort, DynamicSort::Property { .. }),
@@ -259,7 +266,7 @@ fn property_queries_hoist_definition_and_option_lookups() {
 }
 
 #[test]
-fn option_sorts_build_one_uncorrelated_option_map() {
+fn option_sorts_read_each_selected_option_by_key() {
     let filter = EntityFilterAst::mock_empty();
     let grouping = GroupingConfig {
         field: GroupByField::EntityType,
@@ -288,15 +295,12 @@ fn option_sorts_build_one_uncorrelated_option_map() {
         };
         let parameter = if grouped { 11 } else { 9 };
         let sql = query.sql();
-        assert_eq!(
-            sql.matches("jsonb_object_agg(po.id::text, po.display_order)")
-                .count(),
-            1
-        );
+        // A map of the definition's options would hold every Status catalog.
+        assert!(!sql.contains("jsonb_object_agg"));
+        assert!(sql.contains("JOIN property_options po ON po.id = CASE WHEN chosen.id ~* "));
         assert!(sql.contains(&format!(
-            "FROM property_options po WHERE po.property_definition_id = ${parameter}::uuid"
+            "THEN (chosen.id)::uuid END AND po.property_definition_id = ${parameter}::uuid"
         )));
-        assert!(!sql.contains("po.property_definition_id = ep_sort.property_definition_id"));
     }
 }
 
@@ -491,7 +495,7 @@ async fn grouped_query_explain_local(pool: PgPool) -> anyhow::Result<()> {
                     .bind(50_i64)
                     .bind(timestamp)
                     .bind(cursor_id.clone())
-                    .bind(StatusOption::COMPLETED_UUID.to_string())
+                    .bind("completed")
                     .bind(SystemPropertyKey::STATUS_UUID)
                     .bind(SystemPropertyKey::ASSIGNEES_UUID)
                     .bind(grouping.group_key.clone())
@@ -666,17 +670,21 @@ async fn explain_first_page(
     viewer: &str,
     filter: &EntityFilterAst,
 ) -> anyhow::Result<serde_json::Value> {
+    explain_first_page_with(pool, viewer, filter, DocumentGrants::Estimated).await
+}
+
+/// [`explain_first_page`] with the document arm gated as `grants` says.
+async fn explain_first_page_with(
+    pool: &PgPool,
+    viewer: &str,
+    filter: &EntityFilterAst,
+    grants: impl Into<ArmGates>,
+) -> anyhow::Result<serde_json::Value> {
     let sort = DynamicSort::from(SimpleSortMethod::UpdatedAt);
     let mut transaction = begin_dynamic_query(pool).await?;
     let source_ids = fetch_user_source_ids(&mut transaction, viewer).await?;
     let mut document_ids = DocumentIdArrays::starting_at(first_document_id_slot(sort, false));
-    let builder = build_query(
-        filter,
-        false,
-        sort,
-        DocumentGrants::Estimated,
-        &mut document_ids,
-    );
+    let builder = build_query(filter, false, sort, grants, &mut document_ids);
     let sql = format!("EXPLAIN (ANALYZE, FORMAT JSON) {}", builder.sql());
 
     #[expect(
@@ -689,7 +697,7 @@ async fn explain_first_page(
         .bind(50_i64)
         .bind(None::<DateTime<Utc>>)
         .bind(None::<String>)
-        .bind(StatusOption::COMPLETED_UUID.to_string())
+        .bind("completed")
         .bind(SystemPropertyKey::STATUS_UUID)
         .bind(SystemPropertyKey::ASSIGNEES_UUID)
         .bind(&source_ids);
@@ -797,6 +805,7 @@ mod counted_grants;
 mod name_sort;
 mod option_filter;
 mod property_sort;
+mod required_reference;
 
 #[test]
 fn notification_conjunction_folds_to_the_side_that_implies_the_other() {

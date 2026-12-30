@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { err, ok } from 'neverthrow';
 import { createComputed, createRoot, createSignal } from 'solid-js';
@@ -8,9 +9,13 @@ import type {
   EmailPolicyView,
   EmailRuleValidation,
 } from '../context/email-policy';
+import type { KeptValue } from '../context/settings-place';
 import { emailSharingMode } from '../core/email-policy';
 import { partitionBlockedDomains } from '../core/email-privacy';
-import { createEmailPolicySettings } from './email-policy-settings';
+import {
+  createEmailPolicySettings,
+  type KeptPolicyEdit,
+} from './email-policy-settings';
 
 const RULES = {
   schema_version: 1,
@@ -39,12 +44,17 @@ afterEach(() => {
   for (const dispose of cleanups.splice(0)) dispose();
 });
 
-function mount(gate = true) {
+function mount(
+  gate = true,
+  options: { kept?: KeptValue<KeptPolicyEdit>; scope?: string } = {}
+) {
   return createRoot((dispose) => {
     cleanups.push(dispose);
     const [view, setView] = createSignal(INITIAL);
     const [enabled, setEnabled] = createSignal(gate);
-    const [scope, setScope] = createSignal('account-session-team');
+    const [scope, setScope] = createSignal(
+      options.scope ?? 'account-session-team'
+    );
     const validate = vi.fn<EmailPolicySource['validate']>().mockResolvedValue(
       ok({
         rules: RULES,
@@ -56,6 +66,7 @@ function mount(gate = true) {
     const change = vi
       .fn<EmailPolicySource['change']>()
       .mockResolvedValue(ok(SAVED));
+    const rewrite = vi.fn<EmailPolicySource['rewrite']>();
     const source: EmailPolicySource = {
       scope,
       createRuleName: () => () => undefined,
@@ -67,6 +78,15 @@ function mount(gate = true) {
         isLoading: false,
         refetch: async () => undefined,
       }),
+      createCorrespondents: () => ({
+        data: undefined,
+        isPending: true,
+        isSuccess: false,
+        isError: false,
+        isLoading: false,
+        refetch: async () => undefined,
+      }),
+      createCorrespondentSearch: () => () => [],
       query: {
         get data() {
           return view();
@@ -86,6 +106,7 @@ function mount(gate = true) {
         .fn<EmailPolicySource['preview']>()
         .mockResolvedValue(ok(null)),
       startPreview: vi.fn<EmailPolicySource['startPreview']>(),
+      rewrite,
       cancelPreview: vi
         .fn<EmailPolicySource['cancelPreview']>()
         .mockResolvedValue(ok(undefined)),
@@ -97,10 +118,16 @@ function mount(gate = true) {
         .mockResolvedValue(ok(null)),
     };
     return {
-      settings: createEmailPolicySettings(source, enabled),
+      settings: createEmailPolicySettings(
+        source,
+        enabled,
+        undefined,
+        options.kept
+      ),
       source,
       validate,
       change,
+      rewrite,
       setEnabled,
       setView,
       setScope,
@@ -153,6 +180,79 @@ describe('email sharing decisions', () => {
     expect(settings.state.canonicalized).toBe(true);
     expect(settings.state.draft).toBe(JSON.stringify(RULES, null, 2));
     expect(settings.canSave()).toBe(false);
+  });
+
+  it('drops an unsaved draft on discard, so the next edit starts from the current rules', () => {
+    const { settings } = mount();
+    settings.beginEdit();
+    settings.edit('{"schema_version":1,"include":[]}');
+    settings.beginEdit();
+    expect(settings.state.draft).toBe('{"schema_version":1,"include":[]}');
+
+    settings.discardEdit();
+    expect(settings.state.editing).toBe(false);
+    settings.beginEdit();
+    expect(settings.state.draft).toBe(JSON.stringify(INITIAL.rules, null, 2));
+    expect(settings.state.token).toEqual(INITIAL.token);
+  });
+
+  it('keeps a saved edit when leaving the editor', async () => {
+    const { settings } = mount();
+    settings.beginEdit();
+    settings.edit('{"schema_version":1,"include":[]}');
+    expect(await settings.save()).toBe(true);
+    const saved = settings.state.draft;
+
+    settings.discardEdit();
+    expect(settings.state.saved).toBe(true);
+    expect(settings.state.editing).toBe(true);
+    expect(settings.state.draft).toBe(saved);
+  });
+
+  it('releases even a saved edit, so a later write elsewhere is not a conflict here', async () => {
+    const { settings, setView } = mount();
+    settings.beginEdit();
+    settings.edit('{"schema_version":1,"include":[]}');
+    expect(await settings.save()).toBe(true);
+    setView({ ...INITIAL, token: SAVED.token });
+
+    settings.release();
+    expect(settings.state.editing).toBe(false);
+    setView({
+      ...INITIAL,
+      token: { kind: 'legacy', fingerprint: 'written-by-another-editor' },
+    });
+    expect(settings.stale()).toBe(false);
+  });
+
+  it('keeps a preview run current when an unchanged draft is discarded', async () => {
+    const { settings, source } = mount();
+    const preview = {
+      preview_id: 'run',
+      context_id: 'context',
+      created_at: '2026-01-01T00:00:00Z',
+      expires_at: '2026-01-01T00:05:00Z',
+      status: 'complete' as const,
+      scanned_threads: 1,
+      counts: {
+        current: 1,
+        proposed: 1,
+        added: 0,
+        removed: 0,
+        retained: 1,
+        denied: 0,
+      },
+    };
+    vi.mocked(source.preview).mockResolvedValue(ok(null));
+    vi.mocked(source.startPreview).mockResolvedValue(ok(preview));
+    settings.beginEdit();
+    await settings.inspectPreview();
+    await settings.startPreview();
+    expect(settings.state.previewDraft).toBe(settings.state.draft);
+
+    settings.discardEdit();
+    settings.beginEdit();
+    expect(settings.state.previewDraft).toBe(settings.state.draft);
   });
 
   it('starts a new edit from the current rules after a saved one', async () => {
@@ -302,11 +402,39 @@ describe('email sharing decisions', () => {
     const draft = '{"schema_version":1,"include":[]}';
     settings.edit(draft);
     settings.beginStop();
+    expect(settings.state.stopping).toBe(true);
+    expect(settings.mode()).toBe('selected');
     settings.endStop(false);
+    expect(settings.state.stopping).toBe(false);
+    expect(settings.mode()).toBe('selected');
     expect(settings.state.draft).toBe(draft);
     expect(settings.canSave()).toBe(true);
     setView({ ...INITIAL, token: SAVED.token });
     expect(settings.stale()).toBe(true);
+  });
+
+  it('holds the active mode while a stop is in flight even after the policy view reads off, then settles on confirm or failure', () => {
+    const { settings, setView } = mount();
+    expect(settings.mode()).toBe('selected');
+    expect(settings.beginStop()).toBe(true);
+    expect(settings.state.stopping).toBe(true);
+    // Mid-mutation refresh can refetch GET /policy as disabled before stop settles.
+    setView({ ...INITIAL, enabled: false, token: SAVED.token });
+    expect(settings.mode()).toBe('selected');
+    expect(settings.state.stopping).toBe(true);
+
+    settings.endStop(true);
+    expect(settings.state.stopping).toBe(false);
+    expect(settings.mode()).toBe('off');
+
+    // A failed stop clears the pending state and restores the confirmed mode.
+    setView({ ...INITIAL, enabled: true, mode: 'all' });
+    expect(settings.beginStop()).toBe(true);
+    expect(settings.state.stopping).toBe(true);
+    expect(settings.mode()).toBe('all');
+    settings.endStop(false);
+    expect(settings.state.stopping).toBe(false);
+    expect(settings.mode()).toBe('all');
   });
 
   it('still reports a change made elsewhere while its save was in flight', async () => {
@@ -337,6 +465,52 @@ describe('email sharing decisions', () => {
     expect(settings.state.error).toBeTruthy();
     expect(validate).not.toHaveBeenCalled();
     expect(change).not.toHaveBeenCalled();
+  });
+
+  it('names the rule without a kind and never validates it, for save and preview alike', async () => {
+    const { settings, source, validate, change } = mount();
+    settings.beginEdit();
+    settings.edit(
+      '{"schema_version":1,"include":[{"kind":"domain","domain":"example.com"},{"domain":"example.org"}]}'
+    );
+    expect(await settings.save()).toBe(false);
+    expect(settings.state.error).toBe(
+      t('crm.policyRuleNeedsKind', { index: 2 })
+    );
+
+    await settings.inspectPreview();
+    await settings.startPreview();
+    expect(settings.state.previewError).toBe(
+      t('crm.policyRuleNeedsKind', { index: 2 })
+    );
+    expect(validate).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    expect(source.startPreview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last save through a failed stop and clears it once a stop succeeds', async () => {
+    const { settings, validate } = mount();
+    validate.mockResolvedValue(
+      ok({
+        rules: RULES,
+        effect: '',
+        inactive_rule_indices: [0],
+        broad_rule_indices: [0],
+      })
+    );
+    settings.beginEdit();
+    expect(await settings.save()).toBe(true);
+
+    expect(settings.beginStop()).toBe(true);
+    settings.endStop(false);
+    expect(settings.state.saved).toBe(true);
+    expect(settings.canSave()).toBe(false);
+    expect(settings.state.validation?.broad_rule_indices).toEqual([0]);
+
+    expect(settings.beginStop()).toBe(true);
+    settings.endStop(true);
+    expect(settings.state.saved).toBe(false);
+    expect(settings.state.validation).toBeUndefined();
   });
 
   it('shows the exact limit refusal and preserves the draft', async () => {
@@ -513,6 +687,242 @@ describe('email sharing decisions', () => {
     expect(settings.state.preview).toBeNull();
     expect(settings.state.previewDraft).toBeUndefined();
     expect(settings.state.draft).toBe(JSON.stringify(RULES, null, 2));
+  });
+});
+
+/** A place that outlives each mount, as a split entry outlives its view. */
+function keptEdits() {
+  let stored: KeptPolicyEdit | undefined;
+  return {
+    stored: () => stored,
+    slot: (): KeptValue<KeptPolicyEdit> => ({
+      restored: stored,
+      keep: (edit) => {
+        stored = edit;
+      },
+    }),
+  };
+}
+
+describe('an unsaved edit across a remount', () => {
+  const DRAFT = '{"schema_version":1,"include":[]}';
+
+  it('resumes the unsaved draft where the next mount opens the editor', () => {
+    const place = keptEdits();
+    const first = mount(true, { kept: place.slot() });
+    first.settings.beginEdit();
+    first.settings.edit(DRAFT);
+    first.dispose();
+
+    const { settings } = mount(true, { kept: place.slot() });
+    settings.beginEdit();
+    expect(settings.state.editing).toBe(true);
+    expect(settings.state.draft).toBe(DRAFT);
+    expect(settings.canSave()).toBe(true);
+  });
+
+  it('still reads a change made elsewhere meanwhile as one', () => {
+    const place = keptEdits();
+    const first = mount(true, { kept: place.slot() });
+    first.settings.beginEdit();
+    first.settings.edit(DRAFT);
+    first.dispose();
+
+    const { settings, setView } = mount(true, { kept: place.slot() });
+    setView({
+      ...INITIAL,
+      token: { kind: 'legacy', fingerprint: 'elsewhere' },
+    });
+    settings.beginEdit();
+    expect(settings.state.draft).toBe(DRAFT);
+    expect(settings.stale()).toBe(true);
+    expect(settings.canSave()).toBe(false);
+  });
+
+  it('keeps no edit that was opened and left as it started', () => {
+    const place = keptEdits();
+    const first = mount(true, { kept: place.slot() });
+    first.settings.beginEdit();
+    expect(place.stored()).toBeUndefined();
+    first.settings.edit(DRAFT);
+    first.settings.edit(JSON.stringify(INITIAL.rules, null, 2));
+    expect(place.stored()).toBeUndefined();
+  });
+
+  it('starts over after a discarded or saved edit, and in another mailbox', async () => {
+    const place = keptEdits();
+    const discarded = mount(true, { kept: place.slot() });
+    discarded.settings.beginEdit();
+    discarded.settings.edit(DRAFT);
+    discarded.settings.discardEdit();
+    discarded.dispose();
+    expect(mount(true, { kept: place.slot() }).settings.state.editing).toBe(
+      false
+    );
+
+    const saved = mount(true, { kept: place.slot() });
+    saved.settings.beginEdit();
+    saved.settings.edit(DRAFT);
+    expect(await saved.settings.save()).toBe(true);
+    saved.dispose();
+    expect(place.stored()).toBeUndefined();
+
+    const other = mount(true, { kept: place.slot() });
+    other.settings.beginEdit();
+    other.settings.edit(DRAFT);
+    other.dispose();
+    const elsewhere = mount(true, {
+      kept: place.slot(),
+      scope: 'account-session-team-other-mailbox',
+    });
+    expect(elsewhere.settings.state.editing).toBe(false);
+    expect(place.stored()).toBeUndefined();
+  });
+});
+
+describe('rewriting the rules with Macro', () => {
+  const REWRITTEN = {
+    schema_version: 1,
+    include: [
+      { kind: 'domain' as const, domain: 'example.com' },
+      { kind: 'domain' as const, domain: 'globex.example' },
+    ],
+  };
+
+  function typeInto(settings: ReturnType<typeof mount>['settings']) {
+    return vi.fn((draft: string) => {
+      settings.edit(draft);
+      return true;
+    });
+  }
+
+  it('puts only rules that pass validation in the editor, and never saves them', async () => {
+    const { settings, validate, change, rewrite } = mount();
+    const validation: EmailRuleValidation = {
+      rules: REWRITTEN,
+      effect: '',
+      broad_rule_indices: [1],
+      inactive_rule_indices: [],
+    };
+    rewrite.mockResolvedValue(ok(REWRITTEN));
+    validate.mockResolvedValue(ok(validation));
+    settings.beginEdit();
+    const replaceDraft = typeInto(settings);
+
+    const result = await settings.rewrite('Also share Globex', replaceDraft);
+
+    expect(result.isOk()).toBe(true);
+    expect(rewrite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: 'Also share Globex',
+        rules: RULES,
+      })
+    );
+    expect(validate).toHaveBeenCalledWith(JSON.stringify(REWRITTEN));
+    expect(settings.state.draft).toBe(JSON.stringify(REWRITTEN, null, 2));
+    expect(settings.state.validation?.broad_rule_indices).toEqual([1]);
+    expect(settings.state.rewriting).toBe(false);
+    expect(settings.canSave()).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and passes the refusal on when validation rejects the rewritten rules', async () => {
+    const { settings, validate, rewrite } = mount();
+    rewrite.mockResolvedValue(ok(REWRITTEN));
+    validate.mockResolvedValue(
+      err([
+        {
+          code: 'HTTP_ERROR',
+          message:
+            'domain rules require a company domain, not a public suffix or personal provider',
+        },
+      ])
+    );
+    settings.beginEdit();
+    const before = settings.state.draft;
+    const replaceDraft = typeInto(settings);
+
+    const result = await settings.rewrite('Share gmail.com', replaceDraft);
+
+    expect(result._unsafeUnwrapErr()).toEqual({
+      kind: 'invalid',
+      message:
+        'domain rules require a company domain, not a public suffix or personal provider',
+    });
+    expect(replaceDraft).not.toHaveBeenCalled();
+    expect(settings.state.draft).toBe(before);
+    expect(settings.canSave()).toBe(true);
+  });
+
+  it('unlocks the editor on discard and drops the rewrite that returns later', async () => {
+    const { settings, validate, rewrite } = mount();
+    type Answer = Awaited<ReturnType<EmailPolicySource['rewrite']>>;
+    const answers: ((value: Answer) => void)[] = [];
+    rewrite.mockImplementation(
+      () =>
+        new Promise<Answer>((resolve) => {
+          answers.push(resolve);
+        })
+    );
+    validate.mockResolvedValue(
+      ok({
+        rules: REWRITTEN,
+        effect: '',
+        broad_rule_indices: [],
+        inactive_rule_indices: [],
+      })
+    );
+    settings.beginEdit();
+    const replaceDraft = typeInto(settings);
+
+    const cancelled = settings.rewrite('Also share Globex', replaceDraft);
+    settings.discardEdit();
+    expect(settings.state.rewriting).toBe(false);
+    settings.beginEdit();
+    expect(settings.state.draft).toBe(JSON.stringify(INITIAL.rules, null, 2));
+
+    const next = settings.rewrite('Also share Initech', replaceDraft);
+    answers[0](ok(REWRITTEN));
+    expect((await cancelled)._unsafeUnwrapErr()).toEqual({ kind: 'stale' });
+    expect(replaceDraft).not.toHaveBeenCalled();
+    expect(settings.state.rewriting).toBe(true);
+
+    answers[1](ok(REWRITTEN));
+    expect((await next).isOk()).toBe(true);
+    expect(replaceDraft).toHaveBeenCalledOnce();
+    expect(settings.state.rewriting).toBe(false);
+  });
+
+  it('asks Macro nothing while the draft is not a rule set', async () => {
+    const { settings, rewrite } = mount();
+    settings.beginEdit();
+    settings.edit('{"schema_version":1,');
+
+    const result = await settings.rewrite('Share Globex', typeInto(settings));
+
+    expect(result._unsafeUnwrapErr()).toEqual({ kind: 'invalid_draft' });
+    expect(rewrite).not.toHaveBeenCalled();
+  });
+
+  it('holds the draft and Save while Macro rewrites, and drops a result after the editor closed', async () => {
+    const { settings, rewrite } = mount();
+    const pending =
+      Promise.withResolvers<Awaited<ReturnType<typeof rewrite>>>();
+    rewrite.mockReturnValue(pending.promise);
+    settings.beginEdit();
+    const before = settings.state.draft;
+    const replaceDraft = vi.fn(() => false);
+
+    const attempt = settings.rewrite('Share Globex', replaceDraft);
+    expect(settings.state.rewriting).toBe(true);
+    expect(settings.canSave()).toBe(false);
+    settings.edit('{"schema_version":1,"include":[]}');
+    expect(settings.state.draft).toBe(before);
+
+    pending.resolve(ok(REWRITTEN));
+    expect((await attempt)._unsafeUnwrapErr()).toEqual({ kind: 'stale' });
+    expect(settings.state.draft).toBe(before);
+    expect(settings.state.rewriting).toBe(false);
   });
 });
 

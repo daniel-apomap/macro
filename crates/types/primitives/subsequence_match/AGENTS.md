@@ -14,10 +14,13 @@ caller.
   `rankNameMatchesFirst`; name suggestions never prove uniqueness.
 - Keep automated-mailbox prefix rules independent of the `reply` substring
   fast rejection; preserve every marker and separator form.
+- `is_automated_recipient` holds subdomain labels to the local-part rule and
+  never the last two labels; the web's `isAutomatedAddress` must agree, through
+  `automated-recipient-fixtures.tsv`.
 - Callers normalize inputs to `subsequence_score`. SQL wildcards are ordinary
   characters here; SQL adapters escape their own patterns.
 
 ## Checks
 
-- Cache ranking parity: `cargo test -p cache-core` (shared TSV fixtures check
+- Cache ranking parity: `just rust-test -p cache-core` (shared TSV fixtures check
   Rust and browser parity).

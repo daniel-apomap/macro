@@ -5,7 +5,7 @@
 Test support: the local end-to-end suite that drives an isolated local stack (`local_e2e`), the helpers other crates' tests use against it, and the Gmail and Outlook emulators. Only dev-dependencies may point here.
 
 Layer: `testing` in [`.config/layers.toml`](../../.config/layers.toml), which
-lists what this group may depend on. `cargo x deps` reports edges that break it.
+lists what this group may depend on. `just hakari` reports edges that break it.
 
 ## Crates
 
@@ -16,6 +16,7 @@ lists what this group may depend on. `cargo x deps` reports edges that break it.
 | [`connectors_e2e`](connectors_e2e/AGENTS.md) | The connector end-to-end harness and scenarios against the public APIs. |
 | [`capsolver_emulator`](capsolver_emulator/AGENTS.md) | Scripted CapSolver API stand-in for agent harness tests. |
 | [`email_e2e`](email_e2e/AGENTS.md) | The end-to-end test suite for Email and Calendar: the real `email_service` API, its `pubsub_workers` (queue workers and the Outlook mailbox loops) and, when a scenario … |
+| [`email_rpc_stand_in`](email_rpc_stand_in/AGENTS.md) | A stand-in for the email service's internal gRPC API on a local stack (for the suggestions bench): serves `RecentMail` from persona files and forwards everything else to the real email service. |
 | [`gmail_emulator`](gmail_emulator/AGENTS.md) | Test support for the Email and Calendar features: a stateful fake of the Google APIs our email, calendar and sign-in code call. |
 | [`local_e2e`](local_e2e/AGENTS.md) | Belongs to local dev tooling: end-to-end Rust tests (`local_e2e` package) that run against an isolated local stack started through the xtask local orchestrator, seeded … |
 | [`local_e2e_test_support`](local_e2e_test_support/AGENTS.md) | Belongs to local dev tooling: shared helpers for Rust local end-to-end tests — fixture loading, local JWTs, and local-only service URLs. |
@@ -26,5 +27,5 @@ lists what this group may depend on. `cargo x deps` reports edges that break it.
 
 - Add a crate here: create `crates/testing/<name>` with its own `AGENTS.md`
   (from `.agents/templates/AGENTS.md`), add it to the root `members` and run
-  `cargo x deps`, which adds its `[workspace.dependencies]` entry once
+  `just hakari`, which adds its `[workspace.dependencies]` entry once
   something depends on it. Add it to the table above.

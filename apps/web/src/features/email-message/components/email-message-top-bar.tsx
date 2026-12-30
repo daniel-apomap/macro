@@ -1,4 +1,5 @@
 import type { EmailMessage } from '@app/features/email-message/core/email-message';
+import { TranslationControl } from '@app/features/message-translation/message-translation';
 import { deepEqual } from '@core/util/compareUtils';
 import CaretRight from '@icon/system/regular/caret-right.svg';
 import Checks from '@icon/system/regular/checks.svg';
@@ -32,6 +33,7 @@ interface EmailMessageTopBarProps {
   viewerEmail?: string;
   isTouch: boolean;
   readReceipt?: ReadReceipt;
+  readReceiptControl?: JSX.Element;
   setExpandedBodyId: (id: string, expanded: boolean) => void;
   isBodyExpanded: Accessor<boolean>;
   expandedHeader: Accessor<boolean>;
@@ -184,6 +186,7 @@ function HeaderTopRow(props: {
   hiddenActions?: EmailMessageAction[];
   currentUserEmail?: string;
   readReceipt?: ReadReceipt;
+  readReceiptControl?: JSX.Element;
 }): JSX.Element {
   const allRecipients = createMemo(
     () => [...props.message.to, ...props.message.cc],
@@ -236,6 +239,7 @@ function HeaderTopRow(props: {
         </div>
       </div>
       <div class="flex flex-row items-center shrink-0">
+        <TranslationControl surface="email" />
         <MessageActions
           message={props.message}
           showActions={true}
@@ -243,8 +247,15 @@ function HeaderTopRow(props: {
           hiddenActions={props.hiddenActions}
         />
       </div>
-      <Show when={props.readReceipt}>
-        {(receipt) => <ReadReceiptStatus receipt={receipt()} />}
+      <Show
+        when={props.readReceiptControl}
+        fallback={
+          <Show when={props.readReceipt}>
+            {(receipt) => <ReadReceiptStatus receipt={receipt()} />}
+          </Show>
+        }
+      >
+        {props.readReceiptControl}
       </Show>
       <Show when={props.message.internal_date_ts}>
         <Tooltip
@@ -307,6 +318,7 @@ export function EmailMessageTopBar(props: EmailMessageTopBarProps) {
             hiddenActions={props.hiddenActions}
             currentUserEmail={userEmail()}
             readReceipt={props.readReceipt}
+            readReceiptControl={props.readReceiptControl}
           />
         </div>
         <Show when={props.expandedHeader()}>

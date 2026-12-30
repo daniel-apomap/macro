@@ -1,5 +1,6 @@
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
+import ArrowBendDownRightIcon from '@icon/system/regular/arrow-bend-down-right.svg';
 import ArrowDownIcon from '@icon/system/regular/arrow-down.svg';
 import ArrowLeftIcon from '@icon/system/regular/arrow-left.svg';
 import ArrowRightIcon from '@icon/system/regular/arrow-right.svg';
@@ -8,9 +9,12 @@ import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import ColumnsPlusLeftIcon from '@icon/system/regular/columns-plus-left.svg';
 import ColumnsPlusRightIcon from '@icon/system/regular/columns-plus-right.svg';
 import FunctionIcon from '@icon/system/regular/function.svg';
+import FunnelIcon from '@icon/system/regular/funnel-simple.svg';
 import ListBulletsIcon from '@icon/system/regular/list-bullets.svg';
 import PencilIcon from '@icon/system/regular/pencil-simple.svg';
+import TextAlignLeftIcon from '@icon/system/regular/text-align-left.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
+import WarningCircleIcon from '@icon/system/regular/warning-circle.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import { ContextMenu } from '@kobalte/core/context-menu';
 import { Popover } from '@kobalte/core/popover';
@@ -19,6 +23,8 @@ import { Button } from '@ui/components/Button';
 import { ConfirmDialog } from '@ui/components/ConfirmDialog';
 import { DeleteDialog } from '@ui/components/DeleteDialog';
 import { Dropdown } from '@ui/components/Dropdown';
+import { Tooltip } from '@ui/components/Tooltip';
+import { cn } from '@ui/utils/classname';
 import type { JSX } from 'solid-js';
 import { createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
@@ -28,8 +34,13 @@ import {
   MenuItem,
   MenuSeparator,
 } from '../../../lib/core/component/ContextMenu';
+import { ColumnFilterPanel } from '../../database-shared/database-view-filters';
+import { PropertyIcon } from '../../database-shared/property-icon';
+import { OptionPill } from '../../database-shared/select-pill';
+import { useColumnFilter } from '../context/column-filter';
 import { type ColumnMenuAction, useColumnMenu } from '../context/column-menu';
 import { useColumnUsage } from '../context/column-usage';
+import { useEntityPropertyEditing } from '../context/entity-property-editing';
 import { useFormulaEditing } from '../context/formula-editing';
 import { useOptionEditing } from '../context/option-editing';
 import {
@@ -41,21 +52,33 @@ import {
   type DatabaseSchemaChange,
 } from '../core/column-schema';
 import { type DatabaseViewColumn, isOptionColumn } from '../core/database-view';
+import {
+  entityPropertyLinkLabel,
+  entityPropertySourceColumns,
+  entityPropertyStatusMessage,
+} from '../core/entity-property';
 import { columnDeleteNote } from '../core/forms-usage';
 import { defaultFormulaColumnName } from '../core/property-creation';
+import { filterOperators, filtersColumn } from '../core/view-query';
+import { isWrappableColumn } from '../core/views';
 import {
   ColumnTypeMenu,
   type ColumnTypeMenuProps,
   type DatabaseColumnConversionChoice,
 } from './column-type-menu';
+import {
+  EntityPropertyColumnEditor,
+  EntityPropertyColumnPopover,
+} from './entity-property-editor';
 import { FormulaEditor } from './formula-editor';
 import { createInlineRename } from './inline-rename';
 import { OptionEditor } from './option-editor';
-import { PropertyIcon } from './property-icon';
-import { OptionPill } from './select-pill';
 
 export type DatabaseColumnHeaderProps = {
   column: DatabaseViewColumn;
+  compact?: boolean;
+  /** All columns of the open table (including hidden ones), used to resolve link labels for read-only viewers too. */
+  tableColumns?: readonly DatabaseViewColumn[];
   registerRename?: (rename: (() => void) | undefined) => void;
   /** Enter accepts the name and starts editing this column's first cell. */
   onEnter?: () => void;
@@ -83,6 +106,10 @@ export type DatabaseColumnHeaderProps = {
     previousName: string
   ) => DatabaseSchemaChange;
   onSort: (columnId: string, direction: 'asc' | 'desc' | null) => void;
+  /** Whether the column's text wraps onto more lines. */
+  wrap?: boolean;
+  /** Turns the column's text wrapping on or off; text columns only. */
+  onWrap?: (columnId: string, wrap: boolean) => void;
   onMove?: (columnId: string, direction: 'left' | 'right') => void;
   /** Add a new column beside this one. */
   onInsert?: (columnId: string, side: 'left' | 'right') => void;
@@ -103,11 +130,19 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
   const [converting, setConverting] =
     createSignal<DatabaseColumnConversionChoice>();
   const [optionsOpen, setOptionsOpen] = createSignal(false);
+  const columnFilter = useColumnFilter();
+  const [filterOpen, setFilterOpen] = createSignal(false);
+  const filtered = () =>
+    !!columnFilter && filtersColumn(columnFilter.filter(), props.column.id);
   /** A new formula column takes this one's place, or goes beside it; an existing one is edited. */
   const [formulaEditing, setFormulaEditing] = createSignal<
     { kind: 'edit' } | { kind: 'create'; replace: boolean }
   >();
   const formulas = useFormulaEditing();
+  const [entityPropertyEditing, setEntityPropertyEditing] = createSignal<
+    { kind: 'edit' } | { kind: 'create'; replace: boolean }
+  >();
+  const entityProperties = useEntityPropertyEditing();
   /** What opens once the menu has closed, instead of the menu giving focus back. */
   let requested: 'options' | (() => void) | undefined;
   const openRequestedOptions = (event: Event) => {
@@ -121,6 +156,16 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
   /** A formula may take the place of a column that never held a value, unless it is the table's only one. */
   const formulaReplaces = () =>
     !!props.column.inferType && (formulas?.columns().length ?? 0) > 1;
+  const entityPropertyReplaces = () =>
+    !!props.column.inferType && (entityProperties()?.columns().length ?? 0) > 1;
+  const entityPropertyLink = () =>
+    entityPropertyLinkLabel(
+      props.column,
+      props.tableColumns ?? entityProperties()?.columns() ?? [],
+      props.column.entityProperty?.targetPropertyName
+    );
+  const entityPropertyWarning = () =>
+    entityPropertyStatusMessage(props.column.entityProperty?.targetStatus);
   const editing = useOptionEditing();
   const errorId = createUniqueId();
   let header!: HTMLDivElement;
@@ -221,98 +266,136 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
       (errors) => setError(columnSchemaMessage(errors))
     );
   }
+  const editActions = (): ColumnMenuAction[] => {
+    if (!canRename()) return [];
+    const list: ColumnMenuAction[] = [
+      {
+        label: 'Rename column',
+        icon: PencilIcon,
+        group: 'edit',
+        focuses: 'input[aria-label="Column name"]',
+        run: rename,
+      },
+    ];
+    if (props.onInsert) {
+      list.push(
+        {
+          label: 'Insert left',
+          icon: ColumnsPlusLeftIcon,
+          group: 'edit',
+          run: () => props.onInsert?.(props.column.id, 'left'),
+        },
+        {
+          label: 'Insert right',
+          icon: ColumnsPlusRightIcon,
+          group: 'edit',
+          run: () => props.onInsert?.(props.column.id, 'right'),
+        }
+      );
+    }
+    if (formulas && props.column.formula) {
+      list.push({
+        label: 'Edit formula',
+        icon: FunctionIcon,
+        group: 'edit',
+        run: () => {
+          requested = () => setFormulaEditing({ kind: 'edit' });
+        },
+      });
+    }
+    if (entityProperties() && props.column.entityProperty) {
+      list.push({
+        label: 'Edit property link',
+        icon: ArrowBendDownRightIcon,
+        group: 'edit',
+        disabled: props.column.protections?.includes('change_type') ?? false,
+        sheetPage: 'entity-property-edit' as const,
+        run: () => {
+          if (props.column.protections?.includes('change_type')) return;
+          requested = () => setEntityPropertyEditing({ kind: 'edit' });
+        },
+      });
+    }
+    if (
+      editing &&
+      isOptionColumn(props.column) &&
+      !props.column.entityProperty
+    ) {
+      list.push({
+        label: 'Edit options',
+        icon: ListBulletsIcon,
+        group: 'edit',
+        run: () => {
+          requested = 'options';
+        },
+      });
+    }
+    return list;
+  };
+  const viewActions = (): ColumnMenuAction[] => {
+    const list: ColumnMenuAction[] = [
+      {
+        label: 'Sort ascending',
+        icon: ArrowUpIcon,
+        group: 'view',
+        run: () => props.onSort(props.column.id, 'asc'),
+      },
+      {
+        label: 'Sort descending',
+        icon: ArrowDownIcon,
+        group: 'view',
+        run: () => props.onSort(props.column.id, 'desc'),
+      },
+    ];
+    if (props.sortDirection) {
+      list.push({
+        label: 'Remove sort',
+        icon: XIcon,
+        group: 'view',
+        run: () => props.onSort(props.column.id, null),
+      });
+    }
+    if (columnFilter?.enabled() && filterOperators(props.column).length) {
+      list.push({
+        label: 'Filter',
+        icon: FunnelIcon,
+        group: 'view',
+        run: () => {
+          requested = () => setFilterOpen(true);
+        },
+      });
+    }
+    if (props.onWrap && isWrappableColumn(props.column)) {
+      list.push({
+        label: props.wrap ? "Don't wrap text" : 'Wrap text',
+        icon: TextAlignLeftIcon,
+        group: 'view',
+        run: () => props.onWrap?.(props.column.id, !props.wrap),
+      });
+    }
+    if (props.onMove) {
+      list.push(
+        {
+          label: 'Move left',
+          icon: ArrowLeftIcon,
+          group: 'view',
+          disabled: !props.canMoveLeft,
+          run: () => props.onMove?.(props.column.id, 'left'),
+        },
+        {
+          label: 'Move right',
+          icon: ArrowRightIcon,
+          group: 'view',
+          disabled: !props.canMoveRight,
+          run: () => props.onMove?.(props.column.id, 'right'),
+        }
+      );
+    }
+    return list;
+  };
   const actions = (): ColumnMenuAction[] => [
-    ...(canRename()
-      ? [
-          {
-            label: t('databaseEditor.renameColumn'),
-            icon: PencilIcon,
-            group: 'edit',
-            focuses: 'input[data-column-name]',
-            run: rename,
-          },
-        ]
-      : []),
-    ...(canRename() && props.onInsert
-      ? [
-          {
-            label: t('databaseEditor.insertLeft'),
-            icon: ColumnsPlusLeftIcon,
-            group: 'edit',
-            run: () => props.onInsert?.(props.column.id, 'left'),
-          },
-          {
-            label: t('databaseEditor.insertRight'),
-            icon: ColumnsPlusRightIcon,
-            group: 'edit',
-            run: () => props.onInsert?.(props.column.id, 'right'),
-          },
-        ]
-      : []),
-    ...(canRename() && formulas && props.column.formula
-      ? [
-          {
-            label: t('databaseEditor.editFormula'),
-            icon: FunctionIcon,
-            group: 'edit',
-            run: () => {
-              requested = () => setFormulaEditing({ kind: 'edit' });
-            },
-          },
-        ]
-      : []),
-    ...(canRename() && editing && isOptionColumn(props.column)
-      ? [
-          {
-            label: t('databaseEditor.editOptions'),
-            icon: ListBulletsIcon,
-            group: 'edit',
-            run: () => {
-              requested = 'options';
-            },
-          },
-        ]
-      : []),
-    {
-      label: t('databaseEditor.sortAscending'),
-      icon: ArrowUpIcon,
-      group: 'view',
-      run: () => props.onSort(props.column.id, 'asc'),
-    },
-    {
-      label: t('databaseEditor.sortDescending'),
-      icon: ArrowDownIcon,
-      group: 'view',
-      run: () => props.onSort(props.column.id, 'desc'),
-    },
-    ...(props.sortDirection
-      ? [
-          {
-            label: t('databaseEditor.removeSort'),
-            icon: XIcon,
-            group: 'view',
-            run: () => props.onSort(props.column.id, null),
-          },
-        ]
-      : []),
-    ...(props.onMove
-      ? [
-          {
-            label: t('databaseEditor.moveLeft'),
-            icon: ArrowLeftIcon,
-            group: 'view',
-            disabled: !props.canMoveLeft,
-            run: () => props.onMove?.(props.column.id, 'left'),
-          },
-          {
-            label: t('databaseEditor.moveRight'),
-            icon: ArrowRightIcon,
-            group: 'view',
-            disabled: !props.canMoveRight,
-            run: () => props.onMove?.(props.column.id, 'right'),
-          },
-        ]
-      : []),
+    ...editActions(),
+    ...viewActions(),
     ...(canRename() && props.onDelete
       ? [
           {
@@ -333,6 +416,7 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
   const canChangeType = () =>
     !!props.onChangeType &&
     canRename() &&
+    !props.column.entityProperty &&
     (!props.column.formula || props.column.dataType === 'NUMBER');
   const typeMenu: ColumnTypeMenuProps = {
     get column() {
@@ -351,6 +435,29 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
         requested = () => setFormulaEditing({ kind: 'create', replace });
         setMenuOpen(false);
       };
+    },
+    get onEntityProperty() {
+      const editing = entityProperties();
+      if (
+        !editing ||
+        !editing.canCreate() ||
+        props.column.formula ||
+        props.column.entityProperty
+      )
+        return undefined;
+
+      return () => {
+        const replace = entityPropertyReplaces();
+        requested = () => setEntityPropertyEditing({ kind: 'create', replace });
+        setMenuOpen(false);
+      };
+    },
+    get hasEntityPropertySource() {
+      return (
+        entityPropertySourceColumns(
+          props.tableColumns ?? entityProperties()?.columns() ?? []
+        ).length > 0
+      );
     },
     get onConvertToNewColumn() {
       if (!props.onConvert) return undefined;
@@ -383,7 +490,7 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
             'opacity-40': props.dragging,
           }}
           role="columnheader"
-          aria-label={columnName()}
+          aria-label={filtered() ? `${columnName()}, filtered` : columnName()}
           aria-sort={match(props.sortDirection)
             .with('asc', () => 'ascending' as const)
             .with('desc', () => 'descending' as const)
@@ -392,7 +499,10 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
           aria-keyshortcuts={canRename() ? 'F2 Shift+F10' : 'Shift+F10'}
           tabIndex={columnRename.target() ? -1 : 0}
           disabled={!!columnRename.target()}
-          class="relative min-w-0 border-r border-edge-muted/50 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink/50 [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-ink/50"
+          class={cn(
+            'relative min-w-0 border-r outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink/50 [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-ink/50',
+            props.compact ? 'border-ink/12' : 'border-edge-muted/50'
+          )}
           onDblClick={(
             event: MouseEvent & { currentTarget: HTMLDivElement }
           ) => {
@@ -437,7 +547,11 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
             when={columnRename.target()}
             fallback={
               <div
-                class="flex min-h-10 items-center gap-2 px-3 text-xs font-medium text-ink-muted"
+                class="flex items-center gap-2 px-3 text-xs font-medium text-ink-muted"
+                classList={{
+                  'min-h-10': !props.compact,
+                  'h-full': props.compact,
+                }}
                 title={
                   canRename()
                     ? t('databaseAnswers.doubleClickToRename')
@@ -452,7 +566,43 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                   type={props.column.dataType}
                   entityType={props.column.specificEntityType}
                 />
+                <Show when={props.column.entityProperty}>
+                  <Show
+                    when={entityPropertyLink()}
+                    fallback={
+                      <span
+                        class="inline-flex shrink-0 text-ink-muted/70"
+                        aria-hidden="true"
+                      >
+                        <ArrowBendDownRightIcon class="size-3" />
+                      </span>
+                    }
+                  >
+                    {(link) => (
+                      <Tooltip label={link()}>
+                        <span
+                          class="inline-flex shrink-0 text-ink-muted/70"
+                          aria-label={link()}
+                        >
+                          <ArrowBendDownRightIcon class="size-3" />
+                        </span>
+                      </Tooltip>
+                    )}
+                  </Show>
+                </Show>
                 <span class="min-w-0 flex-1 truncate">{columnName()}</span>
+                <Show when={entityPropertyWarning()}>
+                  {(warning) => (
+                    <Tooltip label={warning()}>
+                      <span
+                        class="inline-flex shrink-0 text-failure-ink"
+                        aria-label={warning()}
+                      >
+                        <WarningCircleIcon class="size-3.5" />
+                      </span>
+                    </Tooltip>
+                  )}
+                </Show>
                 <Show when={props.sortDirection}>
                   <Show
                     when={props.sortDirection === 'asc'}
@@ -462,6 +612,11 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                   >
                     <ArrowUpIcon class="size-3 shrink-0 text-accent" />
                   </Show>
+                </Show>
+                <Show when={filtered()}>
+                  <span role="img" aria-label="Filtered" class="flex shrink-0">
+                    <FunnelIcon class="size-3 text-accent" />
+                  </span>
                 </Show>
                 <Show
                   when={HostMenu}
@@ -483,6 +638,28 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                           openRequestedOptions(event);
                         }}
                       >
+                        <Show
+                          when={entityPropertyLink() || entityPropertyWarning()}
+                        >
+                          <div class="flex flex-col gap-1 border-b border-edge-muted px-2.5 py-2 text-xs">
+                            <Show when={entityPropertyLink()}>
+                              {(link) => (
+                                <span class="flex items-center gap-1.5 text-ink-muted">
+                                  <ArrowBendDownRightIcon class="size-3 shrink-0" />
+                                  <span class="truncate">{link()}</span>
+                                </span>
+                              )}
+                            </Show>
+                            <Show when={entityPropertyWarning()}>
+                              {(warning) => (
+                                <span class="flex items-start gap-1.5 text-failure-ink">
+                                  <WarningCircleIcon class="mt-0.5 size-3 shrink-0" />
+                                  <span>{warning()}</span>
+                                </span>
+                              )}
+                            </Show>
+                          </div>
+                        </Show>
                         <For each={['edit', 'view', 'delete']}>
                           {(group) => (
                             <Show
@@ -490,9 +667,7 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                                 actions().some(
                                   (action) => action.group === group
                                 ) ||
-                                (group === 'edit' &&
-                                  props.onChangeType &&
-                                  canRename())
+                                (group === 'edit' && canChangeType())
                               }
                             >
                               <Dropdown.Group>
@@ -521,7 +696,7 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                                       onSelect={action.run}
                                       class={
                                         group === 'delete'
-                                          ? 'text-failure-ink'
+                                          ? 'text-failure-ink data-highlighted:text-failure-ink'
                                           : undefined
                                       }
                                     >
@@ -565,6 +740,28 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
                         actions={actions()}
                         pending={pending()}
                         types={canChangeType() ? typeMenu : undefined}
+                        subtitle={entityPropertyLink()}
+                        warning={entityPropertyWarning()}
+                        renderEntityPropertyEditor={(() => {
+                          const editing = entityProperties();
+                          return editing
+                            ? (
+                                mode: 'create' | 'edit',
+                                onBack: () => void,
+                                onClose: () => void
+                              ) => (
+                                <EntityPropertyColumnEditor
+                                  mode={mode}
+                                  replace={entityPropertyReplaces()}
+                                  column={props.column}
+                                  editing={editing}
+                                  sheet
+                                  onBack={onBack}
+                                  onClose={onClose}
+                                />
+                              )
+                            : undefined;
+                        })()}
                         onClosed={menuClosed}
                       />
                     </>
@@ -574,7 +771,11 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
             }
           >
             <div
-              class="flex min-h-10 items-center gap-2 px-3 text-xs text-ink-muted"
+              class="flex items-center gap-2 px-3 text-xs text-ink-muted"
+              classList={{
+                'min-h-10': !props.compact,
+                'h-full': props.compact,
+              }}
               aria-busy={pending()}
             >
               <PropertyIcon
@@ -655,6 +856,37 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
           </ContextMenuContent>
         </ContextMenu.Portal>
       </ContextMenu>
+      <Show when={columnFilter}>
+        {(filtering) => (
+          <Popover
+            open={filterOpen()}
+            onOpenChange={setFilterOpen}
+            anchorRef={() => header}
+            placement="bottom-start"
+            gutter={4}
+          >
+            <Popover.Portal>
+              <Popover.Content
+                aria-label={`Filter ${columnName()}`}
+                // Opened as the column menu closes, so focus is still settling.
+                onFocusOutside={(event) => event.preventDefault()}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  restoreFocus();
+                }}
+                class="menu-surface z-action-menu flex flex-col p-3 outline-none"
+              >
+                <ColumnFilterPanel
+                  column={props.column}
+                  columns={filtering().columns()}
+                  filter={filtering().filter()}
+                  onChange={filtering().change}
+                />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover>
+        )}
+      </Show>
       <Show when={editing}>
         {(optionEditing) => (
           <Popover
@@ -787,6 +1019,18 @@ export function DatabaseColumnHeader(props: DatabaseColumnHeaderProps) {
               </Popover.Content>
             </Popover.Portal>
           </Popover>
+        )}
+      </Show>
+      <Show when={entityProperties()}>
+        {(editing) => (
+          <EntityPropertyColumnPopover
+            mode={entityPropertyEditing()}
+            column={props.column}
+            editing={editing()}
+            anchorRef={() => header}
+            onClose={() => setEntityPropertyEditing(undefined)}
+            onRestoreFocus={restoreFocus}
+          />
         )}
       </Show>
       <ConfirmDialog

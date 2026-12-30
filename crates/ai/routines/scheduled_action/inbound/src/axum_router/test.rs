@@ -143,6 +143,7 @@ fn manual_execution_documents_quota_app_and_retryable_validation_failures() {
 const OTHER: &str = "macro|other@macro.com";
 const VIEWER: &str = "macro|viewer@macro.com";
 const BOT_TOKEN: &str = "team-bot-token";
+const MANAGER_KEY: &str = "mak_manager";
 const TEAM_ID: macro_uuid::Uuid = macro_uuid::Uuid::from_u128(0x7EA4);
 
 #[derive(Clone)]
@@ -169,6 +170,31 @@ impl MacroAuthorizationService for FakeAuth {
             }),
             _ => Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
         }
+    }
+
+    /// `mak_owner` is the owner's own API key; `mak_manager` an account
+    /// manager's key for the owner's account.
+    async fn authorize_user_api_key(
+        &self,
+        api_key: &str,
+    ) -> Result<
+        macro_authorization_core::models::AuthorizedUserApiKey,
+        Report<MacroAuthorizationError>,
+    > {
+        let account_manager = match api_key {
+            "mak_owner" => None,
+            "mak_manager" => Some(macro_authorization_core::models::AccountManagerCredential {
+                grant_id: macro_uuid::Uuid::nil(),
+                manager_user_id: MacroUserIdStr::try_from("macro|agent@example.com").unwrap(),
+                via: macro_authorization_core::models::AccountManagerVia::LegacyKey,
+                scopes: macro_authorization_core::models::ScopeSet::ALL,
+            }),
+            _ => return Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
+        };
+        Ok(macro_authorization_core::models::AuthorizedUserApiKey {
+            user_context: self.authorize("owner").await?,
+            account_manager,
+        })
     }
 
     async fn authorize_identity(
@@ -1322,5 +1348,70 @@ async fn a_program_cannot_create_a_routine_that_writes_as_its_owner() {
     assert_eq!(internal.status(), StatusCode::FORBIDDEN);
     // The person gets past it, to the checks a code step needs.
     let (status, body) = request(&app, "POST", "/scheduled-actions", "owner", owner_identity).await;
+    assert_ne!(body, json!(refusal), "{status}");
+}
+
+/// A routine that writes as the owner outlasts an account manager's access:
+/// the manager's key is refused one, while the owner's own key and session
+/// get past that refusal. Routines are outside every grant's scopes, so a
+/// manager's key never reaches the handler; the core's tests cover its own
+/// refusal.
+#[tokio::test]
+async fn an_account_managers_key_cannot_create_a_routine_that_writes_as_the_owner() {
+    let app = router_with(service(false), FakeEntityAccessService::owner_only());
+    let owner_identity = json!({
+        "name": "as me",
+        "kind": "Agent",
+        "trigger": {"type": "cron", "schedule": "0 0 9 * * *", "timezone": "UTC"},
+        "task": {
+            "dangerously_operate_as_user": true,
+            "steps": [{"type": "code", "title": "Create a task", "source": "export async function main() {}"}],
+        },
+        "enabled": true,
+    });
+    let refusal = "an account manager can't make a routine write as the account holder, or change or switch on one that does: ask the account holder";
+    let send = |key: &'static str, body: Value| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/scheduled-actions")
+                        .header("x-macro-user-api-key", key)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
+            (status, value)
+        }
+    };
+
+    // Routines are outside every scope a grant can hold, so the scope
+    // check refuses a manager's key before the handler's own refusal runs.
+    let never = json!({ "message": macro_authorization_inbound::ACCOUNT_MANAGER_NEVER_REFUSAL });
+    for body in [owner_identity.clone(), cron_action()] {
+        let (status, answer) = send(MANAGER_KEY, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer, never);
+    }
+
+    let (status, body) = send("mak_owner", owner_identity.clone()).await;
+    assert_ne!(body, json!(refusal), "{status}");
+    assert_ne!(body, never, "{status}");
+    let (status, body) = request(
+        &app,
+        "POST",
+        "/scheduled-actions",
+        "owner",
+        owner_identity.clone(),
+    )
+    .await;
     assert_ne!(body, json!(refusal), "{status}");
 }

@@ -7,7 +7,7 @@ Normalized GraphQL cache with disk-backed persistence for urql. Design doc:
 
 | Crate | Purpose |
 |---|---|
-| `cache-core` | Pure engine: normalize/denormalize, LRU hot tier, dependency index, durable ordered optimistic-mutation queue, async `Storage` trait |
+| `cache-core` | Pure engine: normalize/denormalize, LRU hot tier (bounded by record count and by an estimate of the heap its decoded records hold, 32 MiB by default; native hosts empty it on an iOS memory warning or suspension), dependency index, durable ordered optimistic-mutation queue, async `Storage` trait |
 | `cache-schema` | Schema metadata derived from the GraphQL SDL (`cache_core::meta`); kept apart so `cache-wasm`'s build script can build the tables without the engine |
 | `cache-turso` | `Storage` over Turso core — browser WASM and Tauri native hosts |
 | `turso-opfs` | Browser OPFS `IO`/`File` adapter for the dedicated Turso engine worker |
@@ -457,12 +457,15 @@ entity-only optimism and retain that recovery query for eventual commit/replay.
 ## Streaming text search
 
 Text search streams each `(profile, bucket)` through
-`search_documents_browse_idx`, and the adapter drops rows in which some query
-token is not an ordered byte subsequence of `search_text` before decoding the
-rest. A token whose characters occur in order also has its UTF-8 bytes in order,
-so this keeps every row the core accepts. It replaces a SQL `LIKE '%a%b%c%'`
-prefilter that Turso evaluated several times slower per token; contact search,
-which must avoid decoding records, keeps its bound LIKE. Searching documents does not
+`search_documents_browse_idx`, and the adapter drops rows no token can match
+before decoding the rest. A request's `tokenMatch` says how a token must occur:
+by default its characters in order (`subsequence`), tested on bytes, since a
+token whose characters occur in order also has its UTF-8 bytes in order; or,
+for Cmd+K and the phone's search, whole or run across words from a word's start
+(`unbrokenRun`), tested with the core's own `SearchQuery::matches`. Either way
+the prefilter keeps every row the core accepts. It replaces a SQL
+`LIKE '%a%b%c%'` prefilter that Turso evaluated several times slower per token;
+contact search, which must avoid decoding records, keeps that bound LIKE. Searching documents does not
 read cached email buckets. Empty bucket selection still means every profile bucket.
 The index includes `search_text` and `source_hash` after its existing browse keys,
 so filtering and result reads use an index-only scan without table lookups.
@@ -495,9 +498,9 @@ validation protects the predicate/collation; a pre-release local schema-12 shape
 without it is incompatible, since it already records version 12 and no step
 runs. No contacts store was introduced.
 
-`cargo test -p cache-turso --test search` checks matching/ranking parity, including
+`just rust-test -p cache-turso --test search` checks matching/ranking parity, including
 Unicode, escapes, NUL, and late high-ranking matches. Run the ignored 100k-row
-measurement with `cargo test -p cache-turso --test search -- --ignored --nocapture`.
+measurement with `just rust-test -p cache-turso --test search -- --ignored --nocapture`.
 The `web` test target exercises the same parity contract over real browser OPFS;
 its ignored `search_100k_rows_over_opfs` measurement runs with
 `-- --include-ignored --nocapture` under the browser runner.
@@ -515,7 +518,12 @@ Projection version 6 indexes viewer-scoped `GraphqlContact` names/emails (includ
 the visible local-part fallback) into
 `person`, not public profiles. Search responses expose `projectionVersion` so
 contact consumers can detect older native engines. The derived-index rebuild
-preserves normalized data, mutations, and storage generation.
+preserves normalized data, mutations, and storage generation. Version 7 adds a
+`GraphqlSoupChannel`'s `outsideMembers` to its channel text (each member's
+name, address local part and domain, never the whole address), so a channel is
+found by its customers. The domain carries `TOP_LEVEL_MARK` before its last
+label, where no typed word starts. A search page's `scannedRows` counts the
+stored rows the search read, matching or not.
 
 Hydration omits contact page and exact-lookup wrappers from the viewer while
 retaining normalized contacts. Foreground contact variants share Soup's bounded
@@ -698,8 +706,8 @@ shadow-suppression semantics.
 Run from the repository root:
 
 ```sh
-cargo test -p cache-core -p cache-turso -p turso-opfs
-cargo check --target wasm32-unknown-unknown -p cache-turso -p turso-opfs -p cache-wasm --all-targets
+just rust-test -p cache-core -p cache-turso -p turso-opfs
+just rust-check --target wasm32-unknown-unknown -p cache-turso -p turso-opfs -p cache-wasm --all-targets
 wasm-pack test --headless --chrome crates/local_cache/cache_turso
 wasm-pack test --headless --chrome crates/local_cache/turso_opfs
 ```
@@ -743,11 +751,11 @@ test -x "$chromedriver" || {
 
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="$runner" \
 CHROMEDRIVER="$chromedriver" \
-WASM_BINDGEN_TEST_ONLY_WEB=1 cargo test --target wasm32-unknown-unknown -p cache-turso
+WASM_BINDGEN_TEST_ONLY_WEB=1 just rust-test --target wasm32-unknown-unknown -p cache-turso
 
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="$runner" \
 CHROMEDRIVER="$chromedriver" \
-WASM_BINDGEN_TEST_ONLY_WEB=1 cargo test --target wasm32-unknown-unknown -p turso-opfs --lib
+WASM_BINDGEN_TEST_ONLY_WEB=1 just rust-test --target wasm32-unknown-unknown -p turso-opfs --lib
 ```
 
 ## Slow SQL telemetry
@@ -942,7 +950,14 @@ unchanged. Failed mutations are not retained in a DLQ.
 
 ## CRM access denial
 
-A proven denial or change away from a known team clears all cached content in one
+The web app asks the owner to clear nothing when CRM access is denied or the
+team changes: the CRM reads `/crm/member-access` as an ordinary query and shows
+no access where it is used, as for a revoked document. CRM data already cached
+stays until it is read again, when the server refuses it.
+
+The owner keeps the earlier denial clear for a bundle that still asks for it (an
+older desktop bundle on a newer binary, until it updates): a proven denial or
+change away from a known team clears all cached content in one
 `Durability::Durable` transaction with the new authority marker. It reuses the
 schema-reset clearing machinery: records, derived tables and sync lanes go;
 identity metadata and queued commands stay. Queued overlays retire without
@@ -952,12 +967,24 @@ source text becomes an empty overlay, so a corrupted copy cannot leave the cache
 half-closed.
 The request, retry state and authored recovery metadata remain dispatchable.
 
+A higher visibility revision for a member still allowed clears nothing: the
+owner records it and keeps the generation, and the records a teammate made
+private leave through their own Soup deletions, as an unshared document does
+(`docs/CRM_EMAIL_PRIVACY.md`). A reported deletion (`Engine::delete_reported_keys`)
+fences its records from sync runs in the same step, as an invalidation does, so
+a page read before it can't write them back; a lane's own pruning doesn't. Older
+native binaries still clear on it until a store update.
+
 The owner publishes the committed authority to every window. A window with a
 prior authority snapshot announces a storage reset that preserves the queue, restarting backfill and
 other reset listeners without interrupting claimed writes. Page-side session
-and response-generation fences remain. TanStack snapshots retire except for
-the owner's privacy controls; unknown query families retire. A same-team regrant
-keeps records fetched while denied. Switching or leaving a known team clears
-them; joining a team from `none` preserves them. Activity feeds also discard their pushed rows,
-whose payloads can contain CRM merge names outside the query cache. Older native binaries retain selective retirement
-until a store update; the OTA web bundle uses the same IPC contract.
+and response-generation fences remain. The page's cache session
+(`graphql-cache/cache-session.ts`) holds the signed-in account and the owner.
+An account change retires everything; any other new owner generation for the
+same account is adopted as it is, and responses stamped with the one before
+stay current. The session binds the owner to the signed-in account on each login
+and new host (`cache.session.bind`), and again on focus or reconnect after a
+failed bind or while the owner holds another account. A host that was paused
+serves again with the generation it had. The session adopts it only for the account
+that was signed in when it paused, signed in again; for any other account it is
+never taken back.

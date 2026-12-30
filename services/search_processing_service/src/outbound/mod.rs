@@ -1,5 +1,6 @@
 pub mod agent_session_search;
 pub mod backfill_control;
+pub mod calendar_event_repair;
 pub mod chat_message_repair;
 #[cfg(feature = "processing")]
 pub mod cloudwatch_backlog;
@@ -9,6 +10,7 @@ pub mod email_index_source;
 pub mod email_search;
 pub mod email_thread_leases;
 pub mod live_word;
+pub mod missing_document_repair;
 pub mod property_search_indexer;
 pub mod publisher;
 pub mod source;

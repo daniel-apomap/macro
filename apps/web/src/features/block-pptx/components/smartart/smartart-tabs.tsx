@@ -5,7 +5,14 @@
  * Reset (Reset Graphic, Convert).
  */
 
-import { t } from '@app/lib/i18n';
+import {
+  PopoverItem,
+  PopoverLabel,
+  RibbonButton,
+  RibbonGroup,
+  RibbonPopover,
+  RibbonTextButton,
+} from '@core/component/OfficeRibbon/controls';
 import type { SmartArtCatalogItem } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ArrowCounterClockwise from '@icon/system/regular/arrow-counter-clockwise.svg';
@@ -28,15 +35,6 @@ import {
   shortId,
 } from '../../core/smartart';
 import type { SmartArtState } from '../../primitives/create-smart-art';
-import {
-  PopoverItem,
-  PopoverLabel,
-  RibbonButton,
-  RibbonGroup,
-  RibbonPopover,
-  RibbonTextButton,
-} from '../ribbon/controls';
-import { ADD_SHAPE_CHOICES, colorGroupLabel } from './smartart-labels';
 import { SmartArtPreview } from './smartart-preview';
 
 /** A gallery tile: a preview with its name as the tooltip. */

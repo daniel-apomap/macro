@@ -2,6 +2,7 @@ use super::*;
 use crate::domain::jobs::JobProgress;
 use crate::domain::ports::{PropertyBackfillIndexer, SearchEventPublisher};
 use crate::domain::service::{BackfillOrchestrator, BackfillService};
+use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
@@ -87,23 +88,24 @@ async fn empty_channel_scope_never_reads_or_publishes() {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../crates/comms/comms_db_client/fixtures",
+        path = "../../../../../crates/comms/messages/fixtures",
         scripts("channels")
     )
 )]
 async fn scoped_backfill_publishes_only_primary_channel_history_and_can_replay(pool: PgPool) {
-    use comms_db_client::messages::create_message::{CreateMessageOptions, create_message};
+    use messages_outbound::seed::{SeedMessageOptions, seed_message};
     let channel = uuid::Uuid::from_u128(0x11111111_1111_1111_1111_111111111111);
     let other = uuid::Uuid::from_u128(0x33333333_3333_3333_3333_333333333333);
     let mut expected = Vec::new();
     for channel_id in [channel, other, channel] {
-        let message = create_message(
+        let message = seed_message(
             &pool,
-            CreateMessageOptions {
+            SeedMessageOptions {
+                message_id: None,
                 channel_id,
-                sender_id: "macro|user1@test.com".into(),
+                sender_id: "macro|user1@example.com".into(),
                 content: "history".into(),
                 thread_id: None,
             },
@@ -247,6 +249,30 @@ fn carries_the_index_override() {
     match &page.messages[0] {
         SearchQueueMessage::ExtractEmailThreadBatch(batch) => {
             assert_eq!(batch.index_override.as_deref(), Some("emails_v2"));
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+}
+
+/// A Word document is queued as its conversion's upload announces it, so its
+/// full index reads the live copy first, then the converted PDF.
+#[test]
+fn a_word_document_is_queued_as_its_conversion_upload_names_it() {
+    let document = BackfillSearchDocumentInformation {
+        document_id: "docx-1".to_owned(),
+        document_version_id: 62,
+        owner: "macro|owner@example.com".to_owned(),
+        file_type: FileType::Docx,
+        updated_at: None,
+    };
+
+    match full_index_message(&document, None) {
+        SearchQueueMessage::ExtractDocumentText(message) => {
+            assert_eq!(message.file_type, FileType::Docx);
+            assert_eq!(
+                message.document_version_id.as_deref(),
+                Some(s3_key::CONVERTED_DOCUMENT_FILE_NAME)
+            );
         }
         other => panic!("unexpected message: {other:?}"),
     }

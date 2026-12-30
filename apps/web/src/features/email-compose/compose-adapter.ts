@@ -1,14 +1,12 @@
-import { useHasPaidAccess } from '@core/auth';
 import {
   createFilesReadyHandler,
   getDragDropPosition,
 } from '@core/component/LexicalMarkdown/utils/fileUploadUtils';
 import { ENABLE_EMAIL_SCHEDULED_SEND } from '@core/constant/featureFlags';
-import { PaywallKey, usePaywallState } from '@core/constant/PaywallState';
-import { useEmail, useUserContext, useUserId } from '@core/context/user';
+import { useEmail, useUserId } from '@core/context/user';
 import { noteAppReviewMoment } from '@core/mobile/appReview';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
-import { trackMention } from '@core/signal/mention';
+import { recordMention } from '@core/signal/mention';
 import { getDisplayName, tryMacroId } from '@core/user';
 import { deviceLooksOffline } from '@core/util/connectivity';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -16,7 +14,7 @@ import { interceptMailtoLinks } from '@core/util/interceptMailtoLinks';
 import { handleFileFolderDrop } from '@core/util/upload';
 import { Telemetry } from '@macro-inc/observability';
 import { queryClient } from '@queries/client';
-import { useContactRecipientSource } from '@queries/contacts/recipient-source';
+import { useEmailRecipientSource } from '@queries/contacts/recipient-source';
 import {
   completeDraftAttachment,
   useAddForwardedAttachmentsMutation,
@@ -88,11 +86,13 @@ import { toEmailThread } from '../email-thread/queries/thread-source';
 import { composeToastFeedback } from './compose-toast-feedback';
 import {
   type DraftClientHandles,
+  DraftDiscardChangedElsewhere,
   DraftPersistRejected,
   type DraftSaveResult,
   type EmailComposeContext,
   type SaveEmailDraft,
 } from './context/compose-capabilities';
+import { signatureForSender } from './core/email-sender';
 import { localDraftReadyForDelivery } from './core/local-draft';
 import { readDroppedEmailFiles, withVideoAttachments } from './editor-adapter';
 import { useCreateEmailEvent } from './email-event';
@@ -107,6 +107,7 @@ import {
   watchEmailSendProgress,
   watchSentThread,
 } from './queries/send-progress';
+import { confirmUnscheduled } from './queries/unschedule';
 import {
   restoreDraftBodyAfterUndo,
   runQueuedUndoSend,
@@ -127,8 +128,6 @@ export function createEmailComposeContext(): EmailComposeContext {
   // Attach handlers run as event handlers, which have no Solid owner of
   // their own; the dialog needs the surface's.
   const dialogOwner = getOwner();
-  const user = useUserContext();
-  const paywall = usePaywallState();
   const viewerEmail = useEmail();
   const viewerId = useUserId();
   const inboxSource = createEmailInboxSource(viewerEmail, accounts, (email) =>
@@ -197,7 +196,7 @@ export function createEmailComposeContext(): EmailComposeContext {
     operations: createMessageOperationSource,
     recipientName: (id) => getDisplayName(tryMacroId(id)),
     recordMention: (sourceId, targetId) => {
-      void trackMention(sourceId, 'document', targetId).catch(reportError);
+      recordMention(sourceId, 'document', targetId);
     },
     accounts: {
       ...inboxSource,
@@ -206,12 +205,9 @@ export function createEmailComposeContext(): EmailComposeContext {
     connectivity: { looksOffline: deviceLooksOffline },
     viewerEmail,
     recipients: () => [],
-    createRecipientSource: useContactRecipientSource,
-    hasPaidAccess: useHasPaidAccess(),
+    createRecipientSource: useEmailRecipientSource,
     presentation: {
-      viewerLoading: user.isLoading,
       prepareSignatureLinks: interceptMailtoLinks,
-      onUpgrade: () => paywall.showPaywall(PaywallKey.REMOVE_SIGNATURE),
       isTouch: isTouchDevice,
       // Touch composes with its header actions at every width, so a new
       // email in Mail's preview pane matches the phone composer.
@@ -361,11 +357,17 @@ export function createEmailComposeContext(): EmailComposeContext {
         if (result.threadId) refreshEmailLists();
         return result;
       },
-      async requestDiscard({ draftId, threadId }) {
+      async requestDiscard({ threadId, ...input }) {
         if (threadId && draftQueueActive())
-          await requestEmailDraftDiscard(draftId);
+          await requestEmailDraftDiscard(input);
       },
-      async deleteDraft({ completingThread, inboxId, ...input }) {
+      async deleteDraft({
+        completingThread,
+        inboxId,
+        expectedLocalVersion,
+        requestedBy,
+        ...input
+      }) {
         assertEmailDraftQueueAvailable();
         if (input.threadId && draftQueueActive()) {
           const outcome = await deleteEmailDraftQueued({
@@ -373,7 +375,12 @@ export function createEmailComposeContext(): EmailComposeContext {
             draftGeneration: input.draftGeneration,
             threadId: input.threadId,
             completingThread,
+            expectedLocalVersion,
+            requestedBy,
           });
+          if (outcome.kind === 'changed') {
+            throw new DraftDiscardChangedElsewhere();
+          }
           if (outcome.kind === 'rejected') {
             throw new DraftPersistRejected(outcome.code);
           }
@@ -499,7 +506,10 @@ export function createEmailComposeContext(): EmailComposeContext {
             input.message.include_signature !== true &&
             !inbox.settings.signature_on_replies_forwards)
             ? ''
-            : (inbox.settings.signature ?? '');
+            : (signatureForSender(
+                inbox.settings,
+                input.message.sender_email ?? inbox.email_address
+              ) ?? '');
         const queued = await sendEmailQueued({
           signatureHtml,
           expectedLocalVersion: input.expectedLocalVersion,
@@ -529,17 +539,11 @@ export function createEmailComposeContext(): EmailComposeContext {
         const local = sends
           .intents()
           .find((row) => emailSendMatchesDraft(row, draftId));
-        if (local) {
-          await cancelEmailSendAndConfirm(local);
-          return;
-        }
+        if (local) return confirmUnscheduled(cancelEmailSendAndConfirm(local));
         const remote = serverEmailSends().find(
           (row) => row.attempt.message?.id === draftId
         );
-        if (remote) {
-          await cancelServerEmailSend(remote);
-          return;
-        }
+        if (remote) return confirmUnscheduled(cancelServerEmailSend(remote));
         await unschedule.mutateAsync({
           draftID: draftId,
           draftGeneration,

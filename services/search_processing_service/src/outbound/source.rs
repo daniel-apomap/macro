@@ -1,8 +1,12 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use messages_core::channel_message_search::{
+    ChannelMessageBackfillPage, ChannelMessageSearch as _,
+};
+use messages_outbound::pg_channel_message_search::PgChannelMessageSearch;
 use properties_types::EntityType;
-use shared_types::document::FileType;
+use shared_types::document::{BackfillSearchDocumentInformation, FileType};
 use sqlx::PgPool;
 use sqs_client::search::{
     SearchQueueMessage, calendar_event::UpsertCalendarEvent, call::CallRecordMessage,
@@ -30,6 +34,21 @@ const DEFAULT_EMAIL_BATCH_SIZE: usize = 50;
 /// value rather than a config knob: property rows are few and each entity is
 /// reindexed directly.
 const PROPERTIES_PAGE_SIZE: usize = 5000;
+
+/// The search event queue message that indexes a document whole, as the
+/// documents backfill sends it.
+pub(crate) fn full_index_message(
+    document: &BackfillSearchDocumentInformation,
+    index_override: Option<String>,
+) -> SearchQueueMessage {
+    let mut message: sqs_client::search::document::SearchExtractorMessage = document.into();
+    message.index_override = index_override;
+    if document.file_type == FileType::Md {
+        SearchQueueMessage::ExtractSync(message)
+    } else {
+        SearchQueueMessage::ExtractDocumentText(message)
+    }
+}
 
 /// Postgres-backed [`BackfillSource`]. Global scans may use a replica, but
 /// explicit channel scopes use the primary to include just-committed imports.
@@ -207,16 +226,20 @@ impl BackfillSource for PgBackfillSource {
             &self.db
         };
         let db_cursor = cursor.map(|c| (c.created_at, c.message_id));
-        let batch =
-            comms_db_client::messages::get_messages::get_channel_messages_for_search_backfill(
-                db,
-                self.page_sizes.channels as i64,
-                db_cursor,
-                req.channel_ids.as_deref(),
-                req.deletion_filter.as_only_deleted(),
-            )
+        let batch = PgChannelMessageSearch::new(db.clone())
+            .channel_messages_for_backfill(ChannelMessageBackfillPage {
+                limit: self.page_sizes.channels as i64,
+                after: db_cursor,
+                channel_ids: req.channel_ids.as_deref(),
+                only_deleted: req.deletion_filter.as_only_deleted(),
+            })
             .await
-            .map_err(BackfillError::Source)?;
+            .map_err(|e| {
+                BackfillError::Source(
+                    anyhow::Error::from(e)
+                        .context("unable to get channel messages for search backfill"),
+                )
+            })?;
 
         let next_cursor = batch.last().map(|row| ChannelBackfillCursor {
             created_at: row.created_at,
@@ -278,15 +301,7 @@ impl BackfillSource for PgBackfillSource {
         let rows_consumed = batch.len();
         let messages: Vec<SearchQueueMessage> = batch
             .iter()
-            .map(|d| {
-                let mut msg: sqs_client::search::document::SearchExtractorMessage = d.into();
-                msg.index_override.clone_from(&req.index_override);
-                if d.file_type == FileType::Md {
-                    SearchQueueMessage::ExtractSync(msg)
-                } else {
-                    SearchQueueMessage::ExtractDocumentText(msg)
-                }
-            })
+            .map(|d| full_index_message(d, req.index_override.clone()))
             .collect();
 
         Ok((
@@ -316,7 +331,7 @@ impl BackfillSource for PgBackfillSource {
             if page.is_empty() {
                 return Ok(SourcePage::empty());
             }
-            let rows = email_db_client::threads::get::get_thread_ids_with_macro_user_id_by_ids(
+            let rows = email_threads_outbound::get::get_thread_ids_with_macro_user_id_by_ids(
                 &self.db, page,
             )
             .await
@@ -333,7 +348,7 @@ impl BackfillSource for PgBackfillSource {
 
         let rows = match req.since {
             Some(since) => {
-                email_db_client::threads::get::get_paginated_thread_ids_with_macro_user_id_since(
+                email_threads_outbound::get::get_paginated_thread_ids_with_macro_user_id_since(
                     &self.db,
                     self.page_sizes.emails as i64,
                     offset as i64,
@@ -342,7 +357,7 @@ impl BackfillSource for PgBackfillSource {
                 .await
                 .map_err(BackfillError::Source)?
             }
-            None => email_db_client::threads::get::get_paginated_thread_ids_with_macro_user_id(
+            None => email_threads_outbound::get::get_paginated_thread_ids_with_macro_user_id(
                 &self.db,
                 self.page_sizes.emails as i64,
                 offset as i64,

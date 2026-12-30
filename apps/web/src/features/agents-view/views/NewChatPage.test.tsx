@@ -136,6 +136,8 @@ vi.mock('@channel/Input', async () => ({
 vi.mock('@core/context/user', () => ({
   useUserId: () => () => mocks.userId(),
   useHasPermission: () => () => false,
+  // The settings tab gate asks devtools, which reads the sign-in state.
+  useUserContext: () => ({ isAuthenticated: () => true }),
 }));
 vi.mock('@queries/connectors', () => ({
   useConnectors: () => ({
@@ -1064,6 +1066,7 @@ describe('agent-led new conversation', () => {
         'GPT-5.6 Sol',
         'Fable 5.1',
         'Haiku 4.5',
+        'GPT-5.6 Terra',
         'GPT-5.6 Luna',
       ]);
       fireEvent.click(suggested.getByRole('button', { name: 'GPT-5.6 Sol' }));
@@ -1372,7 +1375,7 @@ describe('agent-led new conversation', () => {
       repoBranch: 'feature/home',
     });
   });
-  it('offers only chat agents in Work and keeps the composer compact', async () => {
+  it('offers every agent in Work and keeps the composer compact', async () => {
     const send = page(true, [], false, [], 'chat');
     expect(
       screen.getByRole('heading', { name: 'What should we work on?' })
@@ -1380,7 +1383,8 @@ describe('agent-led new conversation', () => {
     expect(screen.queryByRole('button', { name: 'Repository' })).toBeNull();
     openAgents();
     expect(screen.getByText('Suggested')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Cursor/ })).toBeNull();
+    // Coding agents are listed too; picking one switches to Code.
+    expect(screen.getByRole('button', { name: /Cursor/ })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -2155,7 +2159,7 @@ describe('agent-led new conversation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See all' }));
     const row = screen.getByRole('button', { name: /Laptop agent/ });
     // The row stays clickable: selecting it opens Settings → Runtimes, where
-    // the runtime can be re-paired.
+    // the runtime can be restarted (one click on desktop) or re-paired.
     expect(row.getAttribute('aria-disabled')).not.toBe('true');
     expect(row.textContent).toContain('Reconnect machine');
     fireEvent.click(row);

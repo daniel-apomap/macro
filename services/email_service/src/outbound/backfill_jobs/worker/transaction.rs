@@ -10,7 +10,7 @@ impl BackfillMetadataTransaction for MetadataTransaction {
         thread: Uuid,
         link: Uuid,
     ) -> Result<(), BackfillDatabaseError> {
-        email_db_client::threads::update::update_thread_metadata(&mut self.0, thread, link)
+        email_threads_outbound::update::update_thread_metadata(&mut self.0, thread, link)
             .await
             .map_err(database_error)
     }
@@ -19,7 +19,7 @@ impl BackfillMetadataTransaction for MetadataTransaction {
         thread: Uuid,
         link: Uuid,
     ) -> Result<(), BackfillDatabaseError> {
-        email_db_client::messages::replying_to_id::update_thread_messages_replying_to(
+        email_messages_outbound::replying_to_id::update_thread_messages_replying_to(
             &mut self.0,
             thread,
             link,

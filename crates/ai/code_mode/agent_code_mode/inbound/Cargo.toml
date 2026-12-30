@@ -23,7 +23,7 @@ tracing = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
 cognition_core = {workspace = true, default-features = false}
-connectors_inbound = {workspace = true, default-features = false}
+integrations_inbound = {workspace = true, default-features = false}
 entity_access_core = {workspace = true,  default-features = false}
 entity_access_inbound = {workspace = true,  default-features = false}
 macro_authorization_core = {workspace = true, default-features = false}
@@ -31,4 +31,9 @@ macro_authorization_inbound = {workspace = true, default-features = false}
 agent_session_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+agent_code_mode_core = { workspace = true, features = ["test-utils"] }
+agent_session_core = { workspace = true, default-features = false, features = ["test-utils"] }
+agent_language = { workspace = true }
+code_mode_assets = { workspace = true }
+model_owner = { workspace = true }
 tokio = {workspace = true, features = ["macros", "rt-multi-thread", "test-util"]}

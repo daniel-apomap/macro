@@ -71,12 +71,13 @@ can't infer need types.
   errors: a program can't turn its check off.
 - Routine saves share the checker, so under load a save can fail busy too.
 
-A check takes about a second of one core and 250 MB. The harness shares one
-checker between its executors: 4 slots and 48 queued, enough for every program
-the session and public executors admit at once. Each check is a
-`code_execution.check` span (`waited_ms`, `diagnostics`, `outcome`), and the
-run's `code_execution.run` span records `check` (`passed`, `prechecked`,
-`rejected`, `busy`, `failed` or `skipped`); a precheck is a
+A check is `deno check` in its own process from the environment's launcher
+(on the code-execution service, a fresh single-use sandbox with an empty
+`DENO_DIR`), about one to two seconds of one core and 250 MB. The service
+admits 4 checks at once and queues 48 (`code_execution_sandbox::capacity`).
+Each check is a `code_execution.check` span (`waited_ms`, `diagnostics`,
+`outcome`), and the run's `code_execution.run` span records `check` (`passed`,
+`prechecked`, `rejected`, `busy`, `failed` or `skipped`); a precheck is a
 `code_execution.precheck` span.
 
 Session authorization, execution journaling, and review policy belong to the
@@ -113,20 +114,170 @@ agent harness signs a routine dry run's token with the `dry_run` scope
 (`agent_correlation::scope`), so code written to get around the process's
 dry run is refused by every SDK host.
 
-`DenoChecker` (`src/deno/check.rs`) type-checks a TypeScript program
+`DenoEnvironment::check` (`src/deno/check.rs`) type-checks a TypeScript program
 against the SDK's generated declarations (`sdk-types.json` from `crates/ai/code_mode/code_mode_assets`)
 without running it, plus a module of `declare global` types the host supplies
-(the type of `main`'s argument). `ProgramImports` says whether `handlebars`
-resolves, as it does for attended programs and not for unattended ones. It
+(the type of `main`'s argument), in a `Profile::Check` process its launcher
+starts. `CheckRequest::imports` says whether `handlebars` resolves, as it does
+for attended programs (`SDK_AND_HANDLEBARS_IMPORTS`) and not for unattended
+ones (`SDK_IMPORTS`); any other import is refused. It
 skips checking declaration files (`skipLibCheck`), which took about 40% of
 every check; a test checks the SDK's declarations under the pinned Deno
 instead. `check_files` checks several modules together (up to 40), so one can
 import another's types, and attributes each diagnostic to its file. An import
 map sends every file URL outside the
 check and the declarations to a root that doesn't exist, so a program can't
-make the checker read, or quote, another file. `sdk_fingerprint()` is the
-SDK version plus a hash of those declarations: code that checked under one
-fingerprint stays valid until it changes.
+make the checker read, or quote, another file. `CheckReport::fingerprint` is
+the SDK version plus a hash of the declarations actually checked against:
+code that checked under one fingerprint stays valid until it changes.
+
+## A program with a module
+
+`ExecuteRequest::module` carries a second piece of TypeScript: untrusted code
+(libraries, anything) the program calls as `module.<name>(...args)`, where
+`module` is a field of `main`'s argument. Without a module a run is exactly
+as before: same flags, files, frames and declarations.
+
+```ts
+// module
+import ms from 'npm:ms@2.1.3';
+export function duration(text: string) { return ms(text); }
+
+// program
+export async function main({ macro, module }: CodeContext) {
+  return { data: await module.duration('2 days') };
+}
+```
+
+- **Two isolates, one process.** The program runs as above, in the main
+  isolate with the SDK and the token. The module runs in a Deno worker
+  started with every permission off (`env`, `read`, `write`, `run`, `ffi`,
+  `sys`, `import`) except `net` to one loopback address, the run's module
+  proxy. Workers' own permissions need `--unstable-worker-options` on Deno
+  2.9.6. Right after starting the worker the main isolate revokes its own
+  grant for that address, so only the worker has it. A worker can't widen
+  its permissions (a request is denied; a nested worker asking for more
+  fails, one inheriting gets the same), and nothing of the main realm (the
+  token, the SDK, stdin) reaches it.
+- **Only plain data crosses.** `module.<name>(...)` copies its arguments as
+  plain data (`src/deno/plain.mjs`: strings, finite numbers,
+  booleans, null, arrays, plain objects), refusing functions, class
+  instances (SDK objects among them), getters, symbols and cycles, then sends
+  them as JSON text. The worker's host (`module_host.mjs`) calls the export
+  and answers with JSON text; the main side checks each reply's size and
+  parses it with its own `JSON.parse`, so the program receives plain data
+  however the module behaves. Arguments and results are bounded by
+  `Limits::max_module_value_bytes` (1 MiB) each; calls by
+  `Limits::max_module_calls` (1000). A reply over the limit or not a reply
+  stops the module; later calls fail.
+- **Network: the public internet, never Macro.** The worker's `fetch`
+  (`module_setup.mjs`) sends each request to the module proxy
+  (`src/deno/module_egress.rs`) with the URL in a header. The proxy
+  refuses Macro's hosts (every host of `macro_service_urls::ServiceUrls` in
+  development, production and the current environment, every name under
+  them, and the run's own SDK hosts), the addresses those names resolve to,
+  load balancers and CDN distributions named by their provider's domain
+  (`*.elb.amazonaws.com`, `*.elb.<region>.amazonaws.com`, `*.cloudfront.net`,
+  `*.awsglobalaccelerator.com`: such a name reaches whoever's it is), a name
+  whose DNS answer passes through a Macro host or a load balancer or CDN
+  name Macro's hosts' own answers pass through (aliases are read from the
+  answer, so a host behind an ALIAS record is matched by address only; a
+  site aliasing someone else's balancer or distribution is fine), non-public addresses
+  (`public_address`: private, loopback, link-local, CGNAT and the rest)
+  after resolving the name and again in the resolver its connection uses, IP-literal URLs (a module names its host),
+  URLs with credentials or other schemes, and (public addresses only, as
+  deployed) any port but 80 and 443, which is all the code execution
+  service's hosts reach (`port`, at once instead of a timeout). Each new connection's peer
+  address is checked again before a request is sent on it. Names resolve
+  fully qualified, so no search domain applies. Macro's addresses are what
+  its hosts resolved to in the last five minutes: a module's own name
+  pointing straight at a balancer address none of them returned isn't
+  caught here, so a service must not trust a caller by its address alone.
+  It follows no redirects: the worker's `fetch` follows them itself, each
+  hop checked again. Sockets, WebSocket, `node:net`/`node:http` and fetches to any other
+  address are denied by the worker's permissions, so the proxy is its only
+  way out. It sends no trace context to third parties. Per run it allows
+  `Limits::max_module_requests` (200) requests, redirect hops included;
+  `Limits::max_module_response_bytes` (16 MiB) per response body and
+  `Limits::max_module_total_response_bytes` (64 MiB) in all (a declared
+  length over the limit is refused unread, an undeclared one is cut); and
+  `Limits::module_request_timeout` (30 s) per request. Each request's
+  `code_execution.module_egress` span names its destination (scheme, host
+  and port, never the path or query), its refusal reason, its number and
+  the bytes it carried.
+- **npm.** A module imports packages as `npm:<name>@<version>` (a bare
+  `handlebars` is the bundled copy, as for programs). Deno downloads them
+  from the public registry and loads them without the worker's read
+  permission. With `DirectLauncher` they go into a cache shared by runs
+  (`<scratch>/npm`, linked into each run's `DENO_DIR`); a sandboxed run
+  downloads into its own scratch, through a CONNECT tunnel that reaches only
+  `registry.npmjs.org:443` (`src/deno/npm_egress.rs`); no install scripts run. A package not cached yet
+  downloads within the run's deadline. Bare names other than `handlebars`
+  don't resolve. Node built-ins outside `NODE_ALLOWED` stay unavailable, as
+  the import map is the process's.
+- **Loading without file reads.** The worker's main module is
+  `module_host.mjs`, which statically imports `module_setup.mjs`, `plain.mjs`
+  and `module.ts`: Deno loads that graph with the run's own read grant (its
+  scratch directory, which holds nothing secret: the token arrives on
+  stdin), then the worker runs with reads off. A static import of a file
+  outside the scratch directory fails the module's load; a dynamic import
+  or read of any file is denied.
+- **Output.** The worker shares the process's stdout, so with a module every
+  frame the bootstrap writes starts with a random per-run key the worker
+  never sees; a line without it is the module's output, reported as a
+  `module:` warning, never a frame. The module's `console` arrives as
+  `module:` logs.
+- **Limits.** The worker's heap is limited like the program's (the same V8
+  flag applies per isolate), so a run with a module may hold twice the heap;
+  over it the run fails with `Limit`, naming the module. CPU time is the
+  process's (`Limits::max_cpu`), covering both threads. The worker dies with
+  the run: deadline, cancellation, error or the program finishing.
+- **Type checking.** The program is checked with `module` declared as
+  `{ readonly [name: string]: (...args: unknown[]) => Promise<any> }`. The
+  module itself isn't checked: its `npm:` imports would need their types,
+  which a check doesn't download. A syntax error in it fails the calls
+  into it with the loader's message.
+- A module can't run unattended (`AdmissionError::UnattendedModule`), and
+  is at most `Limits::max_source_bytes` like the program.
+
+## A permission-gated run
+
+A run whose request carries `approved_methods` (the SDK member keys the
+agent permissions gate's analyzer found and its policy allowed) is
+permission-gated. Without it nothing below happens. With it:
+
+- **Audit (GRAMMAR.md Q2, audit mode).** The bootstrap loads
+  `backstop.mjs` and the kind table (`code_mode_assets::KINDS`) before the
+  program. It wraps every kind-table member on its SDK class, found through
+  the bundle's `sdkReceivers` (class names are minified): methods and
+  awaiting getters on their prototypes, lazy fields through the
+  `field`/`mappedField` factories each handle builds them with, and the
+  object-literal sub-objects (`execution.reviews`) of `main`'s context and of
+  any handle a call goes through. Each call records its key as the analyzer
+  names it: `tasks.create`, `Task.rename` and `Document.rename` (one
+  inherited method, keyed by the class it is called on), `Task.name` (a
+  lazy field), `Task.access.grant` (a sub-object, told apart by its owner).
+  Only the program's own calls count: a call whose caller frame is in the
+  SDK bundle or this runtime (a method calling another, a stream's paging)
+  isn't recorded. A request-making call outside the approved set is
+  reported, never refused. The terminal event's `audit` carries `called`,
+  `unapproved` and `unwatched` (request-making members the backstop had no
+  hook for: object-literal sub-objects of handles it never saw), the
+  `code_execution.process` span counts them (`methods_called`,
+  `methods_unapproved_count`, `methods_unapproved` naming up to 32,
+  `methods_unwatched`) and warns on any unapproved call, and
+  `ProgramExecutor::execute_program_audited` returns it.
+- **The handle a request went through.** Requests to SDK hosts made during
+  a call on a handle carry `x-macro-sdk-receiver: <Class>;id=<id>` (the
+  owner's for a sub-object, the document's for a `DocumentVersion`), so a
+  backend can refuse a handle whose class isn't what its id really is
+  (`agent_permissions_inbound::handle_check`). That check refuses a gated
+  request on a document without the header naming that document, so every
+  SDK call reaching a `/documents/{document_id}` route must go through a
+  handle with that id.
+- **No code from strings, no prototype changes.** `Function`, `eval` and the
+  async and generator function constructors throw, and the built-in
+  prototypes (not `Error`'s: SDK errors set their own `name`) are frozen.
 
 ## Limits and isolation
 
@@ -144,13 +295,15 @@ fingerprint stays valid until it changes.
 | Calls of one SDK operation (`Limits::max_calls_per_operation`); the next call stops the run with an error naming it | 200 (routine steps: 1000) |
 | Unfinished at the deadline after 50+ calls of one operation | the run stops just before the deadline, naming it as a likely loop |
 | V8 old-space target per child | 128 MiB; over it V8 aborts the child (SIGTRAP) and the run fails with `Limit`, saying it ran out of memory |
-| CPU time per child (`Limits::max_cpu`, off by default) | kernel stops it (SIGXCPU) |
-| Scheduling (`Limits::background`, off by default) | niceness 10 |
+| CPU time per child (`Limits::max_cpu`, off by default) | the launcher stops it (direct: `prlimit`, SIGXCPU) |
+| Scheduling (`Limits::background`, off by default) | a lower CPU share (direct: niceness 10) |
 
-The supervisor clears inherited environment variables and gives each process a
+The launcher clears inherited environment variables and gives each process a
 private scratch directory. Deno permits reads only there and network connections
-only to the configured API host/port destinations. Remote and npm imports,
-writes, environment access, subprocesses, FFI, and system information are denied.
+only to its forwarder (and a module's proxy). Every run profile adds
+`--jitless`. Remote and npm imports
+(except a module's `npm:` imports, above), writes, environment access,
+subprocesses, FFI, and system information are denied.
 Timers, an attended program's workers and other sleep primitives throw an
 error explaining that custom timers, including `Promise.race` deadline guards,
 are unsupported. The host enforces the execution deadline (30 s by default in
@@ -184,19 +337,19 @@ WebSocket and EventSource, `Deno[Deno.internal]` and `process`'s
 built-in to a module that throws, except a short list that neither connects,
 starts processes nor loads other built-ins (`NODE_ALLOWED` in
 `src/deno.rs`); a test fails when the pinned Deno lists a built-in the
-map doesn't know. Like a dry run, this is held inside the process: the
-sandbox's `--allow-net` still reaches the API origins directly.
+map doesn't know.
 
-A proxied run (`Egress::Proxied`) is the exception: `--allow-net` names only
-a loopback forwarder the runner starts for that run. The program keeps the
-real hosts for its links, its fetch sends their requests to the forwarder,
-and the forwarder, outside the realm, sets the mark and
-the trace context (a child of the run's span) on every request, dropping
-the ones the program set. It follows no redirects and stops with the run.
+Every run's `--allow-net` names only the SDK forwarder its launcher hands it
+(and, with a module, the module's proxy). The program keeps the real hosts
+for its links, its fetch sends their requests to the forwarder, and the
+forwarder, outside the realm, sets the mark and the trace context (a child
+of the run's span) on every request, dropping the ones the program set. It
+follows no redirects and stops with the run.
 
-Deno shares the harness container. The heap setting does not hard-limit native
-memory, ArrayBuffers, or CPU; a container OOM can affect the harness and other
-executions. A separate executor service remains a future isolation option.
+With `DirectLauncher` Deno shares the calling process's host: the heap
+setting does not hard-limit native memory, ArrayBuffers, or CPU, so it is for
+local stacks and tests only. Deployed hosts run programs on the
+code-execution service, in a bubblewrap sandbox with cgroup limits.
 
 ## Verification
 
@@ -204,21 +357,31 @@ The pinned runtime is required for the opt-in real Deno suite. From the reposito
 root inside Nix, with `SQLX_OFFLINE` unset:
 
 ```sh
-cargo test -p code_execution_outbound -- --include-ignored
+just rust-test -p code_execution_outbound -- --include-ignored
 ```
 
-The suite covers actual SDK HTTP authentication and concurrency, prebundled
+The suite runs through `DirectLauncher` and covers actual SDK HTTP
+authentication and concurrency, prebundled
 Handlebars, TypeScript and plain JavaScript entry modules, type checking before
 a run, filesystem/import/process/network
 restrictions including redirects, output bounds, cancellation, deadlines,
-backpressure, and cleanup. It makes no model-provider calls.
+backpressure, and cleanup, a gated run's backstop (`src/deno/test/backstop.rs`),
+and a module's worker (`src/deno/test/module.rs`:
+calls, npm imports, plain data, its network, permissions and limits; the npm
+test needs the public registry). It makes no model-provider calls.
 
 ## Scope
 
-Type-checks and runs a bounded TypeScript program in a fresh Deno process inside the calling
-service. It implements the `CodeRunner` and `ProgramChecker` ports of
-`crates/ai/code_mode/code_execution/core`, which owns admission, cancellation and the
-protocol types. Session authentication, token issuance and execution storage
+Type-checks and runs a bounded TypeScript program in a fresh Deno process.
+`DenoEnvironment<L: Launcher>` implements `code_execution_environment_core`'s
+`ExecutionEnvironment` (`run` streams frames, `check` type-checks) and owns
+the run's protocol: the bridge, token redaction, the gated run's audit, the
+dry-run catalog, check diagnostics and egress. The `Launcher`
+(`src/deno/launch.rs`) owns where the process runs: `DirectLauncher`
+(`src/deno/direct.rs`) spawns it as a child of this process; the sandbox
+crate's `BwrapLauncher` in bubblewrap. Both build Deno's argv with
+`deno_argv` and its directory from `runtime_files`. `code_execution_core`
+owns admission, cancellation and the protocol types. Session authentication, token issuance and execution storage
 belong to `crates/ai/code_mode/agent_code_mode` and its composition root.
 
 ## Start here
@@ -228,8 +391,8 @@ belong to `crates/ai/code_mode/agent_code_mode` and its composition root.
   cancellation.
 - `../core/src/context.rs`: `CodeContext`, the type of an attended `main`'s
   argument; ambient, and also importable as a type from `@macro-inc/sdk`.
-- `src/deno.rs`: process lifecycle, restricted permissions and the
-  import map (`NODE_ALLOWED`, `NODE_BUILTINS`; blocked built-ins resolve to
+- `src/deno.rs`: the run's protocol (stdin context, frames, budgets,
+  redaction, outcome) and the import map (`NODE_ALLOWED`, `NODE_BUILTINS`; blocked built-ins resolve to
   `deno/unavailable.mjs`).
 - `src/deno/bootstrap.mjs`: program loading, unattended dry runs
   (a routine's entity knobs, marked `$entity`, reach `main` as SDK handles;
@@ -244,6 +407,11 @@ belong to `crates/ai/code_mode/agent_code_mode` and its composition root.
   program's burst, while one at a time pushes programs with dozens of searches
   past their deadline.
 - `src/deno/check.rs`: type-checking TypeScript against the SDK.
+- `src/deno/launch.rs`: the launcher seam, `deno_argv`, `runtime_files`,
+  `write_check_types`; `src/deno/direct.rs`: the in-process launcher.
+- `src/deno/egress.rs`, `module_egress.rs`, `npm_egress.rs`: the SDK
+  forwarder, a module's proxy and a sandbox's npm tunnel, each served on the
+  TCP or Unix listener the launcher hands over.
 - `../core/src/operations.rs`: the generated operation catalog (labels, routes,
   read or write) and the SDK fingerprint.
 
@@ -277,21 +445,19 @@ credential, so the header is what refuses a program there.
 
 A program reads Macro's own sign-in emails redacted (email and storage-service responses, `email_types::sign_in_email`), and GraphQL refuses it.
 
-A run whose `RunEnvironment::egress` is `Egress::Proxied` reaches the hosts
-only through a loopback forwarder the runner starts for it
-(`src/deno/egress.rs`): `--allow-net` names only that listener.
-The child keeps the real hosts, which the links it builds need, and its
-fetch sends a request to a host's base to that service under the forwarder
-(`forwarder` in the child's context, `http://127.0.0.1:<port>/<service>`).
-The forwarder sets the mark and trace context itself, outside the realm, drops
-the ones the program set, follows no redirects and records a
-`code_execution.egress` span per request. It stops when the run ends, is
-cancelled or times out. The agent harness picks it per user with the
-fail-closed `enable-code-execution-egress-proxy` flag; `Egress::Direct` (the
-default) is the old path.
+Every run reaches the hosts only through the SDK forwarder
+(`src/deno/egress.rs`) served on the listener its launcher hands over
+(`Launched::egress`): `--allow-net` names only its address. The child keeps the
+real hosts, which the links it builds need, and its fetch sends a request to
+a host's base to that service under the forwarder (`forwarder` in the child's
+context, `http://<sdk_address>/<service>`). The forwarder sets the mark and
+trace context itself, outside the realm, from the run's span, drops the ones
+the program set, follows no redirects and records a `code_execution.egress`
+span per request. It stops when the run ends, is cancelled or times out.
 
 `RunEnvironment::endpoints` carries the SDK's hosts and the web app origin; the
-host fills both from `service_urls`. Leaving `webAppUrl` out of
+host fills both with `code_execution_core::sdk_endpoints()`, which reads
+`service_urls`. Leaving `webAppUrl` out of
 `new Macro(...)` makes the SDK default to prod, so `webUrl()` links on dev and
 local would point at macro.com.
 
@@ -325,9 +491,10 @@ with no frame; the bootstrap's `unhandledrejection` listener reports its reason
 as the run's error instead, with how to avoid it and, as `stop()` does, a warning
 that calls already started may have taken effect.
 
-Every Deno child's `code_execution.process` span records how it ended:
-`process.exit_code` or `process.signal`, `process.wall_ms`, `process.cpu_ms`
-and `process.peak_rss_kib` (`src/deno/exit.rs`). Peak memory is `VmHWM`
+Every run's `Finished::usage` says how its process ended, and core records it
+on the `code_execution.process` span: `process.exit_code` or `process.signal`,
+`process.wall_ms`, `process.cpu_ms` and `process.peak_rss_kib`. The direct
+launcher reads them from procfs (`src/deno/exit.rs`). Peak memory is `VmHWM`
 sampled from procfs every 250 ms while the child runs, since it is gone
 before the child's pipes close (a child that dies within one interval
 shows only its startup peak); CPU time is read once more after they close.
@@ -338,7 +505,7 @@ frame logs one `Deno child ended abnormally` warning with the same fields.
 
 ## Checks
 
-- `cargo test -p code_execution_outbound --lib -- --include-ignored` from the
+- `just rust-test -p code_execution_outbound --lib -- --include-ignored` from the
   repository root with Deno available; real-process tests exercise permissions
   and cleanup.
-- `cargo test -p code_execution_core` for admission and cancellation.
+- `just rust-test -p code_execution_core` for admission and cancellation.

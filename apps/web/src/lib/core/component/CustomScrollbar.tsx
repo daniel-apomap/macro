@@ -36,6 +36,27 @@ interface CustomScrollbarProps {
    * thumb run only between them.
    */
   insets?: { start: number; end: number };
+  /**
+   * Hide the thumb until the container scrolls or the pointer nears it.
+   * Defaults to true. False keeps it shown whenever the content overflows, so
+   * the bar itself tells the reader there is more to see.
+   */
+  autoHide?: boolean;
+  /**
+   * What reveals an auto-hiding thumb. `scroll` (the default) shows it while
+   * the container scrolls or the pointer is on the bar. `hover` shows it only
+   * while the pointer is over the container or the bar, or while `revealed`,
+   * and never on scrolling or mounting.
+   */
+  reveal?: 'scroll' | 'hover';
+  /**
+   * Shows the thumb as hovering would, for a surface beyond the container
+   * that should reveal it, such as a Kanban lane's header. Combined with the
+   * bar's own hover.
+   */
+  revealed?: boolean;
+  /** Milliseconds the thumb stays shown once its reveal ends. Defaults to 500. */
+  hideDelay?: number;
 }
 
 const MIN_THUMB_SIZE = 24;
@@ -44,6 +65,7 @@ const THUMB_INSET = 3;
 const THUMB_THICKNESS = 4;
 // Centers the thumb in the gutter: (GUTTER_SIZE - THUMB_THICKNESS) / 2.
 const EDGE_INSET = 2;
+const HIDE_DELAY_MS = 500;
 
 export function CustomScrollbar(props: CustomScrollbarProps) {
   return (
@@ -62,6 +84,8 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
   const [isDragging, setIsDragging] = createSignal(false);
   const [isScrolling, setIsScrolling] = createSignal(false);
   const [isHovered, setIsHovered] = createSignal(false);
+  const [isContainerHovered, setIsContainerHovered] = createSignal(false);
+  const hideDelay = () => Math.max(0, props.hideDelay ?? HIDE_DELAY_MS);
 
   const [scrollLabelVisible, setScrollLabelVisible] = createSignal(
     props.labelVisibilityDebounceMs === Infinity
@@ -72,7 +96,25 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
     props.labelVisibilityDebounceMs ?? 300
   );
 
-  const debouncedHideScrollbar = debounce(() => setIsScrolling(false), 500);
+  const debouncedHideScrollbar = debounce(
+    () => setIsScrolling(false),
+    hideDelay()
+  );
+
+  // Hover reveal: shown while the container, the bar or `revealed` is
+  // hovered, and for `hideDelay` after.
+  const hoverReveals = () =>
+    isContainerHovered() || isHovered() || props.revealed === true;
+  const [isHoverShown, setIsHoverShown] = createSignal(false);
+  createEffect(() => {
+    if (props.reveal !== 'hover') return;
+    if (hoverReveals()) {
+      setIsHoverShown(true);
+      return;
+    }
+    const timer = setTimeout(() => setIsHoverShown(false), hideDelay());
+    onCleanup(() => clearTimeout(timer));
+  });
 
   const updateScrollMetrics = () => {
     const container = props.scrollContainer();
@@ -135,6 +177,11 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
     return THUMB_INSET + (scrollOffset() / max) * maxTop();
   };
 
+  const thumbShown = () =>
+    props.autoHide === false ||
+    isDragging() ||
+    (props.reveal === 'hover' ? isHoverShown() : isScrolling() || isHovered());
+
   // A track squeezed shorter than the smallest thumb (insets taking most of a
   // short container) has no room to scroll in.
   const isVisible = () =>
@@ -172,6 +219,10 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
       passive: true,
     });
     container.addEventListener('pointerleave', handleProximityLeave);
+    const handleEnter = () => setIsContainerHovered(true);
+    const handleLeave = () => setIsContainerHovered(false);
+    container.addEventListener('pointerenter', handleEnter);
+    container.addEventListener('pointerleave', handleLeave);
 
     // Observing reports every target once after the next layout. Earlier
     // observers in that delivery can still change content, so the read waits
@@ -197,6 +248,8 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
       container.removeEventListener('scroll', handleScroll);
       container.removeEventListener('pointermove', handleProximity);
       container.removeEventListener('pointerleave', handleProximityLeave);
+      container.removeEventListener('pointerenter', handleEnter);
+      container.removeEventListener('pointerleave', handleLeave);
       resizeObserver.disconnect();
       mutationObserver?.disconnect();
     });
@@ -309,17 +362,24 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
                 }
               }
         }
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        // Native listeners, not Solid's delegated ones: a host that stops a
+        // pointerdown from bubbling (an editor menu) would otherwise swallow
+        // the drag. mousedown is cancelled too, so a click on the bar never
+        // blurs the editor a typeahead menu belongs to.
+        on:pointerdown={handlePointerDown}
+        on:pointermove={handlePointerMove}
+        on:pointerup={handlePointerUp}
+        on:pointercancel={handlePointerUp}
+        on:mousedown={(e) => e.preventDefault()}
         onPointerEnter={() => setIsHovered(true)}
         onPointerLeave={() => setIsHovered(false)}
+        data-custom-scrollbar=""
         aria-hidden="true"
       >
         {/* Thumb */}
         <div
           class="absolute"
+          data-revealed={thumbShown() ? '' : undefined}
           style={
             horiz()
               ? {
@@ -331,7 +391,7 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
                   'background-color': 'var(--color-content-4)',
                   'border-radius': '2px',
                   'pointer-events': 'none',
-                  opacity: isDragging() || isScrolling() || isHovered() ? 1 : 0,
+                  opacity: thumbShown() ? 1 : 0,
                   transition: 'opacity 150ms ease-in-out',
                 }
               : {
@@ -343,7 +403,7 @@ function InnerCustomScrollbar(props: CustomScrollbarProps) {
                   'background-color': 'var(--color-content-4)',
                   'border-radius': '2px',
                   'pointer-events': 'none',
-                  opacity: isDragging() || isScrolling() || isHovered() ? 1 : 0,
+                  opacity: thumbShown() ? 1 : 0,
                   transition: 'opacity 150ms ease-in-out',
                 }
           }

@@ -1,4 +1,5 @@
 import type { DatabaseOp } from '@core/database-sql/generated/types';
+import { Telemetry } from '@macro-inc/observability';
 import { errAsync, ok, okAsync, ResultAsync } from 'neverthrow';
 import {
   type Accessor,
@@ -8,6 +9,10 @@ import {
   on,
 } from 'solid-js';
 import { v7 as uuidv7 } from 'uuid';
+import type {
+  EntityPropertyLinkChange,
+  NewEntityPropertyColumn,
+} from '../context/entity-property-editing';
 import type { FormulaEditing } from '../context/formula-editing';
 import type { OptionEditing } from '../context/option-editing';
 import type { DatabaseApi, DatabaseCapabilities } from '../core/api';
@@ -64,15 +69,18 @@ export function createDatabaseController(args: {
       columns,
       write: (mutation, baseVersion, createOptions) => {
         const waitingForColumn = creating.size > 0;
+        const save = Telemetry.captureContext();
         return ready()
           .mapErr((error) => ({ kind: 'ops' as const, error }))
           .andThen(() =>
-            data.rows.write(
-              mutation,
-              waitingForColumn
-                ? (data.table()?.version ?? baseVersion)
-                : baseVersion,
-              createOptions
+            save.run(() =>
+              data.rows.write(
+                mutation,
+                waitingForColumn
+                  ? (data.table()?.version ?? baseVersion)
+                  : baseVersion,
+                createOptions
+              )
             )
           );
       },
@@ -274,6 +282,68 @@ export function createDatabaseController(args: {
       })).map(() => column);
     },
   };
+  const entityPropertyEditing = {
+    columns: () => data.table()?.columns ?? [],
+    setEntityProperty: (
+      column: string,
+      { sourceColumnId, targetPropertyId }: EntityPropertyLinkChange
+    ) =>
+      change(column, {
+        kind: 'set_entity_property',
+        sourceColumn: sourceColumnId,
+        target: { kind: 'property', propertyId: targetPropertyId },
+      }),
+    createEntityPropertyColumn: ({
+      name,
+      sourceColumnId,
+      targetPropertyId,
+      beside,
+      replace,
+    }: NewEntityPropertyColumn) => {
+      const column = uuidv7();
+      const create: DatabaseOp = {
+        kind: 'column',
+        table: tableId,
+        column,
+        change: {
+          kind: 'create',
+          definition: {
+            source: 'entity_property',
+            name,
+            sourceColumn: sourceColumnId,
+            target: { kind: 'property', propertyId: targetPropertyId },
+          },
+          ...(replace ? {} : { after: beside }),
+        },
+      };
+      const ops = (): DatabaseOp[] =>
+        replace
+          ? [
+              {
+                kind: 'column',
+                table: tableId,
+                column: beside,
+                change: { kind: 'delete' },
+              },
+              create,
+              {
+                kind: 'table',
+                table: tableId,
+                change: {
+                  kind: 'reorder_columns',
+                  order: columns().map((existing) =>
+                    existing.id === beside ? column : existing.id
+                  ),
+                },
+              },
+            ]
+          : [create];
+      return schemaApplyAfterCreates(() => ({
+        ops: ops(),
+        version: data.table()?.version,
+      })).map(() => column);
+    },
+  };
   const optionEditing: OptionEditing = {
     update: (column, option, request) =>
       change(column, { kind: 'update_option', option, ...request }).mapErr(
@@ -291,6 +361,8 @@ export function createDatabaseController(args: {
       args.capabilities().editColumns ? optionEditing : undefined,
     formulaEditing: () =>
       args.capabilities().editColumns ? formulaEditing : undefined,
+    entityPropertyEditing: () =>
+      args.capabilities().editColumns ? entityPropertyEditing : undefined,
     capabilities: args.capabilities,
     apply,
     schemaEditing: () =>

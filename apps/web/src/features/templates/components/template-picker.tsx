@@ -6,6 +6,7 @@ import LayoutIcon from '@icon/system/regular/layout.svg';
 import PencilIcon from '@icon/system/regular/pencil-simple.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
 import { DropdownSearchInput } from '@property/editors/selectors/PropertyOptionSelector';
+import { useSearchInputFocus } from '@property/utils/focus';
 import {
   Button,
   type ButtonVariant,
@@ -209,8 +210,10 @@ function TemplateChoices(
   props: TemplateChoicesProps & { menu: boolean; onClose(): void }
 ) {
   const [search, setSearch] = createSignal('');
-  let searchInput: HTMLInputElement | undefined;
+  const [searchInput, setSearchInput] = createSignal<HTMLInputElement>();
   let choices: HTMLDivElement | undefined;
+  // The menu takes focus as it mounts; the touch sheet leaves search to a tap.
+  useSearchInputFocus(searchInput, () => props.menu);
   const filtered = () => {
     const query = search().trim().toLocaleLowerCase();
     return props.items.filter((item) =>
@@ -250,11 +253,7 @@ function TemplateChoices(
       <div class="flex min-h-0 flex-col">
         <div class="shrink-0">
           <DropdownSearchInput
-            inputRef={(element) => {
-              searchInput = element;
-              if (props.menu)
-                queueMicrotask(() => element.isConnected && element.focus());
-            }}
+            inputRef={setSearchInput}
             value={search()}
             onInput={setSearch}
             placeholder={props.labels?.search ?? t('create.taskTemplateSearch')}
@@ -284,7 +283,7 @@ function TemplateChoices(
               if (first === event.target) {
                 event.preventDefault();
                 event.stopPropagation();
-                searchInput?.focus();
+                searchInput()?.focus();
               }
             }
           }}
@@ -502,7 +501,7 @@ export function TemplateDropdown(
         <CaretDownIcon class="size-3 shrink-0" />
       </Dropdown.Trigger>
       <Dropdown.Content
-        class="min-w-[min(22rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] p-0"
+        class="min-w-[min(22rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] max-h-none p-0"
         aria-label={
           props.labels?.pickerTitle ?? t('create.taskTemplatePickerTitle')
         }
@@ -532,6 +531,11 @@ export function TemplatePicker(
       onOpenChange={props.onOpenChange}
       position="center"
       class="w-120 max-w-[calc(100vw-2rem)]"
+      // Hold focus on the sheet; the keyboard rises only when search is tapped.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        if (event.target instanceof HTMLElement) event.target.focus();
+      }}
     >
       <div class="flex min-h-0 flex-col gap-3 p-3">
         <div class="flex flex-col gap-1 px-2 pt-2">

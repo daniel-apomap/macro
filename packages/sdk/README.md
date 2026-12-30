@@ -84,21 +84,33 @@ the other side approves. An agent account can't be managed.
 ```ts
 // As the agent, ask to manage a person's account:
 const grant = await macro.accountManagers.askToManage(person);
-// Once the person approves, the agent gets the token, once:
-const token = await grant.claimToken();
+// Once the person approves, the grant is active. Act for them with your own
+// API key plus the grant (no token is issued):
+const asPerson = grant.asManaged();
 ```
 
-An agent's program (ExecuteCode, a routine) can't ask, approve or claim: those return 403,
+An agent's program (ExecuteCode, a routine) can't ask, approve or accept: those return 403,
 so an agent account uses its own API key. A person can ask instead, with
-`macro.accountManagers.askToBeManagedBy(agent)`. Only the
-manager can claim, so the agent approves and claims with its own client, using the grant id
-from the card in the DM: `macro.accountManagers.byId(id)`, or the newest grant
-between it and the person, in any status: `macro.accountManagers.between(person)`.
+`macro.accountManagers.askToBeManagedBy(agent)`, and the agent approves with its own
+client, using the grant id from the card in the DM: `macro.accountManagers.byId(id)`, or
+the newest grant between it and the person, in any status:
+`macro.accountManagers.between(person)`. Approval activates the grant at once.
 
-The token is an API key for the managed account, with full access except its
-managers, API keys and other credentials, sign-in, and deleting the account. It
-lasts until either side calls `grant.revoke()`, or the managed account revokes it
-in Settings → Account Managers.
+`asManaged()` returns a client with the same options and API key that also sends
+`x-macro-account-manager-grant: <grant id>`; it throws for bot auth or a bearer token.
+Requests through it act as the managed account, limited to the grant's scopes and
+never reaching its managers, API keys and other credentials, sign-in, or deleting the
+account, until either side calls `grant.revoke()` or the managed account revokes it in
+Settings → Account Managers (then they fail with 401). Revoking the agent's API key ends
+its delegation too. A grant approved before delegation (status `approved`) is activated
+with `grant.accept()`.
+
+A grant reaches only its scopes: `mail_read`, `mail_send`, `documents`, `tasks`,
+`channels`, `calendar` and `databases`. Ask for what the work needs with
+`askToManage(person, { scopes })` (without them, everything but `mail_send`); asking
+again while the request is pending changes its scopes. The person chooses the scopes
+when approving and can change them later in Settings → Account Managers. A call
+outside them answers 403 with the scope it needed in `x-macro-account-manager-scope`.
 
 #### Bot token
 
@@ -142,6 +154,12 @@ const name = await doc.name();
 const owner = await doc.owner();
 const email = await owner.email();
 ```
+
+### Experimental APIs
+
+Methods, classes, and types annotated with `@experimental <feature-flag-name>` in their JSDoc are gated behind that feature flag on Macro's backend.
+
+APIs marked `@experimental` might not show up on the frontend or be generally available yet, can fail with `403`/`404` when the flag is off for your account, and may change or be removed before general availability. Use them with caution.
 
 ### Forms
 
@@ -375,6 +393,9 @@ await database.query(`UPDATE "Guests" SET "Status" = 'Going' WHERE "Name" = 'Sam
 nonempty means a read hit the row cap and aggregates may be partial. SQL schemas
 are dynamic, so result cells use a generated tagged union rather than an inferred
 TypeScript interface for each table. The HTTP route is `POST /databases/query`.
+`database.read(sql)` and `macro.databases.read(sql)` run one `SELECT` through
+`POST /databases/query/read`, which refuses any write or schema command, so a
+credential held to reads (a routine's dry run, an artifact viewer) can query.
 
 To show a live answer in a document, save the `SELECT` as a question. The
 server refuses anything but one `SELECT` that compiles, and chart columns the
@@ -658,10 +679,7 @@ Routines run as their owner, so share one as a template instead:
 `routine.template()` reads it (undefined when not shared), and
 `routine.activateTemplate(options)` creates the caller's own routine from it.
 `routine.sourceTemplate()` returns the routine a template came from.
-Publishing, reading, and activating templates require the caller's
-`enable-routine-sharing` PostHog flag. Disabled or unavailable evaluations return
-404 (`template()` returns `undefined`). `stopSharingTemplate()` stays available
-to owners, and previously activated routines continue working.
+`template()` returns `undefined` when the routine isn't shared.
 
 A GitHub trigger takes a filter of its own, with optional exact payload tests in
 `match`. It needs the owner to have connected GitHub:
@@ -739,6 +757,23 @@ with `setImportant` and `delete`. Omit the inbox to select the caller's primary.
 `thread.setFollowup(command)` expose revision-aware reminder state; commands require
 caller-persisted operation IDs. `email.reminders({ inboxes })` auto-paginates and
 returns thread handles alongside reminder snapshots.
+
+### Read receipts
+
+`thread.readReceipts()` returns open totals for tracked sent messages.
+`thread.readReceiptEvents(message, { maxItems })` iterates detailed opens,
+newest first. Each open carries a message handle, `openedAt`, a coarse device,
+its source, and `readerName` when a person opened their received copy in Macro.
+Automatic image loads do not prove someone read the email.
+
+`macro.email.recentReadReceipts({ inboxes, maxItems })` iterates the newest
+recorded open per thread in owned or delegated sending inboxes, with thread,
+message and inbox handles. Omit `inboxes` for all accessible inboxes; pass an
+empty array for none. Older aggregate totals may have no detailed history.
+
+Thread totals and history require current ownership, direct sharing or team
+access on every read. A public link never grants receipt access. The SDK does
+not record opens: that signal requires a person's own session in the app.
 
 ### Saved views
 
@@ -1046,7 +1081,7 @@ expose document access contracts.
 takes typed source/target references and returns a deletable mention handle.
 `macro.unfurls.get(url)` and `bulk(urls)` read URL preview metadata.
 
-`macro.apiKeys.create(name)` returns `{ key, secret }`. Save the secret immediately;
+`macro.apiKeys.create(name)` or `macro.apiKeys.create({ name, expiresAt })` returns `{ key, secret }`. Save the secret immediately;
 the handle only retains metadata. It and `bot.createToken()` are refused to an
 agent's program (ExecuteCode, a routine), whose results reach the model. `list()` and `key.delete()` manage keys.
 `tokenForEmail(email)` exchanges credentials subject to ordinary server authorization;
@@ -1056,7 +1091,8 @@ an agent's program is refused.
 its chat, response message and cancellable stream handle. Use
 `generation.message.refresh()` after it changes; reading an unfinished response
 may report that it is not yet available. Tools can perform writes unless disabled.
-`macro.ai.usage({ from, until, users, features })` reads AI usage.
+`macro.ai.ledger({ from, until, agentSession, countedOnly, pageSize, maxItems })` streams the authenticated user's own AI usage ledger newest first, with hydrated handles to sessions, routines, teammates, and related entities.
+`macro.ai.usage({ from, until, users, features })` reads admin-only AI usage summaries.
 
 # Events
 
@@ -1165,11 +1201,7 @@ for await (const event of stream) {
 - `macro.events.catalog()` lists the events your credential can receive, with
   their entity types, who receives them and their stage.
 
-`subscribe()` and `catalog()` are beta. Family wildcards, the catalog and the
-`preview` families need the `public-event-stream` feature flag. Without it
-`'*'` matches every stable event but family wildcards match nothing, preview
-events are not delivered, and `catalog()` answers 404; resuming works either
-way. A bot listens as the user it acts for.
+`subscribe()` and `catalog()` are beta. A bot listens as the user it acts for.
 
 ### Delivery guarantees
 
@@ -1191,8 +1223,8 @@ continue that trace. Other listeners, webhook deliveries and older servers
 leave it undefined, and it is unvalidated.
 
 Stable families: `document.*`, `channel.*`, `call.*` notifications,
-`message.*`, `user.*` and `agent_session.*`. Preview families (behind the
-`public-event-stream` beta, thin payloads you hydrate through the handles):
+`message.*`, `user.*` and `agent_session.*`. Preview families (shapes may still change; thin payloads you hydrate through
+the handles):
 `project.*`, `chat.*`, `database.*`, `form.*`, `initiative.*`,
 `entity_property.*`/`entity_properties.*`, `property.*`/`property_option.*`,
 `call.record_*`, `github_pull_request.*`, `document.content_changed` and
@@ -1336,6 +1368,10 @@ support by adding a wrapper to the appropriate model. Every wrapped generated
 method also needs a hand-assigned display verb in `src/utils/verbs.ts`; choose a
 read verb for a POST that only reads. Coverage fails for missing or stale verb
 entries as well as uncovered endpoints.
+
+## Feature-flagged APIs (`@experimental`)
+
+Tag any SDK method, class, property, or type that is gated behind a feature flag with `@experimental <feature-flag-name>` in its JSDoc (repeat the tag if multiple flags apply). Every `<feature-flag-name>` must match a key declared in the repository's root `feature-flags.json` (the source of truth served locally by flagPig and checked against PostHog in CI). `checks/checks/python/sdk_experimental_flags.py` (run by `just check` and CI) and `tests/experimental-flags.test.ts` fail on missing, malformed, or undeclared flags, and flagPig surfaces SDK-annotated methods alongside each flag in its dashboard and `just flagpig list` / `get`. Remove the `@experimental` tag in the same change that removes a flag from `feature-flags.json`.
 
 ## Events
 

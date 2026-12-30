@@ -2,7 +2,7 @@
 
 Agent sessions' orchestrator: sandbox containers, coding-agent runtimes, trigger
 routing and ACP relay. Session state → `crates/ai/sessions/agent_session`; egress
-credentials → `crates/ai/teammates/agent_egress`; ACP wire protocol →
+credentials → `crates/ai/sessions/agent_egress`; ACP wire protocol →
 `crates/ai/sessions/agent_runtime_protocol`. Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](outbound/AGENTS.md).
 
 ## Recipes
@@ -12,20 +12,22 @@ credentials → `crates/ai/teammates/agent_egress`; ACP wire protocol →
 
 ## Checks
 
-- `cargo nextest run -p agent_harness_core -p agent_harness_inbound -p agent_harness_outbound --lib --test-threads=2` (`SQLX_OFFLINE`
+- `just rust-nextest -p agent_harness_core -p agent_harness_inbound -p agent_harness_outbound --lib --test-threads=2` (`SQLX_OFFLINE`
   unset); run the database-backed suite with process isolation, as CI does.
 
 ## Gotchas
 
 - A session's commands run one at a time on its worker
   (`core/src/service/queue.rs`): keep deduplication and state changes there.
+- `admit_open` (open, with the kind it spawns) and `hold_coder_to_staff`
+  (resume, resize) hold the sandboxed coder to Macro staff (`admission.rs`).
 - `outbound/src/egress.rs` lists MCP servers only through
   `connectors::McpConnectionsService`; never filter by source, flag or `enabled`.
 - Never record a session token: spans carry only whether one was presented and
   matched.
-- An external runtime's prompt is authorized when accepted and again at
-  dispatch (`runtime_refusal`), so a prompt queued before access was removed
-  never runs.
+- `runtime_refusal` (at accept and dispatch) holds prompts and a person's
+  answers and model/option changes to the machine (`RuntimeGate`); controls
+  naming nobody are refused on a bound machine (`personless_refusal`).
 - Only directly authenticated users with edit access answer ACP permissions;
   programs (`macro_authorization::is_program_run`) may deny but never approve.
 - The fan-out cap (`core/src/fanout.rs`) holds only action-caused chains

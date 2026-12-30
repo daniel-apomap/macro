@@ -10,8 +10,10 @@ default = ["call_link"]
 search = []
 
 [dependencies]
+feature_flags_core = { workspace = true }
 phone_number = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace_hack" }
+agent_attribution = { workspace = true }
 anyhow = { workspace = true }
 async-trait = {workspace = true}
 bot_id = {workspace = true}
@@ -34,6 +36,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 strum = { workspace = true }
+subsequence_match = { workspace = true }
 system_properties_core = { workspace = true, default-features = false }
 thiserror = { workspace = true }
 tracing = { workspace = true }
@@ -46,4 +49,4 @@ tokio = {workspace = true, features = ["rt", "sync", "time"]}
 [dev-dependencies]
 macro_user_id = { workspace = true }
 rootcause = { workspace = true }
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "test-util"] }

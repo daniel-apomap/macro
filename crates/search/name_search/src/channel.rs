@@ -50,10 +50,33 @@ pub struct ChannelNameSearchScope<'a> {
         exact_match,
         limit,
         result_count = tracing::field::Empty,
-    ),
-    err
+        outcome = tracing::field::Empty,
+    )
 )]
 pub async fn search_channel_names<'a>(
+    channel_names: &dyn ChannelNames<Err = sqlx::Error>,
+    macro_user_id: &MacroUserId<Lowercase<'a>>,
+    scope: ChannelNameSearchScope<'_>,
+    term: String,
+    exact_match: bool,
+    limit: u32,
+    cursor: Option<SearchMethodCursor>,
+) -> Result<PaginatedResult<NameSearchResult>, NameSearchError> {
+    let found = find_channel_names(
+        channel_names,
+        macro_user_id,
+        scope,
+        term,
+        exact_match,
+        limit,
+        cursor,
+    )
+    .await;
+    crate::record_search_outcome(&found);
+    found
+}
+
+async fn find_channel_names<'a>(
     channel_names: &dyn ChannelNames<Err = sqlx::Error>,
     macro_user_id: &MacroUserId<Lowercase<'a>>,
     scope: ChannelNameSearchScope<'_>,
@@ -106,12 +129,14 @@ pub async fn search_channel_names<'a>(
             patterns: &patterns,
             excluded_patterns: &excluded_patterns,
             regex_patterns: exact_match,
+            outside_members: true,
             channel_ids: scope.channel_ids,
             channel_types: scope.channel_types,
             after,
             limit: i64::from(limit) + 1,
         })
-        .await?;
+        .await
+        .map_err(crate::database_error)?;
     let channel_ids: Vec<Uuid> = matches.iter().map(|hit| hit.channel_id).collect();
     let mut names = channel_names
         .batch_resolve_channel_names(&channel_ids, viewer_user_id)

@@ -15,7 +15,7 @@ memory).
 | --- | --- | --- |
 | Account, seat, invite | `crates/ai/teammates/team_agents`, auth service `/team_agents` | The agent's Macro user, its team seat (included, not billed), its API key, and the invite UI under Settings → Team. Its computer is free too (teams on a paid plan only); its AI usage is billed as before. |
 | Email mailbox | `crates/ai/teammates/agent_mailbox` in email_service | Its own address, made the first time the agent uses it; new mail wakes the agent (`mail.received`, waking a hibernated computer); deleted with its mail when the agent is removed. See `agent-mailboxes.md`. |
-| Connected apps | `crates/integrations/connectors` in document cognition | Held under the agent's own account; each is removed when the agent is removed, before it leaves the team: Pipedream and Connect grants are revoked (a refusal fails the removal for a retry), a GitHub link is unlinked, a native server's stored tokens are deleted. |
+| Connected apps | `crates/integrations/integrations` in document cognition | Held under the agent's own account; each is removed when the agent is removed, before it leaves the team: Pipedream and Connect grants are revoked (a refusal fails the removal for a retry), a GitHub link is unlinked, a native server's stored tokens are deleted. |
 | Computer | `crates/ai/teammates/hosted_runtimes` (#10186) | Buys and runs the computer. A computer linked to an agent (`agent_user_id`) is created from the agent image (`macro-box-agent`, `macro.box.agentMode`). |
 | Enrollment | `crates/ai/teammates/hosted_runtimes` + `crates/ai/teammates/team_agents` | On every enrollment generation, the computer of an agent gets `agent.env`: its Macro key, gateway and service addresses, its repo URL and token, and its Anthropic gateway access. The key and repo token rotate with each generation. |
 | Repository | `crates/ai/teammates/agent_git` | One bare repo per agent, over smart HTTP, seeded from `packages/starter-agent` with `agent.json` (owner = the inviting admin, the agent itself) and, when the invite described it, `config/persona.json` (job and personality, as data). Deleted when the agent is removed; the account stays deactivated. |
@@ -64,7 +64,7 @@ Team admins and owners can read the repo with their Macro credential.
    `agent.env`, the agent service's systemd credential.
 4. **The launcher** clones the repo into the workspace, rewrites its
    `.git/config` from what git needs (the agent's git identity, the
-   exact-repo credential helper, `origin`), since a sandboxed script could
+   exact-repo credential helper, `origin`), since a script could
    write it, passes the runtime the remote URL and helper its git pins on
    the command line, links the selected runtime packages (muppet, the
    SDK and the template's locked dependencies), checks that the code needs no
@@ -104,11 +104,11 @@ The agent's process is the only one that holds its credentials.
   (`MUPPET_CREDENTIALS_FILE`, read-only), on a Macro computer and on an
   owner's machine alike. There is no other source.
 - **Capability scripts** (`RunCapabilityScript`, named not to collide with
-  Macro's `ExecuteCode`) run in a `cli.ts exec` subprocess with a cleared
-  environment. They reach Macro through a loopback relay in the agent process
-  that adds the key, for HTTP calls and for the call speech WebSockets only.
-- **The model's tools and scripts** run under bubblewrap with the credentials
-  directory hidden, so a script that guesses the path finds nothing.
+  Macro's `ExecuteCode`) run in a pool of warm persistent `cli.ts exec-worker`
+  subprocesses (with one-shot `cli.ts exec` kept for CLI invocations), each
+  with a cleared environment and exclusive per-script leasing. They reach Macro
+  through a loopback relay in the agent process that adds the key, for HTTP
+  calls and for the call speech WebSockets only.
 - **Stdio MCP servers** (computer-use-linux) come from `MUPPET_MCP_SERVERS_JSON`.
 - **Connected apps** are reached through the `mcp` capability: one function
   set over the harness's `/teammates/me/connected-apps` routes, never a tool

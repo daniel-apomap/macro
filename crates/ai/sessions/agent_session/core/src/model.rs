@@ -148,6 +148,54 @@ pub const DEFAULT_AGENT_SESSION_NAME: &str = "Agent Session";
 /// Maximum number of Unicode scalar values in a session name.
 pub const MAX_AGENT_SESSION_NAME_CHARS: usize = 100;
 
+/// Maximum byte length of a caller-supplied ACP session id when adopting a live
+/// session from a harness.
+pub const MAX_ACP_SESSION_ID_BYTES: usize = 256;
+
+/// Validate and trim a user-facing session name.
+///
+/// Shared by session rename and initial-name assignment on creation so both
+/// enforce identical length and default-name rules.
+pub fn validate_agent_session_name(raw: &str) -> crate::error::Result<&str> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(crate::error::AgentSessionError::InvalidName(
+            "name must not be blank",
+        ));
+    }
+    if name == DEFAULT_AGENT_SESSION_NAME {
+        return Err(crate::error::AgentSessionError::InvalidName(
+            "name must be more specific than the default",
+        ));
+    }
+    if name.chars().count() > MAX_AGENT_SESSION_NAME_CHARS {
+        return Err(crate::error::AgentSessionError::InvalidName(
+            "name must be at most 100 characters",
+        ));
+    }
+    Ok(name)
+}
+
+/// Validate and trim an ACP session id supplied by a harness adopting a live
+/// local session.
+pub fn validate_acp_session_id(
+    raw: &str,
+) -> std::result::Result<agent_client_protocol::schema::v1::SessionId, &'static str> {
+    if raw.chars().any(char::is_control) {
+        return Err("acpSessionId must not contain control characters");
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("acpSessionId must not be empty");
+    }
+    if trimmed.len() > MAX_ACP_SESSION_ID_BYTES {
+        return Err("acpSessionId must be at most 256 bytes");
+    }
+    Ok(agent_client_protocol::schema::v1::SessionId::from(
+        trimmed.to_owned(),
+    ))
+}
+
 /// The most recent reported state of a session connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, strum::AsRefStr)]
 #[strum(serialize_all = "snake_case")]
@@ -191,6 +239,12 @@ pub enum SessionPurpose {
     /// elsewhere: a routine draft. Hidden, started by the person, and it
     /// notifies nobody (see [`AgentSession::is_background`]).
     Background,
+    /// A subagent run: work another session's agent delegated and waits on.
+    /// Hidden, notifies nobody, and read through its parent's transcript.
+    Subagent {
+        /// The delegating session.
+        parent: AgentSessionId,
+    },
 }
 
 impl SessionPurpose {
@@ -220,7 +274,7 @@ impl SessionPurpose {
             Self::AgentDm => hide_agent_dms,
             Self::Standalone => thread_id.is_some(),
             Self::Dispatched => false,
-            Self::Background => true,
+            Self::Background | Self::Subagent { .. } => true,
             Self::Routine { visibility } => return visibility,
         };
         if hidden {
@@ -249,10 +303,24 @@ impl SessionPurpose {
             )
     }
 
+    /// The delegating session of a subagent run.
+    #[must_use]
+    pub fn parent_session(self) -> Option<AgentSessionId> {
+        match self {
+            Self::Subagent { parent } => Some(parent),
+            Self::Standalone
+            | Self::Warm
+            | Self::AgentDm
+            | Self::Dispatched
+            | Self::Routine { .. }
+            | Self::Background => None,
+        }
+    }
+
     /// Who starts a session created for this purpose.
     pub fn source(self) -> SessionSource {
         match self {
-            Self::Dispatched => SessionSource::Agent,
+            Self::Dispatched | Self::Subagent { .. } => SessionSource::Agent,
             Self::Routine { .. } => SessionSource::Routine,
             Self::Standalone | Self::Warm | Self::AgentDm | Self::Background => SessionSource::User,
         }
@@ -501,6 +569,10 @@ pub struct AgentSession {
     /// holds a Macro credential the session has since replaced, so the agent's
     /// Macro calls are rejected until the runtime relaunches it.
     pub runtime_credential_stale: bool,
+    /// The session whose agent delegated this one's work to it, for a
+    /// subagent run (see [`SessionPurpose::Subagent`]). `None` for every
+    /// other session.
+    pub parent_session_id: Option<AgentSessionId>,
     /// When the session was created.
     pub created_at: DateTime<Utc>,
     /// When the stored session was last modified.
@@ -511,6 +583,27 @@ impl AgentSession {
     /// Whether the session is archived and therefore read-only.
     pub fn is_archived(&self) -> bool {
         self.archived.is_some()
+    }
+
+    /// Whether the session is a subagent run another session's agent
+    /// delegated work to: hidden, nobody is told about its turns, and its
+    /// result is read through the parent's transcript.
+    #[must_use]
+    pub fn is_subagent(&self) -> bool {
+        self.parent_session_id.is_some()
+    }
+
+    /// The conversation the session's work belongs to: the delegating
+    /// session for a subagent run, else the session itself. What the owner
+    /// sees and answers in, so "Allow in this session" and the owner's
+    /// notifications are filed under it.
+    ///
+    /// One level up is the whole lineage because subagents never delegate
+    /// (`agent_inmem`'s `TurnRole::resolve`). If they ever do, this must walk
+    /// the lineage to its root.
+    #[must_use]
+    pub fn conversation_id(&self) -> AgentSessionId {
+        self.parent_session_id.unwrap_or(self.id)
     }
 
     /// Whether the session is work its owner asked for that runs out of

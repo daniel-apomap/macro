@@ -15,12 +15,15 @@ interface EmailDateSelectorProps {
   selectedTime?: Date;
   mobile: boolean;
   onSelectTime?: (date: Date | null) => void | boolean;
+  onOpen?: () => void;
   onCancelSchedule?: () => Promise<boolean>;
   operation?: 'idle' | 'committing' | 'updating' | 'cancelling';
   /** Only show the clock icon, no date text. */
   compact?: boolean;
   /** Render content inline instead of in a portal. */
   disablePortal?: boolean;
+  /** Mount the menu inside the nearest `.portal-scope`, as dialogs and drawers need. */
+  portalScope?: 'local';
   disabled?: boolean;
   trigger?: (state: {
     selectedDate: Date | null;
@@ -65,10 +68,12 @@ export const EmailDateSelector: VoidComponent<EmailDateSelectorProps> = (
         <DateSelector
           selectedDate={props.selectedTime}
           onSelectDate={props.onSelectTime}
+          onOpen={props.onOpen}
           disabled={props.disabled || scheduleTimeLocked(props.state)}
           disablePriorToDate={new Date()}
           disableAfterDate={addYears(new Date(), 1)}
           disablePortal={props.disablePortal}
+          portalScope={props.portalScope}
           triggerLabel={accessibleLabel()}
           clearable={props.mobile && clearable()}
           clearLabel={hasProposal() ? 'Discard proposed time' : 'Clear time'}

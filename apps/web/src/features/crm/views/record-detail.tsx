@@ -1,4 +1,5 @@
 import { ViewBreadcrumbs } from '@app/components/view-shell';
+import { t } from '@app/lib/i18n';
 import { SidePanel } from '@components/app/side-panel';
 import { CrmRecordIcon } from '@core/component/CrmRecordIcon';
 import {
@@ -9,7 +10,7 @@ import { COMMENT_LINK_PARAM } from '@core/messages/comment-link';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { createElementSize } from '@solid-primitives/resize-observer';
-import { Button, Tooltip } from '@ui';
+import { Tooltip } from '@ui';
 import {
   createEffect,
   createMemo,
@@ -23,6 +24,7 @@ import {
   Suspense,
   untrack,
 } from 'solid-js';
+import { RecordDetailError } from '../components/record-error';
 import { CrmRecordSkeleton } from '../components/record-skeleton';
 import { RecordTabs } from '../components/record-tabs';
 import { useCrmContext } from '../context/crm-context';
@@ -35,6 +37,7 @@ import {
   type CrmMergeSurvivor,
   type CrmRecordRef,
   type CrmRecordSection,
+  recordTrailName,
 } from '../core/record';
 import { Company } from './company-detail';
 import { Contact } from './contact-detail';
@@ -45,16 +48,21 @@ import { useCompanyQuery, useContactQuery } from './use-crm';
 const recordKey = (record: CrmRecordRef) => `${record.type}:${record.id}`;
 
 export function createRecordName(record: CrmRecordRef): () => string {
-  const fallback =
-    record.name || (record.type === 'company' ? 'Company' : 'Contact');
   if (record.type === 'company') {
-    const { company } = useCompanyQuery(() => record.id);
-    return () => company()?.name ?? fallback;
+    const { query, company } = useCompanyQuery(() => record.id);
+    return () =>
+      recordTrailName(record, {
+        name: company()?.name,
+        isError: query.isError,
+      });
   }
   const query = useContactQuery(() => record.id);
   return () => {
-    const contact = query.isSuccess ? query.data : undefined;
-    return contact?.name ?? contact?.email ?? fallback;
+    const contact = query.data;
+    return recordTrailName(record, {
+      name: contact?.name ?? contact?.email,
+      isError: query.isError,
+    });
   };
 }
 
@@ -162,23 +170,22 @@ export function CrmRecordDetail(props: CrmRecordDetailProps) {
               order={index() + 1}
             >
               {(item) => (
-                <Tooltip label={name()} class="min-w-0">
-                  <ViewBreadcrumbs.Button
-                    isActive={item.isActive()}
-                    onClick={item.onSelect}
-                    class="gap-1.5"
-                  >
-                    <CrmRecordIcon
-                      recordId={record.id}
-                      targetType={
-                        record.type === 'company' ? 'crm_company' : 'contact'
-                      }
-                      size="xs"
-                      class="shrink-0"
-                    />
-                    <span class="truncate">{name()}</span>
-                  </ViewBreadcrumbs.Button>
-                </Tooltip>
+                <ViewBreadcrumbs.Button
+                  isActive={item.isActive()}
+                  onClick={item.onSelect}
+                  class="gap-1.5"
+                  tooltip={name()}
+                >
+                  <CrmRecordIcon
+                    recordId={record.id}
+                    targetType={
+                      record.type === 'company' ? 'crm_company' : 'contact'
+                    }
+                    size="xs"
+                    class="shrink-0"
+                  />
+                  <span class="truncate">{name()}</span>
+                </ViewBreadcrumbs.Button>
               )}
             </ViewBreadcrumbs.Item>
           );
@@ -237,6 +244,12 @@ export function CrmRecordDetail(props: CrmRecordDetailProps) {
                         companyId={record.id}
                         section={companySection()}
                         headerToggle={false}
+                        onBack={back}
+                        backLabel={
+                          trail().length > 1
+                            ? t('crmRecord.goBack')
+                            : t('crmRecord.backToView')
+                        }
                         onOpenPipeline={props.onOpenPipeline}
                         onShowEmails={() => props.onSectionChange('emails')}
                         onMerged={(id) =>
@@ -256,6 +269,12 @@ export function CrmRecordDetail(props: CrmRecordDetailProps) {
                       contactId={record.id}
                       section={contactSection()}
                       headerToggle={false}
+                      onBack={back}
+                      backLabel={
+                        trail().length > 1
+                          ? t('crmRecord.goBack')
+                          : t('crmRecord.backToView')
+                      }
                       onOpenPipeline={props.onOpenPipeline}
                       onShowEmails={() => props.onSectionChange('emails')}
                       onMerged={(id) =>
@@ -284,10 +303,22 @@ function RecordContent(props: {
   onBack: () => void;
   children: JSX.Element;
 }) {
-  const query =
+  const source =
     props.record.type === 'company'
-      ? useCompanyQuery(() => props.record.id).query
-      : useContactQuery(() => props.record.id);
+      ? (() => {
+          const company = useCompanyQuery(() => props.record.id);
+          return {
+            query: company.query,
+            hasData: () => Boolean(company.company()),
+          };
+        })()
+      : (() => {
+          const contact = useContactQuery(() => props.record.id);
+          return {
+            query: contact,
+            hasData: () => contact.data !== undefined,
+          };
+        })();
   // The Discussion reads its linked message from these params; each request,
   // a new `seek`, scrolls to it again.
   const params = createParamsState();
@@ -306,11 +337,13 @@ function RecordContent(props: {
     )
   );
   const error = (onRetry: () => void) => (
-    <DetailError
+    <RecordDetailError
+      record={props.record.type}
       onRetry={onRetry}
       onBack={props.onBack}
-      record={props.record.type}
-      nested={props.nested}
+      backLabel={
+        props.nested ? t('crmRecord.goBack') : t('crmRecord.backToView')
+      }
     />
   );
   return (
@@ -321,8 +354,8 @@ function RecordContent(props: {
       }}
     >
       <Show
-        when={!query.isError}
-        fallback={error(() => fireAndForget(query.refetch(), 'crm'))}
+        when={!(source.query.isError && !source.hasData())}
+        fallback={error(() => fireAndForget(source.query.refetch(), 'crm'))}
       >
         <Suspense
           fallback={
@@ -333,26 +366,5 @@ function RecordContent(props: {
         </Suspense>
       </Show>
     </ErrorBoundary>
-  );
-}
-
-function DetailError(props: {
-  onRetry: () => void;
-  onBack: () => void;
-  record: CrmRecordRef['type'];
-  nested: boolean;
-}) {
-  return (
-    <div class="flex size-full flex-col items-center justify-center gap-3 text-sm text-ink-muted">
-      <p>This {props.record} couldn’t be loaded.</p>
-      <div class="flex gap-2">
-        <Button variant="secondary" size="sm" onClick={props.onRetry}>
-          Try again
-        </Button>
-        <Button variant="ghost" size="sm" onClick={props.onBack}>
-          {props.nested ? 'Go back' : 'Back to view'}
-        </Button>
-      </div>
-    </div>
   );
 }

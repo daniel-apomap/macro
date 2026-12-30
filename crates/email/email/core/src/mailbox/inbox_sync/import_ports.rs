@@ -31,7 +31,7 @@ pub struct InboxSyncResync {
 }
 
 /// The host's existing feature switches, captured at worker composition.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct InboxSyncFeatures {
     /// Import supported attachments into document or media storage.
     pub attachment_upload: bool,
@@ -39,6 +39,26 @@ pub struct InboxSyncFeatures {
     pub contacts_sync: bool,
     /// Publish new-message notifications.
     pub notifications_enabled: bool,
+    /// Read Gmail's label catalog for a push whose history records no message
+    /// change, inside the refresh window too.
+    pub label_change_reads: LabelChangeReads,
+}
+
+/// Turns on reading Gmail's label catalog for a push whose history records no
+/// message change. The host sets it from its feature flag; off, such a push
+/// reads the catalog only once a window, as before.
+#[derive(Debug, Clone, Default)]
+pub struct LabelChangeReads(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl LabelChangeReads {
+    pub fn enabled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Returns whether it was on before.
+    pub fn set(&self, enabled: bool) -> bool {
+        self.0.swap(enabled, std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Existing HistoryFacts capabilities for inbox imports.
@@ -306,6 +326,13 @@ pub trait InboxSyncCatalogRefresh: Send + Sync + 'static {
         labels: Vec<String>,
         every: std::time::Duration,
     ) -> BoxFuture<'_, anyhow::Result<()>>;
+    /// The Macro users `owner` delegated the mailbox to: their open tabs show
+    /// its labels too.
+    fn catalog_delegates<'a>(
+        &'a self,
+        link: Uuid,
+        owner: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Vec<String>>>;
 }
 
 /// Contact publication without exposing transport request types.
@@ -334,11 +361,11 @@ pub struct InboxSyncNotification {
     pub snippet: String,
     /// Parsed sender identity, when available.
     pub sender_id: Option<MacroUserIdStr<'static>>,
-    /// Owner and valid delegated recipients in this partition.
+    /// Owner and valid delegated recipients.
     pub recipients: std::collections::HashSet<MacroUserIdStr<'static>>,
     /// Send the realtime notification for a Signal message.
     pub realtime: bool,
-    /// Enable APNS for the staff Signal partition.
+    /// Send a push notification for a Signal message.
     pub apns: bool,
 }
 

@@ -9,7 +9,10 @@ use databases_types::{ColumnChange, ColumnKind, DatabaseOp, NewColumn, RowChange
 use macro_user_id::cowlike::CowLike;
 use properties_types::{DataType, shared::date_value::DateValue};
 use std::{
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tokio::{sync::Mutex, time::Instant};
@@ -104,11 +107,15 @@ pub(super) fn validate_writes(
     Ok(())
 }
 
-/// One deadline and trace for all batches of a request, never renewed per page.
+/// One budget and trace for all batches of a request, never renewed per page.
+/// Only the time spent in lookups counts, not the reads around them. Lookups
+/// run one at a time; each spends its own duration.
 struct ProjectionBudget {
-    start: Instant,
-    deadline: Instant,
-    span: tracing::Span,
+    pipeline: Option<Uuid>,
+    duration: Duration,
+    parent: tracing::Span,
+    span: OnceLock<tracing::Span>,
+    remaining_ns: AtomicU64,
     batches: AtomicU64,
     companies: AtomicU64,
     exceeded: AtomicBool,
@@ -116,21 +123,32 @@ struct ProjectionBudget {
 
 impl ProjectionBudget {
     fn new(pipeline: Option<Uuid>, duration: Duration) -> Self {
-        let start = Instant::now();
         Self {
-            start,
-            deadline: start + duration,
-            span: tracing::info_span!("crm.pipeline.activity_projection", pipeline_id = ?pipeline,
-                batches = tracing::field::Empty, companies_projected = tracing::field::Empty,
-                elapsed_ms = tracing::field::Empty, budget_exceeded = tracing::field::Empty),
+            pipeline,
+            duration,
+            parent: tracing::Span::current(),
+            span: OnceLock::new(),
+            remaining_ns: AtomicU64::new(nanos(duration)),
             batches: AtomicU64::new(0),
             companies: AtomicU64::new(0),
             exceeded: AtomicBool::new(false),
         }
     }
 
+    fn span(&self) -> &tracing::Span {
+        self.span.get_or_init(|| {
+            tracing::info_span!(parent: &self.parent, "crm.pipeline.activity_projection", pipeline_id = ?self.pipeline,
+                batches = tracing::field::Empty, companies_projected = tracing::field::Empty,
+                lookup_ms = tracing::field::Empty, budget_exceeded = tracing::field::Empty)
+        })
+    }
+
+    fn remaining(&self) -> Duration {
+        Duration::from_nanos(self.remaining_ns.load(Ordering::Relaxed))
+    }
+
     fn check(&self) -> Result<(), DatabaseError> {
-        if Instant::now() >= self.deadline {
+        if self.remaining().is_zero() {
             self.exceeded.store(true, Ordering::Relaxed);
             return Err(DatabaseError::Repo(rootcause::report!(
                 "Pipeline activity query timed out"
@@ -146,8 +164,15 @@ impl ProjectionBudget {
     ) -> Result<T, DatabaseError> {
         self.check()?;
         self.batches.fetch_add(1, Ordering::Relaxed);
+        let started = Instant::now();
         let result =
-            tokio::time::timeout_at(self.deadline, future.instrument(self.span.clone())).await;
+            tokio::time::timeout(self.remaining(), future.instrument(self.span().clone())).await;
+        let spent = nanos(started.elapsed());
+        let _ = self
+            .remaining_ns
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                Some(left.saturating_sub(spent))
+            });
         self.check()?;
         let value = result.map_err(|error| {
             self.exceeded.store(true, Ordering::Relaxed);
@@ -159,23 +184,30 @@ impl ProjectionBudget {
     }
 }
 
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
 impl Drop for ProjectionBudget {
     fn drop(&mut self) {
-        self.span
-            .record("batches", self.batches.load(Ordering::Relaxed));
-        self.span.record(
+        let Some(span) = self.span.get() else {
+            return;
+        };
+        span.record("batches", self.batches.load(Ordering::Relaxed));
+        span.record(
             "companies_projected",
             self.companies.load(Ordering::Relaxed),
         );
-        self.span
-            .record("elapsed_ms", self.start.elapsed().as_millis() as u64);
-        self.span
-            .record("budget_exceeded", self.exceeded.load(Ordering::Relaxed));
+        span.record(
+            "lookup_ms",
+            self.duration.saturating_sub(self.remaining()).as_millis() as u64,
+        );
+        span.record("budget_exceeded", self.exceeded.load(Ordering::Relaxed));
     }
 }
 
 /// Shared by every pipeline represented in one record's Pipelines card.
-pub(super) struct CompanyActivityRequest<'a, R> {
+pub(super) struct CompanyActivityRequest<'a, R: PipelineRepo> {
     repo: &'a R,
     viewer: &'a str,
     budget: ProjectionBudget,
@@ -183,7 +215,7 @@ pub(super) struct CompanyActivityRequest<'a, R> {
     values: Mutex<HashMap<Uuid, Option<DateTime<Utc>>>>,
 }
 
-impl<'a, R> CompanyActivityRequest<'a, R> {
+impl<'a, R: PipelineRepo> CompanyActivityRequest<'a, R> {
     pub fn new(repo: &'a R, viewer: &'a str, pipeline: Option<Uuid>) -> Self {
         Self {
             repo,
@@ -194,12 +226,12 @@ impl<'a, R> CompanyActivityRequest<'a, R> {
     }
 }
 
-pub(super) struct CompanyActivity<'a, R> {
+pub(super) struct CompanyActivity<'a, R: PipelineRepo> {
     request: Arc<CompanyActivityRequest<'a, R>>,
     pipeline: &'a Pipeline,
 }
 
-impl<'a, R> CompanyActivity<'a, R> {
+impl<'a, R: PipelineRepo> CompanyActivity<'a, R> {
     pub fn new(repo: &'a R, pipeline: &'a Pipeline, viewer: &'a str) -> Self {
         Self::for_pipeline(
             Arc::new(CompanyActivityRequest::new(repo, viewer, Some(pipeline.id))),
@@ -221,6 +253,74 @@ impl<R: PipelineRepo> StorageRowProjection for CompanyActivity<'_, R> {
     }
     fn columns(&self) -> &[ColumnId] {
         self.pipeline.last_activity_column_id.as_slice()
+    }
+    fn sort_columns(&self) -> &[ColumnId] {
+        if self.pipeline.record_type.is_some() {
+            std::slice::from_ref(&self.pipeline.primary_column_id)
+        } else {
+            &[]
+        }
+    }
+    async fn sort_ranks(
+        &self,
+        sorted_columns: &[ColumnId],
+        rows: &[StorageRow],
+    ) -> Result<HashMap<(ColumnId, RowId), u64>, DatabaseError> {
+        let Some(record_type) = self.pipeline.record_type else {
+            return Ok(HashMap::new());
+        };
+        let column = self.pipeline.primary_column_id;
+        if !sorted_columns.contains(&column) {
+            return Ok(HashMap::new());
+        }
+        let expected_entity = match record_type {
+            PipelineRecordType::Company => PropertyEntityType::Company,
+            PipelineRecordType::Contact => PropertyEntityType::Contact,
+        };
+        let referenced: Vec<(RowId, Uuid)> = rows
+            .iter()
+            .filter_map(|row| match row.cells.get(&column) {
+                Some(PropertyValue::EntityRef(refs)) => refs
+                    .first()
+                    .filter(|reference| reference.entity_type == expected_entity)
+                    .and_then(|reference| reference.entity_id.parse::<Uuid>().ok())
+                    .map(|id| (row.row_id, id)),
+                _ => None,
+            })
+            .collect();
+        if referenced.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut seen = std::collections::HashSet::with_capacity(referenced.len());
+        let mut distinct = Vec::with_capacity(referenced.len());
+        for &(_, id) in &referenced {
+            if seen.insert(id) {
+                distinct.push(id);
+            }
+        }
+        let by_record = self
+            .request
+            .budget
+            .run(distinct.len(), async {
+                self.request
+                    .repo
+                    .record_sort_ranks(record_type, self.request.viewer, &distinct)
+                    .await
+                    .map_err(|error| {
+                        DatabaseError::Repo(rootcause::Report::new(error).into_dynamic())
+                    })
+            })
+            .await?;
+        self.request.budget.check()?;
+        Ok(referenced
+            .into_iter()
+            .filter_map(|(row_id, record_id)| {
+                by_record
+                    .get(&record_id)
+                    .copied()
+                    .map(|rank| ((column, row_id), rank))
+            })
+            .collect())
     }
     async fn project(
         &self,
@@ -293,34 +393,6 @@ impl<R: PipelineRepo> StorageRowProjection for CompanyActivity<'_, R> {
 impl<R, D, A, S> PipelineServiceImpl<R, D, A, S>
 where
     R: PipelineRepo,
-    D: DatabaseStorageService,
-{
-    pub(super) async fn read_projected_rows(
-        &self,
-        pipeline: &Pipeline,
-        viewer: &str,
-        rows: &[RowId],
-    ) -> Result<Vec<StorageRow>, PipelineError> {
-        let mut table = self
-            .databases
-            .storage_tables_rows(&[databases_core::storage::StorageRowsRead {
-                database: pipeline.database_id,
-                table: pipeline.table_id,
-                rows: rows.to_vec(),
-            }])
-            .await?
-            .pop()
-            .ok_or(PipelineError::NotFound)?;
-        table
-            .project(&CompanyActivity::new(&self.repo, pipeline, viewer))
-            .await?;
-        Ok(table.rows)
-    }
-}
-
-impl<R, D, A, S> PipelineServiceImpl<R, D, A, S>
-where
-    R: PipelineRepo,
     D: DatabaseStorageTransactions<Transaction = R::Guard>,
 {
     /// Upgrade once under the existing pipeline write lock. A failed upgrade never
@@ -348,7 +420,7 @@ where
     async fn add_activity_column(&self, pipeline: &Pipeline) -> Result<ColumnId, PipelineError> {
         let mut guard = self
             .repo
-            .lock_write(pipeline.id)
+            .lock_write(pipeline.id, None)
             .await
             .map_err(storage)?
             .into_guard()?;
@@ -365,7 +437,7 @@ where
         }
         let table = self
             .databases
-            .storage_tables(pipeline.database_id)
+            .storage_tables(pipeline.database_id, None)
             .await?
             .into_iter()
             .find(|table| table.table.id == pipeline.table_id)

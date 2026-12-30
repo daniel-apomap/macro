@@ -14,10 +14,15 @@ export function AgendaOccurrence(props: { event: CalendarEvent }) {
     event: () => props.event,
     target: focus.pendingTarget,
     element,
-    focus: (event, row, requestId) => {
-      focus.consume(requestId);
+    focus: (event, row, target) => {
+      focus.consume(target.requestId);
       row.scrollIntoView({ block: 'nearest' });
-      view.selectEvent(event, row, 'agenda');
+      view.selectEvent(
+        event,
+        row,
+        'agenda',
+        target.focus ? { focus: true } : undefined
+      );
     },
   });
   createEffect(
@@ -40,7 +45,14 @@ export function AgendaOccurrence(props: { event: CalendarEvent }) {
         event={props.event}
         timeFormat={view.displaySettings.timeFormat}
         selected={view.selectedEvent()?.id === props.event.id}
-        onSelect={(row) => view.selectEvent(props.event, row, 'agenda')}
+        onSelect={(row, keyboard) =>
+          view.selectEvent(
+            props.event,
+            row,
+            'agenda',
+            keyboard ? { focus: true } : undefined
+          )
+        }
       />
     </div>
   );

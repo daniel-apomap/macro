@@ -8,6 +8,7 @@ use axum::http::{Extensions, HeaderMap, Method, StatusCode, Version, header};
 use axum::middleware::Next;
 use axum::response::IntoResponse as _;
 use github_inbound::github_sync_router::GithubSyncRouterState;
+use macro_authorization_inbound::MacroAuthorizationState;
 use macro_axum_utils::compose_layers;
 use macro_tower_layers::MacroRequestIdAndTracingLayer;
 use search_service_inbound::api::context::SearchHandlerState;
@@ -19,11 +20,19 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 // Utilities
+#[cfg(test)]
+mod artifact_host_test;
 pub(crate) mod context;
 #[cfg(test)]
 mod delegated_search_test;
+#[cfg(test)]
+mod office_integration_test;
+#[cfg(test)]
+mod program_layers_test;
 mod project_templates;
 mod saved_views;
+#[cfg(test)]
+mod split_by_flag_test;
 mod sync;
 mod task_templates;
 pub(crate) mod util;
@@ -66,7 +75,10 @@ fn allows_compression(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extens
         .any(|directive| directive.trim().eq_ignore_ascii_case("no-transform"))
 }
 
-pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
+pub(crate) async fn setup_and_serve(
+    state: ApiContext,
+    rpc_stop: tokio_util::sync::CancellationToken,
+) -> anyhow::Result<()> {
     let workspace_verifier = state
         .config
         .dss_workspace_graphql_session_check_url
@@ -84,45 +96,20 @@ pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
         agent_correlation_outbound::PgCorrelationRepository(state.db.clone()),
         state.jwt_validation_args.clone(),
     );
-    let app = api_router(state.clone(), workspace_verifier)
-        .layer(axum::middleware::from_fn_with_state(
-            correlation,
-            agent_correlation_inbound::propagate,
-        ))
-        .layer(
-            ServiceBuilder::new()
-                .layer(MacroRequestIdAndTracingLayer::new(Duration::from_millis(200)).into_inner())
-                .layer(axum::middleware::from_fn_with_state(
-                    ServiceNameState {
-                        service_name: VersionedApiServiceName::DocumentStorageService,
-                    },
-                    validate_api_version,
-                ))
-                .layer(
-                    macro_cors::cors_layer_with_headers(vec![
-                        axum::http::HeaderName::from_static("x-macro-passwords"),
-                        axum::http::HeaderName::from_static(middleware::crm_access::REQUEST_HEADER),
-                        axum::http::HeaderName::from_static(
-                            complete_graph::MAIL_CACHE_PROFILE_HEADER,
-                        ),
-                    ])
-                    .expose_headers([
-                        axum::http::header::RETRY_AFTER,
-                        axum::http::HeaderName::from_static(middleware::crm_access::HEADER),
-                    ]),
-                )
-                .layer(
-                    CompressionLayer::new()
-                        .gzip(true)
-                        .compress_when(DefaultPredicate::new().and(allows_compression)),
-                ),
+    // Agent-permissions routes exist only for callers with the flag on;
+    // everyone else is served the router without them, as before.
+    let layered = |agent_permissions: bool| {
+        with_service_layers(
+            api_router(state.clone(), agent_permissions, workspace_verifier.clone()),
+            correlation.clone(),
         )
-        // The health router is attached here so we don't attach the logging middleware to it
-        .merge(SwaggerUi::new("/docs").url("/api-doc/openapi.json", swagger::ApiDoc::openapi()))
-        .merge(
-            SwaggerUi::new("/dss/docs")
-                .url("/dss/api-doc/openapi.json", swagger::ApiDoc::openapi()),
-        );
+    };
+    let app = split_app(
+        state.agent_permissions_state.clone(),
+        layered(true),
+        layered(false),
+    );
+    let app = serve_artifact_content_by_host(app, state.artifacts_state.service.clone());
 
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", state.config.port))
         .await
@@ -137,11 +124,115 @@ pub(crate) async fn setup_and_serve(state: ApiContext) -> anyhow::Result<()> {
         .with_graceful_shutdown(async move {
             macro_entrypoint::shutdown_signal().await;
             shutdown_sessions.cancel();
+            rpc_stop.cancel();
         })
         .await
         .context("error starting service");
     sync_sessions.shutdown().await;
     result
+}
+
+/// DSS's layers around its routes (correlation, request ids and tracing,
+/// the API version, CORS, compression). Both agent-permissions variants get
+/// exactly these.
+fn with_service_layers(
+    routes: Router,
+    correlation: agent_correlation_inbound::CorrelationState,
+) -> Router {
+    routes
+        .layer(axum::middleware::from_fn_with_state(
+            correlation,
+            agent_correlation_inbound::propagate,
+        ))
+        .layer(
+            ServiceBuilder::new()
+                .layer(MacroRequestIdAndTracingLayer::new(Duration::from_millis(200)).into_inner())
+                .layer(axum::middleware::from_fn_with_state(
+                    ServiceNameState {
+                        service_name: VersionedApiServiceName::DocumentStorageService,
+                    },
+                    validate_api_version,
+                ))
+                .layer(macro_cors::cors_layer_with_headers(vec![
+                    axum::http::HeaderName::from_static("x-macro-passwords"),
+                    // Older app bundles still send the retired CRM access
+                    // signal; their preflight must keep passing.
+                    axum::http::HeaderName::from_static("x-macro-crm-access-signal"),
+                    axum::http::HeaderName::from_static(complete_graph::MAIL_CACHE_PROFILE_HEADER),
+                ]))
+                .layer(
+                    CompressionLayer::new()
+                        .gzip(true)
+                        .compress_when(DefaultPredicate::new().and(allows_compression)),
+                ),
+        )
+}
+
+/// What DSS serves before the artifact-host dispatch: `with` (its layered
+/// routes with the agent-permissions routes) to callers with the flag on,
+/// `without` to everyone else (`split_by_flag`), each with the API docs.
+///
+/// The docs are merged into each variant, not around the split: merging
+/// replaces a router's layered default fallback with the docs router's bare
+/// one, so an unknown path answers a bare 404 (no CORS or request-id
+/// headers), as it did before the split.
+fn split_app<S, Auth, R>(
+    agent_permissions: agent_permissions_inbound::axum_router::AgentPermissionsRouterState<
+        S,
+        Auth,
+        R,
+    >,
+    with: Router,
+    without: Router,
+) -> Router
+where
+    S: Send + Sync + 'static,
+    Auth: macro_authorization_core::ports::MacroAuthorizationService,
+    R: agent_permissions_core::ports::PermissionsRollout,
+{
+    let doc = swagger::ApiDoc::openapi();
+    agent_permissions_inbound::axum_router::split_by_flag(
+        agent_permissions,
+        with_docs(with, doc.clone()),
+        with_docs(without, doc),
+    )
+}
+
+/// `app` with the API docs `doc`, which skip the service's layers.
+fn with_docs(app: Router, doc: utoipa::openapi::OpenApi) -> Router {
+    app.merge(SwaggerUi::new("/docs").url("/api-doc/openapi.json", doc.clone()))
+        .merge(SwaggerUi::new("/dss/docs").url("/dss/api-doc/openapi.json", doc))
+}
+
+/// Where DSS mounts its routes: `versioned` at the root and under
+/// `/{version}`, `unversioned` at the root, and all of it again under `/dss`.
+fn mount_routes(versioned: Router, unversioned: Router) -> Router {
+    let dss_router = Router::new()
+        .nest("/{version}", versioned.clone())
+        .merge(versioned)
+        .merge(unversioned);
+    Router::new()
+        .merge(dss_router.clone())
+        .nest("/dss", dss_router)
+}
+
+/// Send every request for the artifact content domain to its content router,
+/// before any other routing, CORS or authentication: artifact pages run code
+/// their viewers did not write, so on those hosts nothing of the API answers,
+/// and the content router answers on no other host. The host is the `Host`
+/// header's, which the load balancer routes on; a request whose URI names
+/// another host is refused (`content_router::request_host`).
+fn serve_artifact_content_by_host<T: artifacts_core::api::ArtifactsApi>(
+    app: Router,
+    service: std::sync::Arc<T>,
+) -> Router {
+    app.layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            artifacts_inbound::content_router::serve_or(service.clone(), request, |request| {
+                next.run(request)
+            })
+        },
+    ))
 }
 
 /// Where [`items_router`] is mounted.
@@ -153,11 +244,11 @@ fn items_router(
 ) -> Router<ApiContext> {
     hide_sign_in_emails_from_programs(
         soup_inbound::axum_router::soup_router(state.soup_router_state.clone()),
-        &state,
+        &state.authorization_state,
     )
     .merge(refuse_programs(
         graphql_soup::router(workspace_verifier),
-        &state,
+        &state.authorization_state,
     ))
 }
 
@@ -166,9 +257,9 @@ fn items_router(
 /// routes instead, which nothing program-side ever stops doing.
 fn refuse_programs<S: Clone + Send + Sync + 'static>(
     router: Router<S>,
-    state: &ApiContext,
+    authorization: &MacroAuthorizationState<context::AuthorizationService>,
 ) -> Router<S> {
-    let authorization = state.authorization_state.clone();
+    let authorization = authorization.clone();
     router.layer(axum::middleware::from_fn(
         move |request: axum::extract::Request, next: axum::middleware::Next| {
             let authorization = authorization.clone();
@@ -195,9 +286,9 @@ fn refuse_programs<S: Clone + Send + Sync + 'static>(
 /// results only redacted: one that read the code could sign in as the user.
 fn hide_sign_in_emails_from_programs<S: Clone + Send + Sync + 'static>(
     router: Router<S>,
-    state: &ApiContext,
+    authorization: &MacroAuthorizationState<context::AuthorizationService>,
 ) -> Router<S> {
-    let authorization = state.authorization_state.clone();
+    let authorization = authorization.clone();
     router.layer(axum::middleware::from_fn(move |request, next| {
         macro_authorization_inbound::rewrite_program_json(
             authorization.clone(),
@@ -208,7 +299,13 @@ fn hide_sign_in_emails_from_programs<S: Clone + Send + Sync + 'static>(
     }))
 }
 
-fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVerifier>) -> Router {
+/// The service's routes; the agent-permissions routes only when
+/// `agent_permissions` (see `split_by_flag`).
+fn api_router(
+    state: ApiContext,
+    agent_permissions: bool,
+    workspace_verifier: Option<WorkspaceSessionVerifier>,
+) -> Router {
     let github_sync_service_router_state = GithubSyncRouterState {
         service: state.github_sync_service.clone(),
         entity_access_service: state.entity_access_service.clone(),
@@ -263,6 +360,20 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                 .merge(documents_inbound::axum_router::documents_router(
                     state.documents_state.clone(),
                 ))
+                .merge(office_runtime_inbound::office_runtime_router(
+                    state.office_runtime_state.clone(),
+                ))
+                // A permission-gated program reaches a document only through
+                // a handle of its real type (`Task`, not `Document`, for a task).
+                .layer(axum::middleware::from_fn_with_state(
+                    agent_permissions_inbound::handle_check::HandleCheckState::new(
+                        state.authorization_state.clone(),
+                        agent_permissions_outbound::pg_document_kinds::PgDocumentKinds::new(
+                            state.db.clone(),
+                        ),
+                    ),
+                    agent_permissions_inbound::handle_check::refuse_mismatched_handles,
+                ))
                 .layer(ServiceBuilder::new().layer(axum::middleware::from_fn(
                     macro_middleware::connection_drop_prevention_handler,
                 ))),
@@ -278,7 +389,7 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
         .nest(ITEMS_PATH, items_router(state.clone(), workspace_verifier))
         .nest(
             "/threads",
-            threads::router(state.clone()).layer(axum::middleware::from_fn(
+            threads::router().layer(axum::middleware::from_fn(
                 macro_middleware::connection_drop_prevention_handler,
             )),
         )
@@ -308,11 +419,8 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                                 if !uri.contains("/upload") {
                                     return next.run(req).await;
                                 }
-                                tokio::task::spawn(agent_attribution::context::capture(
-                                    next.run(req),
-                                ))
-                                .await
-                                .unwrap()
+                                macro_middleware::connection_drop_prevention_handler(req, next)
+                                    .await
                             }
                             _ => next.run(req).await,
                         }
@@ -332,6 +440,9 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                 .with_state(PropertiesHandlerState::from_ref(&state))
                 .merge(properties_inbound::task_settings::router(
                     state.task_settings_state.clone(),
+                ))
+                .merge(properties_inbound::status_options::router(
+                    state.status_options_state.clone(),
                 )),
         )
         .nest(
@@ -342,7 +453,7 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                 >::from_ref(
                     &state
                 )),
-                &state,
+                &state.authorization_state,
             ),
         )
         .nest(
@@ -396,6 +507,11 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
         .merge(harnesses_inbound::axum_router::harnesses_router(
             state.harnesses_state.clone(),
         ))
+        .merge(if agent_permissions {
+            agent_permissions_inbound::axum_router::router(state.agent_permissions_state.clone())
+        } else {
+            Router::new()
+        })
         .merge(
             bots_inbound::channel_webhook_router::channel_scoped_bot_router(
                 state.channel_bot_webhook_state.clone(),
@@ -490,6 +606,10 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
             forms_inbound::axum_router::forms_router(state.forms_state.clone()),
         )
         .nest(
+            "/artifacts",
+            artifacts_inbound::axum_router::artifacts_router(state.artifacts_state.clone()),
+        )
+        .nest(
             "/collab_surfaces",
             collab_surface_inbound::axum_router::collab_surface_router(
                 state.collab_surface_state.clone(),
@@ -556,17 +676,6 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                     ),
                 )
                 .nest(
-                    "/search",
-                    hide_sign_in_emails_from_programs(
-                        search_service_inbound::api::router().with_state(SearchHandlerState::<
-                            DssSearchAdapters,
-                        >::from_ref(
-                            &state
-                        )),
-                        &state,
-                    ),
-                )
-                .nest(
                     "/sync_service",
                     document_sync_inbound::axum_router::sync_service_router(
                         document_sync_inbound::axum_router::SyncServiceRouterState {
@@ -577,7 +686,12 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
                 )
                 .layer(ServiceBuilder::new().layer(axum::middleware::from_fn(
                     macro_middleware::connection_drop_prevention_handler,
-                ))),
+                )))
+                // Outermost, so a caller without the internal key is refused
+                // before any route loads what its path names.
+                .layer(macro_authorization_inbound::require_internal(
+                    state.authorization_state.clone(),
+                )),
         )
         .nest("/recents", recents::router())
         .nest("/saved_views", saved_views::router())
@@ -601,22 +715,11 @@ fn api_router(state: ApiContext, workspace_verifier: Option<WorkspaceSessionVeri
             "/agent-requests/approvals",
             agent_approvals_inbound::router::card_router(state.agent_approvals_state.clone()),
         )
-        .layer(axum::middleware::from_fn_with_state(
-            (
-                state.clone(),
-                middleware::crm_access::SignalCache::default(),
-            ),
-            middleware::crm_access::handler,
-        ))
         .with_state(state);
-    let dss_router = Router::new()
-        .nest("/{version}", internal_router.clone())
-        .merge(internal_router)
-        .merge(webhook_router)
-        .merge(internal_call_router)
-        .merge(health::router());
-
-    Router::new()
-        .merge(dss_router.clone())
-        .nest("/dss", dss_router)
+    mount_routes(
+        internal_router,
+        webhook_router
+            .merge(internal_call_router)
+            .merge(health::router()),
+    )
 }

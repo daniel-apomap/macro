@@ -6,6 +6,12 @@ import type { EmailMessage } from '../../email-message/core/email-message';
  * Reconcile server snapshots with newer local knowledge and discarded drafts.
  * `kept` names drafts written for the person after a discard (Draft reply's),
  * which show although their message's earlier draft was discarded.
+ * `refused` names drafts whose discard the server refused.
+ * `live` lists the ids of each working copy this device holds. Such a draft
+ * also shows after a discard unless its copy is the discarded one, under any
+ * of its ids: a newer reply, written here or in another tab. A draft only the
+ * server knows stays hidden, since it may be the discarded one under an id
+ * this view never saw.
  */
 export function createThreadDrafts(
   source: Accessor<
@@ -16,7 +22,9 @@ export function createThreadDrafts(
       }
     | undefined
   >,
-  kept: Accessor<readonly string[]> = () => []
+  kept: Accessor<readonly string[]> = () => [],
+  refused: Accessor<readonly string[]> = () => [],
+  live: Accessor<readonly (readonly string[])[]> = () => []
 ) {
   // The newest version of each reply draft seen across query snapshots,
   // keyed by the replied-to message id. A server identity replacing a client
@@ -58,7 +66,7 @@ export function createThreadDrafts(
   // a fetch that still contains the deleted draft (delete propagation lag)
   // can't resurrect it.
   const [deletedDraftIds, setDeletedDraftIds] = createStore<
-    Record<string, true | undefined>
+    Record<string, number | undefined>
   >({});
   // The drafts themselves, so a kept draft can't bring one of them back.
   const [discardedDraftIds, setDiscardedDraftIds] = createStore<
@@ -71,10 +79,55 @@ export function createThreadDrafts(
     >
   >({});
 
-  const deleteDraftForMessage = (messageId: string) => {
-    const discarded = getDraftForMessage(messageId)?.db_id;
+  // A discard the server refused brings its draft back, here as in Drafts,
+  // until the next discard: Keep editing makes it an ordinary draft again.
+  // Only a refusal after the discard counts: a draft discarded again while
+  // still listed as refused is hidden until it leaves that listing.
+  type DiscardPhase = {
+    discard: number;
+    phase: 'stale' | 'hidden' | 'released';
+  };
+  const discardPhases = createMemo<Record<string, DiscardPhase>>((previous) => {
+    const ids = new Set(refused());
+    const next: Record<string, DiscardPhase> = {};
+    for (const [messageId, discard] of Object.entries(deletedDraftIds)) {
+      if (discard === undefined) continue;
+      const current = serverDrafts()?.map[messageId];
+      const isRefused = !!current && ids.has(current.db_id);
+      const before =
+        previous[messageId]?.discard === discard
+          ? previous[messageId].phase
+          : undefined;
+      next[messageId] = {
+        discard,
+        phase:
+          before === 'released' || (before === 'hidden' && isRefused)
+            ? 'released'
+            : isRefused && before !== 'hidden'
+              ? 'stale'
+              : 'hidden',
+      };
+    }
+    const messageIds = Object.keys(next);
+    return messageIds.length === Object.keys(previous).length &&
+      messageIds.every(
+        (messageId) =>
+          previous[messageId]?.discard === next[messageId].discard &&
+          previous[messageId]?.phase === next[messageId].phase
+      )
+      ? previous
+      : next;
+  }, {});
+
+  let discards = 0;
+  /**
+   * `draftId` names the draft discarded. Without it, the message's current
+   * one: a draft another tab kept in its place by then would be hidden too.
+   */
+  const deleteDraftForMessage = (messageId: string, draftId?: string) => {
+    const discarded = draftId ?? getDraftForMessage(messageId)?.db_id;
     if (discarded) setDiscardedDraftIds(discarded, true);
-    setDeletedDraftIds(messageId, true);
+    setDeletedDraftIds(messageId, ++discards);
     setRestoredDrafts(messageId, undefined);
   };
 
@@ -89,10 +142,16 @@ export function createThreadDrafts(
 
   const getDraftForMessage = (messageId: string) => {
     const current = serverDrafts()?.map[messageId];
-    if (deletedDraftIds[messageId]) {
-      return current &&
-        kept().includes(current.db_id) &&
-        !discardedDraftIds[current.db_id]
+    const discard = deletedDraftIds[messageId];
+    const state = discardPhases()[messageId];
+    if (
+      discard !== undefined &&
+      (state?.discard !== discard || state.phase !== 'released')
+    ) {
+      if (!current || discardedDraftIds[current.db_id]) return undefined;
+      const copy = live().find((ids) => ids.includes(current.db_id));
+      return kept().includes(current.db_id) ||
+        copy?.every((id) => !discardedDraftIds[id])
         ? current
         : undefined;
     }

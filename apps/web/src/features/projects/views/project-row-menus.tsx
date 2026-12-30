@@ -2,11 +2,13 @@ import {
   getSoupMenuEntities,
   getSoupRowEntities,
 } from '@app/features/soup/collection/rows';
+import { t } from '@app/lib/i18n';
 import { openInNewTab } from '@components/app/tab-layout/open-in-new-tab';
 import { toast } from '@core/component/Toast/Toast';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
 import type { Property, PropertyApiValues } from '@property/types';
+import { propertyNameInSentence } from '@property/utils/system-labels';
 import { type Accessor, batch, createSignal, type JSX, Show } from 'solid-js';
 import { DeleteProjectsDialog } from '../components/delete-projects-dialog';
 import { ProjectRowMenu } from '../components/project-row-menu';
@@ -31,6 +33,11 @@ export type ProjectRowMenuHost = {
   onChangeIcon?(project: ProjectRowData['project']): void;
   /** Omit where the host cannot show the project's Share menu. */
   onShare?(id: string): void;
+  /** Omit where the host cannot favorite projects. */
+  favorite?: {
+    isFavorited(project: ProjectRowData['project']): boolean;
+    toggle(projects: readonly ProjectRowData['project'][]): void;
+  };
 };
 
 /**
@@ -82,11 +89,11 @@ export function createProjectRowMenus(options: {
       );
     } catch (error) {
       console.error('Failed to update projects', error);
-      const name = property.displayName.toLowerCase();
+      const name = propertyNameInSentence(property);
       toast.failure(
         rows.length === 1
-          ? `Could not update ${name}`
-          : `Could not update ${name} for every project`
+          ? t('tasksView.updateProjectPropertyFailed', { property: name })
+          : t('tasksView.updateProjectsPropertyFailed', { property: name })
       );
     }
   };
@@ -108,9 +115,7 @@ export function createProjectRowMenus(options: {
     });
     if (failed.length === 0) {
       setDeleting(undefined);
-      toast.success(
-        rows.length > 1 ? `Deleted ${rows.length} projects` : 'Project deleted'
-      );
+      toast.success(t('tasksView.projectsDeleted', { count: rows.length }));
       return;
     }
     // Only the failures remain for a retry.
@@ -118,8 +123,11 @@ export function createProjectRowMenus(options: {
       rows: failed,
       error:
         failed.length === rows.length
-          ? 'Could not delete. Please try again.'
-          : `Deleted ${rows.length - failed.length} of ${rows.length}. The rest could not be deleted.`,
+          ? t('tasksView.deleteProjectsFailed')
+          : t('tasksView.deleteProjectsPartial', {
+              deleted: rows.length - failed.length,
+              count: rows.length,
+            }),
     });
   };
 
@@ -158,6 +166,14 @@ export function createProjectRowMenus(options: {
         onCopyLink={(row) => host.onCopyLink(row.project.id)}
         onCopyId={(row) => host.onCopyId(row.project.id)}
         onShare={host.onShare && ((row) => host.onShare?.(row.project.id))}
+        favorite={
+          host.favorite && {
+            isFavorited: (row) =>
+              host.favorite?.isFavorited(row.project) ?? false,
+            toggle: (rows) =>
+              host.favorite?.toggle(rows.map((row) => row.project)),
+          }
+        }
         onDelete={(rows) => setDeleting({ rows })}
         onOpenChange={(open) => {
           if (!open || !menu.rowId) return;

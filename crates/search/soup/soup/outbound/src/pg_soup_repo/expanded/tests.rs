@@ -4982,6 +4982,196 @@ async fn test_property_filter_by_status_completed(db: Pool<Postgres>) -> anyhow:
     Ok(())
 }
 
+// A built-in Status filter also matches the catalog copies of that status,
+// and a copy's filter the built-in a task of its catalog still holds.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../../macro_db/macro_db_client/fixtures",
+        scripts("soup_items_with_properties")
+    )
+)]
+async fn test_property_filter_by_status_matches_catalog_copies(
+    db: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    use item_filters::ast::properties::{
+        PropertiesLiteral, PropertyEntityType, PropertyMatchValue,
+    };
+
+    let doc_a = Uuid::parse_str("11111111-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?;
+    let doc_b = Uuid::parse_str("11111111-bbbb-bbbb-bbbb-bbbbbbbbbbbb")?;
+    // The fixture's only user.
+    let user = sqlx::query_scalar!(r#"SELECT id FROM "User""#)
+        .fetch_one(&db)
+        .await?;
+    // Doc A holds the built-in Completed; doc B a personal copy of it.
+    let shipped = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO property_options
+            (id, property_definition_id, display_order, string_value, option_group,
+             owner_user_id, source_option_id)
+         VALUES ($1, '00000001-0000-0000-0000-000000000002', 4, 'Shipped', 'completed',
+                 $2, '00000001-0000-0000-0002-000000000004')",
+        shipped,
+        user,
+    )
+    .execute(&db)
+    .await?;
+    sqlx::query!(
+        // With the facts a Rust Status write stores.
+        "INSERT INTO entity_properties
+            (id, entity_id, entity_type, property_definition_id, values,
+             status_option_group, status_source_option_id)
+         VALUES ($1, $2, 'DOCUMENT', '00000001-0000-0000-0000-000000000002',
+                 jsonb_build_object('type', 'SelectOption', 'value', jsonb_build_array($3::text)),
+                 'completed', '00000001-0000-0000-0002-000000000004')",
+        Uuid::now_v7(),
+        doc_b.to_string(),
+        shipped.to_string(),
+    )
+    .execute(&db)
+    .await?;
+
+    let documents_with = |option: &str| {
+        let filters = EntityFilterAst {
+            properties_filter: Some(Arc::new(Expr::Literal(PropertiesLiteral {
+                property_definition_id: Uuid::parse_str("00000001-0000-0000-0000-000000000002")
+                    .unwrap(),
+                entity_type: Some(PropertyEntityType::Document),
+                value: PropertyMatchValue::SelectOption(Uuid::parse_str(option).unwrap()),
+            }))),
+            ..mock_empty_ast()
+        };
+        let db = db.clone();
+        let user = user.clone();
+        async move {
+            let items =
+                dyn_fetch(&db, &user, 100, SimpleSortMethod::UpdatedAt, filters, false).await?;
+            anyhow::Ok(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        SoupItem::Document(d) => Some(d.id),
+                        _ => None,
+                    })
+                    .collect::<HashSet<_>>(),
+            )
+        }
+    };
+
+    assert_eq!(
+        documents_with("00000001-0000-0000-0002-000000000004").await?,
+        HashSet::from([doc_a, doc_b])
+    );
+    assert_eq!(
+        documents_with(&shipped.to_string()).await?,
+        HashSet::from([doc_b])
+    );
+    assert!(
+        documents_with("00000001-0000-0000-0002-000000000005")
+            .await?
+            .is_empty()
+    );
+
+    // Once doc A belongs to the catalog, its built-in reads as the catalog's
+    // copy until a repoint moves it: a filter on the copy finds it.
+    sqlx::query!(
+        "INSERT INTO task_catalog_bindings (document_id, scope_kind, user_id)
+         VALUES ($1, 'personal', $2)",
+        doc_a.to_string(),
+        user,
+    )
+    .execute(&db)
+    .await?;
+    assert_eq!(
+        documents_with(&shipped.to_string()).await?,
+        HashSet::from([doc_a, doc_b])
+    );
+    Ok(())
+}
+
+// A Status group matches every status in it, the built-in and catalog copies.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../../macro_db/macro_db_client/fixtures",
+        scripts("soup_items_with_properties")
+    )
+)]
+async fn test_property_filter_by_status_group(db: Pool<Postgres>) -> anyhow::Result<()> {
+    use item_filters::ast::properties::{
+        OptionGroup, PropertiesLiteral, PropertyEntityType, PropertyMatchValue,
+    };
+
+    let doc_a = Uuid::parse_str("11111111-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?;
+    let doc_b = Uuid::parse_str("11111111-bbbb-bbbb-bbbb-bbbbbbbbbbbb")?;
+    // The fixture's only user.
+    let user = sqlx::query_scalar!(r#"SELECT id FROM "User""#)
+        .fetch_one(&db)
+        .await?;
+    // Doc A holds the built-in Completed; doc B a personal copy of it.
+    let shipped = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO property_options
+            (id, property_definition_id, display_order, string_value, option_group,
+             owner_user_id, source_option_id)
+         VALUES ($1, '00000001-0000-0000-0000-000000000002', 4, 'Shipped', 'completed',
+                 $2, '00000001-0000-0000-0002-000000000004')",
+        shipped,
+        user,
+    )
+    .execute(&db)
+    .await?;
+    sqlx::query!(
+        // With the facts a Rust Status write stores.
+        "INSERT INTO entity_properties
+            (id, entity_id, entity_type, property_definition_id, values,
+             status_option_group, status_source_option_id)
+         VALUES ($1, $2, 'DOCUMENT', '00000001-0000-0000-0000-000000000002',
+                 jsonb_build_object('type', 'SelectOption', 'value', jsonb_build_array($3::text)),
+                 'completed', '00000001-0000-0000-0002-000000000004')",
+        Uuid::now_v7(),
+        doc_b.to_string(),
+        shipped.to_string(),
+    )
+    .execute(&db)
+    .await?;
+
+    let documents_in = |group: &str| {
+        let filters = EntityFilterAst {
+            properties_filter: Some(Arc::new(Expr::Literal(PropertiesLiteral {
+                property_definition_id: Uuid::parse_str("00000001-0000-0000-0000-000000000002")
+                    .unwrap(),
+                entity_type: Some(PropertyEntityType::Document),
+                value: PropertyMatchValue::OptionGroup(OptionGroup::new(group.to_owned()).unwrap()),
+            }))),
+            ..mock_empty_ast()
+        };
+        let db = db.clone();
+        let user = user.clone();
+        async move {
+            let items =
+                dyn_fetch(&db, &user, 100, SimpleSortMethod::UpdatedAt, filters, false).await?;
+            anyhow::Ok(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        SoupItem::Document(d) => Some(d.id),
+                        _ => None,
+                    })
+                    .collect::<HashSet<_>>(),
+            )
+        }
+    };
+
+    assert_eq!(
+        documents_in("completed").await?,
+        HashSet::from([doc_a, doc_b])
+    );
+    assert!(documents_in("canceled").await?.is_empty());
+    Ok(())
+}
+
 // Test AND-ing multiple property filters (Priority = Low AND Status = Completed)
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
@@ -5662,6 +5852,79 @@ async fn projection_hydration_carries_viewer_relative_facts_from_flat_and_by_id_
         "attachment existence lookup must use document_email_pkey: {plan}"
     );
 
+    Ok(())
+}
+
+// A task still on a built-in whose catalog has a copy of it matches both, in
+// list and by-id hydration.
+#[sqlx::test(
+    fixtures(
+        path = "../../../../../../../macro_db/macro_db_client/fixtures",
+        scripts("entity_filter_tests")
+    ),
+    migrator = "MACRO_DB_MIGRATIONS"
+)]
+async fn projection_hydration_matches_an_unmoved_task_to_its_catalog_copy(
+    db: PgPool,
+) -> anyhow::Result<()> {
+    // The fixture's first user.
+    let user = sqlx::query_scalar!(
+        r#"SELECT id FROM "User" WHERE macro_user_id = '00000000-0000-0000-0000-000000000001'"#
+    )
+    .fetch_one(&db)
+    .await?;
+    let user_id = MacroUserIdStr::parse_from_str(&user).unwrap();
+    let task_id = Uuid::parse_str("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")?;
+    let team_id = Uuid::now_v7();
+    let copy = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO property_options
+            (id, property_definition_id, display_order, string_value, option_group,
+             owner_team_id, source_option_id)
+         VALUES ($1, '00000001-0000-0000-0000-000000000002', 2, 'Doing', 'started', $2, $3)",
+        copy,
+        team_id,
+        StatusOption::IN_PROGRESS_UUID,
+    )
+    .execute(&db)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO task_catalog_bindings (document_id, scope_kind, team_id)
+         VALUES ($1, 'team', $2)
+         ON CONFLICT (document_id) DO NOTHING",
+        task_id.to_string(),
+        team_id,
+    )
+    .execute(&db)
+    .await?;
+
+    let flat = expanded_dynamic_cursor_soup_with_projection(
+        &db,
+        ExpandedDynamicCursorArgs {
+            user_id: user_id.copied(),
+            limit: 50,
+            cursor: Query::Sort(
+                SimpleSortMethod::CreatedAt.into(),
+                EntityFilterAst::default(),
+            ),
+            exclude_frecency: false,
+        },
+        true,
+    )
+    .await?;
+    let entities = [EntityType::Document.with_entity_string(task_id.to_string())];
+    let by_id = expanded_soup_by_ids_with_projection(&db, user_id, &entities).await?;
+    for hydrated in [&flat, &by_id] {
+        let facts = hydrated
+            .iter()
+            .find(|hydration| hydration.item.id() == task_id)
+            .and_then(|hydration| hydration.document_server_facts.clone())
+            .expect("task server facts are hydrated");
+        assert_eq!(
+            facts.status_option_ids,
+            vec![StatusOption::IN_PROGRESS_UUID, copy]
+        );
+    }
     Ok(())
 }
 
@@ -7103,6 +7366,33 @@ async fn crm_document_literals_match_attachments_and_associations(
     .await;
     assert!(!not_acme.contains(DOC_A));
     assert!(not_acme.contains(DOC_B) && not_acme.contains(DOC_D));
+
+    // An attachment its message shows inline, such as a signature image, is
+    // not a file exchanged with the record's people.
+    let acme = || participant(Email::Domain("acme.com".to_string()));
+    sqlx::query!(
+        "UPDATE email_attachments SET shown_inline = true WHERE id = 'ea000001-0000-0000-0000-000000000001'"
+    )
+    .execute(&db)
+    .await?;
+    assert_eq!(matching_document_ids(&db, acme()).await, ids(&[]));
+    // The same document also attached normally still lists.
+    let attached = Uuid::now_v7();
+    sqlx::query!(
+        r#"INSERT INTO email_attachments (id, message_id, filename, mime_type, shown_inline)
+           VALUES ($1, 'ea000001-0000-0000-0000-000000000099', 'attachment1.pdf', 'application/pdf', false)"#,
+        attached,
+    )
+    .execute(&db)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO document_email (document_id, email_attachment_id) VALUES ($1, $2)",
+        DOC_A,
+        attached,
+    )
+    .execute(&db)
+    .await?;
+    assert_eq!(matching_document_ids(&db, acme()).await, ids(&[DOC_A]));
     Ok(())
 }
 

@@ -1,10 +1,16 @@
+import {
+  TranslationProvider,
+  type TranslationSource,
+} from '@app/features/message-translation/message-translation';
 import type { MessageActions, MessageData } from '@core/messages/types';
 import { stickyGate } from '@core/util/debounce';
 import { cn } from '@ui';
 import { createSignal, type JSX, splitProps } from 'solid-js';
+import { splitMessageContent } from './agent-session-link';
 import {
   MessageActionMenuVisibilityProvider,
   MessageActionsProvider,
+  MessagePointerReachedProvider,
   MessageProvider,
 } from './context';
 
@@ -28,7 +34,27 @@ type RootProps = JSX.HTMLAttributes<HTMLDivElement> & {
    * navigation, points at this message. Renders the accent bar.
    */
   targeted?: boolean;
+  /**
+   * False while the message is being edited: the row shows the original, and
+   * a translation returns only when the reader asks again.
+   */
+  translatable?: boolean;
 };
+
+/** A live channel message translates as stored; its body is the prose. */
+function translationSource(
+  message: MessageData,
+  translatable = true
+): TranslationSource | undefined {
+  if (!translatable || message.parent?.type !== 'channel') return;
+  if (message.deleted_at) return;
+  return {
+    message: { type: 'channel', id: message.id },
+    format: 'markdown',
+    content: message.content,
+    detectionText: () => splitMessageContent(message).body,
+  };
+}
 
 function callEventHandler<E extends Event>(
   event: E & { currentTarget: HTMLDivElement; target: Element },
@@ -49,10 +75,12 @@ export function Root(props: RootProps) {
     'actions',
     'selected',
     'targeted',
+    'translatable',
     'onPointerEnter',
     'onPointerLeave',
     'onFocusIn',
     'onFocusOut',
+    'onKeyDown',
   ]);
 
   const [actionMenuVisibilityFlags, setActionMenuVisibilityFlags] =
@@ -62,6 +90,7 @@ export function Root(props: RootProps) {
       visible ? current | flag : current & ~flag
     );
   };
+  const [pointerReached, setPointerReached] = createSignal(false);
   const actionMenuVisibility = {
     visible: () => actionMenuVisibilityFlags() !== 0,
     setPersistent: (persistent: boolean) =>
@@ -88,6 +117,9 @@ export function Root(props: RootProps) {
       data-targeted-fading={targetFading() ? '' : undefined}
       onPointerEnter={(event) => {
         setActionMenuVisibilityFlag(ACTION_MENU_POINTER_VISIBLE, true);
+        if (event.pointerType !== 'touch' && event.buttons === 0) {
+          setPointerReached(true);
+        }
         callEventHandler(event, local.onPointerEnter);
       }}
       onPointerLeave={(event) => {
@@ -95,8 +127,26 @@ export function Root(props: RootProps) {
         callEventHandler(event, local.onPointerLeave);
       }}
       onFocusIn={(event) => {
-        setActionMenuVisibilityFlag(ACTION_MENU_FOCUS_VISIBLE, true);
+        // Keyboard focus, or focus inside the toolbar itself (a menu handing
+        // it back), shows the actions. A click on the row only focuses it, so
+        // it leaves them to the pointer; otherwise a clicked row kept its
+        // toolbar while another row's opened on hover.
+        const target = event.target;
+        setActionMenuVisibilityFlag(
+          ACTION_MENU_FOCUS_VISIBLE,
+          target instanceof Element &&
+            (target.matches(':focus-visible') ||
+              !!target.closest('[data-message-hover-actions]'))
+        );
         callEventHandler(event, local.onFocusIn);
+      }}
+      onKeyDown={(event) => {
+        // A row focused by a click hides its actions; Tab from there means the
+        // reader switched to the keyboard, so mount them before focus moves
+        // and they stay in the tab order.
+        if (event.key === 'Tab')
+          setActionMenuVisibilityFlag(ACTION_MENU_FOCUS_VISIBLE, true);
+        callEventHandler(event, local.onKeyDown);
       }}
       onFocusOut={(event) => {
         const nextTarget = event.relatedTarget;
@@ -115,7 +165,15 @@ export function Root(props: RootProps) {
       <MessageProvider value={() => local.message}>
         <MessageActionsProvider value={local.actions}>
           <MessageActionMenuVisibilityProvider value={actionMenuVisibility}>
-            {props.children}
+            <MessagePointerReachedProvider value={pointerReached}>
+              <TranslationProvider
+                source={() =>
+                  translationSource(local.message, local.translatable)
+                }
+              >
+                {props.children}
+              </TranslationProvider>
+            </MessagePointerReachedProvider>
           </MessageActionMenuVisibilityProvider>
         </MessageActionsProvider>
       </MessageProvider>

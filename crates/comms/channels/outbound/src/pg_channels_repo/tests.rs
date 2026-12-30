@@ -1,9 +1,10 @@
 use crate::pg_channels_repo::PgChannelsRepo;
 use channels_core::ThreadId;
 use channels_core::models::{
-    AttachmentEntityReference, BotId, BotSenderProfile, ChannelType, ChannelWithParticipants,
-    CreateChannelRequest, CreateChannelType, CreateEntityMentionOptions, GetChannelsParams,
-    GetChannelsRequest, GetThreadReplyRowsRequest, ParticipantRole, PatchChannelRequest,
+    AttachmentEntityReference, BotId, BotSenderProfile, ChannelPreviewRow, ChannelType,
+    ChannelWithParticipants, CreateChannelRequest, CreateChannelType, CreateEntityMentionOptions,
+    EntityMention, EntityMentionInsert, GetChannelsParams, GetChannelsRequest,
+    GetThreadReplyRowsRequest, ParticipantRole, PatchChannelRequest,
 };
 use channels_core::ports::{ChannelListRepo, ChannelRepo};
 use chrono::{DateTime, Utc};
@@ -2702,6 +2703,75 @@ async fn batch_preview_returns_existing_public_channel(pool: Pool<Postgres>) -> 
     Ok(())
 }
 
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../fixtures", scripts("channels_repo"))
+)]
+async fn batch_preview_access_follows_channel_roles(pool: Pool<Postgres>) -> anyhow::Result<()> {
+    const PRIVATE: Uuid = Uuid::from_u128(0x00000000_0000_0000_0000_000000000c92);
+    const DM: Uuid = Uuid::from_u128(0x00000000_0000_0000_0000_000000000c93);
+    for (id, channel_type) in [(PRIVATE, "private"), (DM, "direct_message")] {
+        sqlx::query(
+            "INSERT INTO comms_channels (id, name, channel_type, owner_id, created_at, updated_at)
+             VALUES ($1, NULL, $2::comms_channel_type, $3, now(), now())",
+        )
+        .bind(id)
+        .bind(channel_type)
+        .bind(USER_A)
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO comms_channel_participants (channel_id, user_id, role, joined_at)
+             VALUES ($1, $2, 'owner', now())",
+        )
+        .bind(id)
+        .bind(USER_A)
+        .execute(&pool)
+        .await?;
+    }
+    let repo = repo(pool);
+    let access = |rows: Vec<ChannelPreviewRow>| {
+        rows.into_iter()
+            .map(|row| (row.info.id, row.has_access))
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    let ids = [
+        CH1.to_string(),
+        PRIVATE.to_string(),
+        DM.to_string(),
+        TEAM_B_AUTO.to_string(),
+        TEAM_A_AUTO_LEFT.to_string(),
+    ];
+
+    // Participants see their private channel and DM.
+    let owner = access(repo.batch_get_channel_previews(&ids, USER_A, None).await?);
+    assert_eq!(owner[&PRIVATE], true);
+    assert_eq!(owner[&DM], true);
+
+    // An outsider sees only the public channel.
+    let outsider = access(repo.batch_get_channel_previews(&ids, USER_C, None).await?);
+    assert_eq!(outsider[&CH1], true);
+    assert_eq!(outsider[&PRIVATE], false);
+    assert_eq!(outsider[&DM], false);
+    assert_eq!(outsider[&TEAM_B_AUTO], false);
+    assert_eq!(outsider[&TEAM_A_AUTO_LEFT], false);
+
+    // A team member who never joined (or left) a team channel still views it.
+    let team_b = access(
+        repo.batch_get_channel_previews(&ids, NON_MEMBER, None)
+            .await?,
+    );
+    assert_eq!(team_b[&TEAM_B_AUTO], true);
+    assert_eq!(team_b[&TEAM_A_AUTO_LEFT], false);
+    let team_a = access(
+        repo.batch_get_channel_previews(&ids, LEFT_USER, None)
+            .await?,
+    );
+    assert_eq!(team_a[&TEAM_A_AUTO_LEFT], true);
+    assert_eq!(team_a[&PRIVATE], false);
+    Ok(())
+}
+
 fn mention_opts(
     source_id: &str,
     entity_type: &str,
@@ -2709,6 +2779,7 @@ fn mention_opts(
     user_id: Option<&str>,
 ) -> CreateEntityMentionOptions {
     CreateEntityMentionOptions {
+        id: None,
         source_entity_type: "document".to_string(),
         source_entity_id: source_id.to_string(),
         entity_type: entity_type.to_string(),
@@ -2717,12 +2788,22 @@ fn mention_opts(
     }
 }
 
+fn created(insert: EntityMentionInsert) -> EntityMention {
+    match insert {
+        EntityMentionInsert::Created(mention) => mention,
+        EntityMentionInsert::Existing(mention) => {
+            panic!("expected a new mention, found {}", mention.id)
+        }
+    }
+}
+
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn create_entity_mention_persists_row(pool: Pool<Postgres>) -> anyhow::Result<()> {
     let repo = repo(pool);
-    let mention = repo
-        .create_entity_mention(mention_opts("doc-1", "user", "user-x", Some(USER_A)))
-        .await?;
+    let mention = created(
+        repo.create_entity_mention(mention_opts("doc-1", "user", "user-x", Some(USER_A)))
+            .await?,
+    );
 
     assert_eq!(mention.source_entity_type, "document");
     assert_eq!(mention.source_entity_id, "doc-1");
@@ -2744,8 +2825,8 @@ async fn create_entity_mention_allows_duplicates(pool: Pool<Postgres>) -> anyhow
     let repo = repo(pool);
     let opts = mention_opts("doc-2", "user", "user-y", None);
 
-    let first = repo.create_entity_mention(opts.clone()).await?;
-    let second = repo.create_entity_mention(opts).await?;
+    let first = created(repo.create_entity_mention(opts.clone()).await?);
+    let second = created(repo.create_entity_mention(opts).await?);
     assert_ne!(first.id, second.id);
 
     let count = sqlx::query_scalar!(
@@ -2760,6 +2841,43 @@ async fn create_entity_mention_allows_duplicates(pool: Pool<Postgres>) -> anyhow
     .fetch_one(&repo.pool)
     .await?;
     assert_eq!(count, 2);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn create_entity_mention_keeps_a_caller_chosen_id(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    let repo = repo(pool);
+    let id = Uuid::now_v7();
+    let opts = CreateEntityMentionOptions {
+        id: Some(id),
+        ..mention_opts("doc-4", "user", "user-v", Some(USER_A))
+    };
+
+    let mention = created(repo.create_entity_mention(opts.clone()).await?);
+    assert_eq!(mention.id, id);
+
+    // Sending the same id again writes nothing and returns the stored row.
+    let retried = repo
+        .create_entity_mention(CreateEntityMentionOptions {
+            entity_id: "user-other".to_string(),
+            ..opts
+        })
+        .await?;
+    let EntityMentionInsert::Existing(existing) = retried else {
+        panic!("a taken id must not write a second mention");
+    };
+    assert_eq!(existing.id, id);
+    assert_eq!(existing.entity_id, "user-v");
+
+    let count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM comms_entity_mentions WHERE source_entity_id = $1"#,
+        "doc-4",
+    )
+    .fetch_one(&repo.pool)
+    .await?;
+    assert_eq!(count, 1);
     Ok(())
 }
 
@@ -2781,12 +2899,14 @@ async fn delete_entity_mention_by_id_removes_only_targeted_row(
     pool: Pool<Postgres>,
 ) -> anyhow::Result<()> {
     let repo = repo(pool);
-    let target = repo
-        .create_entity_mention(mention_opts("doc-3", "user", "user-z", None))
-        .await?;
-    let other = repo
-        .create_entity_mention(mention_opts("doc-3", "user", "user-w", None))
-        .await?;
+    let target = created(
+        repo.create_entity_mention(mention_opts("doc-3", "user", "user-z", None))
+            .await?,
+    );
+    let other = created(
+        repo.create_entity_mention(mention_opts("doc-3", "user", "user-w", None))
+            .await?,
+    );
 
     let deleted = repo
         .delete_entity_mention_by_id(target.id)

@@ -8,7 +8,8 @@ mod email_policy_api;
 mod email_policy_preview;
 mod email_policy_work;
 mod email_privacy;
-pub use create_as::ImportContactParent;
+mod record_visibility;
+pub use create_as::{ImportContactParent, NewCompany, NewContact};
 
 use crate::contact_phones::{MAX_CONTACT_PHONES, PhoneSource, parse_contact_phones_with_limit};
 use crate::{
@@ -23,18 +24,22 @@ use crate::{
     model::{
         CrmBlockedDomain, CrmCompanyContactsPage, CrmCompanyContactsQuery, CrmCompanyForSoup,
         CrmCompanyWithContacts, CrmContact, CrmContactDetail, CrmError, CrmScopePrecheck,
-        CrmTeamSettings, CrmTeamSettingsPatch, DepopulateContactOutcome,
+        CrmTeamSettings, CrmTeamSettingsPatch, DepopulateContactOutcome, SharedAddressContact,
     },
+    record_changes::ChangedRecord,
+    record_visibility::RecordVisibility,
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use entity_access_core::models::{EditAccessLevel, MemberTeamRole, ViewAccessLevel};
 use phone_number::PhoneNumber;
+use subsequence_match::ranking::is_automated_recipient;
 
 /// The CrmService exposes operations over CRM records (companies, their
 /// domains and contacts).
 pub trait CrmService: super::email_privacy::EmailPrivacyService {
-    /// Whether CSV planning should consume phone columns as person fields. Writes recheck.
-    fn phone_numbers_enabled(&self) -> impl Future<Output = bool> + Send;
+    /// Whether CSV planning should consume phone columns as person fields; an
+    /// unreadable rollout is [`CrmError::ContactPhonesAvailabilityUnknown`]. Writes recheck.
+    fn phone_numbers_enabled(&self) -> impl Future<Output = Result<bool, CrmError>> + Send;
 
     /// Replace or clear a person's numbers with the same access as a rename.
     fn set_contact_phones(
@@ -57,12 +62,26 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
         phones: &[(uuid::Uuid, PhoneNumber)],
     ) -> impl Future<Output = Result<u64, CrmError>> + Send;
 
+    /// Current team, effective CRM access, and monotonic team visibility
+    /// revision for the authenticated viewer, used to retire client caches.
+    fn current_member_authority(
+        &self,
+        user_id: &str,
+    ) -> impl Future<Output = Result<Option<super::companies_repo::CrmMemberAuthority>, CrmError>> + Send;
+
     /// Current team and effective CRM access for the authenticated viewer.
     /// Used to retire client caches when a membership changes.
     fn current_member_access(
         &self,
         user_id: &str,
-    ) -> impl Future<Output = Result<Option<(uuid::Uuid, bool)>, CrmError>> + Send;
+    ) -> impl Future<Output = Result<Option<(uuid::Uuid, bool)>, CrmError>> + Send {
+        async move {
+            Ok(self
+                .current_member_authority(user_id)
+                .await?
+                .map(|authority| (authority.team_id, authority.allowed)))
+        }
+    }
 
     /// List the viewer's accessible contacts, collapsed by normalized email.
     /// Team-scoped bot receipts remain restricted to their authorized team.
@@ -214,6 +233,56 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
         macro_id: &str,
     ) -> impl Future<Output = Result<Option<uuid::Uuid>, CrmError>> + Send;
 
+    /// Returns every team ID associated with `link_id` (member team, enrolled
+    /// shared-inbox teams, and when `active_only` is `false` also teams holding
+    /// `crm_contact_sources` from this link).
+    fn get_team_ids_for_link(
+        &self,
+        _link_id: &uuid::Uuid,
+        owner_macro_id: &str,
+        _active_only: bool,
+    ) -> impl Future<Output = Result<Vec<uuid::Uuid>, CrmError>> + Send {
+        async move {
+            Ok(self
+                .get_team_id_for_user(owner_macro_id)
+                .await?
+                .into_iter()
+                .collect())
+        }
+    }
+
+    /// Revokes any enrolled promoted shared inbox in `team_id` left without a
+    /// live team delegate and returns every `(link_id, token)` queued for
+    /// fenced CRM teardown.
+    fn revoke_orphaned_shared_inboxes_in_team(
+        &self,
+        _team_id: &uuid::Uuid,
+    ) -> impl Future<Output = Result<Vec<(uuid::Uuid, i64)>, CrmError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// Tears down CRM contributions for `(team_id, link_id)` only if `token`
+    /// is still the active queued revocation in `crm_email_teardown_queue`.
+    fn depopulate_orphaned_link_in_team(
+        &self,
+        team_id: &uuid::Uuid,
+        link_id: &uuid::Uuid,
+        _token: i64,
+    ) -> impl Future<Output = Result<(), CrmError>> + Send {
+        self.depopulate_link_in_team(team_id, link_id)
+    }
+
+    /// Tears down inactive CRM contributions for a departed member's owned link
+    /// while leaving any link re-enrolled after rejoining intact.
+    fn depopulate_departed_member_link_in_team(
+        &self,
+        team_id: &uuid::Uuid,
+        _departed_user_id: &str,
+        link_id: &uuid::Uuid,
+    ) -> impl Future<Output = Result<(), CrmError>> + Send {
+        self.depopulate_link_in_team(team_id, link_id)
+    }
+
     /// Manually creates a company by name with an optional domain. Any team
     /// member may create one. A supplied domain must be a bare company domain,
     /// not a generic email provider, and unique within the team. Omit it for a
@@ -221,21 +290,32 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     ///
     /// Domain enrichment runs only when a domain is supplied. The display name
     /// remains team-scoped. Neither path requires email contribution consent.
-    fn create_company(
+    fn create_company<'a>(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        domain: Option<&str>,
+        name: &'a str,
+        domain: Option<&'a str>,
     ) -> impl Future<Output = Result<CrmCompanyWithContacts, CrmError>> + Send {
-        self.create_company_with_request_id(access, name, domain, None)
+        self.create_company_with_request_id(
+            access,
+            NewCompany {
+                name,
+                domain,
+                visibility: RecordVisibility::Team,
+            },
+            None,
+        )
     }
 
     /// Create a company, reusing the recorded ID on replay of the same request.
+    /// A [`RecordVisibility::Private`] company is kept to its creator under the
+    /// rules of making a record private: only the person's own session, with
+    /// private records on for them, may ask
+    /// ([`crate::record_visibility::authoring_actor`]).
     fn create_company_with_request_id(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        domain: Option<&str>,
+        company: NewCompany<'_>,
         request_id: Option<uuid::Uuid>,
     ) -> impl Future<Output = Result<CrmCompanyWithContacts, CrmError>> + Send;
 
@@ -246,21 +326,24 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// The contact inherits company visibility; email consent is not required.
     /// A duplicate email in the same company returns
     /// [`CrmError::ContactAlreadyExistsForCompany`].
-    fn create_contact(
+    fn create_contact<'a>(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
-        name: &str,
-        email: Option<&str>,
+        name: &'a str,
+        email: Option<&'a str>,
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send {
-        self.create_contact_with_request_id(access, name, email, None)
+        self.create_contact_with_request_id(access, NewContact::team(name, email), None)
     }
 
-    /// Create a company contact, reusing the recorded ID on replay of the same request.
+    /// Create a company contact, reusing the recorded ID on replay of the same
+    /// request, with its role, LinkedIn profile and numbers checked as their
+    /// own edits check them (numbers only while phone writes are on). Kept to
+    /// its creator as [`Self::create_company_with_request_id`] keeps a
+    /// company; a person at a private company is private through it.
     fn create_contact_with_request_id(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         request_id: Option<uuid::Uuid>,
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
 
@@ -282,7 +365,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// archives preserve their sync state through archive retries and restore.
     /// Restore queues consent-aware history. Requires an admin/owner role on
     /// the receipt; returns [`CrmError::AdminRoleRequired`] otherwise. See
-    /// [`crate::companies_repo::CompaniesRepository::set_company_hidden`].
+    /// [`crate::companies_repo::CompaniesRepository::set_company_hidden_for_viewer`].
     /// Un-hide also copies uncopied legacy deal values into a shared pipeline
     /// in that same transaction; a failed copy leaves the company archived.
     fn set_company_hidden(
@@ -300,7 +383,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// validated like the creation flows (non-blank, within a sane
     /// length; [`CrmError::InvalidRequest`] otherwise) and is never
     /// written to the global `crm_domain_directory`. See
-    /// [`crate::companies_repo::CompaniesRepository::set_company_custom_name`].
+    /// [`crate::companies_repo::CompaniesRepository::set_company_custom_name_for_viewer`].
     fn set_company_name(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
@@ -333,7 +416,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// whether a hidden contact is reachable. The name is validated
     /// like the creation flows (non-blank, within a sane length;
     /// [`CrmError::InvalidRequest`] otherwise). See
-    /// [`crate::companies_repo::CompaniesRepository::set_contact_name`].
+    /// [`crate::companies_repo::CompaniesRepository::set_contact_name_for_viewer`].
     fn set_contact_name(
         &self,
         access: &CrmContactReceipt<ViewAccessLevel>,
@@ -350,6 +433,17 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
         &self,
         access: &CrmContactReceipt<ViewAccessLevel>,
         url: Option<&str>,
+    ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
+
+    /// Set (`Some`) or remove (`None`) the role of the contact addressed by
+    /// `access`, such as Owner, with [`CrmService::set_contact_linkedin`]'s
+    /// access. The role is stored trimmed on one line; blank or overlong
+    /// text is [`CrmError::InvalidRequest`]. Returns the contact as it reads
+    /// now. Safe to repeat.
+    fn set_contact_role(
+        &self,
+        access: &CrmContactReceipt<ViewAccessLevel>,
+        role: Option<&str>,
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
 
     /// Make an address the contact's primary, adding it when the contact does
@@ -423,7 +517,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
 
     /// Batched authorization probe for a CRM-scoped email query. See
-    /// [`CompaniesRepository::crm_scope_precheck`].
+    /// [`CompaniesRepository::crm_scope_precheck_for_viewer`].
     fn crm_scope_precheck(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
@@ -434,7 +528,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// List the team's CRM companies for the soup feed. `user_id` is
     /// required by the `Viewed*` sort variants (per-user
     /// `UserHistory` join); see
-    /// [`CompaniesRepository::list_companies_for_soup`].
+    /// [`CompaniesRepository::list_companies_for_soup_for_viewer`].
     ///
     /// `HiddenOnly` requires an admin/owner role on the receipt; the service
     /// returns [`CrmError::AdminRoleRequired`] otherwise. `IncludeHidden`
@@ -459,7 +553,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// caller's role (encoded in the receipt) decides whether hidden
     /// contacts and a hidden parent company are visible: members see
     /// neither; admin/owner see both. See
-    /// [`CompaniesRepository::list_contacts_for_company`].
+    /// [`CompaniesRepository::list_contacts_for_company_for_viewer`].
     fn list_contacts_for_company(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
@@ -469,7 +563,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// caller's role decides visibility as in
     /// [`Self::list_contacts_for_company`]. The search text is trimmed and
     /// the page size clamped to [`MAX_COMPANY_CONTACTS_PAGE`]. See
-    /// [`CompaniesRepository::list_company_contacts_page`].
+    /// [`CompaniesRepository::list_company_contacts_page_for_viewer`].
     fn list_company_contacts_page(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
@@ -479,7 +573,7 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// Fetch the contact addressed by `access`, scoped to its owning
     /// team, with its company's name and visibility. The receipt's role
     /// decides whether a hidden contact (or one under a hidden company) is
-    /// revealed. See [`CompaniesRepository::get_contact_for_team`].
+    /// revealed. See [`CompaniesRepository::get_contact_for_team_for_viewer`].
     fn get_contact_for_team(
         &self,
         access: &CrmContactReceipt<ViewAccessLevel>,
@@ -496,12 +590,24 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
         limit: u16,
     ) -> impl Future<Output = Result<Vec<CrmContact>, CrmError>> + Send;
 
+    /// The caller's team's other people the caller may see who hold one of
+    /// this person's addresses, primary or further, most recently interacted
+    /// first, at most [`MAX_SHARED_ADDRESS_CONTACTS`]. The team's people
+    /// listings show one person per primary address, so merging people who
+    /// share one starts from these. Archived people, and people under archived
+    /// companies, are left out.
+    fn list_contacts_sharing_addresses(
+        &self,
+        access: &CrmContactReceipt<ViewAccessLevel>,
+    ) -> impl Future<Output = Result<Vec<SharedAddressContact>, CrmError>> + Send;
+
     /// Fetch the CRM contact matching `email` in the caller's team. The team
     /// receipt keeps the lookup scoped to an authorized team; the caller's
     /// role decides whether hidden contacts and hidden parent companies are
     /// visible. The email is validated and normalized before it crosses the
     /// repository port. Multiple visible matches are an actionable error;
-    /// callers must choose a contact ID.
+    /// callers must choose a contact ID. Private contact and parent scopes are
+    /// restricted to the receipt's actor, including for admins and team owners.
     fn get_contact_by_email(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
@@ -511,18 +617,29 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// The caller's team's company for `domain`, read like
     /// [`CrmService::get_company_for_team`] without its contacts. The domain
     /// is validated and normalized like a created company's. A member gets
-    /// `None` for a hidden company; admins and owners get it.
+    /// `None` for a hidden company; admins and owners get it. A private company
+    /// requires the receipt's actor to own it, regardless of team role.
     fn get_company_by_domain(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
         domain: &str,
     ) -> impl Future<Output = Result<Option<CrmCompanyWithContacts>, CrmError>> + Send;
 
+    /// Resolve the valid domains in `domains` to visible, non-archived company
+    /// IDs for `access`'s team. Invalid domains are skipped rather than failing
+    /// the batch, so callers (such as CSV import) can refuse individual rows.
+    /// Private companies match only their owner, regardless of team role.
+    fn resolve_visible_company_domains(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        domains: &[String],
+    ) -> impl Future<Output = Result<std::collections::HashMap<String, uuid::Uuid>, CrmError>> + Send;
+
     /// Fetch the company addressed by `access`, hydrated with all
     /// domains, the primary domain's directory metadata, and, when
     /// `include_contacts`, the company's full contact list. The receipt's role decides whether a
     /// hidden company and hidden contacts are revealed. See
-    /// [`CompaniesRepository::get_company_for_team`].
+    /// [`CompaniesRepository::get_company_for_team_for_viewer`].
     fn get_company_for_team(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
@@ -572,22 +689,34 @@ pub trait CrmService: super::email_privacy::EmailPrivacyService {
     /// or generic provider address, or none, leaves it without a company
     /// ([`CompaniesRepository::create_contact_for_team`]). Validates like
     /// [`CrmService::create_contact`]. Any team member may create one.
-    fn create_team_contact(
+    fn create_team_contact<'a>(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        email: Option<&str>,
+        name: &'a str,
+        email: Option<&'a str>,
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send {
-        self.create_team_contact_with_request_id(access, name, email, None)
+        self.create_team_contact_with_request_id(access, NewContact::team(name, email), None)
     }
 
-    /// Create a team contact, reusing the recorded ID on replay of the same request.
+    /// Create a team contact, reusing the recorded ID on replay of the same
+    /// request, with [`Self::create_contact_with_request_id`]'s fields and
+    /// visibility.
     fn create_team_contact_with_request_id(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         request_id: Option<uuid::Uuid>,
+    ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
+
+    /// Atomically resolves or creates an active visible company for `email`'s
+    /// domain and inserts a manual contact under it in one repository
+    /// transaction. Used by CSV contact imports so a refused contact
+    /// reservation never leaves an orphan company behind.
+    fn create_contact_with_domain_company(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        name: &str,
+        email: &str,
     ) -> impl Future<Output = Result<CrmContact, CrmError>> + Send;
 
     /// Create a company for another CRM's import `request`, or return what
@@ -723,6 +852,9 @@ const MAX_EMAIL_CHARS: usize = 320;
 /// enough for the Quick Access feed of a team's recent contacts.
 pub const MAX_CONTACT_SEARCH_LIMIT: u16 = 500;
 
+/// The most people [`CrmService::list_contacts_sharing_addresses`] returns.
+pub const MAX_SHARED_ADDRESS_CONTACTS: i64 = 50;
+
 /// The most contacts one page of a company's Team list holds.
 pub const MAX_COMPANY_CONTACTS_PAGE: i64 = 200;
 
@@ -759,7 +891,7 @@ fn viewer_scope<'a>(
 
 /// Validates a user-supplied display name: trims whitespace; must be
 /// non-blank and within [`MAX_DISPLAY_NAME_CHARS`].
-fn validate_display_name(raw: &str) -> Result<&str, CrmError> {
+pub(crate) fn validate_display_name(raw: &str) -> Result<&str, CrmError> {
     let name = raw.trim();
     if name.is_empty() {
         return Err(CrmError::InvalidRequest("name must not be empty".into()));
@@ -774,7 +906,7 @@ fn validate_display_name(raw: &str) -> Result<&str, CrmError> {
 /// lowercases, and requires a `local@domain` shape whose domain passes
 /// the same bare-domain shape check as company domains. Generic providers
 /// are valid contact addresses; explicit links do not infer an employer.
-fn normalize_contact_email(raw: &str) -> Result<String, CrmError> {
+pub(crate) fn normalize_contact_email(raw: &str) -> Result<String, CrmError> {
     let email = raw.trim().to_ascii_lowercase();
     if email.is_empty() {
         return Err(CrmError::InvalidRequest("email must not be empty".into()));
@@ -807,7 +939,7 @@ fn company_domain_editor(access: &CrmCompanyReceipt<EditAccessLevel>) -> Company
 /// Validates and normalizes a user-supplied company domain: trims
 /// whitespace and trailing dots, then lowercases. Rejects anything that
 /// isn't a bare domain like "acme.com" (schemes, paths, emails, ports).
-fn normalize_company_domain(raw: &str) -> Result<String, CrmError> {
+pub(crate) fn normalize_company_domain(raw: &str) -> Result<String, CrmError> {
     let domain = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     if domain.is_empty() {
         return Err(CrmError::InvalidRequest("domain must not be empty".into()));
@@ -869,10 +1001,16 @@ where
         Option<std::sync::Arc<dyn crate::company_logo::CompanyLogoImages>>,
     /// Absent means thread-exclusion writes are unavailable.
     thread_exclusion_gate: Option<std::sync::Arc<dyn super::email_privacy::ThreadExclusionGate>>,
+    /// Absent or failed evaluation refuses secondary and shared-inbox opt-in.
+    multi_inbox_email_gate: Option<std::sync::Arc<dyn super::email_privacy::MultiInboxEmailGate>>,
     /// Absent or failed evaluation refuses new policy grants.
     selective_email_gate: Option<std::sync::Arc<dyn super::email_policy_api::SelectiveEmailGate>>,
     email_policy_withdrawal_only: bool,
     phone_rollout: Option<std::sync::Arc<dyn super::contact_phones::ContactPhonesGate>>,
+    /// Absent means no move makes a Team person private.
+    private_records_gate: Option<std::sync::Arc<dyn super::record_visibility::PrivateRecordsGate>>,
+    /// Absent means no one hears of a record's field edits until they read it again.
+    pub(super) record_changes: Option<std::sync::Arc<dyn super::record_changes::RecordChanges>>,
 }
 
 impl<CR, R> Clone for CrmServiceImpl<CR, R>
@@ -886,9 +1024,12 @@ where
             metadata_resolver: self.metadata_resolver.clone(),
             company_logo_images: self.company_logo_images.clone(),
             thread_exclusion_gate: self.thread_exclusion_gate.clone(),
+            multi_inbox_email_gate: self.multi_inbox_email_gate.clone(),
             selective_email_gate: self.selective_email_gate.clone(),
             email_policy_withdrawal_only: self.email_policy_withdrawal_only,
             phone_rollout: self.phone_rollout.clone(),
+            private_records_gate: self.private_records_gate.clone(),
+            record_changes: self.record_changes.clone(),
         }
     }
 }
@@ -939,24 +1080,32 @@ where
             )));
         }
 
-        // Skip when the contact lives on the user's own domain —
-        // colleagues at the user's company shouldn't show up in their
-        // team's CRM. Malformed user emails fall through to the regular
-        // populate path; the link's email is treated as the source of
-        // truth elsewhere, so we don't want a bad value here to error
-        // out an otherwise valid contact populate.
-        // A personal provider shared with the user is not their company,
-        // so it never marks a contact as a colleague.
-        if !is_personal_email_domain(domain)
-            && let Some((user_local_part, user_domain)) = user_email.trim().split_once('@')
-            && !user_local_part.is_empty()
-            && !user_domain.is_empty()
-            && !user_domain.contains('@')
-            && user_domain.eq_ignore_ascii_case(domain)
+        if is_automated_recipient(
+            &local_part.to_ascii_lowercase(),
+            &domain.to_ascii_lowercase(),
+        ) {
+            return Ok(());
+        }
+
+        // Skip the mailbox's own address (even on a personal provider) and
+        // colleagues on the mailbox's own company domain. Multi-mailbox
+        // own-address and own-domain exclusion across the owner's other live
+        // or actively-sharing links is enforced atomically inside
+        // `may_contribute_contact` and the write-time authority recheck.
+        if email.eq_ignore_ascii_case(user_email.trim())
+            || (!is_personal_email_domain(domain)
+                && user_email.trim().split_once('@').is_some_and(
+                    |(user_local_part, user_domain)| {
+                        !user_local_part.is_empty()
+                            && !user_domain.is_empty()
+                            && !user_domain.contains('@')
+                            && user_domain.eq_ignore_ascii_case(domain)
+                    },
+                ))
         {
             tracing::debug!(
                 domain,
-                "Skipping CRM populate for contact on the user's own domain"
+                "Skipping CRM populate for contact on the user's own address or domain"
             );
             return Ok(());
         }
@@ -1030,10 +1179,22 @@ where
             metadata_resolver,
             company_logo_images: None,
             thread_exclusion_gate: None,
+            multi_inbox_email_gate: None,
             selective_email_gate: None,
             email_policy_withdrawal_only: false,
             phone_rollout: Default::default(),
+            private_records_gate: None,
+            record_changes: None,
         }
+    }
+
+    /// Tell a record's viewers when its own fields change.
+    pub fn with_record_changes(
+        mut self,
+        changes: std::sync::Arc<dyn super::record_changes::RecordChanges>,
+    ) -> Self {
+        self.record_changes = Some(changes);
+        self
     }
 
     /// Supply static image storage for custom company logo writes.
@@ -1054,6 +1215,22 @@ where
         self
     }
 
+    async fn phone_writes_enabled(&self) -> Result<bool, CrmError> {
+        match &self.phone_rollout {
+            Some(gate) => gate.enabled().await,
+            None => Ok(false),
+        }
+    }
+
+    /// Refuses a phone write while the rollout is off or couldn't be read.
+    async fn require_phone_writes(&self) -> Result<(), CrmError> {
+        if self.phone_writes_enabled().await? {
+            Ok(())
+        } else {
+            Err(CrmError::ContactPhonesUnavailable)
+        }
+    }
+
     /// Supply the rollout gate for rule authoring; stored restrictions are unconditional.
     pub fn with_selective_email_gate(
         mut self,
@@ -1071,6 +1248,16 @@ where
         self
     }
 
+    /// Supply the private-records rollout gate; otherwise no move makes a
+    /// Team person private.
+    pub fn with_private_records_gate(
+        mut self,
+        gate: std::sync::Arc<dyn super::record_visibility::PrivateRecordsGate>,
+    ) -> Self {
+        self.private_records_gate = Some(gate);
+        self
+    }
+
     /// Supply the rollout gate for thread-exclusion writes; otherwise they stay off.
     pub fn with_thread_exclusion_gate(
         mut self,
@@ -1078,6 +1265,26 @@ where
     ) -> Self {
         self.thread_exclusion_gate = Some(gate);
         self
+    }
+
+    /// Supply the rollout gate for secondary and shared-inbox opt-in; otherwise they stay off.
+    pub fn with_multi_inbox_email_gate(
+        mut self,
+        gate: std::sync::Arc<dyn super::email_privacy::MultiInboxEmailGate>,
+    ) -> Self {
+        self.multi_inbox_email_gate = Some(gate);
+        self
+    }
+
+    /// Whether the caller may opt in secondary or promoted shared inboxes.
+    pub(super) async fn multi_inbox_email_available(
+        &self,
+        caller: macro_user_id::user_id::MacroUserIdStr<'_>,
+    ) -> bool {
+        match &self.multi_inbox_email_gate {
+            Some(gate) => gate.enabled_for(caller).await,
+            None => false,
+        }
     }
 
     /// Resolves one batch of pending `crm_domain_directory` entries
@@ -1259,12 +1466,12 @@ where
     }
 
     #[tracing::instrument(skip_all, err)]
-    async fn current_member_access(
+    async fn current_member_authority(
         &self,
         user_id: &str,
-    ) -> Result<Option<(uuid::Uuid, bool)>, CrmError> {
+    ) -> Result<Option<super::companies_repo::CrmMemberAuthority>, CrmError> {
         self.companies_repository
-            .current_member_access(user_id)
+            .current_member_authority(user_id)
             .await
     }
 
@@ -1275,36 +1482,78 @@ where
             .await
     }
 
-    #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
+    #[tracing::instrument(skip_all, fields(link_id = %link_id, active_only), err)]
+    async fn get_team_ids_for_link(
+        &self,
+        link_id: &uuid::Uuid,
+        owner_macro_id: &str,
+        active_only: bool,
+    ) -> Result<Vec<uuid::Uuid>, CrmError> {
+        self.companies_repository
+            .get_team_ids_for_link(link_id, owner_macro_id, active_only)
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %team_id), err)]
+    async fn revoke_orphaned_shared_inboxes_in_team(
+        &self,
+        team_id: &uuid::Uuid,
+    ) -> Result<Vec<(uuid::Uuid, i64)>, CrmError> {
+        self.companies_repository
+            .revoke_orphaned_shared_inboxes_in_team(team_id)
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %team_id, link_id = %link_id, token), err)]
+    async fn depopulate_orphaned_link_in_team(
+        &self,
+        team_id: &uuid::Uuid,
+        link_id: &uuid::Uuid,
+        token: i64,
+    ) -> Result<(), CrmError> {
+        self.companies_repository
+            .depopulate_orphaned_link_in_team(team_id, link_id, token)
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %team_id, link_id = %link_id), err)]
+    async fn depopulate_departed_member_link_in_team(
+        &self,
+        team_id: &uuid::Uuid,
+        departed_user_id: &str,
+        link_id: &uuid::Uuid,
+    ) -> Result<(), CrmError> {
+        self.companies_repository
+            .depopulate_departed_member_link_in_team(team_id, departed_user_id, link_id)
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), visibility = ?company.visibility), err)]
     async fn create_company_with_request_id(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        domain: Option<&str>,
+        company: NewCompany<'_>,
         request_id: Option<uuid::Uuid>,
     ) -> Result<CrmCompanyWithContacts, CrmError> {
         self.create_company_as(
             access,
-            name,
-            domain,
+            company,
             manual_create_id(access.team_id(), "company", request_id),
             None,
         )
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), visibility = ?contact.visibility, phones = contact.phones.len()), err)]
     async fn create_contact_with_request_id(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         request_id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         self.create_company_contact_as(
             access,
-            name,
-            email,
+            contact,
             manual_create_id(access.team_id(), "contact", request_id),
             None,
         )
@@ -1323,8 +1572,10 @@ where
         let team_id = access.team_id();
         let company_id = access.company_id()?;
         self.companies_repository
-            .set_email_sync(&team_id, &company_id, email_sync)
-            .await
+            .set_email_sync_for_viewer(&team_id, &company_id, email_sync, access.member_user())
+            .await?;
+        self.record_changed(ChangedRecord::Company(company_id));
+        Ok(())
     }
 
     #[tracing::instrument(skip(self, access), err)]
@@ -1338,9 +1589,23 @@ where
         }
         let team_id = access.team_id();
         let company_id = access.company_id()?;
-        self.companies_repository
-            .set_company_hidden(&team_id, &company_id, hidden)
+        let actor = access.member_user();
+        // Its Team people follow the company, as in a visibility change: the
+        // company's viewers stand for theirs. Private people are told to
+        // their owner, the only one who saw them.
+        let viewers_before = self
+            .viewers_before(&[ChangedRecord::Company(company_id)], hidden)
             .await
+            .into_iter()
+            .flat_map(|viewers| viewers.users)
+            .collect();
+        let people = self
+            .companies_repository
+            .set_company_hidden_for_viewer(&team_id, &company_id, hidden, actor)
+            .await?;
+        self.company_visibility_changed(company_id, people.team, viewers_before);
+        self.owned_people_changed(people.private, hidden);
+        Ok(())
     }
 
     #[tracing::instrument(skip(self, access), err)]
@@ -1353,8 +1618,16 @@ where
         let team_id = access.team_id();
         let company_id = access.company_id()?;
         self.companies_repository
-            .set_company_custom_name(&team_id, &company_id, name, access.include_hidden())
-            .await
+            .set_company_custom_name_for_viewer(
+                &team_id,
+                &company_id,
+                name,
+                access.include_hidden(),
+                access.member_user(),
+            )
+            .await?;
+        self.record_changed(ChangedRecord::Company(company_id));
+        Ok(())
     }
 
     async fn set_company_logo(
@@ -1376,9 +1649,13 @@ where
         }
         let team_id = access.team_id();
         let contact_id = access.contact_id()?;
+        let records = vec![ChangedRecord::Contact(contact_id)];
+        let viewers_before = self.viewers_before(&records, hidden).await;
         self.companies_repository
-            .set_contact_hidden(&team_id, &contact_id, hidden)
-            .await
+            .set_contact_hidden_for_viewer(&team_id, &contact_id, hidden, access.member_user())
+            .await?;
+        self.visibility_changed(records, viewers_before);
+        Ok(())
     }
 
     #[tracing::instrument(skip(self, access), err)]
@@ -1391,15 +1668,20 @@ where
         let team_id = access.team_id();
         let contact_id = access.contact_id()?;
         self.companies_repository
-            .set_contact_name(&team_id, &contact_id, name, access.include_hidden())
-            .await
+            .set_contact_name_for_viewer(
+                &team_id,
+                &contact_id,
+                name,
+                access.include_hidden(),
+                access.member_user(),
+            )
+            .await?;
+        self.record_changed(ChangedRecord::Contact(contact_id));
+        Ok(())
     }
 
-    async fn phone_numbers_enabled(&self) -> bool {
-        match &self.phone_rollout {
-            Some(gate) => gate.enabled().await,
-            None => false,
-        }
+    async fn phone_numbers_enabled(&self) -> Result<bool, CrmError> {
+        self.phone_writes_enabled().await
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), count = phones.len() as i64), err)]
@@ -1408,28 +1690,42 @@ where
         access: &CrmContactReceipt<ViewAccessLevel>,
         phones: &[String],
     ) -> Result<CrmContact, CrmError> {
-        if !self.phone_numbers_enabled().await {
-            return Err(CrmError::ContactPhonesUnavailable);
-        }
+        self.require_phone_writes().await?;
         let contact_id = access.contact_id()?;
+        let actor = access.member_user();
         let current = self
             .companies_repository
-            .get_contact_for_team(&access.team_id(), &contact_id, access.include_hidden())
+            .get_contact_for_team_for_viewer(
+                &access.team_id(),
+                &contact_id,
+                access.include_hidden(),
+                actor,
+            )
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)?;
-        let phones =
-            parse_contact_phones_with_limit(phones, MAX_CONTACT_PHONES.max(current.phones.len()))?;
+        let phones = parse_contact_phones_with_limit(
+            phones,
+            MAX_CONTACT_PHONES.max(current.phones.len()),
+            &current.phones,
+        )?;
         self.companies_repository
-            .set_contact_phones(
+            .set_contact_phones_for_viewer(
                 &access.team_id(),
                 &contact_id,
                 &phones,
                 access.include_hidden(),
+                actor,
             )
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)?;
+        self.record_changed(ChangedRecord::Contact(contact_id));
         self.companies_repository
-            .get_contact_for_team(&access.team_id(), &contact_id, access.include_hidden())
+            .get_contact_for_team_for_viewer(
+                &access.team_id(),
+                &contact_id,
+                access.include_hidden(),
+                actor,
+            )
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)
     }
@@ -1440,29 +1736,41 @@ where
         access: &CrmContactReceipt<ViewAccessLevel>,
         phones: &[String],
     ) -> Result<CrmContact, CrmError> {
-        if !self.phone_numbers_enabled().await {
-            return Err(CrmError::ContactPhonesUnavailable);
-        }
+        self.require_phone_writes().await?;
         let contact_id = access.contact_id()?;
-        self.companies_repository
-            .get_contact_for_team(&access.team_id(), &contact_id, access.include_hidden())
+        let actor = access.member_user();
+        let current = self
+            .companies_repository
+            .get_contact_for_team_for_viewer(
+                &access.team_id(),
+                &contact_id,
+                access.include_hidden(),
+                actor,
+            )
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)?;
-        let phones = super::contact_phones::parse_contact_phones(phones)?;
+        let phones = super::contact_phones::parse_contact_phones(phones, &current.phones)?;
         let phones: Vec<_> = phones
             .into_iter()
             .map(|phone| (contact_id, phone))
             .collect();
         self.companies_repository
-            .add_contact_phones(
+            .add_contact_phones_for_viewer(
                 &access.team_id(),
                 &phones,
                 PhoneSource::Csv,
                 access.include_hidden(),
+                actor,
             )
             .await?;
+        self.record_changed(ChangedRecord::Contact(contact_id));
         self.companies_repository
-            .get_contact_for_team(&access.team_id(), &contact_id, access.include_hidden())
+            .get_contact_for_team_for_viewer(
+                &access.team_id(),
+                &contact_id,
+                access.include_hidden(),
+                actor,
+            )
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)
     }
@@ -1473,16 +1781,15 @@ where
         access: &CrmTeamReceipt<MemberTeamRole>,
         phones: &[(uuid::Uuid, PhoneNumber)],
     ) -> Result<u64, CrmError> {
-        if !self.phone_numbers_enabled().await {
-            return Err(CrmError::ContactPhonesUnavailable);
-        }
+        self.require_phone_writes().await?;
         access.check_access(&self.companies_repository).await?;
         self.companies_repository
-            .add_contact_phones(
+            .add_contact_phones_for_viewer(
                 &access.team_id(),
                 phones,
                 PhoneSource::Csv,
                 access.include_hidden(),
+                access.member_user(),
             )
             .await
     }
@@ -1499,11 +1806,46 @@ where
         let team_id = access.team_id();
         let contact_id = access.contact_id()?;
         let include_hidden = access.include_hidden();
+        let actor = access.member_user();
         self.companies_repository
-            .set_contact_linkedin(&team_id, &contact_id, url.as_deref(), include_hidden)
+            .set_contact_linkedin_for_viewer(
+                &team_id,
+                &contact_id,
+                url.as_deref(),
+                include_hidden,
+                actor,
+            )
             .await?;
+        self.record_changed(ChangedRecord::Contact(contact_id));
         self.companies_repository
-            .get_contact_for_team(&team_id, &contact_id, include_hidden)
+            .get_contact_for_team_for_viewer(&team_id, &contact_id, include_hidden, actor)
+            .await?
+            .ok_or(CrmError::ContactNotFoundForTeam)
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), cleared = role.is_none()), err)]
+    async fn set_contact_role(
+        &self,
+        access: &CrmContactReceipt<ViewAccessLevel>,
+        role: Option<&str>,
+    ) -> Result<CrmContact, CrmError> {
+        let role = role.map(super::contact_role::contact_role).transpose()?;
+        let team_id = access.team_id();
+        let contact_id = access.contact_id()?;
+        let include_hidden = access.include_hidden();
+        let actor = access.member_user();
+        self.companies_repository
+            .set_contact_role_for_viewer(
+                &team_id,
+                &contact_id,
+                role.as_deref(),
+                include_hidden,
+                actor,
+            )
+            .await?;
+        self.record_changed(ChangedRecord::Contact(contact_id));
+        self.companies_repository
+            .get_contact_for_team_for_viewer(&team_id, &contact_id, include_hidden, actor)
             .await?
             .ok_or(CrmError::ContactNotFoundForTeam)
     }
@@ -1516,13 +1858,16 @@ where
     ) -> Result<CrmContact, CrmError> {
         let email = normalize_contact_email(email)?;
         self.companies_repository
-            .update_contact(
+            .update_contact_for_viewer(
                 &access.team_id(),
                 &access.contact_id()?,
                 &super::contact_update::ContactFieldUpdate::Email(email),
                 access.include_hidden(),
+                access.member_user(),
+                false,
             )
             .await
+            .inspect(|contact| self.record_changed(ChangedRecord::Contact(contact.id)))
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
@@ -1531,14 +1876,32 @@ where
         access: &CrmContactReceipt<EditAccessLevel>,
         company_id: uuid::Uuid,
     ) -> Result<CrmContact, CrmError> {
-        self.companies_repository
-            .update_contact(
+        // Moving a Team person under the caller's private company makes them
+        // private, and moving them out shares them again: the authorization of
+        // changing their visibility directly. Like making them private, the
+        // move tells whoever loses them to drop them.
+        let authority = super::record_visibility::VisibilityAuthority::of(
+            &self.private_records_gate,
+            access.receipt().auth(),
+        )
+        .await;
+        let contact_id = access.contact_id()?;
+        let records = vec![ChangedRecord::Contact(contact_id)];
+        let viewers_before = self.viewers_before(&records, authority.granted()).await;
+        let contact = self
+            .companies_repository
+            .update_contact_for_viewer(
                 &access.team_id(),
-                &access.contact_id()?,
+                &contact_id,
                 &super::contact_update::ContactFieldUpdate::Company(company_id),
                 access.include_hidden(),
+                access.member_user(),
+                authority.granted(),
             )
             .await
+            .map_err(|error| authority.refusal(error))?;
+        self.visibility_changed(records, viewers_before);
+        Ok(contact)
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
@@ -1549,13 +1912,16 @@ where
     ) -> Result<CrmContact, CrmError> {
         let email = normalize_contact_email(email)?;
         self.companies_repository
-            .update_contact(
+            .update_contact_for_viewer(
                 &access.team_id(),
                 &access.contact_id()?,
                 &super::contact_update::ContactFieldUpdate::AddEmail(email),
                 access.include_hidden(),
+                access.member_user(),
+                false,
             )
             .await
+            .inspect(|contact| self.record_changed(ChangedRecord::Contact(contact.id)))
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
@@ -1566,13 +1932,16 @@ where
     ) -> Result<CrmContact, CrmError> {
         let email = normalize_contact_email(email)?;
         self.companies_repository
-            .update_contact(
+            .update_contact_for_viewer(
                 &access.team_id(),
                 &access.contact_id()?,
                 &super::contact_update::ContactFieldUpdate::RemoveEmail(email),
                 access.include_hidden(),
+                access.member_user(),
+                false,
             )
             .await
+            .inspect(|contact| self.record_changed(ChangedRecord::Contact(contact.id)))
     }
 
     #[tracing::instrument(
@@ -1601,8 +1970,10 @@ where
                 &company_id,
                 &CompanyDomainUpdate::Add(domain),
                 company_domain_editor(access),
+                access.member_user(),
             )
             .await
+            .inspect(|company| self.record_changed(ChangedRecord::Company(company.company.id)))
     }
 
     #[tracing::instrument(
@@ -1623,8 +1994,10 @@ where
                 &access.company_id()?,
                 &CompanyDomainUpdate::Remove(domain),
                 company_domain_editor(access),
+                access.member_user(),
             )
             .await
+            .inspect(|company| self.record_changed(ChangedRecord::Company(company.company.id)))
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
@@ -1632,14 +2005,24 @@ where
         &self,
         access: &CrmContactReceipt<EditAccessLevel>,
     ) -> Result<CrmContact, CrmError> {
+        // Unlinking a person from a private company shares them again.
+        let authority = super::record_visibility::VisibilityAuthority::of(
+            &self.private_records_gate,
+            access.receipt().auth(),
+        )
+        .await;
         self.companies_repository
-            .update_contact(
+            .update_contact_for_viewer(
                 &access.team_id(),
                 &access.contact_id()?,
                 &super::contact_update::ContactFieldUpdate::NoCompany,
                 access.include_hidden(),
+                access.member_user(),
+                authority.granted(),
             )
             .await
+            .map_err(|error| authority.refusal(error))
+            .inspect(|contact| self.record_changed(ChangedRecord::Contact(contact.id)))
     }
 
     #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
@@ -1651,7 +2034,12 @@ where
     ) -> Result<CrmScopePrecheck, CrmError> {
         access.check_access(&self.companies_repository).await?;
         self.companies_repository
-            .crm_scope_precheck(&access.team_id(), domains, addresses)
+            .crm_scope_precheck_for_viewer(
+                &access.team_id(),
+                domains,
+                addresses,
+                access.member_user(),
+            )
             .await
     }
 
@@ -1663,7 +2051,7 @@ where
         mut query: super::contact_listing::CrmContactListQuery,
     ) -> Result<Vec<super::contact_listing::CrmContactForSoup>, CrmError> {
         let scope = viewer_scope(user_id, access)?;
-        query.limit = query.limit.clamp(1, MAX_CONTACT_SEARCH_LIMIT);
+        query.limit = query.limit.clamp(1, query.listing.max_limit());
         self.companies_repository
             .list_contacts_for_soup(scope, user_id, &query)
             .await
@@ -1750,9 +2138,10 @@ where
         let team_id = access.team_id();
         let search = search.and_then(super::company_search::company_search_text);
         self.companies_repository
-            .list_companies_for_soup(
+            .list_companies_for_soup_for_viewer(
                 &team_id,
                 user_id,
+                access.member_user(),
                 company_ids,
                 effective_hidden,
                 search.as_deref(),
@@ -1772,7 +2161,12 @@ where
         let company_id = access.company_id()?;
         let include_hidden = access.include_hidden();
         self.companies_repository
-            .list_contacts_for_company(&team_id, &company_id, include_hidden)
+            .list_contacts_for_company_for_viewer(
+                &team_id,
+                &company_id,
+                include_hidden,
+                access.member_user(),
+            )
             .await
     }
 
@@ -1796,7 +2190,13 @@ where
             ));
         }
         self.companies_repository
-            .list_company_contacts_page(&team_id, &company_id, access.include_hidden(), &query)
+            .list_company_contacts_page_for_viewer(
+                &team_id,
+                &company_id,
+                access.include_hidden(),
+                access.member_user(),
+                &query,
+            )
             .await
     }
 
@@ -1809,7 +2209,12 @@ where
         let contact_id = access.contact_id()?;
         let include_hidden = access.include_hidden();
         self.companies_repository
-            .get_contact_detail_for_team(&team_id, &contact_id, include_hidden)
+            .get_contact_detail_for_team_for_viewer(
+                &team_id,
+                &contact_id,
+                include_hidden,
+                access.member_user(),
+            )
             .await
     }
 
@@ -1822,11 +2227,28 @@ where
     ) -> Result<Vec<CrmContact>, CrmError> {
         access.check_access(&self.companies_repository).await?;
         self.companies_repository
-            .search_contacts_for_team(
+            .search_contacts_for_team_for_viewer(
                 &access.team_id(),
                 query.trim(),
                 i64::from(limit.clamp(1, MAX_CONTACT_SEARCH_LIMIT)),
                 access.include_hidden(),
+                access.member_user(),
+            )
+            .await
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    async fn list_contacts_sharing_addresses(
+        &self,
+        access: &CrmContactReceipt<ViewAccessLevel>,
+    ) -> Result<Vec<SharedAddressContact>, CrmError> {
+        let contact_id = access.contact_id()?;
+        self.companies_repository
+            .list_contacts_sharing_addresses_for_viewer(
+                &access.team_id(),
+                &contact_id,
+                MAX_SHARED_ADDRESS_CONTACTS,
+                access.member_user(),
             )
             .await
     }
@@ -1844,7 +2266,12 @@ where
         let email =
             normalize_contact_email(email).inspect_err(|error| tracing::info!(error = %error))?;
         self.companies_repository
-            .get_contact_by_email_for_team(&access.team_id(), &email, access.include_hidden())
+            .get_contact_by_email_for_team(
+                &access.team_id(),
+                &email,
+                access.include_hidden(),
+                access.member_user(),
+            )
             .await
             .inspect_err(|error| match error {
                 CrmError::InvalidRequest(_) => tracing::info!(error = %error),
@@ -1861,7 +2288,40 @@ where
         access.check_access(&self.companies_repository).await?;
         let domain = normalize_company_domain(domain)?;
         self.companies_repository
-            .get_company_by_domain_for_team(&access.team_id(), &domain, access.include_hidden())
+            .get_company_by_domain_for_team(
+                &access.team_id(),
+                &domain,
+                access.include_hidden(),
+                access.member_user(),
+            )
+            .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), domain_count = domains.len()), err)]
+    async fn resolve_visible_company_domains(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        domains: &[String],
+    ) -> Result<std::collections::HashMap<String, uuid::Uuid>, CrmError> {
+        access.check_access(&self.companies_repository).await?;
+        let mut seen = std::collections::HashSet::with_capacity(domains.len());
+        let mut normalized = Vec::with_capacity(domains.len());
+        for domain in domains {
+            if let Ok(clean) = normalize_company_domain(domain)
+                && seen.insert(clean.clone())
+            {
+                normalized.push(clean);
+            }
+        }
+        if normalized.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        self.companies_repository
+            .find_visible_company_ids_by_domains(
+                &access.team_id(),
+                &normalized,
+                access.member_user(),
+            )
             .await
     }
 
@@ -1875,7 +2335,13 @@ where
         let company_id = access.company_id()?;
         let include_hidden = access.include_hidden();
         self.companies_repository
-            .get_company_for_team(&team_id, &company_id, include_hidden, include_contacts)
+            .get_company_for_team_for_viewer(
+                &team_id,
+                &company_id,
+                include_hidden,
+                include_contacts,
+                access.member_user(),
+            )
             .await
     }
 
@@ -1943,22 +2409,31 @@ where
             .await
     }
 
-    #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id(), visibility = ?contact.visibility, phones = contact.phones.len()), err)]
     async fn create_team_contact_with_request_id(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         request_id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         self.create_team_contact_as(
             access,
-            name,
-            email,
+            contact,
             manual_create_id(access.team_id(), "contact", request_id),
             None,
         )
         .await
+    }
+
+    #[tracing::instrument(skip_all, fields(team_id = %access.team_id()), err)]
+    async fn create_contact_with_domain_company(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        name: &str,
+        email: &str,
+    ) -> Result<CrmContact, CrmError> {
+        self.create_contact_with_domain_company_as(access, name, email)
+            .await
     }
 
     async fn import_company(
@@ -2025,7 +2500,7 @@ where
     ) -> Result<Vec<CrmBlockedDomain>, CrmError> {
         access.check_access(&self.companies_repository).await?;
         self.companies_repository
-            .list_blocked_domains(&access.team_id())
+            .list_blocked_domains_for_viewer(&access.team_id(), access.member_user())
             .await
     }
 
@@ -2048,7 +2523,7 @@ where
                 .await?;
         } else {
             self.companies_repository
-                .unblock_domain(&team_id, &domain)
+                .unblock_domain_for_viewer(&team_id, &domain, access.member_user())
                 .await?;
         }
         Ok(domain)
@@ -2058,7 +2533,7 @@ where
     async fn update_team_settings(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        patch: CrmTeamSettingsPatch,
+        mut patch: CrmTeamSettingsPatch,
     ) -> Result<CrmTeamSettings, CrmError> {
         access.check_access(&self.companies_repository).await?;
         // Members may manage team views; the governance fields require
@@ -2068,9 +2543,20 @@ where
             || patch.move_closed_deals_role.is_some()
             || patch.delete_records_role.is_some()
             || patch.closed_stage_ids.is_some()
-            || patch.exclude_personal_emails.is_some();
+            || patch.exclude_personal_emails.is_some()
+            || patch.default_currency.is_some();
         if touches_governance && !access.has_admin_role() {
             return Err(CrmError::SettingsAdminRequired);
+        }
+
+        if let Some(currency) = &mut patch.default_currency {
+            let normalized = currency.trim().to_ascii_uppercase();
+            if !crate::record_import::supports_currency(&normalized) {
+                return Err(CrmError::InvalidRequest(
+                    "unsupported default_currency".into(),
+                ));
+            }
+            *currency = normalized;
         }
 
         // team_views is an opaque blob, but it must at least be an array
@@ -2112,8 +2598,8 @@ where
 pub struct NoOpCrmService;
 
 impl CrmService for NoOpCrmService {
-    async fn phone_numbers_enabled(&self) -> bool {
-        false
+    async fn phone_numbers_enabled(&self) -> Result<bool, CrmError> {
+        Ok(false)
     }
 
     async fn set_contact_phones(
@@ -2138,7 +2624,10 @@ impl CrmService for NoOpCrmService {
         Err(crate::model::CrmError::CrmDisabledForTeam)
     }
 
-    async fn current_member_access(&self, _: &str) -> Result<Option<(uuid::Uuid, bool)>, CrmError> {
+    async fn current_member_authority(
+        &self,
+        _: &str,
+    ) -> Result<Option<super::companies_repo::CrmMemberAuthority>, CrmError> {
         Ok(None)
     }
 
@@ -2231,8 +2720,7 @@ impl CrmService for NoOpCrmService {
     async fn create_company_with_request_id(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
-        _name: &str,
-        _domain: Option<&str>,
+        _company: NewCompany<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmCompanyWithContacts, CrmError> {
         unimplemented!("NoOpCrmService.create_company")
@@ -2241,8 +2729,7 @@ impl CrmService for NoOpCrmService {
     async fn create_contact_with_request_id(
         &self,
         _access: &CrmCompanyReceipt<ViewAccessLevel>,
-        _name: &str,
-        _email: Option<&str>,
+        _contact: NewContact<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         unimplemented!("NoOpCrmService.create_contact")
@@ -2300,6 +2787,14 @@ impl CrmService for NoOpCrmService {
         &self,
         _access: &CrmContactReceipt<ViewAccessLevel>,
         _url: Option<&str>,
+    ) -> Result<CrmContact, CrmError> {
+        Err(CrmError::CrmDisabledForTeam)
+    }
+
+    async fn set_contact_role(
+        &self,
+        _access: &CrmContactReceipt<ViewAccessLevel>,
+        _role: Option<&str>,
     ) -> Result<CrmContact, CrmError> {
         Err(CrmError::CrmDisabledForTeam)
     }
@@ -2417,12 +2912,27 @@ impl CrmService for NoOpCrmService {
         Ok(Vec::new())
     }
 
+    async fn list_contacts_sharing_addresses(
+        &self,
+        _access: &CrmContactReceipt<ViewAccessLevel>,
+    ) -> Result<Vec<SharedAddressContact>, CrmError> {
+        Ok(Vec::new())
+    }
+
     async fn get_company_by_domain(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
         _domain: &str,
     ) -> Result<Option<CrmCompanyWithContacts>, CrmError> {
         Ok(None)
+    }
+
+    async fn resolve_visible_company_domains(
+        &self,
+        _access: &CrmTeamReceipt<MemberTeamRole>,
+        _domains: &[String],
+    ) -> Result<std::collections::HashMap<String, uuid::Uuid>, CrmError> {
+        Ok(std::collections::HashMap::new())
     }
 
     async fn get_contact_by_email(
@@ -2468,11 +2978,21 @@ impl CrmService for NoOpCrmService {
     async fn create_team_contact_with_request_id(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
-        _name: &str,
-        _email: Option<&str>,
+        _contact: NewContact<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         unimplemented!("NoOpCrmService.create_team_contact")
+    }
+
+    async fn create_contact_with_domain_company(
+        &self,
+        _access: &CrmTeamReceipt<MemberTeamRole>,
+        _name: &str,
+        _email: &str,
+    ) -> Result<CrmContact, CrmError> {
+        Err(CrmError::InvalidRequest(
+            "atomic company-and-contact creation is unsupported".into(),
+        ))
     }
 
     async fn list_blocked_domains(

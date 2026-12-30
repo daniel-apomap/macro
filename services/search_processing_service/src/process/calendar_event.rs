@@ -1,3 +1,6 @@
+#[cfg(feature = "processing")]
+pub(crate) mod link_delete;
+
 use anyhow::Context;
 use opensearch_client::{
     OpensearchClient,
@@ -23,6 +26,7 @@ async fn fetch_indexed_properties(
             values: p.values,
             number_value: p.number_value,
             date_value: p.date_value,
+            status_categories: p.status_categories,
         })
         .collect())
 }

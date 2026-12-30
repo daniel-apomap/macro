@@ -13,7 +13,7 @@ components unrouted and agent-session Changes behavior independent.
 
 ## Invariants
 
-- Keep Soup authoritative for PR metadata, reviews and stored stacks; sourceContext supplies only linked identities and never gates or caches the stack.
+- Keep Soup authoritative for PR metadata, reviews and stacks; sourceContext adds only linked identities and the PR ref (early merge options), never the stack.
 - Keep REST writes pending and account/target-fenced, with accepted-operation recovery; confirmed records arrive through soupUpdates, never optimistic writes or PR-record refetches.
 - Open stored stack IDs directly, with cached-only provider fallback; never use the unbounded by-source lookup, and fence completion by account/page/intent/lifetime.
 - Keep synthetic fixtures in gallery/tests only; never switch routed data/actions through URLs or storage, or fake absent backend capabilities.
@@ -27,11 +27,11 @@ components unrouted and agent-session Changes behavior independent.
 
 ## Checks
 
-From `apps/web`, run `bun run test src/features/block-pr src/features/changes`
-and `bun run check`; from root, run `just check` and `just check full`.
+From `apps/web`, run `just test src/features/block-pr src/features/changes`
+and `just check`; from root, run `just check` and `just check full`.
 Extend existing tests only. Retained browser fixtures cover legacy Markdown and
 sliding Changes; `tests/functional/pr-page-large.spec.ts` covers the tabbed page's
-virtualization on a large pull request (`just test-functional`). If browser checks are delegated,
+virtualization and its details column (`just test-functional`). If browser checks are delegated,
 keep the preview running and report browser/touch and connected traces skipped.
 
 ## Guides

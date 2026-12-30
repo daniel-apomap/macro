@@ -1,8 +1,11 @@
+import { emailToMacroId } from '@core/user/macroId';
 import { useTagOptionSummaries } from '@property/tags/tag-sets-context';
-import { useContactRecipientSource } from '@queries/contacts/recipient-source';
+import { useEmailRecipientSource } from '@queries/contacts/recipient-source';
+import { useEmailSearchCorrespondents } from '@queries/email/correspondents';
 import { useEmailUserLabelsQuery } from '@queries/email/labels';
 import { queryReadyGate } from '@queries/gate';
 import { ApiLabelType } from '@service-email/generated/schemas/apiLabelType';
+import type { EmailCorrespondentOperator } from '@service-search/client';
 import { type Accessor, createMemo } from 'solid-js';
 import {
   emailSearchNameBeingTyped,
@@ -55,13 +58,85 @@ export function toEmailSearchLabels(
   ];
 }
 
+function correspondentOperator(
+  key: string | undefined
+): EmailCorrespondentOperator | undefined {
+  return key === 'from' || key === 'to' ? key : undefined;
+}
+
+export function createEmailSearchPeople(
+  search: Accessor<string>,
+  active: Accessor<boolean>,
+  createSource: typeof useEmailRecipientSource = useEmailRecipientSource,
+  createCorrespondents: typeof useEmailSearchCorrespondents = useEmailSearchCorrespondents
+): Accessor<EmailSearchPerson[]> {
+  const typing = createMemo(() =>
+    active() ? emailSearchValueBeingTyped(search()) : undefined
+  );
+  const name = createMemo(() =>
+    active() ? emailSearchNameBeingTyped(search()) : undefined
+  );
+  const namesPerson = () => typing()?.kind === 'person';
+  const findsPeople = () => namesPerson() || name() !== undefined;
+  const operator = createMemo(() => {
+    const current = typing();
+    return current?.kind === 'person'
+      ? correspondentOperator(current.key)
+      : undefined;
+  });
+
+  const recipients = createSource(
+    {
+      search: () => (namesPerson() ? (typing()?.value ?? '') : (name() ?? '')),
+      enabled: findsPeople,
+      selfId: () => undefined,
+      includeSelf: () => true,
+    },
+    { excludeAutomated: false }
+  );
+
+  const correspondents = createCorrespondents({
+    operator,
+    query: () => (operator() ? (typing()?.value ?? '') : ''),
+    enabled: () => active() && operator() !== undefined,
+  });
+
+  return createMemo((): EmailSearchPerson[] => {
+    if (!findsPeople()) return [];
+    const localItems = recipients.items();
+    const serverRows = operator() ? correspondents() : [];
+    if (serverRows.length === 0) return toEmailSearchPeople(localItems);
+
+    const localByEmail = new Map<string, RecipientUser>();
+    for (const item of localItems) {
+      const lower = item.data.email.trim().toLowerCase();
+      if (lower && !localByEmail.has(lower)) localByEmail.set(lower, item);
+    }
+
+    const serverItems: RecipientUser[] = serverRows.map((row) => {
+      const lower = row.email.trim().toLowerCase();
+      const local = localByEmail.get(lower);
+      return {
+        id: local?.id ?? emailToMacroId(lower) ?? lower,
+        data: {
+          email: lower,
+          name: row.name ?? local?.data.name,
+        },
+      };
+    });
+
+    return toEmailSearchPeople([...serverItems, ...localItems]);
+  });
+}
+
 /**
  * The people and labels Mail's search field offers after an operator that
  * names them (`from:an`, `label:trav`), and the people a plain word may name
  * (`ana`). Each is read only while the field is `active` (open and focused)
- * and such an operator or word is being typed: people as the composer's
- * recipient picker finds and ranks them, labels as the person's tags and
- * their inboxes' own labels.
+ * and such an operator or word is being typed: `from:` and `to:` combine
+ * correspondents from the person's mail (including automated senders) with
+ * local people ranked by the email affinity profile, while plain words keep
+ * local people alone and labels list tags plus the inboxes' own labels.
  */
 export function useEmailSearchValues(
   search: Accessor<string>,
@@ -73,23 +148,8 @@ export function useEmailSearchValues(
   const typing = createMemo(() =>
     active() ? emailSearchValueBeingTyped(search()) : undefined
   );
-  const name = createMemo(() =>
-    active() ? emailSearchNameBeingTyped(search()) : undefined
-  );
-  const namesPerson = () => typing()?.kind === 'person';
   const namesLabel = () => typing()?.kind === 'label';
-  const findsPeople = () => namesPerson() || name() !== undefined;
-
-  const recipients = useContactRecipientSource({
-    search: () => (namesPerson() ? (typing()?.value ?? '') : (name() ?? '')),
-    enabled: findsPeople,
-    selfId: () => undefined,
-    senderDomain: () => undefined,
-    includeSelf: () => true,
-  });
-  const people = createMemo((): EmailSearchPerson[] =>
-    findsPeople() ? toEmailSearchPeople(recipients.items()) : []
-  );
+  const people = createEmailSearchPeople(search, active);
 
   const mailboxLabels = useEmailUserLabelsQuery(namesLabel);
   const tags = useTagOptionSummaries();

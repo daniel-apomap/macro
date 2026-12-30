@@ -44,3 +44,30 @@ fn suppresses_existing_immutable_non_drafts() {
     assert_eq!(select_message_sync_event(Some(false), false, false), None);
     assert_eq!(select_message_sync_event(Some(false), false, true), None);
 }
+
+#[test]
+fn sent_recipient_contacts_keeps_own_and_plus_subaddresses_and_skips_generic() {
+    let owner = MacroUserIdStr::try_from("macro|owner@example.com").unwrap();
+    let got = contacts::sent_recipient_contacts(
+        &owner,
+        Uuid::from_u128(1),
+        [
+            "alice@example.com",
+            "Owner@example.com",
+            "  Alice+Ops@Example.com ",
+            "noreply@example.com",
+            "alice+ops@example.com",
+            "bob+tag@example.com",
+            "not-an-email",
+        ],
+    );
+    assert_eq!(
+        got,
+        vec![
+            MacroUserIdStr::try_from("macro|alice@example.com").unwrap(),
+            MacroUserIdStr::try_from("macro|owner@example.com").unwrap(),
+            MacroUserIdStr::try_from("macro|alice+ops@example.com").unwrap(),
+            MacroUserIdStr::try_from("macro|bob+tag@example.com").unwrap(),
+        ]
+    );
+}

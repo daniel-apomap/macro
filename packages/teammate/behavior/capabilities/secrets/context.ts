@@ -6,11 +6,12 @@ import { behavior, type ContextOf } from '@macro-inc/muppet/core/behavior';
 import type { Schedules } from '@macro-inc/muppet/utilities/schedules';
 import { waitForDisplay } from '../../context/desktop-ready.ts';
 import type { Base } from '../../context/index.ts';
+import { errorClass } from '../../context/log.ts';
 import { pushed } from '../../context/stream.ts';
 import { workLogPorts } from '../work-log/context.ts';
 import { attributionProblem, mintWakeId } from './attribution.ts';
 import { xClipboard } from './clipboard.ts';
-import { wakeVariable } from './config.ts';
+import { logStream, wakeVariable } from './config.ts';
 import { type AnswerHint, polling, type SecretsPorts } from './ports.ts';
 import { vault } from './vault.ts';
 
@@ -23,16 +24,17 @@ const randomBytes = (): Uint8Array =>
  * runs outside any wake, and mints a fresh id for each call.
  */
 const wakeIds = (
-  given: string | undefined,
+  given: () => string | undefined,
   clock: Base['clock']
 ): (() => string) => {
-  if (given === undefined || given === '')
-    return () => mintWakeId(clock.now(), randomBytes());
-  if (attributionProblem(given, clock.now()) === 'not a UUIDv7')
-    return () => {
+  return () => {
+    const id = given();
+    if (id === undefined || id === '')
+      return mintWakeId(clock.now(), randomBytes());
+    if (attributionProblem(id, clock.now()) === 'not a UUIDv7')
       throw new Error(`${wakeVariable} is not a UUIDv7`);
-    };
-  return () => given;
+    return id;
+  };
 };
 
 /**
@@ -75,24 +77,45 @@ const nothing: AsyncIterable<AnswerHint> = {
 };
 
 const answeredEvent = 'passwords.credential_request.answered';
+const accessResolvedEvent = 'passwords.access_request.resolved';
 
 /**
- * The vault's hints that a request card was answered, on a stream of their
- * own: a stream's filters are fixed when it opens. Opened when the running
- * agent first reads it; a script's process never opens one.
+ * The vault's hints that a request card was answered or an access request was
+ * resolved, on a stream of their own: a stream's filters are fixed when it
+ * opens. Opened when the running agent first reads it; a script's process
+ * never opens one.
  */
 const answerHints =
-  ({ macro, side }: Pick<Base, 'macro' | 'side'>) =>
+  ({ macro, log, side }: Pick<Base, 'macro' | 'log' | 'side'>) =>
   (): AsyncIterable<AnswerHint> =>
     side.kind === 'script'
       ? nothing
       : pushed<AnswerHint>(async (emit) => {
           const connected = await macro();
           connected.events.on(answeredEvent, (event) =>
-            emit({ requestId: event.metadata.requestId })
+            emit({
+              kind: 'credential_request',
+              requestId: event.metadata.requestId,
+            })
+          );
+          connected.events.on(accessResolvedEvent, (event) =>
+            emit({
+              kind: 'access_request',
+              itemId: event.metadata.itemId,
+              requestId: event.metadata.requestId,
+            })
           );
           await connected.events.listen({
-            filters: [{ events: [answeredEvent] }],
+            filters: [{ events: [answeredEvent, accessResolvedEvent] }],
+            onError: (error) => {
+              log
+                .event(logStream, {
+                  op: 'stream',
+                  outcome: 'error',
+                  error: errorClass(error),
+                })
+                .catch(() => undefined);
+            },
           });
         });
 
@@ -115,7 +138,7 @@ export const secretsContext = (
     workLog: workLogPorts({ relay, trace, log }),
     vault: agentVault(
       { macro, clock },
-      wakeIds(process.env[wakeVariable], clock)
+      wakeIds(() => process.env[wakeVariable], clock)
     ),
     clipboard: xClipboard({
       shell,
@@ -125,7 +148,7 @@ export const secretsContext = (
     monotonic: () => performance.now(),
     random: { bytes: (count) => crypto.getRandomValues(new Uint8Array(count)) },
     polling: polling(schedules),
-    answers: answerHints({ macro, side }),
+    answers: answerHints({ macro, log, side }),
     link: async (channelId) =>
       (await macro()).channels.byId(channelId).webUrl(),
   };

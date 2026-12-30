@@ -14,6 +14,21 @@ impl std::fmt::Debug for InboxPersistenceError {
     }
 }
 
+/// Keeps the link error's source chain, so a lock timeout or SQLSTATE in it stays visible.
+impl From<email_links_outbound::EmailLinksError> for InboxPersistenceError {
+    fn from(error: email_links_outbound::EmailLinksError) -> Self {
+        Self(error.into())
+    }
+}
+
+/// A statement error from a store that returns `sqlx` errors, wrapped as the
+/// legacy stores wrap theirs so its cause chain still holds the `sqlx::Error`.
+impl From<sqlx::Error> for InboxPersistenceError {
+    fn from(error: sqlx::Error) -> Self {
+        Self(anyhow::Error::from(error))
+    }
+}
+
 impl InboxPersistenceError {
     pub fn into_inner(self) -> anyhow::Error {
         self.0

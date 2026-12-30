@@ -190,6 +190,9 @@ vi.mock('@app/features/settings/AgentSettings', () => ({
     </>
   ),
 }));
+vi.mock('@app/features/settings/connections/outage-banner', () => ({
+  ConnectorsOutageBanner: () => null,
+}));
 vi.mock('@app/features/settings/IntegrationsPage', () => ({
   IntegrationsPage: () => null,
 }));
@@ -380,10 +383,9 @@ vi.mock('../components/AgentsSidebar', () => ({
     </>
   ),
 }));
-// The teammates list reads the team; it has its own tests.
-vi.mock('./agents-sidebar/teammate-agents-section', () => ({
-  TeammateAgentsSection: () => null,
-  useInvitesTeammates: () => () => false,
+// The pointer to Chat's Macro mates reads the team.
+vi.mock('./agents-sidebar/macro-mates-hint', () => ({
+  MacroMatesHint: () => null,
 }));
 vi.mock('./agents-sidebar/agents-sidebar', async () => ({
   DesktopAgentsSidebar: (await import('../components/AgentsSidebar'))

@@ -1,15 +1,15 @@
-import {
-  COMMAND_MENU_CATEGORY_LEADER_KEY,
-  COMMAND_MENU_CATEGORY_SCOPE,
-  CREATE_MENU_COMMAND_SCOPE,
-} from '@app/constants/hotkeys';
-import { type CategoryFilter, CommandState } from '@app/features/command';
+import { CREATE_MENU_COMMAND_SCOPE } from '@app/constants/hotkeys';
+import { CommandState } from '@app/features/command';
+import { registerCommandMenuCategoryHotkeys } from '@app/features/command/category-hotkeys';
 import { useCreateMenuCommands } from '@app/features/command/create-menu-commands';
 import {
   createMenuOpen,
+  createMenuSearchActive,
   setCreateMenuOpen,
   useCreateCommands,
 } from '@app/features/command/Launcher';
+import { useDevtoolsAllowed } from '@app/features/devtools/primitives/allowed';
+import { setDevtoolsWindow } from '@app/features/devtools/primitives/shell';
 import { openMacroMcpSetupModal } from '@app/features/integrations/mcp-setup/MacroMcpSetupModal';
 import { useAnalytics } from '@app/lib/analytics/analytics-context';
 import { inEnglish, t } from '@app/lib/i18n';
@@ -20,15 +20,15 @@ import { useHandleFileUpload } from '@app/util/handleFileUpload';
 import { useLogout } from '@core/auth/logout';
 import { toast } from '@core/component/Toast/Toast';
 import { LOCAL_ONLY } from '@core/constant/featureFlags';
+import { IS_MAC } from '@core/constant/isMac';
 import {
   type SettingsTab,
   useSettingsState,
 } from '@core/constant/SettingsState';
 import { getShortcutSheet, type ShortcutSheet } from '@core/hotkey/getCommands';
 import { registerHotkey } from '@core/hotkey/hotkeys';
-import { activeScope, setActiveScope } from '@core/hotkey/state';
+import { activeScope } from '@core/hotkey/state';
 import { TOKENS } from '@core/hotkey/tokens';
-import type { ValidHotkey } from '@core/hotkey/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import {
   handleFolderSelect,
@@ -66,72 +66,6 @@ import { ResultAsync } from 'neverthrow';
 import { type Component, onCleanup, Show } from 'solid-js';
 import { defaultPageContent } from './sidebar-next/default-page';
 import { useSplitLayout } from './split-layout/layout';
-
-// `keyword` is the English name, kept as a search term in every language;
-// `label` is the displayed (translated) name.
-const COMMAND_MENU_CATEGORY_HOTKEYS: Array<{
-  category: CategoryFilter;
-  hotkey: ValidHotkey;
-  keyword: string;
-  label: string;
-}> = [
-  {
-    category: 'all',
-    hotkey: 'l',
-    keyword: 'All',
-    get label() {
-      return t('commandMenu.categoryAll');
-    },
-  },
-  {
-    category: 'commands',
-    hotkey: 'm',
-    keyword: 'Command',
-    get label() {
-      return t('commandMenu.categoryCommands');
-    },
-  },
-  {
-    category: 'chats',
-    hotkey: 'a',
-    keyword: 'Agents',
-    get label() {
-      return t('commandMenu.categoryAgents');
-    },
-  },
-  {
-    category: 'documents',
-    hotkey: 'f',
-    keyword: 'Files',
-    get label() {
-      return t('commandMenu.categoryFiles');
-    },
-  },
-  {
-    category: 'tasks',
-    hotkey: 't',
-    keyword: 'Tasks',
-    get label() {
-      return t('commandMenu.categoryTasks');
-    },
-  },
-  {
-    category: 'channels',
-    hotkey: 'c',
-    keyword: 'Channels',
-    get label() {
-      return t('commandMenu.categoryChannels');
-    },
-  },
-  {
-    category: 'dms',
-    hotkey: 'p',
-    keyword: 'People',
-    get label() {
-      return t('commandMenu.categoryPeople');
-    },
-  },
-];
 
 function useHotkeyAnalytics(): void {
   const analytics = useAnalytics();
@@ -220,6 +154,7 @@ export default function GlobalShortcuts() {
 
   const analytics = useAnalytics();
   const undoCtx = useMutationUndoContext();
+  const devtoolsAllowed = useDevtoolsAllowed();
 
   useHotkeyAnalytics();
 
@@ -293,7 +228,8 @@ export default function GlobalShortcuts() {
         (item) => item.hotkey === 'c' && (item.enabled?.() ?? true)
       ),
     registrationType: 'add',
-    keyDownHandler: () => {
+    keyDownHandler: (event) => {
+      if (event && createMenuSearchActive()) return false;
       setCreateMenuOpen(false);
       return true;
     },
@@ -318,34 +254,7 @@ export default function GlobalShortcuts() {
     runWithInputFocused: true,
   });
 
-  registerHotkey({
-    hotkey: COMMAND_MENU_CATEGORY_LEADER_KEY,
-    scopeId: 'global',
-    description: () => t('commands.openCategory'),
-    keyDownHandler: () => true,
-    activateCommandScopeId: COMMAND_MENU_CATEGORY_SCOPE,
-    surfaceNestedCommands: true,
-    keywords: ['command menu', 'palette', 'category'],
-  });
-
-  for (const item of COMMAND_MENU_CATEGORY_HOTKEYS) {
-    registerHotkey({
-      hotkey: item.hotkey,
-      scopeId: COMMAND_MENU_CATEGORY_SCOPE,
-      description: () =>
-        t('commands.openCategoryNamed', { category: item.label }),
-      keyDownHandler: () => {
-        setActiveScope('global');
-        CommandState.setCategoryFilter(item.category);
-        CommandState.setQuery('');
-        CommandState.setSelectedIndex(0);
-        CommandState.open();
-        return true;
-      },
-      keywords: ['command menu', 'palette', 'category', item.keyword],
-      runWithInputFocused: true,
-    });
-  }
+  registerCommandMenuCategoryHotkeys();
 
   const { openWithSplit } = useSplitLayout();
 
@@ -640,6 +549,21 @@ export default function GlobalShortcuts() {
       runWithInputFocused: true,
     });
   }
+
+  registerHotkey({
+    // The Control key and backtick on every platform: off macOS the hotkey
+    // system calls the Control key `cmd`.
+    hotkey: IS_MAC ? 'ctrl+`' : 'cmd+`',
+    scopeId: 'global',
+    description: 'Toggle devtools',
+    tags: ['debug', 'dev'],
+    condition: devtoolsAllowed,
+    keyDownHandler: () => {
+      setDevtoolsWindow('open', (open) => !open);
+      return true;
+    },
+    runWithInputFocused: true,
+  });
 
   registerHotkey({
     scopeId: 'global',

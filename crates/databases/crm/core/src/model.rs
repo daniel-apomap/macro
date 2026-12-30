@@ -28,6 +28,8 @@ pub struct CrmCompanyForSoup {
     /// soup `viewed_at` / `viewed_updated` sorts and the recently-viewed
     /// feed. `None` for sources that don't resolve view history (search).
     pub viewed_at: Option<DateTime<Utc>>,
+    /// Whether the company is private: only its owner, the caller, reads it.
+    pub private: bool,
 }
 
 /// A [`CrmCompany`] bundled with its directory display metadata
@@ -54,6 +56,8 @@ pub struct CrmCompanyWithContacts {
     pub contacts: Vec<CrmContact>,
     /// Whether a team domain exclusion or legacy company veto blocks its mail.
     pub email_blocked: bool,
+    /// Whether the company is private: only its owner, the caller, reads it.
+    pub private: bool,
 }
 
 /// A known external company tracked by a team (CRM-style record). A company
@@ -191,6 +195,9 @@ pub struct CrmContact {
     /// The person's LinkedIn profile, stored as
     /// `https://www.linkedin.com/in/<slug>`; `None` when nobody set one
     pub linkedin_url: Option<String>,
+    /// The person's role at their company, such as Owner; `None` when
+    /// nobody set one
+    pub role: Option<String>,
     /// Whether the contact is hidden from CRM listings for the owning
     /// team. Set via [`crate::service::CrmService::set_contact_hidden`]
     /// (individual hide) or cascaded from a company-level hide.
@@ -220,7 +227,7 @@ pub struct CrmCompanyContactsQuery {
     /// The archived contacts instead of the visible ones. Under an archived
     /// company every contact is archived.
     pub archived: bool,
-    /// Text the contact's name or primary email must contain,
+    /// Text the contact's name, primary email or role must contain,
     /// case-insensitively. Empty matches every contact.
     pub search: String,
     /// Where the previous page stopped; `None` for the first page.
@@ -308,6 +315,27 @@ pub struct CrmCompanySummary {
     pub domain: Option<String>,
     /// Whether the company is hidden for the owning team
     pub hidden: bool,
+    /// Whether the company is private: only its owner, the caller, reads it
+    pub private: bool,
+}
+
+/// A person listed for merging because they hold one of another person's
+/// addresses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedAddressContact {
+    /// The person.
+    pub id: uuid::Uuid,
+    /// Their name, when they have one.
+    pub name: Option<String>,
+    /// Their primary address.
+    pub email: Option<String>,
+    /// The company they are filed under, if any.
+    pub company_id: Option<uuid::Uuid>,
+    /// That company's name as listings show it: its own, the directory's for
+    /// its first domain, or that domain.
+    pub company_name: Option<String>,
+    /// The addresses they hold that the other person holds too.
+    pub shared_addresses: Vec<String>,
 }
 
 /// A contact with a summary of its company.
@@ -318,6 +346,13 @@ pub struct CrmContactDetail {
     /// Its company; `None` for a contact without one, or one the caller
     /// may not see
     pub company: Option<CrmCompanySummary>,
+    /// Whether the contact is private, on its own or under a private
+    /// company: only its owner, the caller, reads it
+    pub private: bool,
+    /// Whether the contact is private on its own, apart from its company.
+    /// A contact private only through its company is the team's again once
+    /// it leaves that company.
+    pub own_private: bool,
 }
 
 /// What a depopulate teardown actually removed. Every field is `false` on
@@ -344,7 +379,7 @@ impl DepopulateContactOutcome {
     }
 }
 
-/// Result of [`crate::companies_repo::CompaniesRepository::crm_scope_precheck`].
+/// Result of [`crate::companies_repo::CompaniesRepository::crm_scope_precheck_for_viewer`].
 ///
 /// Carries the per-input authorization status the caller (`EmailService`)
 /// needs to either accept or reject a CRM-scoped query before it runs.
@@ -454,6 +489,8 @@ pub struct CrmTeamSettings {
     /// etc.) out of the CRM. When off, sync files them as contacts
     /// without a company.
     pub exclude_personal_emails: bool,
+    /// Currency code new deals start with unless a row specifies another.
+    pub default_currency: String,
 }
 
 impl Default for CrmTeamSettings {
@@ -468,6 +505,7 @@ impl Default for CrmTeamSettings {
             team_views: Value::Array(Vec::new()),
             default_team_view_id: None,
             exclude_personal_emails: true,
+            default_currency: crate::pipeline_commercial::DEFAULT_CURRENCY.to_owned(),
         }
     }
 }
@@ -504,6 +542,8 @@ pub struct CrmTeamSettingsPatch {
     pub default_team_view_id: Option<Option<String>>,
     /// New `exclude_personal_emails`, if provided.
     pub exclude_personal_emails: Option<bool>,
+    /// New `default_currency`, if provided.
+    pub default_currency: Option<String>,
 }
 
 /// Why a domain exclusion would hide an affected mailbox's entire history.
@@ -566,18 +606,43 @@ pub enum CrmError {
     /// The thread-exclusion rollout is disabled or its flag could not be loaded.
     #[error("thread exclusions are not available")]
     ThreadExclusionsUnavailable,
+    /// Private records are off for the caller, or the credential is not their
+    /// own session.
+    #[error("private CRM records are not available")]
+    PrivateRecordsUnavailable,
+    /// Whether private records are on for the caller couldn't be read; the
+    /// same request can be sent again.
+    #[error("couldn't check whether private CRM records are available; try again")]
+    PrivateRecordsAvailabilityUnknown,
+    /// The record can't change visibility; the reason names no one else.
+    #[error("{}", .0.refusal())]
+    PrivateRecordRefused(crate::record_visibility::PrivateRecordEligibility),
     /// Phone writes are disabled while older servers may still delete phone-bearing records.
     #[error("phone numbers are not available")]
     ContactPhonesUnavailable,
+    /// Whether phone writes are on couldn't be read; the same request can be
+    /// sent again.
+    #[error("couldn't check whether phone numbers are available; try again")]
+    ContactPhonesAvailabilityUnknown,
     /// New policy authoring is disabled or the flag failed to load.
     #[error("selective email contribution is not available")]
     SelectiveEmailUnavailable,
+    /// Secondary and shared-inbox opt-in is disabled or the flag failed to load.
+    #[error("multi-inbox email contribution is not available")]
+    MultiInboxUnavailable,
+    /// Managing a promoted shared inbox requires a team admin/owner who is connected to it.
+    #[error("managing a shared inbox requires being a team admin or owner connected to that inbox")]
+    SharedInboxAccessRequired,
     /// The observed consent lifetime/version or retry command no longer matches.
     #[error("email contribution changed; inspect the current policy before retrying")]
     EmailPolicyConflict,
     /// A scoped credential is not permitted to change sharing.
     #[error("this credential cannot enable email contribution")]
     EmailPolicySharingRefused,
+    /// A scoped session asked to import a logo from a URL: the server's fetch
+    /// would carry what the URL holds to a host the session chooses.
+    #[error("this session can't import a logo from a URL; upload the image instead")]
+    LogoUrlImportRefused,
     /// Preview work is limited to one new request per member per thirty seconds.
     #[error("wait before starting another email contribution preview")]
     EmailPreviewRateLimited,
@@ -587,6 +652,10 @@ pub enum CrmError {
     /// A count page reached its bounded statement/work budget.
     #[error("email contribution preview reached its work budget")]
     EmailPreviewBudgetExhausted,
+    /// Reading a mailbox's recent correspondents ran past its deadline. No
+    /// partial list is returned.
+    #[error("reading recent correspondents took too long")]
+    EmailCorrespondentsDeadline,
     /// Caller's team role is below the team's `edit_stages_role`.
     #[error("editing deal stages requires the {} team role", .0.as_db_str())]
     StageEditRoleRequired(CrmPermissionRole),
@@ -599,8 +668,8 @@ pub enum CrmError {
     #[error("a crm company already exists for this domain")]
     CompanyAlreadyExistsForTeam,
     /// Another company of the team already tracks the domain being added.
-    /// `None` when the caller cannot see it (an archived company, for a
-    /// member).
+    /// `None` when the caller cannot see it: an archived company for a
+    /// member, or a teammate's private company for anyone.
     #[error("another crm company of the team already tracks this domain")]
     CompanyDomainTaken(Option<CompanyDomainHolder>),
     /// Removing a domain from a company whose email sync is off lets that
@@ -637,11 +706,13 @@ impl CrmError {
             CrmError::StorageLayerError(_) => "storage",
             CrmError::Upstream(_) => "upstream",
             CrmError::InvalidRequest(_) => "invalid",
-            CrmError::AccessDenied | CrmError::AdminRoleRequired | CrmError::CompanyHidden => {
-                "forbidden"
-            }
+            CrmError::AccessDenied
+            | CrmError::AdminRoleRequired
+            | CrmError::SharedInboxAccessRequired
+            | CrmError::CompanyHidden => "forbidden",
             CrmError::CrmDisabledForTeam => "crm_disabled",
             CrmError::Contended => "contended",
+            CrmError::ContactPhonesAvailabilityUnknown => "unavailable",
             CrmError::CompanyNotFoundForTeam | CrmError::ContactNotFoundForTeam => "not_found",
             CrmError::CompanyAlreadyExistsForTeam
             | CrmError::CompanyDomainTaken(_)
@@ -661,6 +732,9 @@ pub struct CompanyDomainHolder {
     pub name: Option<String>,
     /// Whether the company is archived.
     pub hidden: bool,
+    /// The private owner's identity, used only by domain conflict policy.
+    /// Team records have no private owner; transport responses omit this fact.
+    pub private_owner: Option<macro_user_id::user_id::MacroUserIdStr<'static>>,
 }
 
 /// Contact fields plus the owning team/company and the viewer's history.
@@ -675,4 +749,7 @@ pub struct CrmContactForSoup {
     pub company_name: Option<String>,
     /// When this viewer last opened this particular contact record.
     pub viewed_at: Option<DateTime<Utc>>,
+    /// Whether the contact is private, on its own or under a private
+    /// company: only its owner, the caller, reads it.
+    pub private: bool,
 }

@@ -126,7 +126,7 @@ export function CompanyViewsMenu(
       or: [...soup.predicates.orIds()],
     },
     searchText: searchText(),
-    sort: soup.sort.active().map((s) => s.id),
+    sort: soup.sort.serialize(),
     activeTab: activeTab(),
   });
 

@@ -214,7 +214,9 @@ export const cognitionExcluded = [
   'finishConnectorCallback',
   'connectorOauthCallback',
   'connectorOauthClientMetadata',
+  'forgetPreviousApps',
   'listConnectors',
+  'listPreviousApps',
   'removeConnector',
   'startConnectorConnect',
   'updateConnector',
@@ -250,6 +252,8 @@ export const cognitionExcluded = [
   // Proposes SQL for the web app's in-browser engine to execute.
   'generateDatabaseQuery',
   'setPricingHandler',
+  // Display-only message translation belongs to the web reader.
+  'translateMessage',
   'updateToolCall',
   'updateToolResponse',
 ] as const satisfies readonly (keyof CognitionSdk)[];
@@ -302,6 +306,11 @@ export const emailExcluded = [
   'listBackfillGmail',
   'patchSettings',
   'putDraftReplySettings',
+  // Records a visible open only from a person's own session; programs cannot name readers.
+  'recordMessageReadReceipt',
+  // Mail asks for this as labels are looked at; changed labels reach SDK
+  // readers through the label list they already read.
+  'refreshLabels',
   'resyncLink',
 ] as const satisfies readonly (keyof EmailSdk)[];
 
@@ -371,6 +380,8 @@ export const scheduledActionBacklog = [
 
 export const searchExcluded = [
   'simpleUnifiedSearch',
+  // Autocomplete suggestions for Mail search's from: and to: operators.
+  'suggestEmailCorrespondents',
 ] as const satisfies readonly (keyof SearchSdk)[];
 
 export const searchBacklog = [] as const satisfies readonly (keyof SearchSdk)[];
@@ -386,6 +397,23 @@ export const staticFilesBacklog =
   [] as const satisfies readonly (keyof StaticFilesSdk)[];
 
 export const storageExcluded = [
+  // Agent permission settings are the person's: the web app edits them, and
+  // agents reach their own permissions only through the code-mode gate.
+  'chooseAgentPermissionPolicy',
+  'editAgentPermissionEntries',
+  'getAgentPermissionCatalog',
+  'getAgentPermissionPolicy',
+  // A person's account manager history answers only their own session: the
+  // web app's Settings page reads it, never a program.
+  'listAccountManagerActivity',
+  'listAccountManagerHistory',
+  // A team admin's account-manager setting (who is managed, on or off) is
+  // changed in the app's team settings, never by a program or a manager key.
+  'getTeamAccountManagers',
+  'setTeamAccountManagers',
+  // The web frame's content token: a page URL for one viewer, renewed every
+  // few minutes. Programs read an artifact's files with `files()` instead.
+  'viewArtifact',
   // Superseded in the SDK by createCrmPipelineWithFields, which also takes
   // stages and fields.
   'createCrmPipeline',
@@ -399,6 +427,12 @@ export const storageExcluded = [
   // Opening a host to a team takes its owner's own session: an agent can ask for
   // access but never grant it.
   'setHarnessTeamAccess',
+  // Changing what an account manager's grant reaches takes the managed
+  // person's own signed-in session; API keys and programs are refused.
+  'setAccountManagerScopes',
+  // Renewing an account manager's access takes the managed person's own
+  // session: an API key, a Macro API token or a manager's key is refused.
+  'renewAccountManagerGrant',
   // Asking to join a channel-shared event, and its sharer's request list,
   // are web-app actions.
   'listJoinRequests',
@@ -408,6 +442,9 @@ export const storageExcluded = [
   // The company Team tab's paging; SDK callers read a company's whole contact
   // list with listCompanyContacts.
   'listCompanyContactsPage',
+  // The person-merge picker's list of people who share an address; SDK
+  // callers find them with crm.searchContacts, which lists each person.
+  'listContactsSharingAddresses',
   // Whether a person's calls are recorded is their own app setting; programs
   // are refused, so it has no SDK surface.
   'getCallRecordingSettings',
@@ -424,6 +461,9 @@ export const storageExcluded = [
   'getSlackImport',
   'listSlackImports',
   'registerSlackImportUploads',
+  // Low-level unified Office CRDT runtime & document-scoped media endpoints used by
+  // the web/desktop Office editors; SDK callers use high-level document read/edit methods.
+  'applyOfficeEdit',
   'bulkWakeupSyncServiceDocuments',
   'callWebhook',
   'createChannelScopedBot',
@@ -462,6 +502,10 @@ export const storageExcluded = [
   'getInstructionsHandler',
   'getItemsSoup',
   'getLocationHandler',
+  // Authenticated document-scoped binary media proxy for the web/desktop Office viewers.
+  'getOfficeAsset',
+  // Raw unified Office CRDT projection payload for the web/desktop Office editors.
+  'getOfficeProjection',
   // Legacy GET can start and ring a call; SDK starts use POST.
   'getOrCreateCall',
   // Suggestions for the web app's assignee picker.
@@ -486,7 +530,6 @@ export const storageExcluded = [
   'guestCallChatReactMessage',
   'guestCallChatRead',
   'guestCallChatReadThread',
-  'handler',
   'healthHandler',
   'ingestTranscript',
   'initializeUserDocuments',
@@ -503,6 +546,8 @@ export const storageExcluded = [
   'meetingLeave',
   'meetingParticipants',
   'mentionPreviews',
+  // Idempotent lazy upgrade of a legacy v0 Office archive into a live sync room on editor open.
+  'openOfficeDocument',
   // An agent's approval request card: a person in the channel reads and
   // answers it with a normal session in the app. Agent SDK credentials cannot.
   'agentApprovalsApprove',
@@ -554,9 +599,6 @@ export const storageExcluded = [
   // Chip titles for a page of CRM records, a web-app batch preview; the SDK
   // reads companies and contacts by handle.
   'previewCrmRecords',
-  // The presentation editor's whole-deck autosave, conditioned on the version
-  // it opened; the SDK edits decks with editPresentation's operations.
-  'savePresentationFile',
   // Live presence between viewers of a database, internal to the web app.
   'shareDatabaseAwareness',
   // Composer dictation is an app-internal, user-only upload flow.
@@ -566,6 +608,8 @@ export const storageExcluded = [
   'undoDatabaseChange',
   'uploadExtractFolderHandler',
   'uploadFolderHandler',
+  // Raw binary asset upload paired with live Office editor mutations.
+  'uploadOfficeAsset',
   'upsertHistoryHandler',
   'upsertUserDocumentViewLocation',
   // WhatsApp pairing, passkey handoff, and rollout configuration belong to the app session.

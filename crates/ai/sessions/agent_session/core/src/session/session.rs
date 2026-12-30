@@ -57,6 +57,9 @@ pub struct SessionMachine<Token> {
     in_flight_turn: Option<(RequestId, AgentActionId)>,
     resume_session_id: Option<SessionId>,
     reload_required: bool,
+    /// Prefer `session/load` over `session/resume` on the initial opening so an
+    /// adopted session replays its prior history into Macro's empty log.
+    prefer_load: bool,
     /// Directory the agent works in, snapshotted on the session row at
     /// creation; `session/new`, `session/resume`, and `session/load` all
     /// carry it, so a reconnect re-enters the directory the session
@@ -111,6 +114,7 @@ impl<Token> SessionMachine<Token> {
             in_flight_turn: None,
             resume_session_id: None,
             reload_required: false,
+            prefer_load: false,
             workspace,
             mcp_servers,
             mcp_refresh_required: false,
@@ -142,6 +146,7 @@ impl<Token> SessionMachine<Token> {
             in_flight_turn: None,
             resume_session_id: Some(session_id),
             reload_required: false,
+            prefer_load: false,
             workspace,
             mcp_servers,
             mcp_refresh_required: false,
@@ -159,6 +164,14 @@ impl<Token> SessionMachine<Token> {
     #[must_use]
     pub fn with_initial_model(mut self, model: Option<String>) -> Self {
         self.initial_model = model;
+        self
+    }
+
+    /// Prefer `session/load` over `session/resume` on the opening handshake so
+    /// an adopted session replays its prior history into Macro's empty log.
+    #[must_use]
+    pub fn with_prefer_load(mut self, prefer_load: bool) -> Self {
+        self.prefer_load = prefer_load;
         self
     }
 
@@ -624,7 +637,11 @@ impl<Token> SessionMachine<Token> {
         // Every opening asks again whether the agent takes the servers: a
         // runtime that restarted may.
         self.mcp_servers_refused = false;
+        let prefer_load = std::mem::take(&mut self.prefer_load);
         let opening = match self.resume_session_id.clone() {
+            Some(session_id) if prefer_load && restore.load => {
+                self.build_load_session_request(session_id)
+            }
             Some(session_id) if restore.resume && !self.reload_required => {
                 self.build_resume_session_request(session_id)
             }
@@ -1048,16 +1065,20 @@ impl<Token> SessionMachine<Token> {
         };
 
         match self.permission_policy {
+            // Allow once, not always: every later request is answered here
+            // too, so nothing needs remembering, and an agent that cannot save
+            // an always-rule (Claude Code when git tracks its settings file)
+            // warns on every call it is given one.
             PermissionPolicy::AutoAccept => {
                 let outcome = parsed
                     .options
                     .iter()
-                    .find(|option| matches!(option.kind, PermissionOptionKind::AllowAlways))
+                    .find(|option| matches!(option.kind, PermissionOptionKind::AllowOnce))
                     .or_else(|| {
                         parsed
                             .options
                             .iter()
-                            .find(|option| matches!(option.kind, PermissionOptionKind::AllowOnce))
+                            .find(|option| matches!(option.kind, PermissionOptionKind::AllowAlways))
                     })
                     .map(|option| {
                         RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(

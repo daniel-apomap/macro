@@ -18,9 +18,12 @@ match its name, including databases with no view history.
 
 Creating from Home immediately shows the table selector with its **+** menu, **Database
 actions**, and **AI** in the top bar; no reload is needed to use them.
-`/database` immediately shows **Creating database…** at the insertion point while
-the creation module loads. Moving the caret keeps that insertion anchored; removing
-it before the module loads cancels creation.
+In a document, `/database` opens a picker over a local placeholder instead of
+creating at once (see [Databases in documents](documents.md#databases-in-documents)).
+Where no picker is mounted, such as message composers, `/database` immediately
+shows **Creating database…** at the insertion point while the creation module
+loads. Moving the caret keeps that insertion anchored; removing it before the
+module loads cancels creation.
 A successful create opens its new editor while database discovery refreshes in
 the background; a slow discovery refresh must not delay the new database card.
 Databases open at
@@ -28,10 +31,15 @@ Databases open at
 they open inline at `/app/drive/database/<uuid>` with Drive's sidebar in place.
 `?tableId=<uuid>&viewId=<uuid>` (what the SDK's table and view `webUrl()` hand out)
 opens that table and view over the viewer's remembered tab; without `viewId` the
-table opens on its remembered view. Adding `&rowId=<uuid>` shows that row where
+table opens on its remembered view. Adding `&rowId=<uuid>` (what `DatabaseRow.webUrl()`
+and the record panel's **Copy link** button produce) shows that row where
 it sits in the table, highlighted (opened as a record when the view does not
 show it, as a related-record link does); a row that no longer exists leaves the
 table open. The route consumes these keys, so a reload does not reopen the row.
+Pasting a row URL or mentioning a `DATABASE_ROW` entity in properties, database
+cells, or markdown renders the row's first-column title and icon and opens the
+row directly; the record panel header also offers **Copy link** and **Share
+database** when hosted in a Macro database.
 A database contains tables; records belong to a table and
 its properties describe each record. The database name in the split header is a
 static label until edited. Double-click it or choose **Rename** in Database actions
@@ -93,7 +101,10 @@ Programmatic clients use `POST /databases/query` or the SDK's
 one statement as the authenticated user, across their visible databases; writes
 require edit access. Pass returned `readVersions` as `baseVersions` to guard a
 follow-up write, check `truncatedTables` before reporting aggregate totals, and
-never automatically retry a write statement.
+never automatically retry a write statement. `POST /databases/query/read` (SDK
+`database.read(sql)` / `macro.databases.read(sql, options)`) runs one `SELECT`
+the same way and refuses any write or schema command, so a reads-only credential
+can query.
 
 `POST /databases/queries` saves a question; the service compiles it against the
 caller's databases, refuses anything but one `SELECT`, and, when the request names
@@ -125,6 +136,7 @@ restore them. A later successful positive lookup/backfill can add them again.
 ## Feature flag
 
 `showDatabaseSql` (`VITE_SHOW_DATABASE_SQL`) shows the SQL behind database answers.
+`enableEntityPropertyColumns` (`VITE_ENABLE_ENTITY_PROPERTY_COLUMNS`, on by default in dev/local) enables adding **Entity property** columns from **Change type**.
 
 The table selector matches the inset project/channel navigation. In narrow panes,
 scroll its tabs horizontally with a trackpad, mouse wheel, or the arrow buttons.
@@ -164,8 +176,20 @@ their visible companies and copied Stage, Owner and Revenue values, including
 closed and unstaged companies. Hidden companies are excluded. The migration is
 a one-time copy. A second copy records remaining visible-company values in an
 existing matching entry in any live team-shared company pipeline, or appends to
-**Company deals** when none matches. Uncopied legacy values remain readable; archived values stay
-private on the company until restore copies them transactionally. Pipeline rows
+**Company deals** when none matches; if the append pipeline is busy, the retry
+skips that team while committing its page, leaving those companies deferred
+until the retry procedure in
+[SALES_BACKFILL.md](../../crates/databases/crm/SALES_BACKFILL.md) runs again.
+Legacy company deal fields (system Stage, Owner, Revenue and team single-select
+Deal Stage) no longer surface on company property reads or company definition
+listings, whether or not recorded in `crm_retired_company_deal_definitions` (so
+deferred or unmappable legacy values do not appear on Properties either);
+non-company entities keep same-name fields, and stored archived values stay
+private on the company until restore copies any mappable deal values
+transactionally (an archived company whose only legacy value is an unmapped
+system Stage—leaving resolved stage, owner, and revenue all null—restores
+without creating a pipeline entry, and that Stage value stays hidden from
+company property reads). Pipeline rows
 and their other cells are not hidden when a Company reference becomes inaccessible.
 The pipeline can be renamed, customized or trashed normally.
 
@@ -262,6 +286,26 @@ has **Edit formula**. A number formula also offers **Change type** between Numbe
 and Percentage. Values follow edits to their inputs
 at once, and sort and filter like numbers or dates. Deleting a column a formula uses
 is refused ("Total's formula uses Quantity; change that formula first").
+
+**Entity property columns.** When `enableEntityPropertyColumns` is on, **Change
+type → Entity property** (disabled with *"Add a Documents, Tasks, Projects,
+Companies, or Contacts column first"* if the table has no compatible single-entity
+column) opens a
+two-step picker (popover on desktop; bottom sheet on touch devices): choose a
+compatible single-entity source column on the same table (`Documents`, `Tasks`,
+`Projects`, `Companies`, or `Contacts`; auto-selected when there is only one),
+then search and pick a custom or system property for that entity type and confirm
+the column name (prefilled with the property name, or `{Source} · {Property}` if
+taken). Personal (user-owned) properties show a note that only you will see their
+values. Entity property columns render read-only cells with the live target
+property's type and select options, stay synced as the referenced entities change,
+and support filtering and sorting. Their header menu shows the link subtitle
+(`Spec Doc → Role`) and **Edit property link** (retargeting the source column or
+property) while hiding **Change type** and **Edit options**; a deleted or
+inaccessible target property shows a header warning and blank cells without
+breaking the table. Deleting or retyping the source column while referenced is
+refused, and formulas cannot reference entity property columns.
+
 **Delete column** opens a confirmation;
 it removes this table’s column and values while preserving other tables.
 Drag a column header left or right to reorder it, or use **Move left / Move right**.
@@ -285,6 +329,9 @@ zeros. Choosing Text explicitly disables inference. Populated columns never infe
 a new type. Single-value reference cells use Macro’s native mention menu, limited
 to the selected kind (for example, People shows users and Tasks shows tasks).
 Arrow keys navigate, Enter chooses, and Escape returns without changing the value.
+Tab and Shift+Tab move on to the next or previous cell, choosing the highlighted
+entry once a search is typed or the highlight has moved, and otherwise keeping the
+value, as a select cell does.
 Delete clears a selected reference cell. A Projects cell (Task Projects, entity
 `INITIATIVE`; `PROJECT` is a Drive folder) opens the task Project field picker
 directly. Typing on the cell starts the search, and a phone opens the picker as a
@@ -356,7 +403,11 @@ toast. A database's only table cannot be deleted: the item is disabled there.
 
 An editable empty row always follows the records. Enter a value in any of its
 cells to create a record; the next empty row appears immediately. Merely focusing
-or tabbing through an empty row does not save an empty record.
+or tabbing through an empty row does not save an empty record. A row whose
+table has a column that needs a value, such as a pipeline's Company or Contact,
+is created once that column has one; values typed first wait in the row,
+undimmed, and the empty cell reads Required. Reloading or closing the page asks
+first; a row emptied before it is created goes once focus moves to another row.
 Click a cell to edit, or focus it with the arrow keys and start typing. A link
 in a text or URL cell opens like a link in a document (hover shows its preview,
 right-click shows the browser's link menu); clicking anywhere else in the cell,
@@ -444,6 +495,10 @@ Right-click a cell or row number for **Edit cell**, **Open record**, **Rename**,
 key opens the same menu for a focused cell. Right-clicking an active text input
 keeps its native copy/paste menu. Duplicate copies editable values into a new row
 and focuses its name. Deletion requires confirmation.
+A record titled by a company or person goes by that name, as its title cell
+shows it, wherever it is named: a row's Open button, the delete confirmation,
+the notice for a saved record the filters hide, a board move's announcement, and
+a timeline's labels, bars, chips and their menus.
 
 Click a row number or choose **Open record** for a compact centered dialog. The
 name is editable once at the top, with the remaining properties below. Tab moves
@@ -479,10 +534,16 @@ grid or answer within a moment through the gateway's table-changed message; a
 changed filter keeps the current rows on screen until the new ones
 arrive.
 
-Edits save automatically, and the last write to a cell wins. A failed save
+Edits save automatically, and the last write to a cell wins. A cell whose edit
+is queued or saving shows its value dimmed until the save lands. A failed save
 appears as an actionable error above the grid; **Retry** reapplies the rejected
-change. A failed refresh after a successful save
+change. Retry and dismissing the error return focus to the edited cell, and
+Discard draft to the cell that last had focus. When that cell is gone, or goes
+with the discarded draft or a retried delete, focus moves to the cell now in
+its place. Refresh leaves focus on the notice. A failed refresh after a successful save
 offers a refresh action; creating the record again would create a duplicate.
+When that notice clears with focus on its Refresh, focus moves to the cell that
+last had focus.
 If a row's create response is lost, its draft remains and the notice says it may
 already be saved. **Refresh** only reads the latest rows. Compare them with the
 draft, then use **Discard draft** to remove the local draft without deleting any
@@ -513,14 +574,25 @@ F2, or right-click it and choose **Rename view** to rename it in place (Enter sa
 Escape cancels). **Delete view** asks for confirmation; the records stay. Drag a tab
 to reorder the views.
 
-**Filter**, **Sort**, and **Search** sit at the right of the views row. In **Filter**, the first condition reads **Where**; the second row of a group
-has the **And**/**Or** choice for that group. **Add condition** adds a test; **Add
-group** adds a nested group joined the other way, with its own **Add condition** and
-**Remove group**. Tests fit the column: text (contains, is, starts with…), numbers,
-dates (before, after, on or before, on or after), checkboxes (checked or not), select
-options (**is any of**/**is none of**, or **has any of**/**has all of**/**has none
-of** for a multi-select, picked as coloured pills), and emptiness for any column. A
-condition still being filled in is ignored and not saved. **Sort** orders by one or
+**Filter**, **Sort**, and **Search** sit at the right of the views row. In **Filter**, the first condition reads **Where** (only there, never inside a
+group); the second row has the **And**/**Or** choice for the whole filter. **Add
+condition** adds a test; **Add “any of” group** (or **Add “all of” group** when the
+filter matches any) adds a nested group joined the other way. A group is a box headed
+by its own **All of**/**Any of** choice and a trash button (**Remove group**), with
+its conditions under it and its own **Add condition**. Every label, field, typed value
+and button in the panel is the same 14 px size; the property and test selects show
+the full name in a tooltip when it is cut off. On a phone, **Where** and **And**/**Or**
+sit on their own line above the condition, whose property, test and value fields stack
+at one width, and a group's **All of**/**Any of** lines up with its fields. Tests fit
+the column: text (contains, is, starts
+with…), numbers, dates (before, after, on or before, on or after), checkboxes (checked
+or not), select options (**is any of**/**is none of**, or **has any of**/**has all
+of**/**has none of** for a multi-select), and emptiness for any column. Options are
+picked from the app's filter menu: each row has a checkbox, the option's colour dot
+and its name, and hovering a row shows **Only**, which keeps that option alone (Enter
+or Space toggles the focused row); the field shows the chosen options' dots, then
+their names. A condition still being filled in is
+ignored and not saved. **Sort** orders by one or
 more columns, first first; drag a level by its handle (or focus the handle and
 press Up or Down) to change which sorts first.
 
@@ -544,9 +616,26 @@ cannot be hidden, and they are added only from **Add column** after the headers 
 a header's **Insert left**/**Insert right**. Dragging a column header's right edge
 previews its width as you drag and saves it once you release (mouse or touch).
 Switching views restores that view’s widths and column order.
+Text cells wrap onto as many lines as they need, and their row grows to fit. A
+Text column's header menu has **Don't wrap text**, which cuts its values off at
+the column's width; **Wrap text** turns wrapping back on. Like widths, the choice
+belongs to the view: a stored view saves it for everyone, and on All records it
+lasts until the database is closed.
 Header menus offer sorting, **Move left** and
 **Move right**. On All records, moving a column moves it in the table for everyone;
 a stored view keeps its own column order.
+Where the host turns it on (CRM pipelines), a column's menu also has **Filter**: a
+panel under the header with the filter's top-level conditions on that column (no
+property choice), joined by the filter's And/Or, its own **Add condition**, and
+**Clear**, which removes them. It opens with a row to fill in, unless the column's
+first test needs no value (a checkbox's "is checked", a person or record column's
+"is empty"); then Add condition applies it at once. A condition added there joins an
+And filter, or an Or filter that already tests the column; any other Or filter
+becomes one group with the new condition beside it, so the column narrows what
+shows, and clearing the column brings that Or filter back unchanged. A funnel marks
+the header of a column with top-level conditions, and its name reads "Stage,
+filtered". Groups, including conditions on the column inside them, are edited in the
+toolbar's **Filter**.
 
 A board's **Board menu** (the **⋯** above its lanes, for anyone who can change the
 view) holds its settings: **Group by** another single select, **Card title** (the
@@ -561,6 +650,9 @@ destination is revealed. Starting a new card reveals the lane's draft at the
 bottom and focuses its title, including after the lane was offscreen.
 If a move is refused, the card returns to its saved lane and order; other pending
 moves stay visible until their own responses arrive.
+A move is announced to screen readers once it is saved, by the name its card
+showed ("Acme moved to Done."); a refused move, or a sorted board's drop whose
+prompt is cancelled, is not announced.
 
 Lane headers show a color or type icon, a name, and an adjacent record count.
 Cards use the Tasks board's header, with wrapping titles and each configured field's
@@ -570,7 +662,9 @@ Title editing keeps the displayed title's typography, wrapping, and spacing.
 Cards have a six-dot drag handle; their custom fields share a CSS grid with the title
 and align below its left edge. **Open record details** (the expand
 icon) and **Move** controls appear on hover or keyboard focus and stay visible on touch
-screens. Lane fills contrast with the surrounding panel in light and dark themes,
+screens. Open, Move and Drag are named by the card's title as it shows it (a
+company's or person's name, not its kind), and record details by its record's
+name. Lane fills contrast with the surrounding panel in light and dark themes,
 with a subtle outline.
 The Group by, Filter, Sort, Search, and Board menu controls use the same rounded
 medium-size icon buttons as Drive. View tabs and New use the shared Button styling.
@@ -594,7 +688,10 @@ Deletion opens a confirmation dialog explaining that cells using the option will
 be cleared, but records will not be deleted; **Delete group** uses danger styling.
 **Hide empty lanes** remains only in the board's **Board menu**, with a right-side
 checkmark when enabled. The card's **Move …** menu offers the same moves without
-dragging. Click a card’s title or field to edit it in place using the same editors
+dragging. Focus follows the card: after a Move-menu move, a refused move, or the
+sort prompt that move opened, it lands on the card's Move button in its lane. A
+desktop board scrolls the whole card into view; a phone stays on the lane it shows. A focused card
+scrolled out of view in its own lane does not pull the board back. Click a card’s title or field to edit it in place using the same editors
 as the table. Card-field inline editors fill the value area below their label and
 keep its width, height, and typography; longer drafts scroll inside rather than
 pushing neighboring fields.
@@ -952,7 +1049,8 @@ runs, and preserve existing local data.
 
 ### Embedded database editors
 
-In a document, `/database` creates a database and inserts its expanded editor.
+In a document, `/database` picks an existing database or creates one, then
+inserts its expanded editor.
 Selecting an existing database from `@` inserts a compact chip. Its expand icon
 opens the editor. **Collapse** returns it to a small mention. Cell and schema
 edits use the same database grid and authorization as the standalone app. The

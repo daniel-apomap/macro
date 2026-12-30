@@ -41,10 +41,7 @@ async fn effects(
         EmailServiceTokenSource::new(
             db.clone(),
             redis,
-            authentication_service_client::AuthServiceClient::new(
-                "test".to_string(),
-                unused_url.to_string(),
-            ),
+            crate::test_support::unreachable_auth_client(),
             sqs_client.clone(),
         ),
         RedisGmailRequestGate::new(
@@ -62,8 +59,8 @@ async fn effects(
             sqs_sdk.clone(),
             unused_url.to_string(),
             // No flags: list-aware contacts messages stay off.
-            macro_env::Environment::Develop,
             None,
+            feature_flags_core::FlagRefresh::default(),
         )),
         email_api,
         redis_client: RedisClient::new(redis_client, 60),

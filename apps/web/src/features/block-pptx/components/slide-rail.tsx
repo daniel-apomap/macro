@@ -521,8 +521,7 @@ export function SlideRail(props: SlideRailProps) {
       <Show when={!props.readonly && !props.grid && !props.strip}>
         <div class="border-edge-muted border-t p-2">
           <Button
-            aria-label={t('slidesEditor.newSlide')}
-            tooltip={t('slidesEditor.newSlide')}
+            aria-label="New slide"
             size="sm"
             variant="secondary"
             class="w-full"

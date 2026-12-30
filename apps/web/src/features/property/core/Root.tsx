@@ -3,9 +3,11 @@ import { virtualKeyboardVisible } from '@core/mobile/virtualKeyboard';
 import { cn, Dropdown } from '@ui';
 import {
   type Accessor,
+  createEffect,
   createMemo,
   createSignal,
   type JSX,
+  onCleanup,
   splitProps,
   untrack,
 } from 'solid-js';
@@ -20,6 +22,7 @@ import {
   type PropertyRootContextValue,
   type PropertySaveFn,
 } from './context';
+import { useValueEditorRequests } from './value-editor-request';
 
 interface PropertyRootProps
   extends Omit<
@@ -104,6 +107,12 @@ export function Root(props: PropertyRootProps) {
       : local.property;
   });
   const [picked, setPicked] = createSignal<PickedNames>();
+  // Editors read this in event handlers and after awaits, outside any owner.
+  // Read there, a caller's conditional prop (`canEdit={a && b}`) compiles to a
+  // memo nothing disposes: it outlives this Root, re-runs on its sources, and
+  // reads accessors its card's <Show> has already let go of. Reading the prop
+  // only here keeps that memo under this Root.
+  const canEdit = createMemo(() => local.canEdit ?? false);
 
   const save: PropertyPickFn = async (saved, pick, entityNames) => {
     const onSave = local.onSave;
@@ -187,6 +196,30 @@ export function Root(props: PropertyRootProps) {
     }, 0);
   };
 
+  // A property just added from Add property opens its value editor here,
+  // through the same trigger a click uses, once its chip shows.
+  const valueEditorRequests = useValueEditorRequests();
+  createEffect(() => {
+    const requested = valueEditorRequests?.pending();
+    if (!requested || requested !== local.property.propertyDefinitionId) return;
+    if (!local.canEdit || !rootElement?.isConnected) return;
+    const trigger = rootElement.querySelector<HTMLElement>(
+      'button:not([data-property-row-action])'
+    );
+    if (!trigger) return;
+    // Claimed only by a chip still shown a frame later: a chip replaced
+    // meanwhile leaves the request to its replacement.
+    const frame = requestAnimationFrame(() => {
+      if (!trigger.isConnected || !valueEditorRequests?.claim(requested)) {
+        return;
+      }
+      // A toggle would save a value the user never chose; it takes focus.
+      if (trigger.hasAttribute('data-property-toggle')) trigger.focus();
+      else trigger.click();
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+
   const value: PropertyRootContextValue = {
     property,
     pickedEntityName: (entityId) => {
@@ -196,7 +229,7 @@ export function Root(props: PropertyRootProps) {
         ? current.names.get(entityId)
         : undefined;
     },
-    canEdit: () => local.canEdit ?? false,
+    canEdit,
     get onSave() {
       return local.onSave && save;
     },

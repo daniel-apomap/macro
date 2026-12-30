@@ -18,7 +18,8 @@ use crate::date_range::DateRange;
 use crate::formula::Formula;
 use crate::ids::{ColumnId, DatabaseId, OptionId, PropertyId, RowId, TableId, TableVersion};
 use crate::views::{
-    CardPosition, DatabaseView, LaneKey, NewView, RequestedLayout, ViewId, ViewPosition, ViewQuery,
+    CardPosition, DatabaseView, LaneKey, NewView, RequestedLayout, ViewDisplay, ViewId,
+    ViewPosition, ViewQuery,
 };
 
 /// One write to a database: its tables, columns, options, rows or views,
@@ -204,6 +205,16 @@ pub enum ColumnChange {
         /// The formula, over the table's other columns.
         formula: Formula,
     },
+    /// Retarget an entity-property column to a different source entity column
+    /// or target property.
+    #[serde(rename_all = "camelCase")]
+    SetEntityProperty {
+        /// Another column placement on the same table (a single-valued stored Entity column).
+        #[schema(value_type = Uuid)]
+        source_column: ColumnId,
+        /// Which property on the referenced entity to project.
+        target: EntityPropertyTarget,
+    },
     /// Remove one option of a select or tag column, and take it out of every
     /// cell holding it: a single-valued cell is emptied, a multi-valued one
     /// keeps its other options. Like [`ColumnChange::UpdateOption`], an
@@ -256,7 +267,8 @@ pub enum ViewChange {
         /// What it shows and how.
         view: NewView,
     },
-    /// Change the view's name, query or layout; what is left out stays.
+    /// Change the view's name, query, layout or display settings; what is
+    /// left out stays.
     Update {
         /// Its new name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -275,6 +287,11 @@ pub enum ViewChange {
         #[schema(nullable = false)]
         #[specta(optional)]
         layout: Option<RequestedLayout>,
+        /// Its new display settings, replacing the stored ones whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[specta(optional)]
+        display: Option<ViewDisplay>,
     },
     /// Remove the view, with where its cards were.
     Delete,
@@ -358,6 +375,31 @@ pub enum NewColumn {
         /// The property's definition.
         #[schema(value_type = Uuid)]
         property: PropertyId,
+    },
+    /// A live column projecting a property from the entity referenced by
+    /// `source_column` on the same table.
+    #[serde(rename_all = "camelCase")]
+    EntityProperty {
+        /// The column's name, unique within the table ignoring case.
+        name: String,
+        /// Another column placement on the same table (a single-valued stored Entity column).
+        #[schema(value_type = Uuid)]
+        source_column: ColumnId,
+        /// Which property on the referenced entity to project.
+        target: EntityPropertyTarget,
+    },
+}
+
+/// Which property or field on the referenced entity an entity-property column projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EntityPropertyTarget {
+    /// A real `property_definitions` row (custom or system property).
+    #[serde(rename_all = "camelCase")]
+    Property {
+        /// The target property definition id.
+        #[schema(value_type = Uuid)]
+        property_id: PropertyId,
     },
 }
 
@@ -687,6 +729,8 @@ pub enum ColumnResult {
     OptionDeleted,
     /// Its formula changed.
     FormulaSet,
+    /// Its entity-property target changed.
+    EntityPropertySet,
 }
 
 /// What happened to a table's rows.

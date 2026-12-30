@@ -6,6 +6,7 @@ use agent_runtime_protocol_core::{
         Notification, NotificationEvent, NotificationPayload, NotificationSubjectError,
     },
 };
+use chrono::{DateTime, TimeDelta, Utc};
 use macro_uuid::Uuid;
 use serde_json::{Map, Value};
 use std::{future::Future, pin::Pin};
@@ -150,6 +151,55 @@ pub enum NotificationOutcome {
     Noop,
 }
 
+/// Eligibility of a fresh idle wake with an unfinished sibling in its wave.
+#[derive(Debug, Clone, Copy)]
+pub struct SiblingWakeHold {
+    oldest_outstanding: DateTime<Utc>,
+}
+
+impl SiblingWakeHold {
+    /// Maximum time an earlier sibling completion waits for running siblings in
+    /// the same wave before waking the parent anyway.
+    pub const MAX_HOLD: TimeDelta = TimeDelta::seconds(10);
+
+    /// Snapshot when the oldest sibling that can still contribute started.
+    pub fn new(oldest_outstanding: DateTime<Utc>) -> Self {
+        Self { oldest_outstanding }
+    }
+
+    /// Timestamp when the oldest still-running sibling in this parent started.
+    #[must_use]
+    pub fn oldest_outstanding(self) -> DateTime<Utc> {
+        self.oldest_outstanding
+    }
+
+    /// Decide using the first result's persisted creation time. Unknown
+    /// payloads and batches containing other kinds of wake remain eligible.
+    pub fn should_defer<'a>(
+        self,
+        first_result: DateTime<Utc>,
+        now: DateTime<Utc>,
+        mut events: impl Iterator<Item = Option<&'a Notification>>,
+    ) -> bool {
+        self.oldest_outstanding <= first_result
+            && (TimeDelta::zero()..Self::MAX_HOLD)
+                .contains(&now.signed_duration_since(first_result))
+            && events.all(|event| {
+                matches!(
+                    event.map(|notification| &notification.event),
+                    Some(NotificationEvent::SubagentFinished { .. })
+                )
+            })
+    }
+}
+
+/// Non-blocking poke to drain persisted notifications for a session now,
+/// without waiting for the periodic recovery sweep.
+pub trait NotificationWakeTrigger: Send + Sync + 'static {
+    /// Request an immediate notification drain for `session`.
+    fn wake(&self, session: AgentSessionId);
+}
+
 /// Object-safe outbox used by the serialized harness worker.
 pub trait NotificationStore: Send + Sync + 'static {
     /// Up to 100 sessions with waking events or prior attempts, ordered after
@@ -167,6 +217,15 @@ pub trait NotificationStore: Send + Sync + 'static {
         session: AgentSessionId,
         real_prompt: bool,
     ) -> NotificationFuture<'_, Option<NotificationBatch>>;
+    /// Claim for an idle system turn, optionally leaving a fresh sibling-only
+    /// batch unclaimed. A retry of any previously bound action must proceed.
+    fn claim_for_wake(
+        &self,
+        session: AgentSessionId,
+        _hold: Option<SiblingWakeHold>,
+    ) -> NotificationFuture<'_, Option<NotificationBatch>> {
+        self.claim(session, false)
+    }
     /// Bind a claimed batch to the real prompt that will carry it.
     fn bind_action(&self, lease: Uuid, action: AgentActionId) -> NotificationFuture<'_, ()>;
     /// Defer a reconciled, interrupted quiet batch to the next real prompt.

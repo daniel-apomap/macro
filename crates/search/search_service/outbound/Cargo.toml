@@ -8,10 +8,20 @@ version = "0.1.0"
 workspace-hack = { version = "0.1", path = "../../../workspace_hack" }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
+cached = { workspace = true }
 calendar_events_core = { workspace = true, default-features = false }
 contacts_core = { workspace = true }
 crm_core = { workspace = true, default-features = false, features = ["search"] }
-email_db_client = { workspace = true }
+chrono = { workspace = true }
+email_contacts_outbound = { workspace = true }
+email_labels_core = { workspace = true }
+email_labels_outbound = { workspace = true }
+email_links_core = { workspace = true }
+email_links_outbound = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_types = { workspace = true }
+email_threads_core = { workspace = true }
+email_threads_outbound = { workspace = true }
 entity_access_core = { workspace = true, default-features = false  }
 entity_access_outbound = { workspace = true, default-features = true }
 entity_kind = { workspace = true }
@@ -26,11 +36,14 @@ readonly_pool = { workspace = true }
 rootcause = { workspace = true }
 search_cursor_types = { workspace = true }
 search_service_core = { workspace = true, default-features = false }
+single_flight = { workspace = true }
+strum = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 channels_core = {workspace = true, default-features = false}
 channels_outbound = {workspace = true, default-features = false}
+messages_outbound = {workspace = true, default-features = false}
 favorites_core = {workspace = true,  default-features = false}
 favorites_outbound = {workspace = true, features = ["postgres"], default-features = false}
 feature_flags_core = {workspace = true, default-features = false}
@@ -41,3 +54,4 @@ agent_session_core = {workspace = true, default-features = false}
 futures = { workspace = true }
 macro_db_migrator = { workspace = true }
 sqlx = { workspace = true }
+tracing-subscriber = { workspace = true }

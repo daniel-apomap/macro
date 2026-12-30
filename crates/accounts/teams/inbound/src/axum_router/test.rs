@@ -10,6 +10,7 @@ use axum::{
     response::IntoResponse,
 };
 use macro_user_id::{
+    cowlike::CowLike,
     email::Email,
     lowercased::Lowercase,
     user_id::{MacroUserId, MacroUserIdStr},
@@ -373,6 +374,10 @@ async fn toggle_auto_join_domain_missing_team_response_is_not_found() {
 const USER_ID: &str = "macro|user@example.com";
 const ACTING_USER_ID: &str = "macro|acting@example.com";
 const INTERNAL_KEY: &str = "valid-internal-key";
+/// The person's own API key.
+const PERSON_API_KEY: &str = "mak_person";
+/// An account manager's key, acting as the same person.
+const MANAGER_API_KEY: &str = "mak_manager";
 const TEAM_ID: uuid::Uuid = uuid::Uuid::from_u128(42);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -391,11 +396,25 @@ struct InviteCall {
 #[derive(Clone, Default)]
 struct FakeTeamService {
     user_calls: Arc<Mutex<Vec<String>>>,
+    /// The service methods a request reached, for the routes an account
+    /// manager is refused.
+    reached: Arc<Mutex<Vec<&'static str>>>,
     team_receipt_calls: Arc<Mutex<Vec<TeamReceiptCall>>>,
     invite_calls: Arc<Mutex<Vec<InviteCall>>>,
 }
 
 impl FakeTeamService {
+    fn reach(&self, method: &'static str) {
+        self.reached
+            .lock()
+            .expect("reached lock poisoned")
+            .push(method);
+    }
+
+    fn reached(&self) -> Vec<&'static str> {
+        self.reached.lock().expect("reached lock poisoned").clone()
+    }
+
     fn invite_calls(&self) -> Vec<InviteCall> {
         self.invite_calls
             .lock()
@@ -442,6 +461,7 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         invites: non_empty::NonEmpty<&[Email<Lowercase<'_>>]>,
         _is_agent: bool,
     ) -> Result<Vec<TeamInvite<'_>>, InviteUsersToTeamError> {
+        self.reach("invite_users_to_team");
         self.invite_calls
             .lock()
             .expect("invite calls lock poisoned")
@@ -461,7 +481,8 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         _entity_access_receipt: EntityAccessReceipt<AdminTeamRole>,
         _user_id: &MacroUserIdStr<'_>,
     ) -> Result<(), RemoveUserFromTeamError> {
-        panic!("unexpected remove_user_from_team call")
+        self.reach("remove_user_from_team");
+        Ok(())
     }
 
     async fn reject_invitation(
@@ -484,7 +505,8 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         &self,
         _entity_access_receipt: EntityAccessReceipt<entity_access_core::models::OwnerTeamRole>,
     ) -> Result<(), DeleteTeamError> {
-        panic!("unexpected delete_team call")
+        self.reach("delete_team");
+        Ok(())
     }
 
     async fn join_team(
@@ -492,7 +514,8 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         _team_invite_id: &uuid::Uuid,
         _user_id: &MacroUserIdStr<'_>,
     ) -> Result<TeamMember<'_>, JoinTeamError> {
-        panic!("unexpected join_team call")
+        self.reach("join_team");
+        Err(JoinTeamError::TeamError(TeamError::TeamInviteDoesNotExist))
     }
 
     async fn revoke_permissions_for_team_members(
@@ -582,7 +605,8 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         _entity_access_receipt: EntityAccessReceipt<AdminTeamRole>,
         _req: &PatchTeamRequest,
     ) -> Result<(), TeamError> {
-        panic!("unexpected patch_team call")
+        self.reach("patch_team");
+        Ok(())
     }
 
     async fn set_team_member_plan(
@@ -591,7 +615,8 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         _user_id: &MacroUserIdStr<'_>,
         _plan: SeatPlan,
     ) -> Result<TeamMember<'static>, SetTeamMemberPlanError> {
-        panic!("unexpected set_team_member_plan call")
+        self.reach("set_team_member_plan");
+        Err(SetTeamMemberPlanError::TeamNotPaying)
     }
 
     async fn team_bills_per_seat(&self, _team_id: &team_id::TeamId) -> Result<bool, TeamError> {
@@ -629,14 +654,16 @@ impl TeamService<stripe_sdk_types::StripeSdk> for FakeTeamService {
         &self,
         _entity_access_receipt: EntityAccessReceipt<AdminTeamRole>,
     ) -> Result<Option<String>, ToggleAutoJoinDomainError> {
-        panic!("unexpected toggle_auto_join_domain call")
+        self.reach("toggle_auto_join_domain");
+        Ok(None)
     }
 
     async fn toggle_allow_non_admin_invites(
         &self,
         _entity_access_receipt: EntityAccessReceipt<AdminTeamRole>,
     ) -> Result<bool, TeamError> {
-        panic!("unexpected toggle_allow_non_admin_invites call")
+        self.reach("toggle_allow_non_admin_invites");
+        Ok(true)
     }
 
     async fn remove_user_from_all_teams(
@@ -699,7 +726,8 @@ impl TeamInviteLinkService for FakeTeamService {
         &self,
         _entity_access_receipt: EntityAccessReceipt<MemberTeamRole>,
     ) -> Result<TeamInviteLinkToken, ManageTeamInviteLinkError> {
-        panic!("unexpected create_team_invite_link call")
+        self.reach("create_team_invite_link");
+        Err(ManageTeamInviteLinkError::NonAdminInvitesDisabled)
     }
 
     async fn delete_team_invite_link(
@@ -721,7 +749,8 @@ impl TeamInviteLinkService for FakeTeamService {
         _token: &TeamInviteLinkToken,
         _user_id: &MacroUserIdStr<'_>,
     ) -> Result<JoinTeamByInviteLinkOutcome, JoinTeamByInviteLinkError> {
-        panic!("unexpected join_team_by_invite_link call")
+        self.reach("join_team_by_invite_link");
+        Err(JoinTeamByInviteLinkError::LinkNotFound)
     }
 }
 
@@ -882,6 +911,33 @@ impl MacroAuthorizationService for FakeAuthorizationService {
         })
     }
 
+    /// `MANAGER_API_KEY` (also `MANAGER_KEY`) is an account manager's credential
+    /// for `USER_ID`; `PERSON_API_KEY` is `USER_ID`'s own key.
+    async fn authorize_user_api_key(
+        &self,
+        api_key: &str,
+    ) -> Result<
+        macro_authorization_core::models::AuthorizedUserApiKey,
+        Report<MacroAuthorizationError>,
+    > {
+        let account_manager = match api_key {
+            PERSON_API_KEY => None,
+            MANAGER_API_KEY => Some(macro_authorization_core::models::AccountManagerCredential {
+                grant_id: uuid::Uuid::nil(),
+                manager_user_id: MacroUserIdStr::parse_from_str("macro|manager@example.com")
+                    .expect("valid Macro user id")
+                    .into_owned(),
+                via: macro_authorization_core::models::AccountManagerVia::LegacyKey,
+                scopes: macro_authorization_core::models::ScopeSet::ALL,
+            }),
+            _ => return Err(Report::new(MacroAuthorizationError::InvalidCredentials)),
+        };
+        Ok(macro_authorization_core::models::AuthorizedUserApiKey {
+            user_context: user_context(USER_ID),
+            account_manager,
+        })
+    }
+
     async fn authorize_internal(
         &self,
         provided_key: &str,
@@ -893,6 +949,8 @@ impl MacroAuthorizationService for FakeAuthorizationService {
         Ok(claims.user_id.as_deref().map(user_context))
     }
 }
+
+const MANAGER_KEY: &str = "mak_manager";
 
 fn user_context(user_id: &str) -> UserContext {
     UserContext {
@@ -1017,6 +1075,7 @@ async fn premium_user_authorization_rejection_preserves_response() {
     let rejection = PremiumUserRejection::Authorization(MacroAuthorizationRejection {
         status: StatusCode::FORBIDDEN,
         message: "authorization denied".into(),
+        account_manager_scope: None,
     });
     let (status, body, _) = response_parts(rejection).await;
 
@@ -1208,6 +1267,53 @@ async fn a_program_cannot_invite_or_change_who_is_on_the_team() {
     }
 }
 
+/// An account manager's credential authenticates as the person, but another
+/// account's agent holds it: it can't decide who reaches the person's team.
+#[tokio::test]
+async fn an_account_manager_cannot_invite_or_change_who_is_on_the_team() {
+    let routes: [(&str, &str, &str); 8] = [
+        ("GET", "/join/00000000-0000-0000-0000-000000000001", ""),
+        (
+            "POST",
+            "/invite-link/join",
+            r#"{"token": "join-link-token"}"#,
+        ),
+        (
+            "POST",
+            "/invite",
+            r#"{"invites": [{"email": "new@example.com"}]}"#,
+        ),
+        ("POST", "/invite-link", ""),
+        ("PATCH", "/", r#"{"name": "Renamed"}"#),
+        (
+            "PATCH",
+            "/members/macro%7Cother%40example.com/plan",
+            r#"{"plan": "max"}"#,
+        ),
+        ("POST", "/auto-join-domain/toggle", ""),
+        ("POST", "/non-admin-invites/toggle", ""),
+    ];
+    for (method, uri, body) in routes {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(
+                macro_authorization_inbound::USER_API_KEY_HEADER,
+                MANAGER_KEY,
+            )
+            .header(header::CONTENT_TYPE, "application/json");
+        let response = router(
+            FakeTeamService::default(),
+            FakeEntityAccessService::with_membership(USER_ID, TeamRole::Owner),
+        )
+        .oneshot(request.body(Body::from(body)).unwrap())
+        .await
+        .expect("router should respond");
+
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+}
+
 /// The guard covers only the routes that grant access: reading or deleting
 /// the join link stays open to a program, and no credential is still a 401.
 #[tokio::test]
@@ -1238,4 +1344,200 @@ async fn reading_the_join_link_stays_open_and_no_credential_is_unauthorized() {
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
     }
+}
+
+/// Routes whose effect outlasts an account manager's revocation, moves money,
+/// or can't be undone, with the service method each reaches.
+const ACCOUNT_MANAGER_REFUSED_ROUTES: [(&str, &str, &str, &str); 12] = [
+    (
+        "GET",
+        "/join/00000000-0000-0000-0000-000000000001",
+        "",
+        "join_team",
+    ),
+    (
+        "POST",
+        "/invite-link/join",
+        r#"{"token": "00000000-0000-0000-0000-000000000002"}"#,
+        "join_team_by_invite_link",
+    ),
+    (
+        "POST",
+        "/invite",
+        r#"{"invites": [{"email": "new@example.com"}]}"#,
+        "invite_users_to_team",
+    ),
+    ("POST", "/invite-link", "", "create_team_invite_link"),
+    (
+        "POST",
+        "/auto-join-domain/toggle",
+        "",
+        "toggle_auto_join_domain",
+    ),
+    (
+        "PATCH",
+        "/",
+        r#"{"user_role_updates": [{"team_user_id": "macro|other@example.com", "role": "admin"}]}"#,
+        "patch_team",
+    ),
+    (
+        "PATCH",
+        "/",
+        r#"{"default_link_share": "PUBLIC"}"#,
+        "patch_team",
+    ),
+    (
+        "PATCH",
+        "/",
+        r#"{"member_crm_access": {"user_id": "macro|other@example.com", "enabled": true}}"#,
+        "patch_team",
+    ),
+    (
+        "POST",
+        "/non-admin-invites/toggle",
+        "",
+        "toggle_allow_non_admin_invites",
+    ),
+    ("DELETE", "/", "", "delete_team"),
+    (
+        "DELETE",
+        "/remove/macro%7Cother%40example.com",
+        "",
+        "remove_user_from_team",
+    ),
+    (
+        "PATCH",
+        "/members/macro%7Cother%40example.com/plan",
+        r#"{"plan": "max"}"#,
+        "set_team_member_plan",
+    ),
+];
+
+fn credential_request(
+    method: &str,
+    uri: &str,
+    body: &str,
+    credential: (&str, &str),
+) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(credential.0, credential.1)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_owned()))
+        .expect("request should be valid")
+}
+
+/// An account manager's key acting as an owner is refused, before the
+/// service, on every route that changes who is on the team, what it pays, or
+/// whether it exists; the person's session and own API key reach the service.
+/// Routes behind the team's program guard refuse it there first, since a
+/// manager counts as an agent's program.
+#[tokio::test]
+async fn an_account_manager_cannot_change_who_is_on_the_team() {
+    let refusals = [
+        json!({ "message": macro_authorization_inbound::ACCOUNT_MANAGER_REFUSAL }),
+        json!({ "message": macro_authorization_inbound::ACCOUNT_MANAGER_NEVER_REFUSAL }),
+        json!({ "message": super::PROGRAM_TEAM_REFUSAL }),
+    ];
+    for (method, uri, body, service_method) in ACCOUNT_MANAGER_REFUSED_ROUTES {
+        let service = FakeTeamService::default();
+        let response = router(
+            service.clone(),
+            FakeEntityAccessService::with_membership(USER_ID, TeamRole::Owner),
+        )
+        .oneshot(credential_request(
+            method,
+            uri,
+            body,
+            (
+                macro_authorization_inbound::USER_API_KEY_HEADER,
+                MANAGER_API_KEY,
+            ),
+        ))
+        .await
+        .expect("router should respond");
+        let (status, _, body_json) = response_parts(response).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "manager {method} {uri}");
+        assert!(
+            refusals.contains(&body_json),
+            "manager {method} {uri}: {body_json}"
+        );
+        assert!(service.reached().is_empty(), "manager {method} {uri}");
+
+        for credential in [
+            (header::AUTHORIZATION.as_str(), "Bearer valid"),
+            (
+                macro_authorization_inbound::USER_API_KEY_HEADER,
+                PERSON_API_KEY,
+            ),
+        ] {
+            let service = FakeTeamService::default();
+            let response = router(
+                service.clone(),
+                FakeEntityAccessService::with_membership(USER_ID, TeamRole::Owner),
+            )
+            .oneshot(credential_request(method, uri, body, credential))
+            .await
+            .expect("router should respond");
+
+            assert_eq!(
+                service.reached(),
+                vec![service_method],
+                "{} {method} {uri}: {}",
+                credential.0,
+                response.status()
+            );
+        }
+    }
+}
+
+/// A team patch (even a rename) is behind the team's program guard, so an
+/// account manager, which counts as an agent's program, is refused it too.
+#[tokio::test]
+async fn an_account_manager_cannot_patch_the_team() {
+    let service = FakeTeamService::default();
+    let response = router(
+        service.clone(),
+        FakeEntityAccessService::with_membership(USER_ID, TeamRole::Owner),
+    )
+    .oneshot(credential_request(
+        "PATCH",
+        "/",
+        r#"{"name": "Renamed"}"#,
+        (
+            macro_authorization_inbound::USER_API_KEY_HEADER,
+            MANAGER_API_KEY,
+        ),
+    ))
+    .await
+    .expect("router should respond");
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(service.reached().is_empty());
+}
+
+/// Teams are outside every scope a manager's grant can hold, so even a
+/// read is refused to its key.
+#[tokio::test]
+async fn an_account_manager_cannot_read_the_team() {
+    let service = FakeTeamService::default();
+    let response = router(
+        service.clone(),
+        FakeEntityAccessService::with_membership(USER_ID, TeamRole::Admin),
+    )
+    .oneshot(credential_request(
+        "GET",
+        "/invites",
+        "",
+        (
+            macro_authorization_inbound::USER_API_KEY_HEADER,
+            MANAGER_API_KEY,
+        ),
+    ))
+    .await
+    .expect("router should respond");
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }

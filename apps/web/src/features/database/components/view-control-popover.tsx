@@ -13,6 +13,7 @@ export function ToolbarPopover(props: {
   icon: JSX.Element;
   children: JSX.Element;
 }) {
+  const tooltip = () => (props.compact ? props.label : undefined);
   return (
     <Popover
       placement="bottom-end"
@@ -27,7 +28,7 @@ export function ToolbarPopover(props: {
         variant="ghost"
         size={props.compact && !props.count ? 'icon-md' : 'md'}
         class={props.count ? 'text-accent' : undefined}
-        tooltip={props.label}
+        tooltip={tooltip()}
       >
         {props.icon}
         <Show when={!props.compact}>{props.label}</Show>

@@ -22,7 +22,7 @@ use soup_types::{
     chat::SoupChat,
     comms::{
         ChannelBotParticipant, ChannelMessage, ChannelParticipant, ChannelType, SoupAgentDmProfile,
-        SoupChannel, SoupChannelThread,
+        SoupChannel, SoupChannelOutsideMember, SoupChannelThread,
     },
     crm_company::SoupCrmCompany,
     database::SoupDatabase,
@@ -749,7 +749,7 @@ where
                     entity_kind::EntityType::Channel
                         .with_entity_string(item.channel.channel.id.0.to_string()),
                 );
-                Self::Channel(GraphqlSoupChannel(item, edges, None))
+                Self::Channel(GraphqlSoupChannel(*item, edges, None))
             }
             SoupItem::ChannelThread(item) => {
                 let edges = E::from_channel_message(item.id, item.channel_id);
@@ -1369,9 +1369,9 @@ impl<E: SoupEntityEdges> GraphqlSoupDatabaseRow<E> {
         None
     }
 
-    /// Rows have no name of their own.
+    /// Trimmed non-empty value from the table's first column, when set.
     async fn display_name(&self) -> Option<String> {
-        None
+        self.0.title.clone()
     }
 
     /// Common row metadata; the owner is the database's.
@@ -1395,6 +1395,21 @@ impl<E: SoupEntityEdges> GraphqlSoupDatabaseRow<E> {
     /// The database the table belongs to.
     async fn database_id(&self) -> ID {
         ID(self.0.database_id.to_string())
+    }
+
+    /// The display name of the table the row belongs to.
+    async fn table_name(&self) -> Option<&str> {
+        self.0.table_name.as_deref()
+    }
+
+    /// The display name of the database the row belongs to.
+    async fn database_name(&self) -> Option<&str> {
+        self.0.database_name.as_deref()
+    }
+
+    /// The parent database's icon and color overrides, when set.
+    async fn database_appearance(&self) -> Option<Json<entity_kind::EntityAppearance>> {
+        self.0.database_appearance.clone().map(Json)
     }
 
     /// Fractional index ordering the row within its table.
@@ -2722,6 +2737,31 @@ impl GraphqlSoupChannelAgentDm {
     }
 }
 
+/// A member the viewer would not know a channel by, embedded in its channel
+/// with no `id`.
+pub struct GraphqlSoupChannelOutsideMember(SoupChannelOutsideMember);
+
+/// A person outside the viewer's team and work domain who belongs to the
+/// channel, as channel name search reads them. Embedded, with no `id`.
+#[Object]
+impl GraphqlSoupChannelOutsideMember {
+    /// Display name, when the person has one.
+    async fn name(&self) -> Option<&str> {
+        self.0.name.as_deref()
+    }
+
+    /// Address, lowercased.
+    async fn email(&self) -> &str {
+        &self.0.email
+    }
+
+    /// The address's work domain; null for a free-mail or other generic
+    /// domain.
+    async fn domain(&self) -> Option<&str> {
+        self.0.work_domain.as_deref()
+    }
+}
+
 /// GraphQL channel entity.
 pub struct GraphqlSoupChannel<E: SoupEntityEdges>(SoupChannel, E, Option<f64>);
 
@@ -2822,6 +2862,18 @@ where
     /// agent; null for every other channel.
     async fn agent_dm(&self) -> Option<GraphqlSoupChannelAgentDm> {
         self.0.agent_dm.clone().map(GraphqlSoupChannelAgentDm)
+    }
+
+    /// Up to 20 active members outside the viewer's team and work domain, so
+    /// search finds a channel by the people it was made with. Empty unless
+    /// the channel has a name and the viewer is a member.
+    async fn outside_members(&self) -> Vec<GraphqlSoupChannelOutsideMember> {
+        self.0
+            .outside_members
+            .iter()
+            .cloned()
+            .map(GraphqlSoupChannelOutsideMember)
+            .collect()
     }
 
     /// The created timestamp in RFC 3339 format.
@@ -3306,6 +3358,11 @@ where
         self.0.hidden
     }
 
+    /// Whether the company is private: only its owner, the viewer, sees it.
+    async fn private(&self) -> bool {
+        self.0.private
+    }
+
     /// The created timestamp in RFC 3339 format.
     async fn created_at(&self) -> String {
         self.0.created_at.to_rfc3339()
@@ -3589,7 +3646,7 @@ impl<E: SoupEntityEdges> SoupPatch<E> {
                     user_id = %user_id,
                     entity_type = %entity.entity_type,
                     entity_id = %entity.entity_id,
-                    "Soup update hydration returned no visible item; omitting update"
+                    "Soup update hydration returned no visible item"
                 );
                 Ok(None)
             }

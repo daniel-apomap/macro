@@ -1,4 +1,9 @@
+import {
+  type ColumnLayout,
+  columnLayoutSchema,
+} from '@app/components/list/columns/column-layout';
 import type { FacetSelection } from '@app/features/soup/filters/facets/types';
+import { t } from '@app/lib/i18n';
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 import { TASK_DEFAULT_GROUP_BY } from '../constants';
@@ -125,6 +130,9 @@ const taskSavedViewSchema = z
     layout: layoutSchema.default('list'),
     groupBy: groupBySchema.default(TASK_DEFAULT_GROUP_BY['team-tasks']),
     sort: sortSchema.default([{ id: 'updated_at', reversed: false }]),
+    // Absent on a view that never changed its columns. Listed means shown; an
+    // id the viewer has no column for stays stored and is not drawn.
+    columns: columnLayoutSchema.optional(),
   })
   .strict();
 const readableTaskSavedViewSchema = taskSavedViewSchema
@@ -161,6 +169,11 @@ function canonical(config: TaskSavedViewConfig): TaskSavedViewConfig {
     layout: config.layout,
     groupBy: config.groupBy,
     sort: config.sort.map((item) => ({ ...item, reversed: !!item.reversed })),
+    ...(config.columns && {
+      columns: config.columns.map(({ id, width }) =>
+        width === undefined ? { id } : { id, width }
+      ),
+    }),
     filters: {
       statusOptionIds: uniqueSorted(filters.statusOptionIds, String),
       priorityOptionIds: uniqueSorted(filters.priorityOptionIds, String),
@@ -179,13 +192,12 @@ export function decodeTaskSavedView(
   value: unknown
 ): Result<TaskSavedViewConfig, string> {
   const parsed = taskSavedViewSchema.safeParse(value);
-  if (!parsed.success)
-    return err('This view contains unsupported or invalid task filters.');
+  if (!parsed.success) return err(t('tasksView.savedViewInvalidFilters'));
   const definitions = new Map<string, string>();
   for (const tag of parsed.data.filters.tags) {
     const previous = definitions.get(tag.optionId);
     if (previous && previous !== tag.propertyDefinitionId)
-      return err('This view contains conflicting tag filters.');
+      return err(t('tasksView.savedViewConflictingTags'));
     definitions.set(tag.optionId, tag.propertyDefinitionId);
   }
   return ok(canonical(parsed.data));
@@ -210,7 +222,7 @@ export function readTaskSavedView(value: unknown): TaskSavedViewRead {
         issue.code === 'unrecognized_keys'
           ? issue.keys.map((key) => ({
               path: [...issue.path.map(String), key],
-              message: 'This field is not supported.',
+              message: t('tasksView.savedViewFieldUnsupported'),
             }))
           : [{ path: issue.path.map(String), message: issue.message }]
       );
@@ -244,6 +256,7 @@ export function readTaskSavedView(value: unknown): TaskSavedViewRead {
   const filters = readable.data.filters;
   const dueDate = dueDateSchema.safeParse(readable.data.dueDate);
   const startDate = startDateSchema.safeParse(readable.data.startDate);
+  const columns = columnLayoutSchema.safeParse(readable.data.columns);
 
   function readSort(value: unknown) {
     if (!Array.isArray(value))
@@ -292,7 +305,7 @@ export function readTaskSavedView(value: unknown): TaskSavedViewRead {
       if (parsed.success && conflicting.has(parsed.data.optionId))
         issues.push({
           path: ['filters', 'tags', String(index)],
-          message: 'This tag has conflicting property definitions.',
+          message: t('tasksView.savedViewTagConflict'),
         });
     });
   }
@@ -308,6 +321,7 @@ export function readTaskSavedView(value: unknown): TaskSavedViewRead {
       sort,
       ...(dueDate.success && dueDate.data && { dueDate: dueDate.data }),
       ...(startDate.success && startDate.data && { startDate: startDate.data }),
+      ...(columns.success && { columns: columns.data }),
       filters: {
         statusOptionIds: readEntries(
           filters.statusOptionIds,
@@ -353,7 +367,10 @@ export function withTaskTabFilters(
   return facets;
 }
 
-/** Captures filters, layout, grouping, and sort; text search stays local. */
+/**
+ * Captures filters, layout, grouping, sort, and a set column layout; text
+ * search stays local.
+ */
 export function captureTaskSavedView(input: {
   tab: TaskTab;
   facets: FacetSelection;
@@ -362,19 +379,19 @@ export function captureTaskSavedView(input: {
   sort?: TasksViewState['sort'];
   dueDate?: TasksViewState['dueDate'];
   startDate?: TasksViewState['startDate'];
+  /** Written only when set, so a view that never changed its columns keeps its bytes. */
+  columns?: ColumnLayout;
   context: TaskFacetContext;
 }): Result<TaskSavedViewConfig, string> {
-  if (isProjectTab(input.tab))
-    return err('Open a task list to save its filters.');
+  if (isProjectTab(input.tab)) return err(t('tasksView.saveNeedsTaskList'));
   if (
     Object.keys(input.facets).some((id) => !SAVED_TASK_FACET_IDS.includes(id))
   )
-    return err('These task filters cannot be saved yet.');
+    return err(t('tasksView.filtersNotSavable'));
   const tags = [];
   for (const id of input.facets.tags ?? []) {
     const definition = input.context.tagPropertyDefinitionByOptionId.get(id);
-    if (!definition)
-      return err('A selected tag is unavailable. Remove it before saving.');
+    if (!definition) return err(t('tasksView.savedViewTagUnavailable'));
     tags.push({ optionId: id, propertyDefinitionId: definition });
   }
   const facets = withTaskTabFilters(input.tab, input.facets);
@@ -392,6 +409,7 @@ export function captureTaskSavedView(input: {
     sort: input.sort,
     ...(input.dueDate && { dueDate: input.dueDate }),
     ...(input.startDate && { startDate: input.startDate }),
+    ...(input.columns && { columns: input.columns }),
     filters: {
       statusOptionIds: (input.facets.status ?? []).map((id) =>
         optionId(id, TASK_STATUS_OPTIONS)
@@ -416,6 +434,7 @@ export function materializeTaskSavedView(config: TaskSavedViewConfig): {
   sort: TasksViewState['sort'];
   dueDate?: TasksViewState['dueDate'];
   startDate?: TasksViewState['startDate'];
+  columns?: ColumnLayout;
 } {
   const filters = config.filters;
   const selectionId = (id: string, options: typeof TASK_STATUS_OPTIONS) =>
@@ -429,6 +448,7 @@ export function materializeTaskSavedView(config: TaskSavedViewConfig): {
     sort: config.sort.map((item) => ({ ...item })),
     dueDate: config.dueDate ? { ...config.dueDate } : undefined,
     startDate: config.startDate ? { ...config.startDate } : undefined,
+    columns: config.columns?.map((entry) => ({ ...entry })),
     facets: {
       status: filters.statusOptionIds.map((id) =>
         selectionId(id, TASK_STATUS_OPTIONS)

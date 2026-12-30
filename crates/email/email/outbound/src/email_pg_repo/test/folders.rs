@@ -567,9 +567,13 @@ async fn outlook_trash_leaves_search_before_its_projection_runs(
     let message = uuid::uuid!("0a000000-0000-0000-0000-0000000000b1");
     let searchable = async || -> anyhow::Result<bool> {
         Ok(
-            email_db_client::user_history::get_thread_summary_info(&pool, &[link], &[thread])
-                .await?
-                .contains_key(&thread),
+            email_thread_summary_core::ThreadSummaryReader::thread_summaries(
+                &email_thread_summary_outbound::PgThreadSummaries::new(pool.clone()),
+                &[link],
+                &[thread],
+            )
+            .await?
+            .contains_key(&thread),
         )
     };
     let unprojected = async || -> anyhow::Result<i64> {
@@ -609,8 +613,8 @@ async fn outlook_trash_leaves_search_before_its_projection_runs(
     Ok(())
 }
 
-/// As with Not spam, mail the user sent leaves Trash without going to the
-/// inbox, even addressed to themselves.
+/// As with Not spam, mail the user sent to others leaves Trash without going
+/// to the inbox.
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
@@ -623,7 +627,7 @@ async fn outlook_trash_leaves_search_before_its_projection_runs(
         )
     )
 )]
-async fn gmail_restore_from_trash_keeps_own_sent_mail_out_of_the_inbox(
+async fn gmail_restore_from_trash_keeps_sent_mail_to_others_out_of_the_inbox(
     pool: Pool<Postgres>,
 ) -> anyhow::Result<()> {
     use super::thread_archive::{RecordingEnqueuer, service_with_enqueuer};
@@ -690,6 +694,134 @@ async fn gmail_restore_from_trash_keeps_own_sent_mail_out_of_the_inbox(
         )]
     );
     Ok(())
+}
+
+/// Mail the user sent to themselves counts toward the inbox, so Restore and
+/// Not spam bring its thread back there, as Gmail's own buttons do: the
+/// INBOX write goes first, then the folder's.
+async fn restore_mail_sent_to_yourself(
+    pool: Pool<Postgres>,
+    into: email_core::models::mailbox_action::MailboxAction,
+    out: email_core::models::mailbox_action::MailboxAction,
+    folder: &str,
+) -> anyhow::Result<()> {
+    use super::thread_archive::{RecordingEnqueuer, service_with_enqueuer};
+
+    let enqueuer = RecordingEnqueuer::default();
+    let service = service_with_enqueuer(pool.clone(), enqueuer.clone());
+    let owner = MacroUserIdStr::parse_from_str("macro|mail@example.com")?.into_owned();
+    let provider_id = "all-mail-message-1-1".to_string();
+    let inbox_visible = async || -> anyhow::Result<bool> {
+        Ok(service
+            .email_repo()
+            .thread_by_id(FOLDER_THREAD)
+            .await?
+            .unwrap()
+            .inbox_visible)
+    };
+
+    sqlx::query!(
+        "UPDATE email_messages SET is_sent = true WHERE id = $1",
+        FOLDER_MESSAGE
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO email_message_recipients (message_id, contact_id, recipient_type)
+         VALUES ($1, '0d000000-0000-0000-0000-000000000001', 'TO')",
+    )
+    .bind(FOLDER_MESSAGE)
+    .execute(&pool)
+    .await?;
+    put_folder_thread_in_inbox(&pool).await?;
+    assert!(inbox_visible().await?);
+
+    service
+        .change_thread_mailbox_state_impl(owner.clone(), FOLDER_THREAD, into)
+        .await?;
+    // Gmail's sync drops INBOX as the message gains the folder's label.
+    service
+        .email_repo()
+        .delete_message_labels_batch(&[FOLDER_MESSAGE], "INBOX", FOLDER_LINK)
+        .await?;
+    let mut tx = pool.begin().await?;
+    super::super::thread::update_thread_metadata(&mut tx, FOLDER_THREAD, FOLDER_LINK).await?;
+    tx.commit().await?;
+    assert!(!inbox_visible().await?);
+    enqueuer.0.lock().unwrap().clear();
+
+    service
+        .change_thread_mailbox_state_impl(owner.clone(), FOLDER_THREAD, out)
+        .await?;
+    assert!(inbox_visible().await?);
+    assert_eq!(
+        *enqueuer.0.lock().unwrap(),
+        [
+            (
+                FOLDER_LINK,
+                vec![(FOLDER_MESSAGE, provider_id.clone())],
+                vec!["INBOX".to_string()],
+                vec![]
+            ),
+            (
+                FOLDER_LINK,
+                vec![(FOLDER_MESSAGE, provider_id)],
+                vec![],
+                vec![folder.to_string()]
+            ),
+        ]
+    );
+    Ok(())
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../fixtures",
+        scripts(
+            "email_dynamic_query",
+            "email_outlook_threads",
+            "email_all_mail",
+            "email_folders"
+        )
+    )
+)]
+async fn gmail_restore_from_trash_brings_mail_sent_to_yourself_back_to_the_inbox(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    use email_core::models::mailbox_action::MailboxAction;
+    restore_mail_sent_to_yourself(
+        pool,
+        MailboxAction::Trashed(true),
+        MailboxAction::Trashed(false),
+        "TRASH",
+    )
+    .await
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../fixtures",
+        scripts(
+            "email_dynamic_query",
+            "email_outlook_threads",
+            "email_all_mail",
+            "email_folders"
+        )
+    )
+)]
+async fn gmail_not_spam_brings_mail_sent_to_yourself_back_to_the_inbox(
+    pool: Pool<Postgres>,
+) -> anyhow::Result<()> {
+    use email_core::models::mailbox_action::MailboxAction;
+    restore_mail_sent_to_yourself(
+        pool,
+        MailboxAction::Junk(true),
+        MailboxAction::Junk(false),
+        "SPAM",
+    )
+    .await
 }
 
 /// Trash takes the thread out of the inbox in Macro at once, as Gmail does
@@ -1021,8 +1153,11 @@ async fn gmail_restore_waits_for_a_trash_that_holds_the_thread(
 
     // A Trash's writes, staged under the thread's lock and not yet committed.
     let mut trash = pool.begin().await?;
-    email_db_client::labels::pending_writes::lock_thread_label_writes(&mut trash, &[FOLDER_THREAD])
-        .await?;
+    email_labels_core::statements::LabelStatements::lock_thread_label_writes(
+        &mut email_labels_outbound::PgLabelState(&mut trash),
+        &[FOLDER_THREAD],
+    )
+    .await?;
     super::super::label::insert_message_labels_batch(
         &mut *trash,
         &[FOLDER_MESSAGE],

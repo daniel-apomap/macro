@@ -129,6 +129,8 @@ fn status_column() -> ColumnDetail {
         },
         writable: true,
         shared_outside_database: false,
+        entity_property_status: None,
+        entity_property_target_name: None,
     }
 }
 
@@ -139,6 +141,10 @@ fn option(label: &str, display_order: i32) -> PropertyOption {
         display_order,
         value: PropertyOptionValue::String(label.to_string()),
         color: None,
+        group: None,
+        owner: None,
+        source_option_id: None,
+        archived: false,
         created_at: Utc::now(),
         updated_at: Utc::now(),
     }
@@ -294,6 +300,7 @@ impl DatabasesService for FakeService {
                                 .expect("a title to default to"),
                             created_at: at,
                             updated_at: at,
+                            display: None,
                         }),
                     },
                 },
@@ -305,6 +312,7 @@ impl DatabasesService for FakeService {
                             name,
                             query,
                             layout,
+                            display,
                         },
                 } => {
                     let current = self
@@ -324,6 +332,7 @@ impl DatabasesService for FakeService {
                                 layout: layout
                                     .and_then(|layout| layout.with_default_title(Some(COLUMN_ID)))
                                     .unwrap_or(current.layout),
+                                display: display.or(current.display),
                                 ..current
                             }),
                         },

@@ -11,6 +11,7 @@ mod test;
 mod zones;
 
 use super::OutlookApiClientRepository;
+use super::transport::{GraphFailure, read_json};
 use email_api_client_core::{
     models::{AccessToken, EmailApiError, MailboxAccess, RateLimitOrigin, StreamToken},
     ports::ScopedMailboxRepository,
@@ -109,6 +110,17 @@ impl From<Rejected> for CalendarProviderError {
 fn unsupported(message: &str) -> CalendarProviderError {
     CalendarProviderError::new(CalendarProviderErrorKind::Permanent, message)
 }
+fn graph_error(failure: GraphFailure) -> CalendarProviderError {
+    if failure.client_timeout {
+        return CalendarProviderError::client_timeout();
+    }
+    let error = error(failure.error);
+    match failure.status {
+        Some(status) => error.with_graph_response(status.as_u16(), failure.code),
+        None => error,
+    }
+}
+
 fn error(error: EmailApiError) -> CalendarProviderError {
     // Macro's own admission sent nothing, so a sync retries it shortly
     // instead of counting a failure.
@@ -226,7 +238,18 @@ impl OutlookApiClientRepository {
         token: &AccessToken,
         url: Url,
     ) -> Result<Value, CalendarProviderError> {
-        self.get(token, url).await.map_err(error)
+        let response = self
+            .graph_request(token, Method::GET, url, None, None)
+            .await
+            .map_err(graph_error)?;
+        let body = response.bytes().await.map_err(|err| {
+            if err.is_timeout() {
+                CalendarProviderError::client_timeout()
+            } else {
+                error(super::transport::invalid_response("body was cut off"))
+            }
+        })?;
+        super::transport::decode(&body).map_err(error)
     }
     async fn calendar_pages(
         &self,
@@ -278,10 +301,16 @@ impl OutlookApiClientRepository {
             "$expand",
             &format!("singleValueExtendedProperties($filter=id eq '{PREFERENCES_ID}' or id eq '{APPOINTMENT_SEQUENCE_ID}')"),
         );
-        match self.get(token, url).await {
-            Ok(event) => Ok(Some(event)),
-            Err(EmailApiError::NotFound) => Ok(None),
-            Err(err) => Err(error(err)),
+        match self
+            .graph_request(token, Method::GET, url, None, None)
+            .await
+        {
+            Ok(response) => read_json(response).await.map(Some).map_err(error),
+            Err(GraphFailure {
+                error: EmailApiError::NotFound,
+                ..
+            }) => Ok(None),
+            Err(err) => Err(graph_error(err)),
         }
     }
     async fn calendar_instances(
@@ -477,11 +506,12 @@ impl OutlookCalendarReader for OutlookApiClientRepository {
         &self,
         token: &str,
         target: &ProviderCalendarTarget,
-        delta: bool,
+        listing: OutlookListing,
         cursor: Option<&str>,
     ) -> Result<OutlookCalendarPage, CalendarProviderError> {
         let api = self.calendar_scope(target)?;
         let token = AccessToken::new(token.to_owned());
+        let delta = matches!(listing, OutlookListing::Delta);
         let url = if let Some(cursor) = cursor {
             api.continuation(&StreamToken::new(cursor.to_owned()))
                 .map_err(error)?
@@ -502,8 +532,12 @@ impl OutlookCalendarReader for OutlookApiClientRepository {
             url.query_pairs_mut()
                 .append_pair("startDateTime", &target.range.starts_at.to_rfc3339())
                 .append_pair("endDateTime", &target.range.ends_at.to_rfc3339());
-            if !delta {
-                url.query_pairs_mut().append_pair("$top", "1000");
+            if let OutlookListing::View { page_size } = listing {
+                // The page establishes membership and near-window order.
+                // The event refresh reads the full details separately.
+                url.query_pairs_mut()
+                    .append_pair("$top", &page_size.to_string())
+                    .append_pair("$select", "id,seriesMasterId,start,end");
             }
             url
         };

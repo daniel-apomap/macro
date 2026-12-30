@@ -1,12 +1,31 @@
 import { t } from '@app/lib/i18n';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import SearchIcon from '@icon/system/regular/magnifying-glass.svg';
-import { Combobox, type ComboboxContentOptions } from '@kobalte/core/combobox';
+import {
+  Combobox,
+  type ComboboxContentOptions,
+  type ComboboxContextValue,
+  useComboboxContext,
+} from '@kobalte/core/combobox';
 import { buttonClasses, Dropdown, MenuLayer, selectTriggerClasses } from '@ui';
-import { createEffect, createMemo, createSignal, on, Show } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  on,
+  Show,
+} from 'solid-js';
 import { TimezoneListbox } from './TimezoneListbox';
 import { timezoneOptionsWithCurrent } from './timezone-options';
+import { prepareTimeZoneSearch, searchTimeZones } from './timezone-search';
 import type { TimezoneOption } from './types';
+
+function WithCombobox(props: {
+  children: (combobox: ComboboxContextValue) => JSX.Element;
+}) {
+  return props.children(useComboboxContext());
+}
 
 /**
  * A single-select timezone dropdown built on the same portalled, searchable
@@ -59,23 +78,41 @@ export function TimezoneSelect(props: {
     optionsWithCurrent().find((option) => option.value === props.value) ?? null;
   const triggerLabel = () =>
     props.selectionLabel ?? selected()?.label ?? props.value.replace(/_/g, ' ');
-  const hasMatches = () => {
-    const query = search().trim().toLowerCase();
-    if (!query) return optionsWithCurrent().length > 0;
-    return optionsWithCurrent().some((option) =>
-      option.label.toLowerCase().includes(query)
-    );
-  };
+  const ranked = createMemo(() =>
+    searchTimeZones(optionsWithCurrent(), search(), { current: props.value })
+  );
+  const rankedValues = createMemo(
+    () => new Set(ranked().map((option) => option.value))
+  );
+  // Kobalte filters in the order it is given, so the best match leads the
+  // list and is the one the search highlights.
+  const orderedOptions = createMemo(() => {
+    if (!search().trim()) return optionsWithCurrent();
+    return [
+      ...ranked(),
+      ...optionsWithCurrent().filter(
+        (option) => !rankedValues().has(option.value)
+      ),
+    ];
+  });
+  const matches = (option: TimezoneOption) =>
+    !search().trim() || rankedValues().has(option.value);
+  createEffect(() => {
+    if (open()) prepareTimeZoneSearch();
+  });
 
   return (
     <Combobox<TimezoneOption>
       open={open() && !props.disabled}
       disabled={props.disabled}
       multiple={false}
-      options={optionsWithCurrent()}
+      options={orderedOptions()}
       value={selected()}
+      disallowEmptySelection
       onChange={(option) => {
-        if (option && !props.disabled) props.onChange(option.value);
+        if (option && !props.disabled && option.value !== props.value) {
+          props.onChange(option.value);
+        }
       }}
       onInputChange={setSearch}
       onOpenChange={(open) => {
@@ -84,11 +121,12 @@ export function TimezoneSelect(props: {
         setOpen(nextOpen);
         if (!nextOpen) setSearch('');
       }}
+      defaultFilter={matches}
       optionValue="value"
       optionTextValue="label"
       // Empty so Kobalte does not seed the search box with the selected zone's
       // text on open — our own trigger shows the selection; the box is for
-      // filtering, which still runs on `optionTextValue`.
+      // filtering, which runs on `matches`.
       optionLabel={() => ''}
       virtualized
       allowsEmptyCollection
@@ -96,37 +134,45 @@ export function TimezoneSelect(props: {
       gutter={4}
     >
       <Combobox.Control class="min-w-0 flex-1">
-        <Combobox.Trigger
-          ref={triggerRef}
-          type="button"
-          aria-label={props.label ?? t('common.timezone')}
-          tabIndex={0}
-          onKeyDown={(event: KeyboardEvent) => {
-            if (props.disabled) return;
-            if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key))
-              return;
-            event.preventDefault();
-            restoreTriggerFocus = true;
-            setOpen(true);
-            queueMicrotask(() => searchRef?.focus());
-          }}
-          class={
-            props.appearance === 'value' || props.appearance === 'ghost'
-              ? buttonClasses({
-                  variant: props.appearance === 'ghost' ? 'ghost' : 'value',
-                  size: props.size ?? 'sm',
-                  class: `min-w-0 ${props.class ?? ''}`,
-                })
-              : selectTriggerClasses(
-                  `min-w-0 text-sm touch:h-9 ${props.class ?? ''}`
-                )
-          }
-        >
-          <span class="truncate">{triggerLabel()}</span>
-          <Show when={props.appearance !== 'ghost'}>
-            <CaretDownIcon class="size-3 shrink-0 text-ink-extra-muted" />
-          </Show>
-        </Combobox.Trigger>
+        <WithCombobox>
+          {(combobox) => (
+            <Combobox.Trigger
+              ref={triggerRef}
+              type="button"
+              aria-label={props.label ?? t('common.timezone')}
+              tabIndex={0}
+              onFocus={() => prepareTimeZoneSearch()}
+              onPointerDown={() => prepareTimeZoneSearch()}
+              onKeyDown={(event: KeyboardEvent) => {
+                if (props.disabled) return;
+                if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key))
+                  return;
+                event.preventDefault();
+                restoreTriggerFocus = true;
+                // Open as a pointer press does, so the current zone is
+                // highlighted and scrolled to and the list is unfiltered.
+                combobox.open(false, 'manual');
+                queueMicrotask(() => searchRef?.focus());
+              }}
+              class={
+                props.appearance === 'value' || props.appearance === 'ghost'
+                  ? buttonClasses({
+                      variant: props.appearance === 'ghost' ? 'ghost' : 'value',
+                      size: props.size ?? 'sm',
+                      class: `min-w-0 ${props.class ?? ''}`,
+                    })
+                  : selectTriggerClasses(
+                      `min-w-0 text-sm touch:h-9 ${props.class ?? ''}`
+                    )
+              }
+            >
+              <span class="truncate">{triggerLabel()}</span>
+              <Show when={props.appearance !== 'ghost'}>
+                <CaretDownIcon class="size-3 shrink-0 text-ink-extra-muted" />
+              </Show>
+            </Combobox.Trigger>
+          )}
+        </WithCombobox>
       </Combobox.Control>
 
       <Show when={open() && !props.disabled}>
@@ -170,7 +216,7 @@ export function TimezoneSelect(props: {
               </div>
               <Dropdown.GroupFrame>
                 <Show
-                  when={hasMatches()}
+                  when={ranked().length > 0}
                   fallback={
                     <div class="px-2 py-3 text-center text-xs text-ink-muted">
                       {t('common.noMatchingTimezones', { query: search() })}

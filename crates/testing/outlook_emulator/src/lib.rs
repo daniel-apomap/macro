@@ -29,10 +29,13 @@
 //! `OutlookApiClientRepository::for_graph_url`, and a running service
 //! through the `OVERRIDE_MICROSOFT_GRAPH_URL` service URL override. Sign-in
 //! and Outlook linking reach it through `OVERRIDE_MICROSOFT_LOGIN_URL` and
-//! `OVERRIDE_MICROSOFT_LOGIN_PAGE_URL`. Nothing here talks to Microsoft.
+//! `OVERRIDE_MICROSOFT_LOGIN_PAGE_URL`. [`authentication`] stands in for
+//! the authentication service's internal gRPC API, for
+//! `OVERRIDE_AUTH_SERVICE_RPC_URL`. Nothing here talks to Microsoft.
 
 #![deny(missing_docs)]
 
+pub mod authentication;
 mod calendar;
 mod control;
 mod error;
@@ -372,13 +375,6 @@ impl OutlookEmulator {
             .await
     }
 
-    /// A stand-in for Macro's authentication service, for
-    /// `OVERRIDE_AUTH_SERVICE_URL`: it answers the internal Microsoft access
-    /// token route for the links bound with [`Self::link_mailbox`].
-    pub fn authentication_service_url(&self) -> String {
-        format!("{}/_emulator/authentication-service", self.inner.public_url)
-    }
-
     fn lock(&self) -> MutexGuard<'_, State> {
         self.inner
             .state
@@ -515,9 +511,25 @@ impl OutlookEmulator {
 
     /// Deletes a folder for good, with its subfolders and their messages, as
     /// if its owner had emptied it out of Deleted Items in Outlook. Its
-    /// messages are then read as Graph reads any message deleted for good.
+    /// messages are then gone: a read answers 404, as once their retention ends.
     pub fn delete_folder(&self, email: &str, folder: &str) -> Result<(), EmulatorError> {
         self.with_state(|state| state.mailbox(email)?.remove_folder(folder))
+    }
+
+    /// Makes a folder at the top of a mailbox, as if its owner had in Outlook.
+    /// Answers its id.
+    pub fn create_folder(&self, email: &str, name: &str) -> Result<String, EmulatorError> {
+        self.with_state(|state| {
+            let mailbox = state.mailbox(email)?;
+            let root = mailbox
+                .folder("msgfolderroot")
+                .map(|root| root.id.clone())
+                .ok_or_else(|| EmulatorError::UnknownFolder("msgfolderroot".to_string()))?;
+            mailbox
+                .create_folder(name, &root, std::collections::BTreeMap::new())
+                .map(|folder| folder.id)
+                .map_err(|error| EmulatorError::InvalidMessage(error.message))
+        })
     }
 
     /// Drops a mailbox's sync state: its delta tokens answer 410, as after

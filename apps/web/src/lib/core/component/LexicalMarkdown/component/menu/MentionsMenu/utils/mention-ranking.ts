@@ -54,18 +54,27 @@ function getMentionName(item: MentionItem): string {
   if (item.kind === 'group') return item.data.groupAlias;
   if (item.kind === 'bookingLink' || item.kind === 'calendarEvent')
     return item.data.title;
-  if (item.kind === 'externalChat' || item.kind === 'routine')
+  if (
+    item.kind === 'externalChat' ||
+    item.kind === 'routine' ||
+    item.kind === 'pipeline'
+  )
     return item.data.name;
+  if (item.kind === 'databaseRow') {
+    return `${item.data.title || 'Untitled row'} ${item.data.databaseName} ${item.data.tableName}`;
+  }
   return item.searchText;
 }
 
 /** Entity and user search text can add emails or aliases after the name. */
 function getMentionDisplayName(item: MentionItem): string {
   if (item.kind === 'entity' || item.kind === 'user') return item.data.name;
+  if (item.kind === 'databaseRow') return item.data.title || 'Untitled row';
   return getMentionName(item);
 }
 
 function getMentionTimestamps(item: MentionItem) {
+  if (item.kind === 'databaseRow') return { updatedAt: item.data.updatedAt };
   return 'timestamps' in item ? item.timestamps : {};
 }
 

@@ -74,9 +74,7 @@ export function FolderComposeView(props: FolderComposeProps) {
     parentId: props.parentId,
     source: props.source,
   });
-  createEffect(() =>
-    panel.handle.setDisplayName(t('workspaceDrive.newFolder'))
-  );
+  createEffect(() => panel.handle.setDisplayName(t('drive.newFolderInline')));
   const close = () => panel.handle.close();
   return (
     <SplitPanel.Root class="bg-transparent">
@@ -88,8 +86,8 @@ export function FolderComposeView(props: FolderComposeProps) {
             destination={
               props.destination ??
               (props.parentId
-                ? t('workspaceDrive.selectedFolder')
-                : t('nav.drive'))
+                ? t('drive.selectedFolder')
+                : t('drive.driveRoot'))
             }
             initialDraft={props.initialDraft}
             onClose={close}
@@ -131,7 +129,7 @@ export function FolderComposeView(props: FolderComposeProps) {
 function FolderComposerSkeleton() {
   return (
     <Skeleton.Root
-      label="Loading new folder"
+      label={t('drive.loadingNewFolder')}
       class="flex h-full min-h-0 flex-col gap-4 p-4"
     >
       <Skeleton.Box radius="full" class="size-8 self-end" />

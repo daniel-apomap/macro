@@ -60,6 +60,8 @@ impl<Sessions: RoutineSessions> RoutineAgents for TargetRunner<Sessions> {
         let prepared = self
             .sessions
             .prepare(PrepareRoutineSession {
+                parent_session_id: None,
+                reasoning_effort: None,
                 billing: Default::default(),
                 instructions: None,
                 selection: ValidateRoutineSession {

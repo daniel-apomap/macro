@@ -10,8 +10,12 @@ aws-sdk-s3 = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
-comms_db_client = { workspace = true }
-email_db_client = { workspace = true }
+dotenvy = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_labels_core = { workspace = true }
+email_labels_outbound = { workspace = true }
+email_links_core = { workspace = true }
+email_links_outbound = { workspace = true }
 email_utils = { workspace = true }
 entity_access_outbound = { workspace = true, default-features = true }
 entity_access_db_utils = { workspace = true }
@@ -22,7 +26,6 @@ lexical_client = { workspace = true }
 macro_aws_config = { workspace = true, features = ["s3"] }
 macro_db_client = { workspace = true, default-features = true }
 macro_db_migrator = { workspace = true }
-macro_entrypoint = { workspace = true }
 macro_env = { workspace = true }
 macro_env_var = { workspace = true }
 macro_user_id = { workspace = true }
@@ -42,14 +45,18 @@ sha2 = { workspace = true }
 share_permission_db_utils = { workspace = true }
 sqlx = { workspace = true }
 sync_service_client = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../crates/workspace_hack" }
 channels_core = {workspace = true, default-features = false}
-email_core = {workspace = true, features = ["mailbox"], default-features = false}
-email_outbound = {workspace = true, features = ["mailbox"], default-features = false}
+channels_outbound = { workspace = true }
+messages_core = { workspace = true, default-features = false }
+messages_outbound = { workspace = true }
+rootcause = { workspace = true }
 entity_access_core = {workspace = true, default-features = false}
 properties_outbound = {workspace = true, default-features = false}
 roles_and_permissions_core = {workspace = true, default-features = false}

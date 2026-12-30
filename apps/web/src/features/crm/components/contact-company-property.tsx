@@ -3,16 +3,34 @@ import { PickerSheet } from '@components/app/mobile/PickerSheet';
 import { CrmRecordIcon } from '@core/component/CrmRecordIcon';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
+import type { CrmCompanyEntity } from '@entity';
 import ArrowUpRightIcon from '@icon/system/regular/arrow-up-right.svg';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
+import LockIcon from '@icon/system/regular/lock.svg';
 import { EditorPopover } from '@property/editors/popover/EditorPopover';
+import type { CombinedEntity } from '@property/editors/selectors/entityUtils';
 import { PropertyEntitySelector } from '@property/editors/selectors/PropertyEntitySelector';
 import { PropertyEmpty } from '@property/extractors/PropertyEmpty';
 import { propertyPillClasses } from '@property/extractors/property-pill-classes';
 import { Button, ButtonGroup, ConfirmDialog, Dialog, Dropdown } from '@ui';
-import { createSignal, onCleanup, Show, Suspense } from 'solid-js';
+import { createMemo, createSignal, onCleanup, Show, Suspense } from 'solid-js';
 import { contactPropertyTouchTarget } from './contact-property-styles';
+import { DialogEscape } from './dialog-escape';
 import { CrmListSkeleton } from './list-state';
+
+/** What a chosen company needs before the person moves under it. */
+export type CompanyMoveCheck =
+  | { kind: 'save' }
+  /** The move changes who sees the person: ask first. */
+  | { kind: 'confirm'; becomes: 'private' | 'team' }
+  /** The move would be refused; nothing is sent. */
+  | { kind: 'refused'; message: string };
+
+function companyOf(entity: CombinedEntity): CrmCompanyEntity | undefined {
+  return entity.kind === 'entity' && entity.data.type === 'crm_company'
+    ? entity.data
+    : undefined;
+}
 
 /**
  * A singleton company relation drawn like a task's Project: one split pill
@@ -41,13 +59,30 @@ export function ContactCompanyProperty(props: {
     onClick(event: MouseEvent): void;
   };
   errorMessage(error: unknown): string;
+  /** Companies the person can't move under, left out of the picker. */
+  excludeCompany?: (company: CrmCompanyEntity) => boolean;
+  /** Marks private companies in the picker. */
+  markPrivate?: boolean;
+  /** Checks a chosen company before the move is sent. */
+  checkMove?: (companyId: string) => Promise<CompanyMoveCheck>;
+  /** Removing the company shares the person with the team. */
+  removalShares?: boolean;
 }) {
   const [open, setOpen] = createSignal(false);
+  const sheetOpen = createMemo(() => open() && props.editable);
   const [draft, setDraft] = createSignal<string | null>(null);
   const [confirmingRemoval, setConfirmingRemoval] = createSignal(false);
+  const [confirmingMove, setConfirmingMove] = createSignal<string>();
+  // The dialogs keep their wording while they close: the drawer stays
+  // mounted, and a removal empties the cached company before it settles.
+  const [moveShares, setMoveShares] = createSignal(false);
+  const [removalWarns, setRemovalWarns] = createSignal(false);
+  const [moveError, setMoveError] = createSignal<string>();
   const [removalError, setRemovalError] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string>();
+  // Keeps Retry in place while its own save runs, so focus stays on it.
+  const [retrying, setRetrying] = createSignal(false);
   let triggerElement: HTMLButtonElement | undefined;
   let valueElement: HTMLElement | undefined;
   let active = true;
@@ -75,13 +110,41 @@ export function ContactCompanyProperty(props: {
     setSaving(true);
     setError(undefined);
     try {
+      const check = (await props.checkMove?.(companyId)) ?? { kind: 'save' };
+      if (!active) return;
+      if (check.kind === 'refused') {
+        setError(check.message);
+        return;
+      }
+      // The question is its own dialog, as removal's is.
+      if (check.kind === 'confirm') {
+        setOpen(false);
+        setMoveError(undefined);
+        setMoveShares(check.becomes === 'team');
+        setConfirmingMove(companyId);
+        return;
+      }
       await props.save(companyId);
       if (active) {
         setOpen(false);
-        if (!isTouchDevice()) triggerElement?.focus();
+        if (!isTouchDevice()) focusValue();
       }
     } catch (cause) {
       if (active) setError(props.errorMessage(cause));
+    } finally {
+      if (active) setSaving(false);
+    }
+  };
+  const move = async () => {
+    const companyId = confirmingMove();
+    if (!companyId || saving()) return;
+    setSaving(true);
+    setMoveError(undefined);
+    try {
+      await props.save(companyId);
+      if (active) setConfirmingMove(undefined);
+    } catch (cause) {
+      if (active) setMoveError(props.errorMessage(cause));
     } finally {
       if (active) setSaving(false);
     }
@@ -92,6 +155,7 @@ export function ContactCompanyProperty(props: {
     if (saving() || !removable()) return;
     setOpen(false);
     setRemovalError(undefined);
+    setRemovalWarns(!!props.removalShares);
     setConfirmingRemoval(true);
   };
   const remove = async () => {
@@ -108,7 +172,10 @@ export function ContactCompanyProperty(props: {
     }
   };
   const select = (ids: Set<string>) => {
-    const selected = ids.values().next().value;
+    // Choosing the selected row again reports an empty selection; after a
+    // refused save that is a retry, as Retry is. Touch retries with Done.
+    const retry = !!error() && !isTouchDevice();
+    const selected = ids.values().next().value ?? (retry ? draft() : undefined);
     // Choosing the current company is not an implicit unlink.
     if (!selected || saving()) return;
     setDraft(selected);
@@ -117,14 +184,19 @@ export function ContactCompanyProperty(props: {
   };
   const editor = () => (
     <>
-      <Show when={!props.editable}>
+      {/* A first company can make the field read-only as soon as the server
+          commits, before the save ends; the picker stays until then so focus
+          does not fall to the page. */}
+      <Show when={!props.editable && !saving()}>
         <p class="ph-no-capture truncate px-3 pt-3 text-sm">
           {props.companyName ?? t('crm.company')}
         </p>
       </Show>
-      <Show when={props.editable}>
+      <Show when={props.editable || saving()}>
+        {/* Not inert while saving, which would drop focus to the page: a
+            choice made during the save is ignored. */}
         <div
-          inert={saving()}
+          aria-busy={saving() || undefined}
           class="flex min-h-0 flex-1 flex-col"
           classList={{ 'opacity-50': saving() }}
         >
@@ -143,7 +215,21 @@ export function ContactCompanyProperty(props: {
                 isMultiSelect: false,
                 placeholder: t('crm.searchCompanies'),
                 fillHeight: isTouchDevice(),
+                excludeEntity: (entity) => {
+                  const company = companyOf(entity);
+                  return !!company && !!props.excludeCompany?.(company);
+                },
               }}
+              rowAccessory={(entity) => (
+                <Show when={props.markPrivate && companyOf(entity)?.private}>
+                  <LockIcon
+                    class="size-3.5 shrink-0 text-ink-muted"
+                    role="img"
+                    aria-hidden={false}
+                    aria-label={t('crmRecord.privateCompany')}
+                  />
+                </Show>
+              )}
               selectedOptions={() => new Set(draft() ? [draft()!] : [])}
               setSelectedOptions={select}
               onCancel={() => changeOpen(false)}
@@ -161,8 +247,17 @@ export function ContactCompanyProperty(props: {
       <div
         class="flex flex-wrap items-center justify-between gap-2 p-2"
         classList={{ 'border-t border-edge-muted': props.editable }}
-        on:keydown={(event) => event.stopPropagation()}
+        on:keydown={(event) => {
+          if (event.key !== 'Escape') event.stopPropagation();
+        }}
       >
+        {/* The touch dialog for a company that can only be removed has no
+            header with Cancel, as the picker sheet does. */}
+        <Show when={isTouchDevice() && !props.editable && open() && !saving()}>
+          <Button variant="ghost" size="sm" onClick={() => changeOpen(false)}>
+            {t('crm.cancel')}
+          </Button>
+        </Show>
         <Show when={removable()}>
           <Button
             variant="danger-ghost"
@@ -178,14 +273,21 @@ export function ContactCompanyProperty(props: {
             {t('crm.savingContact')}
           </span>
         </Show>
-        <Show when={error() && !isTouchDevice()}>
+        <Show when={(error() || retrying()) && !isTouchDevice()}>
           <Button
             variant="primary"
             size="sm"
-            disabled={saving()}
+            // Pressable while saving, so focus stays; the save ignores presses.
+            aria-disabled={saving() || undefined}
+            data-disabled={saving() ? '' : undefined}
             onClick={() => {
               const id = draft();
-              if (id) fireAndForget(save(id), 'crm');
+              if (!id || saving()) return;
+              setRetrying(true);
+              fireAndForget(
+                save(id).finally(() => setRetrying(false)),
+                'crm'
+              );
             }}
           >
             {t('crm.retryContact')}
@@ -330,23 +432,33 @@ export function ContactCompanyProperty(props: {
         >
           {face()}
           <Show when={!props.editable && open()}>
-            <Dialog
-              open
-              onOpenChange={changeOpen}
-              onEscapeKeyDown={(event) => {
-                event.preventDefault();
-                changeOpen(false);
-              }}
-            >
-              <Dialog.Title class="px-3 pt-3 text-base font-semibold">
-                {t('crm.company')}
-              </Dialog.Title>
-              {editor()}
-            </Dialog>
+            <DialogEscape open={open()} onEscape={() => changeOpen(false)}>
+              {(dialog) => (
+                <Dialog
+                  open
+                  contentRef={dialog.contentRef}
+                  onOpenChange={changeOpen}
+                  onCloseAutoFocus={dialog.returnFocus}
+                  onEscapeKeyDown={(event) => {
+                    if (event.defaultPrevented) return;
+                    event.preventDefault();
+                    changeOpen(false);
+                  }}
+                >
+                  <Dialog.Title class="px-3 pt-3 text-base font-semibold">
+                    {t('crm.company')}
+                  </Dialog.Title>
+                  {editor()}
+                </Dialog>
+              )}
+            </DialogEscape>
           </Show>
+          {/* The search mounts after the slide and the company list, about
+              a second, so letters typed meanwhile are handed on to it. */}
           <PickerSheet.Root
-            open={open() && props.editable}
+            open={sheetOpen()}
             onCancel={() => changeOpen(false)}
+            carryTypedText
           >
             <div on:keydown={(event) => event.stopPropagation()}>
               <PickerSheet.Header
@@ -362,6 +474,44 @@ export function ContactCompanyProperty(props: {
           </PickerSheet.Root>
         </Show>
       </Show>
+      <ConfirmDialog
+        open={!!confirmingMove()}
+        onOpenChange={(next) => {
+          if (next || saving()) return;
+          setConfirmingMove(undefined);
+          setMoveError(undefined);
+        }}
+        onCloseAutoFocus={(event) => {
+          if (isTouchDevice()) return;
+          event.preventDefault();
+          focusValue();
+        }}
+        title={t(
+          moveShares()
+            ? 'crmRecord.moveToTeamTitle'
+            : 'crmRecord.moveUnderPrivateTitle'
+        )}
+        confirmLabel={t('crmRecord.moveUnderPrivate')}
+        cancelLabel={t('crm.cancel')}
+        pending={saving()}
+        onConfirm={() => fireAndForget(move(), 'crm')}
+        body={
+          <>
+            {t(
+              moveShares()
+                ? 'crmRecord.moveToTeamBody'
+                : 'crmRecord.moveUnderPrivateBody'
+            )}
+            <Show when={moveError()}>
+              {(message) => (
+                <p role="alert" class="mt-3 text-failure">
+                  {message()}
+                </p>
+              )}
+            </Show>
+          </>
+        }
+      />
       <ConfirmDialog
         open={confirmingRemoval()}
         onOpenChange={(next) => {
@@ -382,6 +532,9 @@ export function ContactCompanyProperty(props: {
         body={
           <>
             {t('crm.removeCompanyBody')}
+            <Show when={removalWarns()}>
+              <p class="mt-3">{t('crmRecord.removeSharesWithTeam')}</p>
+            </Show>
             <Show when={removalError()}>
               {(message) => (
                 <p role="alert" class="mt-3 text-failure">

@@ -17,7 +17,7 @@ export function showTaskCreatedToast(
     if (toastId !== undefined) toast.dismiss(toastId);
     openTask(task, { newSplit, referredFrom: null });
   };
-  const toastId = toast.success(t('workspaceTasks.taskCreated'), {
+  const toastId = toast.success(t('tasksView.taskCreated'), {
     dismissStyle: 'icon',
     actions: [
       ...(!isTouchDevice()

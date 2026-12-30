@@ -1,12 +1,24 @@
 import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { invalidateInvitationScheduling } from '@queries/calendar/invitations';
+import { subscribeToDraftLifecycleChanges } from '@queries/email/draft-lifecycle-events';
 import { isStructuralThreadError } from '@queries/email/graphql/thread';
-import { isListedLocalDraft } from '@queries/email/local-draft-entities';
+import {
+  draftDiscardPending,
+  isListedLocalDraft,
+} from '@queries/email/local-draft-entities';
 import { createLocalDraftSource } from '@queries/email/local-draft-source';
 import { localDraftMessage } from '@queries/email/local-drafts';
 import type { ThreadQueryData, ThreadQueryResult } from '@queries/email/thread';
 import type { ApiThread } from '@service-email/generated/schemas';
-import { type Accessor, createEffect, createMemo, on } from 'solid-js';
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+} from 'solid-js';
+import type { LocalDraft } from '../../email-compose/core/local-draft';
 import type { EmailThreadSource } from '../context/email-thread-context';
 import type { EmailThread } from '../core/email-thread';
 
@@ -111,10 +123,24 @@ export function toEmailThread(thread: ApiThread): EmailThread {
   };
 }
 
+type DiscardedDraft = {
+  copy: string;
+  own: boolean;
+  forgotten?: { at: EmailThread | undefined };
+};
+
 export function createEmailThreadSource(
   threadId: Accessor<string>,
   query: ThreadQueryResult<ThreadQueryData>
-): EmailThreadSource & { isLocalDraft: Accessor<boolean> } {
+): EmailThreadSource & {
+  isLocalDraft: Accessor<boolean>;
+  refusedDiscards: Accessor<readonly string[]>;
+  liveDrafts: Accessor<readonly (readonly string[])[]>;
+  discardedDrafts: Accessor<ReadonlySet<string>>;
+  localDraftVersion(
+    draftId: string
+  ): Pick<LocalDraft, 'generation' | 'revision'> | undefined;
+} {
   // Status guards prevent a pending Solid resource from suspending its owner.
   const snapshot = createMemo<{
     requested: string;
@@ -163,6 +189,93 @@ export function createEmailThreadSource(
     omitSendLockedReplies: true,
   });
   const discoveringDrafts = () => !local.ready();
+  // Server drafts this device's pending discards delete: a copy's own, and
+  // for a copy that never learned its server ID, any draft no copy knows that
+  // answers its message, since a save on the wire when the discard began still
+  // makes one; another device's draft for that message hides with it. A
+  // discard that ends with its copy kept releases them. One whose copy is
+  // forgotten deleted them, but the delete forgets the copy before its commit
+  // drops the draft: a draft still listed then stays hidden until the next
+  // snapshot, and one that snapshot drops, or the copy's own draft already
+  // dropped, stays hidden, so a later read from a lagging replica can't bring
+  // it back.
+  const discarded = createMemo<{
+    base: EmailThread | undefined;
+    tracked: Map<string, DiscardedDraft>;
+    gone: Set<string>;
+  }>((previous) => {
+    const base = snapshot().thread;
+    const drafts = local.drafts();
+    const copies = new Map(drafts.map((draft) => [draft.key, draft]));
+    const known = new Set(
+      drafts.flatMap((draft) => [draft.draftId, draft.serverDraftId])
+    );
+    const listed = new Set(
+      (base?.messages ?? [])
+        .filter((message) => message.is_draft)
+        .map((message) => message.db_id)
+    );
+    const tracked = new Map<string, DiscardedDraft>();
+    const gone = new Set(previous?.gone);
+    for (const draft of drafts) {
+      if (!draftDiscardPending(draft)) continue;
+      for (const id of [draft.draftId, draft.serverDraftId])
+        if (id) tracked.set(id, { copy: draft.key, own: true });
+      const answering = !draft.serverDraftId && draft.content.replying_to_id;
+      if (!answering) continue;
+      for (const message of base?.messages ?? [])
+        if (
+          message.is_draft &&
+          message.replying_to_id === answering &&
+          !known.has(message.db_id)
+        )
+          tracked.set(message.db_id, { copy: draft.key, own: false });
+    }
+    for (const [id, entry] of previous?.tracked ?? []) {
+      if (tracked.has(id) || gone.has(id)) continue;
+      const copy = copies.get(entry.copy);
+      if (copy) {
+        if (draftDiscardPending(copy)) tracked.set(id, entry);
+        continue;
+      }
+      if (!entry.forgotten) {
+        if (listed.has(id))
+          tracked.set(id, { ...entry, forgotten: { at: base } });
+        else if (entry.own) gone.add(id);
+      } else if (base === entry.forgotten.at) tracked.set(id, entry);
+      else if (!listed.has(id) && base?.db_id === entry.forgotten.at?.db_id)
+        gone.add(id);
+    }
+    return { base, tracked, gone };
+  });
+  // Drafts another tab deleted that no copy here follows. A copy's own
+  // discard is in `discarded`, which also lets a refused one show again.
+  const [heard, setHeard] = createSignal<readonly string[]>([]);
+  onCleanup(
+    subscribeToDraftLifecycleChanges((change) => {
+      if (change.deleted)
+        setHeard((ids) =>
+          ids.includes(change.draftId) ? ids : [...ids, change.draftId]
+        );
+    })
+  );
+  const discardedDrafts = createMemo<ReadonlySet<string>>(
+    () => {
+      const { tracked, gone } = discarded();
+      const known = new Set(
+        local.drafts().flatMap((draft) => [draft.draftId, draft.serverDraftId])
+      );
+      return new Set([
+        ...tracked.keys(),
+        ...gone,
+        ...heard().filter((id) => !known.has(id)),
+      ]);
+    },
+    new Set(),
+    {
+      equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
+    }
+  );
   const thread = () => {
     const base = snapshot().thread;
     // Establish the recovered draft before a reply editor can latch its seed.
@@ -175,6 +288,9 @@ export function createEmailThreadSource(
           [draft.threadId, draft.serverThreadId].includes(requested) ||
           (base && [draft.threadId, draft.serverThreadId].includes(base.db_id))
       );
+    const { tracked, gone } = discarded();
+    // A copy whose discard is pending is gone, though the queue has yet to admit
+    // its delete, as after a reload.
     const edits = copies.filter(isListedLocalDraft);
     const messages = edits.map(localDraftMessage);
     if (!base) {
@@ -195,13 +311,36 @@ export function createEmailThreadSource(
         .filter((draft) => draft.status !== 'synced')
         .flatMap((draft) => [draft.draftId, draft.serverDraftId])
     );
-    return copies.length
+    const known = new Set(
+      local.drafts().flatMap((draft) => [draft.draftId, draft.serverDraftId])
+    );
+    // A copy that never learned its server ID is the newest word on its
+    // message: an unknown draft answering it is its own lost save, or another
+    // device's that waits until the copy learns its ID. A retry shows on the
+    // copy.
+    const claimed = new Set(
+      copies.flatMap((draft) =>
+        draft.status !== 'synced' &&
+        !draft.serverDraftId &&
+        draft.content.replying_to_id
+          ? [draft.content.replying_to_id]
+          : []
+      )
+    );
+    const hidden = (message: EmailThread['messages'][number]) =>
+      message.is_draft &&
+      (ids.has(message.db_id) ||
+        tracked.has(message.db_id) ||
+        gone.has(message.db_id) ||
+        (!!message.replying_to_id &&
+          claimed.has(message.replying_to_id) &&
+          !known.has(message.db_id)));
+    const shown = base.messages.filter((message) => !hidden(message));
+    return copies.length || shown.length < base.messages.length
       ? {
           ...base,
           messages: [
-            ...base.messages.filter(
-              (message) => !message.is_draft || !ids.has(message.db_id)
-            ),
+            ...shown,
             ...messages.filter(
               (message) =>
                 !base.messages.some(
@@ -240,9 +379,50 @@ export function createEmailThreadSource(
         invalidateInvitationScheduling(next.threadId);
     })
   );
+  const idsOf = (draft: LocalDraft) =>
+    draft.serverDraftId
+      ? [draft.draftId, draft.serverDraftId]
+      : [draft.draftId];
+  const refusedDiscards = createMemo(
+    () =>
+      local
+        .drafts()
+        .filter(
+          (draft) =>
+            draft.status === 'delete-failed' && !draftDiscardPending(draft)
+        )
+        .flatMap(idsOf),
+    [],
+    {
+      equals: (a, b) =>
+        a.length === b.length && a.every((id, at) => id === b[at]),
+    }
+  );
+  const liveDrafts = createMemo(
+    () =>
+      local
+        .drafts()
+        .filter((draft) => !draftDiscardPending(draft))
+        .map(idsOf),
+    [],
+    {
+      equals: (a, b) =>
+        a.length === b.length &&
+        a.every((ids, at) => ids.join() === b[at].join()),
+    }
+  );
   return {
     id: () => thread()?.db_id ?? query.resolvedThreadId ?? threadId(),
     thread,
+    refusedDiscards,
+    liveDrafts,
+    discardedDrafts,
+    localDraftVersion: (draftId: string) => {
+      const copy = local
+        .drafts()
+        .find((draft) => idsOf(draft).includes(draftId));
+      return copy && { generation: copy.generation, revision: copy.revision };
+    },
     // A first-use working copy may not have reached the mutation queue, so
     // its temporary thread ID can still return NOT_FOUND from the server.
     isLocalDraft: () =>

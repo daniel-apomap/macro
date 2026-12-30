@@ -100,7 +100,7 @@ function setup(
         controls = tableControls;
         ready?.(tableControls);
       }}
-      getRowTitle={(row) => String(row.cells.name)}
+      renderRowName={(row) => String(row().cells.name)}
       onOpen={onOpen}
       onClearCells={onClearCells}
       onCellFocus={onCellFocus}
@@ -284,6 +284,75 @@ describe('spreadsheet interactions', () => {
     );
   });
 
+  it.each([
+    ['Enter', 'Name', '{Enter}'],
+    ['Tab', 'Notes', '{Tab}'],
+  ])(
+    'moves editing with %s into a row still shown as a preview',
+    async (_key, column, keys) => {
+      const { setRecords } = setup();
+      setRecords(
+        Array.from({ length: 1000 }, (_, index) => ({
+          rowId: `record-${index}`,
+          cells: { name: `Record ${index}`, notes: `Note ${index}` },
+        }))
+      );
+      const grid = screen.getByRole('grid').parentElement!;
+      grid.scrollTop = 500 * 43;
+      fireEvent.scroll(grid);
+      await new Promise(requestAnimationFrame);
+      fireEvent.click(
+        document.querySelector('[data-grid-row-id="record-502"]')!
+      );
+      expect(
+        screen.queryByRole('button', {
+          name: 'Name: Record 503. Click to edit',
+        })
+      ).toBeNull();
+      const errors: unknown[] = [];
+      const onError = (event: ErrorEvent) => errors.push(event.error);
+      window.addEventListener('error', onError);
+      screen
+        .getByRole('button', {
+          name: `${column}: ${column === 'Name' ? 'Record' : 'Note'} 502. Click to edit`,
+        })
+        .focus();
+      await userEvent.keyboard(`{Enter}${keys}`);
+      window.removeEventListener('error', onError);
+      expect(errors).toEqual([]);
+      expect(document.activeElement).toBe(
+        screen.getByDisplayValue('Record 503')
+      );
+    }
+  );
+
+  it('arrows onto the field of a row still shown as a preview', async () => {
+    const { setRecords } = setup();
+    setRecords(
+      Array.from({ length: 1000 }, (_, index) => ({
+        rowId: `record-${index}`,
+        cells: { name: `Record ${index}` },
+      }))
+    );
+    const grid = screen.getByRole('grid').parentElement!;
+    grid.scrollTop = 500 * 43;
+    fireEvent.scroll(grid);
+    await new Promise(requestAnimationFrame);
+    fireEvent.click(document.querySelector('[data-grid-row-id="record-502"]')!);
+    expect(
+      screen.queryByRole('button', { name: 'Name: Record 503. Click to edit' })
+    ).toBeNull();
+    screen
+      .getByRole('button', { name: 'Name: Record 502. Click to edit' })
+      .focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Name: Record 503. Click to edit' })
+    );
+    await userEvent.keyboard('Typed');
+    expect(document.activeElement).toBe(screen.getByDisplayValue('Typed'));
+  });
+
   it('opens an edit requested synchronously when the table becomes ready', async () => {
     setup(true, (controls) => controls.editCell('one', 'name'));
     await waitFor(() => expect(screen.getByDisplayValue('First')).toBeTruthy());
@@ -327,7 +396,7 @@ describe('spreadsheet interactions', () => {
         canEdit={false}
         pending={false}
         addColumn={null}
-        getRowTitle={(row) => String(row.cells.name)}
+        renderRowName={(row) => String(row().cells.name)}
         onOpen={() => {}}
         onSort={() => {}}
         renderCell={(row, column) => {
@@ -779,6 +848,37 @@ describe('spreadsheet interactions', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('focuses the cell that last had focus, or the one now in its place, when the requested one is gone', async () => {
+    const { setRecords, setColumns, controls } = setup();
+    const third: DatabaseRow = {
+      rowId: 'three',
+      cells: { name: 'Third', notes: 'Third note' },
+    };
+    setRecords([...rows, third]);
+    const cellOf = () => document.activeElement?.closest('[role="gridcell"]');
+    controls.focusCell();
+    await waitFor(() => expect(cellOf()?.textContent).toContain('First'));
+    expect(cellOf()?.textContent).not.toContain('note');
+    screen.getByRole('button', { name: /^Notes: Second note/ }).focus();
+    (document.activeElement as HTMLElement).blur();
+    controls.focusCell({ rowId: 'gone', columnId: 'name' });
+    await waitFor(() => expect(cellOf()?.textContent).toContain('Second note'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, {
+      key: 'ArrowUp',
+    });
+    await waitFor(() => expect(cellOf()?.textContent).toContain('First note'));
+    screen.getByRole('button', { name: /^Notes: Second note/ }).focus();
+    controls.focusCell(undefined, 'two');
+    await waitFor(() => expect(cellOf()?.textContent).toContain('Third note'));
+    screen.getByRole('button', { name: /^Notes: Second note/ }).focus();
+    setRecords([rows[0], third]);
+    controls.focusCell();
+    await waitFor(() => expect(cellOf()?.textContent).toContain('Third note'));
+    setColumns([name, readonly]);
+    controls.focusCell();
+    await waitFor(() => expect(cellOf()?.textContent).toContain('Third'));
+  });
+
   it('renames a requested column header once it mounts, and one already mounted at once', async () => {
     const { setColumns, controls } = setup();
     controls.renameColumn('status');
@@ -973,7 +1073,7 @@ describe('presence and reveal', () => {
         canEdit
         pending={false}
         addColumn={<button>Add column</button>}
-        getRowTitle={(row) => String(row.cells.name)}
+        renderRowName={(row) => String(row().cells.name)}
         onOpen={vi.fn()}
         onSort={vi.fn()}
         onCellFocus={onCellFocus}
@@ -1062,7 +1162,7 @@ describe('sort and column widths', () => {
         canEdit
         pending={false}
         addColumn={<button>Add column</button>}
-        getRowTitle={(row) => String(row.cells.name)}
+        renderRowName={(row) => String(row().cells.name)}
         onOpen={vi.fn()}
         onSort={vi.fn()}
         renderCell={(row, column, options) => (

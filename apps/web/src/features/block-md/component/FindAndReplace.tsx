@@ -5,43 +5,13 @@ import {
   DO_SEARCH_COMMAND,
 } from '@core/component/LexicalMarkdown/plugins';
 import { REVEAL_NODE_COMMAND } from '@core/component/LexicalMarkdown/plugins/heading-folds';
+import { revealToggleForFind } from '@core/component/LexicalMarkdown/plugins/toggle/revealToggleForFind';
+import { OfficeFindReplaceBar } from '@core/component/OfficeFindReplaceBar';
 import { registerHotkey } from '@core/hotkey/hotkeys';
 import { TOKENS } from '@core/hotkey/tokens';
-import ReplaceAll from '@icon/system/regular/arrow-bend-double-up-right.svg';
-import Replace from '@icon/system/regular/arrow-bend-up-right.svg';
-import CaretDown from '@icon/system/regular/caret-down.svg';
-import CaretRight from '@icon/system/regular/caret-right.svg';
-import CaretUp from '@icon/system/regular/caret-up.svg';
-import MagnifyingGlass from '@icon/system/regular/magnifying-glass.svg';
-import X from '@icon/system/regular/x.svg';
 import { createCallback } from '@solid-primitives/rootless';
-import { Button, cn, Input, Panel, Tooltip } from '@ui';
-import type { Component, JSX } from 'solid-js';
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 import { useMarkdownDocument } from '../context/markdown-document-context';
-
-// Clicking a control keeps the caret in the find field so Enter still steps.
-const keepInputFocus = (e: MouseEvent) => e.preventDefault();
-
-function FindBarButton(props: {
-  label: string;
-  icon: Component<{ class?: string }>;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip label={props.label}>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={props.label}
-        onMouseDown={keepInputFocus}
-        onClick={() => props.onClick()}
-      >
-        <props.icon class="size-3.5" />
-      </Button>
-    </Tooltip>
-  );
-}
 
 export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
   const { permissions, state } = useMarkdownDocument();
@@ -55,10 +25,25 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
   const scopeId = () => props.hotkeyScope;
 
   let inputRef: HTMLInputElement | undefined;
-  let inputReplaceRef: HTMLInputElement | undefined;
-  let performSearchTimeout: ReturnType<typeof setTimeout>;
+  let performSearchTimeout: ReturnType<typeof setTimeout> | undefined;
+  const [focusTrigger, setFocusTrigger] = createSignal(0);
+
+  onCleanup(() => clearTimeout(performSearchTimeout));
+  let clearRevealedMatch: (() => void) | undefined;
+  const clearLocalReveal = () => {
+    clearRevealedMatch?.();
+    clearRevealedMatch = undefined;
+  };
+  createEffect(
+    on(
+      [editor, canEdit, () => findAndReplaceStore.searchIsOpen],
+      clearLocalReveal
+    )
+  );
+  onCleanup(clearLocalReveal);
 
   const closeSearch = () => {
+    clearTimeout(performSearchTimeout);
     setFindAndReplaceStore('searchIsOpen', false);
     setFindAndReplaceStore('isSearching', false);
     setFindAndReplaceStore('searchInputText', '');
@@ -77,16 +62,10 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     );
   };
 
-  const focusSearchInput = (select = false) => {
-    queueMicrotask(() => {
-      inputRef?.focus();
-      if (select) {
-        inputRef?.select();
-      }
-    });
-  };
-
-  const getMatchDocumentElement = (matchIndex: number) => {
+  const getMatchDocumentElement = (
+    matchIndex: number,
+    revealToggle = false
+  ) => {
     const editorInstance = editor();
     if (!editorInstance) return;
 
@@ -97,12 +76,20 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
 
     // A match inside a folded section unfolds it before we scroll to it.
     editorInstance.dispatchCommand(REVEAL_NODE_COMMAND, offset.key);
+    if (revealToggle) {
+      clearLocalReveal();
+      clearRevealedMatch = revealToggleForFind(
+        editorInstance,
+        offset.key,
+        canEdit()
+      );
+    }
     const element = editorInstance.getElementByKey(offset.key);
     return element?.parentElement ?? element ?? undefined;
   };
 
   const scrollToCurrentHighlight = (matchIndex: number) => {
-    const matchElement = getMatchDocumentElement(matchIndex);
+    const matchElement = getMatchDocumentElement(matchIndex, true);
     if (!matchElement) return;
 
     matchElement.scrollIntoView({
@@ -180,8 +167,6 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     scrollToCurrentHighlight(highlightToScrollTo);
   });
 
-  // Search
-
   const _performSearch = createCallback((jump: boolean) => {
     const query: string = findAndReplaceStore.searchInputText;
     if (!query) {
@@ -203,6 +188,7 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
 
   const performSearch = (newQuery: boolean, debounced = true, jump = false) => {
     if (newQuery) {
+      clearLocalReveal();
       setFindAndReplaceStore('currentQuery', '');
       setFindAndReplaceStore('currentMatch', -1);
       setFindAndReplaceStore(
@@ -221,17 +207,24 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     );
   };
 
-  // Replace at Index
+  const stepOrSearch = (dir: 'next' | 'prev') => {
+    const query = findAndReplaceStore.searchInputText;
+    if (!query) return;
+    if (
+      findAndReplaceStore.matches > 0 &&
+      findAndReplaceStore.currentQuery === query
+    ) {
+      jumpTo(dir);
+    } else {
+      performSearch(true, false, true);
+    }
+  };
 
   const replaceTextAtIndex = createCallback(() => {
+    if (!canEdit()) return;
     const replaceString = findAndReplaceStore.replaceInputText;
-    if (!replaceString) {
-      return;
-    }
-
-    if (replaceString === findAndReplaceStore.searchInputText) {
-      return;
-    }
+    if (!replaceString || findAndReplaceStore.matches === 0) return;
+    if (replaceString === findAndReplaceStore.searchInputText) return;
 
     if (findAndReplaceStore.currentMatch === -1) {
       jumpTo('next');
@@ -242,49 +235,34 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
       (findAndReplaceStore.currentMatch + 1) % findAndReplaceStore.matches
     );
     editor()?.dispatchCommand(DO_REPLACE_ONCE_COMMAND, {
-      replaceString: replaceString,
+      replaceString,
       nodeKeyOffsetList: findAndReplaceStore.listOffset.filter(
         (offset) => offset.pairKey === findAndReplaceStore.currentMatch + 1
       ),
     });
   });
 
-  // Replace All
-
   const replaceTextAll = createCallback(() => {
+    if (!canEdit()) return;
     const replaceString = findAndReplaceStore.replaceInputText;
-    if (!replaceString) {
-      return;
-    }
+    if (!replaceString || findAndReplaceStore.matches === 0) return;
     editor()?.dispatchCommand(DO_REPLACE_COMMAND, {
-      replaceString: replaceString,
+      replaceString,
       nodeKeyOffsetList: findAndReplaceStore.listOffset,
     });
   });
 
-  // Input Handlers
-
-  const inputKeyDownHandler: JSX.EventHandler<HTMLInputElement, KeyboardEvent> =
-    createCallback((e) => {
-      if (e.key === 'Escape') {
+  const handleFindShortcut = () => {
+    if (findAndReplaceStore.searchIsOpen) {
+      if (inputRef === document.activeElement) {
         closeSearch();
-        return;
+      } else {
+        setFocusTrigger((n) => n + 1);
       }
-      const query: string = findAndReplaceStore.searchInputText;
-      const matches = findAndReplaceStore.matches;
-      if (!query) return;
-      if (e.key === 'Enter') {
-        if (matches > 0 && findAndReplaceStore.currentQuery === query) {
-          if (e.shiftKey) {
-            jumpTo('prev');
-          } else {
-            jumpTo('next');
-          }
-        } else {
-          performSearch(true, false, true);
-        }
-      }
-    });
+    } else {
+      setFindAndReplaceStore('searchIsOpen', true);
+    }
+  };
 
   createEffect(() => {
     const currentScopeId = scopeId();
@@ -297,16 +275,7 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
       description: () => t('markdownControls.findInDocument'),
       runWithInputFocused: true,
       keyDownHandler: () => {
-        if (findAndReplaceStore.searchIsOpen) {
-          if (inputRef === document.activeElement) {
-            closeSearch();
-          } else {
-            focusSearchInput(true);
-          }
-        } else {
-          setFindAndReplaceStore('searchIsOpen', true);
-          focusSearchInput();
-        }
+        handleFindShortcut();
         return true;
       },
     });
@@ -314,24 +283,24 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
     onCleanup(() => registration.dispose());
   });
 
-  const replaceKeyDownHandler: JSX.EventHandler<
-    HTMLInputElement,
-    KeyboardEvent
-  > = createCallback((e) => {
-    if (e.key === 'Escape') {
-      closeSearch();
-      return;
+  const status = () => {
+    if (findAndReplaceStore.isSearching) return 'Searching…';
+    if (!findAndReplaceStore.searchInputText) return '';
+    if (findAndReplaceStore.matches > 0) {
+      const current =
+        findAndReplaceStore.currentMatch === -1
+          ? '–'
+          : findAndReplaceStore.currentMatch + 1;
+      return `${current} of ${findAndReplaceStore.matches}`;
     }
-    const query: string = findAndReplaceStore.searchInputText;
-    if (!query) return;
-    if (e.key === 'Enter') {
-      if (findAndReplaceStore.currentMatch === -1) {
-        jumpTo('next');
-      } else if (findAndReplaceStore.matches > 0) {
-        replaceTextAtIndex();
-      }
-    }
-  });
+    return 'No results';
+  };
+
+  const canReplaceOne = () =>
+    findAndReplaceStore.matches > 0 &&
+    !!findAndReplaceStore.replaceInputText &&
+    findAndReplaceStore.replaceInputText !==
+      findAndReplaceStore.searchInputText;
 
   const replacementToggleLabel = () =>
     findAndReplaceStore.replaceInputOpen
@@ -353,105 +322,42 @@ export function FindAndReplace(props: { hotkeyScope?: string } = {}) {
 
   return (
     <Show when={findAndReplaceStore.searchIsOpen}>
-      <Panel
-        depth={3}
-        hideBorder
-        class="menu-surface flex w-fit items-start justify-start rounded-xl bg-surface p-2"
-      >
-        <Tooltip label={replacementToggleLabel()}>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="mx-1"
-            aria-label={replacementToggleLabel()}
-            onMouseDown={keepInputFocus}
-            onClick={toggleReplaceInput}
-          >
-            <Show when={canEdit()}>
-              {findAndReplaceStore.replaceInputOpen ? (
-                <CaretDown class="size-3" />
-              ) : (
-                <CaretRight class="size-3" />
-              )}
-            </Show>
-            <MagnifyingGlass
-              class={cn(
-                'size-4',
-                findAndReplaceStore.isSearching
-                  ? 'animate-pulse text-accent'
-                  : 'text-ink'
-              )}
-            />
-          </Button>
-        </Tooltip>
-
-        <div class="flex w-fit flex-col gap-1">
-          <div class="flex items-center gap-2 px-1">
-            <Input
-              size="sm"
-              class="w-58"
-              type="text"
-              aria-label={t('editorControls.find')}
-              placeholder={t('editorControls.find')}
-              ref={inputRef}
-              value={findAndReplaceStore.searchInputText}
-              onInput={(e) => {
-                setFindAndReplaceStore('searchInputText', e.target.value);
-                performSearch(true, true);
-              }}
-              onKeyDown={inputKeyDownHandler}
-            />
-            <p class="text-xs text-ink whitespace-nowrap">{matchStatus()}</p>
-            <div class="ml-2 flex items-center">
-              <FindBarButton
-                label={t('editorControls.previousMatch')}
-                icon={CaretUp}
-                onClick={() => jumpTo('prev')}
-              />
-              <FindBarButton
-                label={t('editorControls.nextMatch')}
-                icon={CaretDown}
-                onClick={() => jumpTo('next')}
-              />
-              <FindBarButton
-                label={t('markdownControls.closeSearchBar')}
-                icon={X}
-                onClick={closeSearch}
-              />
-            </div>
-          </div>
-
-          <Show when={findAndReplaceStore.replaceInputOpen && canEdit()}>
-            <div class="flex items-center gap-2 px-1">
-              <Input
-                size="sm"
-                class="w-58"
-                type="text"
-                aria-label={t('editorControls.replaceWith')}
-                placeholder={t('editorControls.replaceWith')}
-                ref={inputReplaceRef}
-                value={findAndReplaceStore.replaceInputText}
-                onInput={(e) =>
-                  setFindAndReplaceStore('replaceInputText', e.target.value)
-                }
-                onKeyDown={replaceKeyDownHandler}
-              />
-              <div class="flex grow justify-center">
-                <FindBarButton
-                  label={t('editorControls.replace')}
-                  icon={Replace}
-                  onClick={() => replaceTextAtIndex()}
-                />
-                <FindBarButton
-                  label={t('editorControls.replaceAll')}
-                  icon={ReplaceAll}
-                  onClick={() => replaceTextAll()}
-                />
-              </div>
-            </div>
-          </Show>
-        </div>
-      </Panel>
+      <OfficeFindReplaceBar
+        query={findAndReplaceStore.searchInputText}
+        onQueryChange={(value) => {
+          setFindAndReplaceStore('searchInputText', value);
+          performSearch(true, true);
+        }}
+        replacement={findAndReplaceStore.replaceInputText}
+        onReplacementChange={(value) =>
+          setFindAndReplaceStore('replaceInputText', value)
+        }
+        status={status()}
+        searching={findAndReplaceStore.isSearching}
+        canNavigate={findAndReplaceStore.matches > 0}
+        onPrev={() => stepOrSearch('prev')}
+        onNext={() => stepOrSearch('next')}
+        onClose={closeSearch}
+        canEdit={canEdit()}
+        replacing={findAndReplaceStore.replaceInputOpen}
+        onToggleReplace={toggleReplaceInput}
+        canReplace={canReplaceOne()}
+        canReplaceAll={
+          findAndReplaceStore.matches > 0 &&
+          !!findAndReplaceStore.replaceInputText
+        }
+        onReplace={replaceTextAtIndex}
+        onReplaceAll={replaceTextAll}
+        findInputRef={(el) => {
+          inputRef = el;
+        }}
+        focusTrigger={focusTrigger()}
+        onFindShortcut={handleFindShortcut}
+        ariaLabel="Find and replace"
+        findPlaceholder="Find…"
+        replacePlaceholder="Replace with…"
+        replaceAllButtonLabel="All"
+      />
     </Show>
   );
 }

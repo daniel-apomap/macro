@@ -1,4 +1,5 @@
 mod access_request;
+mod account_manager;
 mod agent_sign_in;
 mod calendar_join_request;
 mod channel_push;
@@ -10,6 +11,7 @@ pub use access_request::{
     ChannelAccessRequestedMetadata, EntityAccessGrantedMetadata, EntityAccessRequestedMetadata,
     RequestedAccessLevel, RuntimeAccessRemovedMetadata, StoppedAgent,
 };
+pub use account_manager::{AccountManagerNoticeMetadata, AccountManagerNoticeStage};
 pub use agent_sign_in::{AgentSignInExpiryMetadata, AgentSignInExpiryStage};
 pub use calendar_join_request::CalendarEventJoinRequestMetadata;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -678,9 +680,17 @@ const ATTACHMENT_ONLY_PREVIEW: &str = "Sent an attachment";
 
 /// Helper to parse XML message content to plain text. Markup the formatter
 /// drops, such as a reply's quoted target, leaves blank lines behind, so the
-/// text is trimmed.
+/// text is trimmed. A message that is not valid markup, such as one with a
+/// bare `<` ("use <name> here"), keeps its stray `<` runs as text instead of
+/// losing the notification.
 fn parse_message_plain_text(content: &str) -> Result<String, Report> {
-    let parsed = ParsedXmlText::parse(content)?;
+    let parsed = ParsedXmlText::parse(content).unwrap_or_else(|_| {
+        tracing::warn!(
+            content_len = content.len(),
+            "message is not valid markup; previewing it leniently"
+        );
+        ParsedXmlText::parse_lenient(content)
+    });
     Ok(PlainTextFormatter::format_xml_text(parsed)
         .0
         .trim()

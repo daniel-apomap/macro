@@ -5,7 +5,7 @@
  * crop), both reading the selection's current values from the outline.
  */
 
-import { t } from '@app/lib/i18n';
+import { PaneGroup } from '@core/component/OfficeSidePane/group';
 import type {
   EffectsOutline,
   PictureRecolor,
@@ -22,7 +22,6 @@ import { NO_CROP, RECOLOR_ROWS, recolorLabel } from '../core/picture';
 import type { EffectsChange } from '../primitives/create-editor-commands';
 import {
   PaneColor,
-  PaneGroup,
   PaneNumber,
   PaneRow,
   PaneSelect,

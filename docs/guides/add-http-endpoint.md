@@ -48,7 +48,14 @@ those in place, but new routers live in the crate.
   (`UserOnly`, `UserOrInternal`, `InternalOnly`, `UserOrBot`, ...).
   Use `AccountHolderOrInternal` for a route that mints a credential outliving its
   request, changes who can sign in, or deletes the account: it refuses an account
-  manager's credential and a scoped code-mode run's.
+  manager's credential and a scoped code-mode run's. Wrap the policy in
+  `NotAccountManager<_>` (or call `refuse_account_manager` behind an entity
+  extractor) for a route whose effect outlasts a manager's revocation, moves
+  money, or can't be undone: every other route serves a manager as the person.
+- **Internal-only routes:** the public gateway reaches every service URL, so
+  an `/internal` route also sits behind `macro_authorization_inbound::require_internal`
+  (CS-76): the last `.layer` of a router nested at `/internal/..`, or on the
+  method router of a route declared alone. The handler keeps `InternalOnly`.
 - **Authorization: every route keyed by an entity id needs that entity's access
   extractor** from `crates/entities/access/entity_access/inbound/src/axum_extractors/`
   (`DocumentAccessExtractor`, `ForeignEntityAccessLevelExtractor`,
@@ -88,7 +95,7 @@ copy `channel_labels`:
 - `services/document_storage_service/src/api.rs`: `.nest("/<prefix>", ...)` inside
   `dss_router`.
 - If the service now depends on a crate it didn't before, add it to the service's
-  `Cargo.toml` and run `cargo x deps` (`just hakari`); commit
+  `Cargo.toml` and run `just hakari` (`just hakari`); commit
   `crates/workspace_hack` and `.github/workspace-dep-closures.json`.
 
 ## 4. OpenAPI registration (required)
@@ -187,7 +194,7 @@ uncovered endpoint.
 ## 9. Other callers (optional)
 
 - **Other Rust services:** extend the hand-written client crate
-  (`crates/clients/services/document_storage_service_client`, `crates/clients/services/email_service_client`, ...)
+  (`crates/clients/services/document_storage_service_client`, `crates/clients/services/sync_service_client`, ...)
   and gate the route with `InternalOnly`/`UserOrInternal`.
 - **New top-level path on a gateway service:** a path outside the service's
   existing prefix isn't routed until its gateway path patterns cover it (see
@@ -199,7 +206,7 @@ uncovered endpoint.
 ## Verify locally
 
 ```sh
-cargo test -p <domain crate>                     # SQLX_OFFLINE unset
+just rust-test -p <domain crate>                     # SQLX_OFFLINE unset
 just rust-check && just clippy
 (cd apps/web && bun run gen-api <service> --check)
 (cd packages/sdk && just coverage)

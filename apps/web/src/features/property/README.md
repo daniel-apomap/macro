@@ -153,8 +153,8 @@ title-row tags retain their compact height.
 ## Property editor
 
 `PropertyEditorModal` is the editor that list rows and a multi-row selection,
-an open item's commands, inline title pills and the side panel's **Add
-property** open; the task composer renders its
+an open item's commands and select, date and entity title pills open; the task
+composer renders its
 `PropertyEditorDialog` directly. The dialog has no title row for the items it
 edits. Saving a value shows no toast: the value appears on the items once the
 modal closes. Tag assignment shows none either, and the composer writes to its
@@ -177,6 +177,15 @@ the listed links would be stale until the save lands). It validates and saves
 exactly as the property row's link editor does (`utils/linkValues.ts`). With
 several items selected no links are listed, and a URL replaces each item's
 value.
+
+Scalar `STRING`, `NUMBER`, and `BOOLEAN` properties use dedicated direct
+editors (`editor/scalar-property-editor.tsx` and `editor/scalar-value.ts`)
+instead of a single-row search list: the header shows the property's data-type
+icon and name once, `STRING` and `NUMBER` render a direct value input with
+explicit Save/Clear controls and finite-number validation, and `BOOLEAN`
+renders selectable True/False options (plus Clear value when set). Picking a
+property from the selector offers Back navigation (header button or empty
+Backspace) to return to the property list.
 
 Opened on a property definition for one saved item (a list row's shortcut or
 menu, the command menu), the editor does not know the value the item already
@@ -239,6 +248,36 @@ id (`isTemporaryGraphqlProperty`).
 
 The side panel skips an add of a property the item already carries: attaching
 it again would clear its value.
+
+## Add property popover
+
+**Add property** on a document's title row and in the side panel header opens
+`component/add-property/AddPropertyPopover.tsx`, a 320px popover under its
+button, not the editor modal; the task composer passes `onClick` and keeps the
+editor dialog. Its first step searches the definitions the
+entity takes and doesn't show (`usePropertySelection`, without
+`selectorHiddenDefinitionIds`; a provider with `pinnedPropertyIds` and
+`onPropertyPinned` offers its unpinned properties, so picking one pins it), the
+ones added most recently first (`recent-properties.ts`, per user and device),
+and ends with **Create "…"** when no loaded definition has the typed name, or
+the dependency property's earlier name (the server refuses a taken one). Picking adds the
+property through `addDefinitions(ids, { openValueEditor: true })`: the provider
+asks the chip of that definition to open its value editor once it shows
+(`core/value-editor-request.ts`, claimed by `Property.Root`, which clicks the
+chip's trigger but only focuses a `data-property-toggle` checkbox), so Escape
+there leaves the property empty. Text, number, link and checkbox chips edit in
+`ValuePopoverEditor`; other types keep `PopoverEditor`. A create in flight keeps
+the popover open.
+
+The second step (`CreatePropertyForm.tsx`) takes the name, one of the types in
+a two-column grid, single or multiple values where the type allows, and team or
+personal ownership, defaulting to the last owner chosen. Select types go
+through an options step before creating. ⌘↵ (Ctrl+Enter) creates; Back and
+Escape return to the search with its text kept, and Escape on the search closes
+the popover. The popover's Escape is a capture listener on `window`, ahead of the
+app's hotkeys; it ignores IME composition. Type, option and error handling are
+shared with `CreatePropertyModal` (`utils/property-data-type.ts`,
+`utils/create-property-error.ts`).
 
 ## Creating a property
 
@@ -304,7 +343,15 @@ composer/bulk editor lives in `editor/entity-property-editor.tsx`; both editor c
 an enclosing dropdown consumes the event. Do not move that handler to `document`:
 Kobalte can prevent the arrow key's default before a document listener runs.
 Ignore IME confirmation keys, including WebKit's key code 229; composing Escape
-must cancel composition without dismissing the popover.
+must cancel composition without dismissing the popover. Text and caret keys stop
+at the search input: the menu's typeahead would swallow a Space typed after
+letters, and its Home and End would move between items.
+
+Outside a sheet the search input is a `combobox` whose `aria-activedescendant`
+names the highlighted row; the rows, the create row included, are `option`s of a
+`listbox`. `aria-selected` marks the highlighted row in a single-select picker
+and the picked rows in a multi-select one. In a sheet the rows stay tappable
+checkboxes.
 
 Its list is uncapped for kinds without an explicit pool (every channel, say), so
 it virtualizes and mounts only the rows in view (`PropertyEntityRow`).
@@ -415,9 +462,11 @@ A task's panel (`block-md/component/sidepanel/markdown-panel-rows.ts`)
 passes Project, Start Date with start dates on, and Companies and Contacts
 for people who can use CRM (`useCanUseCrm`, the gate of the task composer's
 Customer / Contact pill); a project's panel (`projects/views/shared/project-workspace-layout.tsx`)
-adds the same Companies and Contacts rows (`crm/crm-record-properties.ts`). For
-everyone else the task, project, plain document and file panels pass the two
-definitions as `hidePropertyDefinitionIds`, which drops fetched rows too, so a
+and an email thread's panel (`block-email/component/sidepanel/EmailSidePanelSections.tsx`
+via `useCrmRecordPanelRows`) add the same Companies and Contacts rows
+(`crm/crm-record-properties.ts`). For everyone else the task, project, email
+thread, plain document and file panels pass the two definitions as
+`hidePropertyDefinitionIds`, which drops fetched rows too, so a
 value set by someone who can use CRM never shows as an unknown record. A placeholder offers
 no remove action until it holds a value; removing the set row brings the
 placeholder back, and a default row whose last value was removed is that
@@ -427,7 +476,7 @@ pinned, unless it is pinned (`unpinnablePlaceholder` on `PropertyRowActions`). C
 Contacts placeholders are collection rows, ranked first among them so a row
 doesn't move when it is set, and are never pinned by default.
 `addPropertyHiddenDefinitionIds` keeps definitions the panel always shows out of
-its Add property (through `openPropertyEditor`'s `hiddenDefinitionIds`). The
+its Add property (the provider's `selectorHiddenDefinitionIds`). The
 task panel passes its placeholder list, so a task showing Companies and Contacts
 doesn't offer them there, as no selector offers Project or Start Date. The
 create dialog still names such a property for a look-alike name, without its

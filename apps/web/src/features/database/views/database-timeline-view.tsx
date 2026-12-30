@@ -9,18 +9,21 @@ import { ganttPlacedRange } from '@app/components/gantt/gantt-time';
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
+import { UNTRANSLATED_LOCALE } from '@property/utils/formatting';
 import { cn, Layer } from '@ui';
 import { Button } from '@ui/components/Button';
 import {
   createMemo,
   createSignal,
+  createUniqueId,
   type JSX,
   Match,
   Show,
   Switch,
 } from 'solid-js';
 import { match } from 'ts-pattern';
-import { SelectPill } from '../components/select-pill';
+import { SelectPill } from '../../database-shared/select-pill';
+import { RowName } from '../components/row-name';
 import {
   TimelineBarText,
   TimelineBarTrailing,
@@ -35,6 +38,7 @@ import type {
   DatabaseViewColumn,
 } from '../core/database-view';
 import {
+  cellMention,
   cellTitle,
   type DatabaseRow,
   formatCellValue,
@@ -77,7 +81,8 @@ type DatabaseTimelineViewProps = {
   onViewChange?: (change: ViewChange) => void;
   rowPending: (rowId: string) => boolean;
   onOpen: (rowId: string) => void;
-  onCreate: (creation: RecordCreation) => Promise<boolean>;
+  /** Saves a new record; absent where none may be started. */
+  onCreate?: (creation: RecordCreation) => Promise<boolean>;
   /** Lets the host gather required fields before creating a record. */
   onCompose?: (values: Record<string, DatabaseCellValue>) => void;
   /** Writes one cell of a saved record; resolves whether it was saved. */
@@ -219,6 +224,7 @@ function TimelineChart(
     )
   );
   const canSchedule = () => props.canEdit && props.rangeColumn.writable;
+  const canCreate = () => canSchedule() && !!props.onCreate;
   const canRegroup = () => props.canEdit && !!groupColumn()?.writable;
   const toggle = (group: string) =>
     setCollapsed((current) => {
@@ -254,10 +260,10 @@ function TimelineChart(
       props.onCompose(values);
       return;
     }
-    fireAndForget(props.onCreate({ values, open: true }), 'database');
+    fireAndForget(props.onCreate?.({ values, open: true }), 'database');
   };
   const create = () =>
-    canSchedule()
+    canCreate()
       ? (range: GanttCreation) =>
           createRecord({ [props.rangeColumn.id]: toCellTimeRange(range) })
       : undefined;
@@ -297,6 +303,7 @@ function TimelineChart(
         rangeWritable: props.rangeColumn.writable,
         titleWritable: isWritableText(labelColumn()),
         groupWritable: canRegroup(),
+        canDuplicate: !!props.onDuplicate,
       }),
       group: column ? laneId(timelineLane(column, row)) : '',
       groups: items().flatMap((item) =>
@@ -394,6 +401,7 @@ function TimelineChart(
             range={range()}
             labelWidth={0}
             hours
+            english
             defaultSidebar="closed"
             class="flex-1"
           >
@@ -419,7 +427,7 @@ function TimelineChart(
             >
               <TimelineContextMenu
                 record={recordMenu}
-                canCreate={canSchedule()}
+                canCreate={canCreate()}
                 onAction={act}
                 onMove={(rowId, group) =>
                   fireAndForget(
@@ -483,6 +491,7 @@ function TimelineChart(
                               }
                               renaming={renaming() === record().row.rowId}
                               renameField={renameField}
+                              renderMentionValue={props.renderMentionValue}
                               onOpen={props.onOpen}
                               onSchedule={(dates) =>
                                 writeRange(
@@ -500,7 +509,7 @@ function TimelineChart(
                   <Gantt.CreateArea
                     onCreate={create()}
                     hint={(days) =>
-                      `${formatGanttDay(days.start)} → ${formatGanttDay(days.end - 1)}`
+                      `${formatGanttDay(days.start, true, UNTRANSLATED_LOCALE)} → ${formatGanttDay(days.end - 1, true, UNTRANSLATED_LOCALE)}`
                     }
                   />
                 </Gantt.Chart>
@@ -539,17 +548,30 @@ function TimelineRecordRow(props: {
   schedulable: boolean;
   renaming: boolean;
   renameField: (rowId: string) => JSX.Element;
+  renderMentionValue?: (id: string, type: DatabaseEntityType) => JSX.Element;
   onOpen: (rowId: string) => void;
   onSchedule: (dates: GanttCreation) => Promise<boolean>;
 }) {
   const rowId = () => props.record.row.rowId;
   const title = () => cellTitle(props.record.row, props.labelColumn);
+  // A company's or person's name exists only as its rendered mention.
+  const mentioned = () =>
+    !!props.renderMentionValue &&
+    !!cellMention(props.record.row, props.labelColumn);
+  const name = () => (
+    <RowName
+      row={props.record.row}
+      column={props.labelColumn}
+      renderMentionValue={props.renderMentionValue}
+    />
+  );
+  const ids = createUniqueId();
   const color = () => timelineBarColor(props.record.row, props.colorColumn);
   const editor = () =>
     props.renaming ? props.renameField(rowId()) : undefined;
   const trailing = () => (
     <TimelineBarTrailing
-      title={title()}
+      name={name()}
       rowId={rowId()}
       dots={color().dots}
       onMenu={openTimelineMenuAt}
@@ -572,11 +594,11 @@ function TimelineRecordRow(props: {
               type="button"
               data-timeline-record={rowId()}
               class="flex h-7 w-full min-w-0 items-center overflow-hidden rounded-md px-2 text-left text-xs outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-              title={title()}
+              title={mentioned() ? undefined : title()}
               onClick={() => props.onOpen(rowId())}
             >
               <span class="min-w-0 flex-1 leading-3.5">
-                <span class="block truncate">{title()}</span>
+                <span class="block truncate">{name()}</span>
                 <Show
                   when={props.record.range}
                   fallback={
@@ -605,16 +627,23 @@ function TimelineRecordRow(props: {
           fallback={
             <Gantt.UndatedChip
               data-timeline-record={rowId()}
-              aria-label={`${title()}: No dates`}
-              title={`${title()}: No dates`}
+              aria-label={mentioned() ? undefined : `${title()}: No dates`}
+              aria-labelledby={
+                mentioned() ? `${ids}-chip-name ${ids}-chip-dates` : undefined
+              }
+              title={mentioned() ? undefined : `${title()}: No dates`}
               regroup
               onClick={() => props.onOpen(rowId())}
               onSchedule={props.schedulable ? props.onSchedule : undefined}
               trailing={trailing()}
               editor={editor()}
             >
-              <span class="min-w-0 truncate text-ink">{title()}</span>
-              <span class="shrink-0 text-xxs">No dates</span>
+              <span id={`${ids}-chip-name`} class="min-w-0 truncate text-ink">
+                {name()}
+              </span>
+              <span id={`${ids}-chip-dates`} class="shrink-0 text-xxs">
+                No dates
+              </span>
             </Gantt.UndatedChip>
           }
         >
@@ -625,6 +654,7 @@ function TimelineRecordRow(props: {
               end={range().end}
               timed={!range().allDay}
               title={title()}
+              renderTitle={mentioned() ? name : undefined}
               deadlineWarning={false}
               regroup
               tint={color().tint}
@@ -634,7 +664,7 @@ function TimelineRecordRow(props: {
               onReschedule={props.schedulable ? props.onSchedule : undefined}
             >
               <TimelineBarText
-                title={title()}
+                title={name()}
                 time={timelineBarTime(range())}
                 fields={timelineBarFields(
                   props.record.row,

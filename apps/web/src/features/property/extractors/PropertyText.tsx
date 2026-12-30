@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import { isBotPrincipalId } from '@core/constant/macroAgent';
 import type { EntityReference } from '@service-properties/generated/schemas/entityReference';
 import { cn } from '@ui';
@@ -41,8 +42,6 @@ type Props = {
   resolveSingleEntity?: boolean;
   /** Omit the resolved entity icon when the caller renders it separately. */
   hideIcon?: boolean;
-  /** Render the user's full display name instead of first name alone. */
-  fullUserName?: boolean;
 };
 
 /**
@@ -144,7 +143,6 @@ function PropertyTextValue(props: Props & { userId?: string }) {
           id={id}
           fallback={props.fallback}
           class={props.class}
-          fullName={props.fullUserName}
         />
       )}
     </Show>
@@ -167,14 +165,20 @@ function UserPropertyText(props: {
   id: string;
   fallback?: JSX.Element;
   class?: string;
-  fullName?: boolean;
 }) {
-  const display = usePropertyUserDisplay(() => props.id);
-  const text = () => (props.fullName ? display.name() : display.shortName());
+  const { shortName: text, invited } = usePropertyUserDisplay(() => props.id);
 
   return (
     <Show when={text()} fallback={props.fallback ?? null}>
-      <span class={cn('truncate', props.class)}>{text()}</span>
+      <Show
+        when={invited()}
+        fallback={<span class={cn('truncate', props.class)}>{text()}</span>}
+      >
+        <span class={cn('inline-flex min-w-0 gap-1', props.class)}>
+          <span class="truncate">{text()}</span>
+          <span class="shrink-0 text-ink-muted">{t('viewMenus.invited')}</span>
+        </span>
+      </Show>
     </Show>
   );
 }
@@ -204,11 +208,11 @@ function extractText(property: Property, timedDates: boolean): string {
     if (entities.length === 0) return '';
     if (property.specificEntityType === 'USER') {
       if (entities.some((entity) => isBotPrincipalId(entity.entity_id))) {
-        return `${entities.length} assignees`;
+        return t('taskProperties.assigneesCount', { count: entities.length });
       }
-      return entities.length === 2 ? '2 people' : `${entities.length} people`;
+      return t('taskProperties.peopleCount', { count: entities.length });
     }
-    return entities.length === 1 ? '1 item' : `${entities.length} items`;
+    return t('taskProperties.itemsCount', { count: entities.length });
   }
 
   if (isLinkProperty(property)) {

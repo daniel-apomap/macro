@@ -153,6 +153,7 @@ export type ItemMention = {
     | 'call'
     | 'calendar_event'
     | 'database'
+    | 'database_row'
     | 'form'
     | 'agent_session'
     | 'initiative'
@@ -170,6 +171,23 @@ export type ItemMention = {
   channelType?: string;
   groupAlias?: string;
 };
+
+/**
+ * Inserts a date mention at the selection and puts the caret after it, as
+ * `INSERT_DATE_MENTION_COMMAND` does.
+ */
+export function $insertDateMention(payload: DateMentionInfo): DateMentionNode {
+  const mentionNode = $createDateMentionNode(payload);
+  if (payload.mentionUuid) {
+    mentionNode.setMentionUuid(payload.mentionUuid);
+  }
+  $insertNodes([mentionNode]);
+  if ($isRootOrShadowRoot(mentionNode.getParentOrThrow())) {
+    $wrapNodeInElement(mentionNode, $createParagraphNode);
+  }
+  mentionNode.selectEnd();
+  return mentionNode;
+}
 
 function $isMentionNode(
   node: LexicalNode
@@ -234,6 +252,10 @@ function $mentionItemFromNode(node: MentionNode): ItemMention {
     } else if (blockName === 'database') {
       fileType = 'database';
       itemType = 'database';
+    } else if (blockName === 'database_row') {
+      // A database row inherits its parent database's access, never a document id.
+      fileType = 'database_row';
+      itemType = 'database_row';
     } else if (blockName === 'initiative') {
       // A task project, never a document id.
       fileType = 'initiative';
@@ -333,11 +355,7 @@ function $deleteSelectedMentions(sourceDocumentId?: string) {
         const mentionUuid = node.getMentionUuid();
         if (mentionUuid && sourceDocumentId) {
           fireAndForget(
-            untrackMention(
-              sourceDocumentId,
-              mentionUuid,
-              $mentionItemFromNode(node).itemType
-            ),
+            untrackMention(mentionUuid, $mentionItemFromNode(node).itemType),
             'mention-tracking'
           );
         }
@@ -355,12 +373,14 @@ const getDocumentMentionItemType = (
 
 /** The item a document mention or card of `blockName` references. */
 const blockItemType = (blockName: string): ItemMention['itemType'] => {
+  if (blockName === 'database_row') return 'database_row';
   const itemType = blockNameToItemType(verifyBlockName(blockName));
   return match<ItemType, ItemMention['itemType']>(itemType)
     .with('email', () => 'thread')
     .with('document', () => 'document')
     .with('agent_session', () => 'agent_session')
     .with('database', () => 'database')
+    .with('database_row', () => 'database_row')
     .with('form', () => 'form')
     .with('chat', () => 'chat')
     .with('channel', () => 'channel')
@@ -509,7 +529,7 @@ function registerMentionsPlugin(
               !databaseReferenceRemains(uuid)
             )
               fireAndForget(
-                untrackMention(sourceDocumentId, uuid, 'database'),
+                untrackMention(uuid, 'database'),
                 'mention-tracking'
               );
             onRemoveMention?.({ itemType: card.itemType, itemId: card.itemId });
@@ -626,17 +646,7 @@ function registerMentionsPlugin(
       INSERT_DATE_MENTION_COMMAND,
       (payload) => {
         editor.update(() => {
-          const mentionNode = $createDateMentionNode(payload);
-
-          if (payload.mentionUuid) {
-            mentionNode.setMentionUuid(payload.mentionUuid);
-          }
-
-          $insertNodes([mentionNode]);
-          if ($isRootOrShadowRoot(mentionNode.getParentOrThrow())) {
-            $wrapNodeInElement(mentionNode, $createParagraphNode);
-          }
-          mentionNode.selectEnd();
+          $insertDateMention(payload);
         });
         return true;
       },
@@ -690,7 +700,7 @@ function registerMentionsPlugin(
             const mentionUuid = node.getMentionUuid();
             if (mentionUuid && sourceDocumentId) {
               fireAndForget(
-                untrackMention(sourceDocumentId, mentionUuid, 'agent_session'),
+                untrackMention(mentionUuid, 'agent_session'),
                 'mention-tracking'
               );
             }
@@ -969,7 +979,7 @@ function registerMentionsPlugin(
                 !databaseReferenceRemains(mentionUuid))
             ) {
               fireAndForget(
-                untrackMention(sourceDocumentId, mentionUuid, itemType),
+                untrackMention(mentionUuid, itemType),
                 'mention-tracking'
               );
             }
@@ -1010,7 +1020,7 @@ function registerMentionsPlugin(
               const mentionUuid = node.getMentionUuid();
               if (mentionUuid && sourceDocumentId) {
                 fireAndForget(
-                  untrackMention(sourceDocumentId, mentionUuid, 'user'),
+                  untrackMention(mentionUuid, 'user'),
                   'mention-tracking'
                 );
               }
@@ -1051,7 +1061,7 @@ function registerMentionsPlugin(
               const mentionUuid = node.getMentionUuid();
               if (mentionUuid && sourceDocumentId) {
                 fireAndForget(
-                  untrackMention(sourceDocumentId, mentionUuid, 'contact'),
+                  untrackMention(mentionUuid, 'contact'),
                   'mention-tracking'
                 );
               }
@@ -1089,7 +1099,7 @@ function registerMentionsPlugin(
               const mentionUuid = node.getMentionUuid();
               if (mentionUuid && sourceDocumentId) {
                 fireAndForget(
-                  untrackMention(sourceDocumentId, mentionUuid, 'date'),
+                  untrackMention(mentionUuid, 'date'),
                   'mention-tracking'
                 );
               }
@@ -1157,7 +1167,7 @@ function registerMentionsPlugin(
             const mentionUuid = node.getMentionUuid();
             if (mentionUuid && sourceDocumentId) {
               fireAndForget(
-                untrackMention(sourceDocumentId, mentionUuid, 'foreign'),
+                untrackMention(mentionUuid, 'foreign'),
                 'mention-tracking'
               );
             }

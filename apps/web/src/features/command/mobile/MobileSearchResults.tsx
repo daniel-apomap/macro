@@ -23,6 +23,8 @@ import { SoupListSkeleton } from '@app/features/next-soup/soup-view/soup-list-sk
 import { openEntityInSplitFromUnifiedList } from '@app/features/next-soup/utils';
 import { projectRouteId } from '@app/features/projects/core/route';
 import { createSoupRowStore } from '@app/features/soup/collection/row-store';
+import { useOptionalSearchContext } from '@app/features/soup/search';
+import { searchMemberSources } from '@app/features/soup/search/channel-members';
 import { t } from '@app/lib/i18n';
 import { usePending } from '@app/observability/flow';
 import { MobileTopEdgeFade } from '@components/app/mobile/MobileEdgeFade';
@@ -33,6 +35,8 @@ import { StaticMarkdownContext } from '@core/component/LexicalMarkdown/component
 import { toast } from '@core/component/Toast/Toast';
 import type { Bucket, QuickAccessItem } from '@core/context/quickAccess';
 import { useIsAuthenticated, useUserId } from '@core/context/user';
+import { deepEqual } from '@core/util/compareUtils';
+import { debouncedDependent } from '@core/util/debounce';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useOpenDirectMessage } from '@core/util/open-direct-message';
 import { isTransientRequestError } from '@core/util/request-error';
@@ -63,6 +67,7 @@ import { type VirtualizerHandle, VList } from 'virtua/solid';
 import { useUniversalInputEnabled } from '../../universal-input/use-universal-input';
 import { ItemDisplay } from '../CommandItem';
 import {
+  searchIndexAlsoLists,
   searchIndexCategory,
   searchIndexLeavesOut,
 } from '../category-search-filters';
@@ -77,10 +82,12 @@ import {
   createMobileFullTextSearch,
 } from '../queries/mobile-full-text-search';
 import { useCommandServiceSearch } from '../queries/service-search';
+import { sameRankInput } from '../rank-command-search-items';
 import { createSearchingLine } from '../views/searching-line';
 import { createMobileSearchEntry } from './create-mobile-search-entry';
 import { createSearchPagination } from './create-search-pagination';
 import { createSearchResultWindow } from './create-search-result-window';
+import { createSearchRowItem, createSearchRows } from './create-search-rows';
 import { createSearchScrollRestoration } from './create-search-scroll-restoration';
 import {
   createMobileSearchSuggestions,
@@ -100,12 +107,13 @@ function channelFallbackName(entity: EntityData): string | undefined {
   return undefined;
 }
 
-/** What the name results search for: the words and the category, and what of
- * the category the typed `type:` leaves out. */
+/** What the name results search for: the words and the category, and what
+ * the typed `type:` leaves out of the category or lists beyond it. */
 type NameSearch = {
   query: string;
   category: EntitySearchCategory;
   leaveOut?: readonly Bucket[];
+  alsoList?: readonly Bucket[];
 };
 
 /**
@@ -131,9 +139,13 @@ export function nameSearch(parts: SearchQueryParts): NameSearch | undefined {
   const query =
     parts.read.operators === 0 ? parts.nameServiceText : parts.nameText;
   const leaveOut = only && searchIndexLeavesOut(only);
-  return channelNameSearch(
-    leaveOut ? { query, category, leaveOut } : { query, category }
-  );
+  const alsoList = only && searchIndexAlsoLists(only);
+  return channelNameSearch({
+    query,
+    category,
+    ...(leaveOut ? { leaveOut } : {}),
+    ...(alsoList ? { alsoList } : {}),
+  });
 }
 
 /** `#name` searches Channels for the name from All or Channels, as Command-K
@@ -144,6 +156,13 @@ export function channelNameSearch(search: NameSearch): NameSearch {
   const name = channelNameQuery(search.query);
   return name === undefined ? search : { query: name, category: 'channels' };
 }
+
+/** How long typing pauses before the name results follow the field. Ranking
+ * and listing them, and the cache and contact reads they start, cost more
+ * than a keystroke can carry on a phone, so the field echoes each key first.
+ * Longer than the gap between keys in steady typing, so that typing skips the
+ * search instead of running it after every key. */
+export const NAME_SEARCH_DEBOUNCE_MS = 250;
 
 const NAME_ROW_WIDTHS: readonly SkeletonWidth[] = [
   '3/5',
@@ -170,12 +189,33 @@ function MobileSearchRowsSkeleton(props: { label: string }) {
   );
 }
 
+/** A name result's row: the same result object across keystrokes, its
+ * fields updated in place, so the icon and its queries stay mounted. */
+function MobileNameResultRow(props: {
+  item: QuickAccessItem;
+  onSelect: (item: QuickAccessItem) => void;
+}) {
+  const item = createSearchRowItem(() => props.item);
+  return (
+    <CommandMenuListItem
+      class="min-h-11"
+      onClick={() => props.onSelect(item())}
+    >
+      <ItemDisplay item={item()} />
+    </CommandMenuListItem>
+  );
+}
+
 function MobileNameResults(props: {
   session: MobileSearchSession;
   accountId: string;
+  /** What the field asks for now; the search below follows it once typing
+   * pauses. */
+  shown: Accessor<NameSearch>;
   query: Accessor<string>;
   category: Accessor<EntitySearchCategory>;
   leaveOut: Accessor<readonly Bucket[] | undefined>;
+  alsoList: Accessor<readonly Bucket[] | undefined>;
 }) {
   const state = props.session;
   const [virtualizer, setVirtualizer] = createSignal<VirtualizerHandle>();
@@ -185,6 +225,7 @@ function MobileNameResults(props: {
     enabled: () => true,
     contactDiscovery: useCrmContactDiscovery,
     serviceSearch: useCommandServiceSearch,
+    alsoList: props.alsoList,
   });
   usePending('search.names', source.isLoadingEntities);
   usePending('search.rank', source.isSettling);
@@ -207,12 +248,21 @@ function MobileNameResults(props: {
     )
   );
   useDatabaseDiscoverySync(() => true);
-  const incoming = createMemo(() => {
+  const listed = createMemo(() => {
     const leaveOut = props.leaveOut();
-    const items = leaveOut
+    return leaveOut
       ? source.items().filter((item) => !leaveOut.includes(item.bucket))
       : source.items();
-    return source.rankItems(items, props.query());
+  });
+  // Sources republish equal rows (a cache answer that matches the rows
+  // already listed, a contact list read again); those need no new ranking.
+  const rankInput = createMemo(listed, undefined, { equals: sameRankInput });
+  const ranked = createMemo(() => source.rankItems(rankInput(), props.query()));
+  // Pagination and scroll restoration take each new list for a finished
+  // page, even one that added no row, so every republish lists anew.
+  const incoming = createMemo(() => {
+    listed();
+    return [...ranked()];
   });
   const itemKey = (item: QuickAccessItem) =>
     commandSearchResultKey(item, props.accountId);
@@ -226,6 +276,9 @@ function MobileNameResults(props: {
     discard: source.hasAuthoritativeError,
   });
   const items = results.items;
+  // The VList keys rows by object: list result keys, so a result's row, and
+  // its icon's queries, stay mounted across keystrokes.
+  const rows = createSearchRows(items, itemKey);
   const searchingLine = createSearchingLine(
     source.isSearchingEntities,
     () => items().length > 0
@@ -328,8 +381,8 @@ function MobileNameResults(props: {
       <Show
         when={
           state.query().trim() &&
-          props.query().trim() &&
-          category() !== 'projects'
+          props.shown().query.trim() &&
+          props.shown().category !== 'projects'
         }
       >
         <div
@@ -339,7 +392,7 @@ function MobileNameResults(props: {
         >
           <CommandMenuListItem
             class="min-h-11"
-            onClick={() => state.searchFullText(category())}
+            onClick={() => state.searchFullText(props.shown().category)}
           >
             <span class="truncate">
               {t('commandMenu.searchFullTextFor', {
@@ -352,19 +405,23 @@ function MobileNameResults(props: {
       <Show when={items().length > 0}>
         <VList
           ref={setVirtualizer}
-          data={items()}
+          data={rows.keys()}
           role="region"
           aria-label={t('commandMenu.searchResults')}
           class="min-h-0 flex-1 overscroll-none"
           onScroll={loadMoreNearEnd}
         >
-          {(item) => (
-            <CommandMenuListItem
-              class="min-h-11"
-              onClick={() => fireAndForget(select(item), 'mobile-search')}
-            >
-              <ItemDisplay item={item} />
-            </CommandMenuListItem>
+          {(key) => (
+            <Show when={rows.item(key)}>
+              {(item) => (
+                <MobileNameResultRow
+                  item={item()}
+                  onSelect={(selected) =>
+                    fireAndForget(select(selected), 'mobile-search')
+                  }
+                />
+              )}
+            </Show>
           )}
         </VList>
       </Show>
@@ -397,13 +454,16 @@ function MobileFullTextResults(props: {
   const state = props.session;
   const typedSearch = props.typedSearch;
   const category = () => (typedSearch ? 'all' : state.category());
+  // The member a result was found by shows beside its name, as in Search.
+  const members = searchMemberSources(useOptionalSearchContext(), useUserId());
   const search = typedSearch
     ? createMobileFullTextSearch(
         state.query,
         props.operatorLookup,
-        state.bindings
+        state.bindings,
+        members
       )
-    : createMobileCategoryFullTextSearch(state.query, state.category);
+    : createMobileCategoryFullTextSearch(state.query, state.category, members);
   usePending('search.full-text', search.isSettling);
   // A search that waits for a word says so, as the Search view does.
   const waitMessage = () => {
@@ -717,13 +777,33 @@ export function MobileSearchResults() {
                         (last: NameSearch) => names() || last,
                         untrack(search)
                       );
+                      // The search follows typed words once typing pauses;
+                      // a change that keeps the words (a category pill, a
+                      // finished `type:`) or clears them applies at once.
+                      const settledQuery = debouncedDependent(
+                        () => current().query,
+                        NAME_SEARCH_DEBOUNCE_MS
+                      );
+                      const searched = createMemo(
+                        (last: NameSearch) => {
+                          const now = current();
+                          return now.query === settledQuery() ||
+                            !now.query.trim()
+                            ? now
+                            : last;
+                        },
+                        untrack(current),
+                        { equals: deepEqual }
+                      );
                       return (
                         <MobileNameResults
                           session={session}
                           accountId={id}
-                          query={() => current().query}
-                          category={() => current().category}
-                          leaveOut={() => current().leaveOut}
+                          shown={current}
+                          query={() => searched().query}
+                          category={() => searched().category}
+                          leaveOut={() => searched().leaveOut}
+                          alsoList={() => searched().alsoList}
                         />
                       );
                     }}

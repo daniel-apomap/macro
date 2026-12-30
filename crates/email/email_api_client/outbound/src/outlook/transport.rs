@@ -10,13 +10,14 @@ use super::{DELTA_PAGE_PREFERENCE, IMMUTABLE_ID_PREFERENCE, OutlookApiClientRepo
 use email_api_client_core::models::{AccessToken, EmailApiError, RateLimitOrigin, StreamToken};
 
 #[cfg(test)]
-mod test;
+pub(super) mod test;
 
 const GRAPH_REQUEST: &str = "outlook.graph_request";
 
 /// A failed Graph request with the response details a caller may branch on.
 pub(super) struct GraphFailure {
     pub(super) error: EmailApiError,
+    pub(super) client_timeout: bool,
     pub(super) status: Option<StatusCode>,
     pub(super) code: Option<String>,
     pub(super) request_id: Option<String>,
@@ -42,6 +43,7 @@ impl From<EmailApiError> for GraphFailure {
     fn from(error: EmailApiError) -> Self {
         Self {
             error,
+            client_timeout: false,
             status: None,
             code: None,
             request_id: None,
@@ -174,6 +176,7 @@ impl OutlookApiClientRepository {
         not_found: NotFound,
     ) -> Result<Response, GraphFailure> {
         let path = url.path().to_owned();
+        let template = route::url_template(self.root.path(), &path);
         let refreshed = self
             .refreshed_token
             .lock()
@@ -202,13 +205,15 @@ impl OutlookApiClientRepository {
             .as_ref()
             .and_then(|_| request.try_clone());
         match self
-            .graph_attempt(request, &method, &path, false, not_found)
+            .graph_attempt(request, &method, &path, &template, false, not_found)
             .await
         {
-            Err(GraphFailure {
-                error: EmailApiError::AuthRequired,
-                ..
-            }) => {
+            Err(
+                failure @ GraphFailure {
+                    error: EmailApiError::AuthRequired,
+                    ..
+                },
+            ) => {
                 if let (Some(refresh), Some(retry), Some(mailbox)) =
                     (&self.rejected_token_refresh, retry, self.mailbox)
                 {
@@ -228,10 +233,17 @@ impl OutlookApiClientRepository {
                     .map_err(|_| invalid_response("refreshed token is not a header value"))?;
                     authorization.set_sensitive(true);
                     headers.insert(reqwest::header::AUTHORIZATION, authorization);
-                    self.graph_attempt(retry.headers(headers), &method, &path, true, not_found)
-                        .await
+                    self.graph_attempt(
+                        retry.headers(headers),
+                        &method,
+                        &path,
+                        &template,
+                        true,
+                        not_found,
+                    )
+                    .await
                 } else {
-                    Err(EmailApiError::AuthRequired.into())
+                    Err(failure)
                 }
             }
             result => result,
@@ -240,11 +252,13 @@ impl OutlookApiClientRepository {
 
     /// One Graph round trip, including its wait for the mailbox gate. A replay
     /// with a refreshed token is its own attempt, so each keeps its status.
+    /// `path` is what a refused write logs and `template` what the span records.
     async fn graph_attempt(
         &self,
         request: RequestBuilder,
         method: &Method,
         path: &str,
+        template: &str,
         reauthorized: bool,
         not_found: NotFound,
     ) -> Result<Response, GraphFailure> {
@@ -255,7 +269,7 @@ impl OutlookApiClientRepository {
             // `http.client.request`; this keeps the span findable by name.
             operation.name = GRAPH_REQUEST,
             http.request.method = %method,
-            url.template = %route::url_template(self.root.path(), path),
+            url.template = template,
             mailbox.link_id = self.mailbox.map(|mailbox| tracing::field::display(mailbox.link_id)),
             mailbox.sync_generation = self.mailbox.map(|mailbox| mailbox.sync_generation),
             reauthorized,
@@ -268,24 +282,37 @@ impl OutlookApiClientRepository {
             otel.status_description = tracing::field::Empty,
         );
         let result = self
-            .gated_graph_request(request)
+            .gated_graph_request(request, path)
             .instrument(span.clone())
             .await;
         record_attempt(&span, &result, not_found);
         result
     }
 
-    /// Includes anonymous, preauthorized attachment uploads in mailbox accounting.
-    pub(super) async fn gated_request(
+    /// A range PUT to an attachment upload session's preauthorized URL. It is
+    /// gated and traced like a Graph request, but its URL is never recorded:
+    /// the path names the mailbox's user and the query carries a credential.
+    pub(super) async fn upload_request(
         &self,
         request: RequestBuilder,
     ) -> Result<Response, EmailApiError> {
-        self.gated_graph_request(request)
-            .await
-            .map_err(|failure| failure.error)
+        self.graph_attempt(
+            request,
+            &Method::PUT,
+            route::UPLOAD_SESSION,
+            route::UPLOAD_SESSION,
+            false,
+            NotFound::Failure,
+        )
+        .await
+        .map_err(|failure| failure.error)
     }
 
-    async fn gated_graph_request(&self, request: RequestBuilder) -> Result<Response, GraphFailure> {
+    async fn gated_graph_request(
+        &self,
+        request: RequestBuilder,
+        path: &str,
+    ) -> Result<Response, GraphFailure> {
         let permit = if let Some(gate) = &self.gate {
             let mailbox = self
                 .mailbox
@@ -307,7 +334,7 @@ impl OutlookApiClientRepository {
             None
         };
         email_api_client_core::request_count::record_sent();
-        let result = Self::send_request(request).await;
+        let result = Self::send_request(request, path).await;
         if let (Some(gate), Some((mailbox, permit))) = (&self.gate, permit) {
             let retry_after = match &result {
                 Err(GraphFailure {
@@ -321,9 +348,12 @@ impl OutlookApiClientRepository {
         result
     }
 
-    async fn send_request(request: RequestBuilder) -> Result<Response, GraphFailure> {
-        let transport_failed = |_| EmailApiError::Transient {
-            message: "Microsoft Graph transport failed".into(),
+    async fn send_request(request: RequestBuilder, path: &str) -> Result<Response, GraphFailure> {
+        let transport_failed = |err: reqwest::Error| GraphFailure {
+            client_timeout: err.is_timeout(),
+            ..GraphFailure::from(EmailApiError::Transient {
+                message: "Microsoft Graph transport failed".into(),
+            })
         };
         let (client, request) = request.build_split();
         let request = request.map_err(transport_failed)?;
@@ -341,7 +371,6 @@ impl OutlookApiClientRepository {
         if status.is_success() {
             return Ok(response);
         }
-        let path = response.url().path().to_owned();
         let retry_after = response
             .headers()
             .get("Retry-After")
@@ -358,23 +387,35 @@ impl OutlookApiClientRepository {
         }
         let body = response.text().await.unwrap_or_default();
         let error: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        let code = error.pointer("/error/code").and_then(Value::as_str);
+        // Reject free text before either telemetry or calendar persistence
+        // sees it. A provider error message can quote private content.
+        let code = error
+            .pointer("/error/code")
+            .and_then(Value::as_str)
+            .filter(|code| {
+                !code.is_empty()
+                    && code.len() <= 128
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            });
         span.record("graph.error_code", code);
         if method != Method::GET {
-            // Graph error messages can quote recipient addresses. The code and
-            // request-id identify the failure; only bodies without a Graph error
-            // code, such as the front end's 411 page, are logged verbatim.
             tracing::warn!(
                 %method,
                 path,
                 status = status.as_u16(),
                 graph_error_code = code,
                 graph_request_id = request_id.as_deref(),
-                body = code.is_none().then_some(body.as_str()),
                 "Microsoft Graph rejected a write"
             );
         }
-        // Do not propagate provider messages, bodies, request URLs, or cursor tokens.
+        // Do not propagate provider messages, bodies, request URLs, or cursor
+        // tokens. The status and the checked error code say what Graph refused.
+        let returned = match code {
+            Some(code) => format!("Microsoft Graph returned HTTP {} ({code})", status.as_u16()),
+            None => format!("Microsoft Graph returned HTTP {}", status.as_u16()),
+        };
         let error = match status {
             StatusCode::UNAUTHORIZED => EmailApiError::AuthRequired,
             StatusCode::FORBIDDEN => EmailApiError::Forbidden,
@@ -394,16 +435,13 @@ impl OutlookApiClientRepository {
                 origin: RateLimitOrigin::Provider { concurrency: false },
             },
             status if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT => {
-                EmailApiError::Transient {
-                    message: format!("Microsoft Graph returned HTTP {}", status.as_u16()),
-                }
+                EmailApiError::Transient { message: returned }
             }
-            status => EmailApiError::Permanent {
-                message: format!("Microsoft Graph returned HTTP {}", status.as_u16()),
-            },
+            _ => EmailApiError::Permanent { message: returned },
         };
         Err(GraphFailure {
             error,
+            client_timeout: false,
             status: Some(status),
             code: code.map(str::to_owned),
             request_id,

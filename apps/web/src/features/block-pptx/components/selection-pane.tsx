@@ -5,7 +5,7 @@
  * dragging or the arrows reorder.
  */
 
-import { t } from '@app/lib/i18n';
+import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import type { ShapeOutline, SlideOutline } from '@core/pptx-engine/types';
 import ArrowDown from '@icon/system/regular/arrow-down.svg';
 import ArrowUp from '@icon/system/regular/arrow-up.svg';
@@ -14,8 +14,9 @@ import CaretRight from '@icon/system/regular/caret-right.svg';
 import Eye from '@icon/system/regular/eye.svg';
 import EyeSlash from '@icon/system/regular/eye-slash.svg';
 import { Button } from '@ui/components/Button';
+import { TruncatedText } from '@ui/components/Tooltip';
+import { cn } from '@ui/utils/classname';
 import { createSignal, For, Show } from 'solid-js';
-import { PaneShell } from './pane-controls';
 
 /** Where a shape sits: its siblings (bottom first) and its index among them. */
 export function siblingsOf(
@@ -167,13 +168,13 @@ export function SelectionPane(props: {
           <Show
             when={renaming() === s().id}
             fallback={
-              <span
-                class="min-w-0 flex-1 truncate text-ink"
-                classList={{ 'text-ink-muted italic': s().hidden }}
-                title={s().name}
-              >
-                {s().name}
-              </span>
+              <TruncatedText
+                class={cn(
+                  'min-w-0 flex-1 text-ink',
+                  s().hidden && 'text-ink-muted italic'
+                )}
+                text={s().name}
+              />
             }
           >
             <input

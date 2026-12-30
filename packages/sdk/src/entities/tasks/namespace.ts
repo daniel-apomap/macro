@@ -1,10 +1,26 @@
+import { v7 as uuidv7 } from 'uuid';
+import { unwrap } from '../../utils';
 import type { MacroClient } from '../../utils/client';
+import type { Company } from '../crm/company';
+import type { Contact } from '../crm/contact';
 import type { Initiative } from '../initiatives/initiative';
 import type { Project } from '../projects/project';
+import { PropertyOption } from '../properties/property-option';
 import type { SearchOpts } from '../search/options';
 import type { Team } from '../teams/team';
 import type { User } from '../users/user';
 import { type SimilarTask, Task, type TaskSummary } from './task';
+
+/** The Status property's definition id. */
+const STATUS_PROPERTY_ID = '00000001-0000-0000-0000-000000000002';
+
+/** The category a Status belongs to; it decides when a task counts as done. */
+export type TaskStatusCategory =
+  | 'backlog'
+  | 'unstarted'
+  | 'started'
+  | 'completed'
+  | 'canceled';
 
 /**
  * Tasks: one `create` call sets initiative, assignees and due date; one
@@ -16,6 +32,10 @@ import { type SimilarTask, Task, type TaskSummary } from './task';
  *
  * @agent
  * Never edit, merge or delete the tasks `findSimilar` matches unless the user asks.
+ * Link a task to a CRM company or contact with `create`'s `customer`, or
+ * `task.setCustomer` on an existing task: they set its built-in Companies and
+ * Contacts, and a contact also sets its company. Never create a property for
+ * it, and never stand in for it with an @mention.
  * When changing both of a task's dates, set the Due Date before the Start Date:
  * a start after the current due date is saved as that due date.
  * Give a day without a time as a `'YYYY-MM-DD'` string (`dueDate: '2026-12-05'`);
@@ -44,8 +64,8 @@ export class TaskNamespace {
   }
 
   /**
-   * Create a task, with its initiative, assignees, start and due dates in the
-   * same request. The task starts Not started.
+   * Create a task, with its initiative, assignees, start and due dates and
+   * CRM customer in the same request. The task starts Not started.
    *
    * @write
    */
@@ -84,6 +104,12 @@ export class TaskNamespace {
      * zone is unknown, it is UTC: say which zone you used.
      */
     withTimes?: boolean;
+    /**
+     * The CRM company or contact the task is for, listed on that record's
+     * Tasks tab; a contact also sets its company. Link a task to a CRM
+     * record this way, never through a property you create.
+     */
+    customer?: Company | Contact;
     /** Scopes the team task number; may be omitted when the creator belongs to exactly one team. */
     team?: Team;
     /** Defaults to team sharing, or private when the session cannot share. */
@@ -93,8 +119,118 @@ export class TaskNamespace {
   }
 
   /**
-   * Names and state of many tasks in one request, in the order given. Tasks
-   * that no longer exist are left out.
+   * Add a status to your own task statuses, or your team's when you are a
+   * team owner or admin. It goes last in its category, which never changes.
+   * Read a catalog's statuses with the Status property's `options()`.
+   * Needs custom task statuses enabled for your team; without them it fails
+   * with 403 "custom task statuses are not enabled for this team".
+   *
+   * @write
+   */
+  async createStatus(opts: {
+    name: string;
+    category: TaskStatusCategory;
+    /** `#RRGGBB`; omitted to use the category's color. */
+    color?: string;
+    /** The team whose statuses to add to; omitted for your own. */
+    team?: Team;
+  }): Promise<PropertyOption> {
+    const record = unwrap(
+      await this.client.properties.createStatusOption({
+        body: {
+          id: uuidv7(),
+          name: opts.name,
+          group: opts.category,
+          color: opts.color,
+          team_id: opts.team?.id,
+        },
+      }),
+    );
+    return PropertyOption.from(this.client, STATUS_PROPERTY_ID, record);
+  }
+
+  /**
+   * Rename or recolor a status. A `null` color puts back the category's. A
+   * built-in status edits your own catalog's copy of it, or your team's with
+   * `team`, copying every built-in into that catalog on its first such edit.
+   * Needs custom task statuses enabled for your team; without them it fails
+   * with 403 "custom task statuses are not enabled for this team".
+   *
+   * @write
+   * @idempotent
+   * @mcp-exclude Takes a handle built from a listing record, which an MCP call can't reference.
+   */
+  async updateStatus(
+    status: PropertyOption,
+    updates: { name?: string; color?: string | null },
+    opts?: { team?: Team },
+  ): Promise<PropertyOption> {
+    const record = unwrap(
+      await this.client.properties.updateStatusOption({
+        path: { option_id: status.id },
+        body: {
+          team_id: opts?.team?.id,
+          name: updates.name,
+          color: updates.color === null ? '' : updates.color,
+        },
+      }),
+    );
+    return PropertyOption.from(this.client, STATUS_PROPERTY_ID, record);
+  }
+
+  /**
+   * Set the order of every active status in your own catalog, or your
+   * team's. Pass them all; a status keeps its category, and a built-in
+   * stands for the catalog's copy of it.
+   * Needs custom task statuses enabled for your team; without them it fails
+   * with 403 "custom task statuses are not enabled for this team".
+   *
+   * @write
+   * @idempotent
+   * @mcp-exclude Takes handles built from a listing record, which an MCP call can't reference.
+   */
+  async reorderStatuses(
+    statuses: PropertyOption[],
+    opts?: { team?: Team },
+  ): Promise<void> {
+    unwrap(
+      await this.client.properties.reorderStatusOptions({
+        body: {
+          option_ids: statuses.map((status) => status.id),
+          team_id: opts?.team?.id,
+        },
+      }),
+    );
+  }
+
+  /**
+   * Archive a status: tasks that have it keep it, and it is no longer
+   * offered. A catalog keeps at least one unstarted and one completed status.
+   * A built-in status archives your own catalog's copy, or your team's with
+   * `team`.
+   * Needs custom task statuses enabled for your team; without them it fails
+   * with 403 "custom task statuses are not enabled for this team".
+   *
+   * @destructive
+   * @idempotent
+   * @mcp-exclude Takes a handle built from a listing record, which an MCP call can't reference.
+   */
+  async archiveStatus(
+    status: PropertyOption,
+    opts?: { team?: Team },
+  ): Promise<void> {
+    unwrap(
+      await this.client.properties.archiveStatusOption({
+        path: { option_id: status.id },
+        query: { team_id: opts?.team?.id },
+      }),
+    );
+  }
+
+  /**
+   * Names and state of many tasks, one request per 100 tasks, in the order
+   * given. Tasks that no longer exist or that the caller may not read are left
+   * out.
    *
    * @readonly
    */

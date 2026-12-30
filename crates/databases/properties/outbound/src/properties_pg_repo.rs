@@ -66,22 +66,6 @@ fn regroup_entity_properties(
 impl PropertiesRepo for PropertiesPgRepo {
     type Err = anyhow::Error;
 
-    #[tracing::instrument(skip_all, err)]
-    async fn copied_company_deal_properties(
-        &self,
-        companies: &[Uuid],
-    ) -> Result<Vec<(Uuid, Uuid)>, Self::Err> {
-        super::company_deal_copies::copied_properties(&self.pool, companies).await
-    }
-
-    #[tracing::instrument(skip_all, err)]
-    async fn retired_company_deal_definitions(
-        &self,
-        definitions: &[Uuid],
-    ) -> Result<Vec<Uuid>, Self::Err> {
-        super::company_deal_copies::retired_definitions(&self.pool, definitions).await
-    }
-
     #[tracing::instrument(skip(self))]
     async fn get_property_definition(
         &self,
@@ -644,11 +628,13 @@ impl PropertiesRepo for PropertiesPgRepo {
     async fn get_entity_properties_batch(
         &self,
         entity_refs: Vec<EntityReference>,
+        viewer: Option<&str>,
     ) -> Result<HashMap<EntityPropertiesKey, Vec<EntityPropertyWithDefinition>>, Self::Err> {
         let properties_by_entity_id =
             entity_properties_get_query::get_bulk_entity_properties_values(
                 &self.pool,
                 &entity_refs,
+                viewer,
             )
             .await?;
 
@@ -685,11 +671,13 @@ impl PropertiesRepo for PropertiesPgRepo {
         &self,
         entity_id: &str,
         entity_type: EntityType,
+        viewer: Option<&str>,
     ) -> Result<Vec<EntityPropertyWithDefinition>, Self::Err> {
         entity_properties_get_query::get_entity_properties_values(
             &self.pool,
             entity_id,
             entity_type,
+            viewer,
         )
         .await
     }
@@ -765,6 +753,29 @@ impl PropertiesRepo for PropertiesPgRepo {
             property_ids,
         )
         .await
+    }
+
+    async fn task_catalog_status_option(
+        &self,
+        task_id: &str,
+        option_id: Uuid,
+    ) -> Result<PropertyOption, Self::Err> {
+        property_option_queries::get_task_catalog_status_option(&self.pool, task_id, option_id)
+            .await
+    }
+
+    async fn task_catalog_status_option_by_name(
+        &self,
+        task_id: &str,
+        name: &str,
+    ) -> Result<Option<PropertyOption>, Self::Err> {
+        property_option_queries::get_task_catalog_status_option_by_name(&self.pool, task_id, name)
+            .await
+    }
+
+    #[tracing::instrument(skip(self), err)]
+    async fn task_status_is_closed(&self, task_id: &str) -> Result<bool, Self::Err> {
+        Ok(crate::status_facts::task_status_is_closed(&self.pool, task_id).await?)
     }
 
     #[tracing::instrument(skip(self))]

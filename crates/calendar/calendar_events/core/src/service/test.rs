@@ -52,6 +52,8 @@ struct FakeRepo {
     tracked_calendars: Option<TrackedCalendars>,
     /// The calendar ids each calendar-list reconciliation kept, in order.
     reconciled_calendar_lists: Arc<Mutex<Vec<Vec<Uuid>>>>,
+    /// Optional canned outcome for `apply_google_grant`.
+    applied_grant: Option<AppliedGoogleGrant>,
 }
 
 impl FakeRepo {
@@ -70,7 +72,7 @@ impl CalendarRepository for FakeRepo {
         _scopes: GoogleScopeSet,
         _intent: CalendarGrantIntent,
     ) -> Result<AppliedGoogleGrant, Report> {
-        unreachable!()
+        Ok(self.applied_grant.clone().expect("applied_grant set"))
     }
 
     async fn disconnect_provider_calendar(
@@ -487,6 +489,7 @@ fn valid_upsert() -> CalendarEventUpsert {
             organizer_name: None,
             creator_email: None,
             creator_name: None,
+            color_id: None,
             conference_url: None,
             conference_provider: None,
             sequence: 0,
@@ -615,6 +618,7 @@ impl GoogleCalendarProvider for FakeGoogleProvider {
         context: GoogleEventSyncContext,
     ) -> Result<GoogleEventSyncBatch, CalendarProviderError> {
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts: Vec::new(),
             observed_provider_event_ids: Some(Vec::new()),
             next_sync_token: "next".to_string(),
@@ -677,7 +681,7 @@ struct FakeLifecycle {
     claim: CalendarBackfillClaim,
     completions: Arc<Mutex<Vec<()>>>,
     failures: Arc<Mutex<Vec<CalendarBackfillFailureDisposition>>>,
-    deferrals: Arc<Mutex<usize>>,
+    deferrals: Arc<Mutex<Vec<u32>>>,
     failure_outcome: CalendarBackfillFailureOutcome,
     lease_lost: bool,
 }
@@ -689,10 +693,11 @@ impl FakeLifecycle {
                 lease_token: Uuid::nil(),
                 account_id: Uuid::nil(),
                 round_started_at: Utc::now(),
+                cursor: GoogleBackfillCursor::default(),
             },
             completions: Arc::new(Mutex::new(Vec::new())),
             failures: Arc::new(Mutex::new(Vec::new())),
-            deferrals: Arc::new(Mutex::new(0)),
+            deferrals: Arc::new(Mutex::new(Vec::new())),
             failure_outcome: CalendarBackfillFailureOutcome {
                 job_transitioned: true,
                 link_reauth_transitioned: false,
@@ -723,7 +728,7 @@ impl CalendarBackfillRepository for FakeLifecycle {
         &self,
         _key: CalendarBackfillJobKey,
     ) -> Result<CalendarBackfillClaim, Report> {
-        Ok(self.claim)
+        Ok(self.claim.clone())
     }
 
     async fn mark_google_account_syncing(
@@ -769,8 +774,9 @@ impl CalendarBackfillRepository for FakeLifecycle {
         &self,
         _key: CalendarBackfillJobKey,
         _lease_token: Uuid,
+        cursor: &GoogleBackfillCursor,
     ) -> Result<(), Report> {
-        *self.deferrals.lock().unwrap() += 1;
+        self.deferrals.lock().unwrap().push(cursor.deferrals);
         Ok(())
     }
 }
@@ -803,6 +809,7 @@ impl GoogleCalendarProvider for PartialFailureGoogleProvider {
         let source = upsert.source.details_mut();
         source.calendar_id = Uuid::nil();
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts: vec![upsert],
             observed_provider_event_ids: Some(vec!["provider-event".to_string()]),
             next_sync_token: "next".to_string(),
@@ -972,6 +979,7 @@ impl GoogleCalendarProvider for ReauthOnColleagueCalendarProvider {
         let source = upsert.source.details_mut();
         source.calendar_id = Uuid::nil();
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts: vec![upsert],
             observed_provider_event_ids: Some(vec!["provider-event".to_string()]),
             next_sync_token: "next".to_string(),
@@ -1259,6 +1267,7 @@ impl GoogleCalendarProvider for GatedGoogleProvider {
             ));
         }
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts: Vec::new(),
             observed_provider_event_ids: Some(Vec::new()),
             next_sync_token: "next".to_string(),
@@ -1332,7 +1341,7 @@ async fn the_inbox_rate_limit_defers_the_round_until_every_calendar_syncs() {
         (0..6).map(calendar).collect::<Vec<_>>(),
         "the walk stops at the first calendar the gate refuses"
     );
-    assert_eq!(*lifecycle.deferrals.lock().unwrap(), 1);
+    assert_eq!(*lifecycle.deferrals.lock().unwrap(), [0]);
     assert!(
         recorded_sync_errors.lock().unwrap().is_empty(),
         "a calendar the round never reached has not failed"
@@ -1359,7 +1368,7 @@ async fn the_inbox_rate_limit_defers_the_round_until_every_calendar_syncs() {
         provider.take_sync_requests(),
         (10..12).map(calendar).collect::<Vec<_>>()
     );
-    assert_eq!(*lifecycle.deferrals.lock().unwrap(), 2);
+    assert_eq!(*lifecycle.deferrals.lock().unwrap(), [0, 0]);
     assert_eq!(lifecycle.completions.lock().unwrap().len(), 1);
     assert!(lifecycle.failures.lock().unwrap().is_empty());
     assert!(recorded_sync_errors.lock().unwrap().is_empty());
@@ -1456,7 +1465,7 @@ async fn a_refused_calendar_list_defers_the_round() {
         }
     );
     assert!(provider.take_sync_requests().is_empty());
-    assert_eq!(*lifecycle.deferrals.lock().unwrap(), 1);
+    assert_eq!(*lifecycle.deferrals.lock().unwrap(), [1]);
     assert!(lifecycle.failures.lock().unwrap().is_empty());
     assert!(recorded_sync_errors.lock().unwrap().is_empty());
 }
@@ -1684,6 +1693,7 @@ impl GoogleCalendarProvider for CancellingCalendarProvider {
         context: GoogleEventSyncContext,
     ) -> Result<GoogleEventSyncBatch, CalendarProviderError> {
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts: Vec::new(),
             observed_provider_event_ids: Some(Vec::new()),
             next_sync_token: "next".to_string(),
@@ -2297,6 +2307,7 @@ impl GoogleCalendarProvider for InvalidNormalizedGoogleProvider {
             upserts.push(valid);
         }
         Ok(GoogleEventSyncBatch {
+            deferred: None,
             upserts,
             observed_provider_event_ids: Some(vec!["provider-event".to_owned()]),
             next_sync_token: format!("next-{}", context.target.provider_calendar_id),
@@ -2639,4 +2650,113 @@ async fn event_forward_refuses_a_copy_the_export_no_longer_resolves_as_owned() {
         .unwrap();
 
     assert_eq!(forward, None);
+}
+
+#[tokio::test]
+async fn apply_google_grant_publishes_link_disconnected_only_when_calendar_is_disabled() {
+    let disabled_link = Uuid::now_v7();
+    let broker = RecordingEventBroker::default();
+    let service = CalendarService::new(FakeRepo {
+        applied_grant: Some(AppliedGoogleGrant {
+            grant_version: 2,
+            changed: true,
+            jobs: Vec::new(),
+            calendar_disabled: true,
+        }),
+        ..FakeRepo::default()
+    })
+    .with_event_broker(broker.clone());
+
+    service
+        .apply_google_grant(
+            disabled_link,
+            GoogleScopeSet::from_scopes(Vec::<String>::new()),
+            CalendarGrantIntent::Incidental,
+        )
+        .await
+        .unwrap();
+
+    let kept_link = Uuid::now_v7();
+    let kept_service = CalendarService::new(FakeRepo {
+        applied_grant: Some(AppliedGoogleGrant {
+            grant_version: 3,
+            changed: true,
+            jobs: Vec::new(),
+            calendar_disabled: false,
+        }),
+        ..FakeRepo::default()
+    })
+    .with_event_broker(broker.clone());
+
+    kept_service
+        .apply_google_grant(
+            kept_link,
+            GoogleScopeSet::from_scopes(Vec::<String>::new()),
+            CalendarGrantIntent::CalendarRequested,
+        )
+        .await
+        .unwrap();
+
+    let published = broker.published.lock().unwrap();
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].0, disabled_link.to_string());
+    assert_eq!(
+        published[0].1["calendar.link_disconnected"],
+        serde_json::json!({
+            "email_link_id": disabled_link.to_string(),
+        })
+    );
+}
+
+#[tokio::test]
+async fn disable_without_capability_once_publishes_link_disconnected_for_each_disabled_account() {
+    struct FakeSyncRepo(Vec<Uuid>);
+
+    impl crate::ports::GoogleCalendarSyncRepository for FakeSyncRepo {
+        async fn schedule_due_google_syncs(
+            &self,
+            _due_before: chrono::DateTime<Utc>,
+        ) -> Result<usize, Report> {
+            Ok(0)
+        }
+
+        async fn reap_wedged_google_syncs(
+            &self,
+            _stalled_before: chrono::DateTime<Utc>,
+        ) -> Result<usize, Report> {
+            Ok(0)
+        }
+
+        async fn disable_google_accounts_without_calendar_capability(
+            &self,
+        ) -> Result<Vec<Uuid>, Report> {
+            Ok(self.0.clone())
+        }
+    }
+
+    let link_a = Uuid::now_v7();
+    let link_b = Uuid::now_v7();
+    let broker = RecordingEventBroker::default();
+    let scheduler = super::GoogleCalendarSyncScheduler::new(FakeSyncRepo(vec![link_a, link_b]))
+        .with_event_broker(broker.clone());
+
+    let count = scheduler.disable_without_capability_once().await.unwrap();
+    assert_eq!(count, 2);
+
+    let published = broker.published.lock().unwrap();
+    assert_eq!(published.len(), 2);
+    assert_eq!(published[0].0, link_a.to_string());
+    assert_eq!(
+        published[0].1["calendar.link_disconnected"],
+        serde_json::json!({
+            "email_link_id": link_a.to_string(),
+        })
+    );
+    assert_eq!(published[1].0, link_b.to_string());
+    assert_eq!(
+        published[1].1["calendar.link_disconnected"],
+        serde_json::json!({
+            "email_link_id": link_b.to_string(),
+        })
+    );
 }

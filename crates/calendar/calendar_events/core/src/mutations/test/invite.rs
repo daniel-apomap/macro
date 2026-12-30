@@ -443,6 +443,7 @@ fn outlook_repo(organizer: &str) -> FakeRepo {
         provider: CalendarProvider::Outlook,
         writable_calendar_ids: Vec::new(),
         aliases: Vec::new(),
+        ownership: crate::models::InboxOwnership::Own,
     }]);
     repo
 }

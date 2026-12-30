@@ -17,6 +17,7 @@ use crate::ports::{DocumentContentEventService, MockDocumentRepo};
 
 use super::*;
 
+mod artifacts;
 mod sync_content;
 mod upload_ready;
 
@@ -25,7 +26,7 @@ fn make_test_metadata() -> DocumentMetadata {
         appearance: None,
         document_id: "doc-1".to_string(),
         document_version_id: 1,
-        owner: Owner::from_principal_str("macro|user@user.com").unwrap(),
+        owner: Owner::from_principal_str("macro|user@example.com").unwrap(),
         document_name: "test_doc".to_string(),
         file_type: Some("txt".to_string()),
         sha: Some("sha-1".to_string()),
@@ -82,7 +83,7 @@ fn task_document_context(document_id: &str) -> DocumentBasic {
 }
 
 fn authenticated_receipt(document_id: &str) -> EntityAccessReceipt<ViewAccessLevel> {
-    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@user.com")
+    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
         .unwrap()
         .into_owned();
 
@@ -170,6 +171,18 @@ impl PresignedUploadUrlPort for TestUploadUrlPort {
     }
 
     async fn upload_snapshot(&self, _document_id: &str, _bytes: Vec<u8>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn copy_office_assets(
+        &self,
+        _source_document_id: &str,
+        _destination_document_id: &str,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn delete_office_assets(&self, _document_id: &str) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -559,7 +572,7 @@ fn make_foreign_entity_with_metadata(
 
 fn expect_authenticated_team_lookup(repo: &mut MockDocumentRepo, team_ids: Vec<uuid::Uuid>) {
     repo.expect_get_team_ids_for_user()
-        .withf(|user_id| user_id == "macro|user@user.com")
+        .withf(|user_id| user_id == "macro|user@example.com")
         .return_once(move |_| Box::pin(std::future::ready(Ok(team_ids))));
 }
 
@@ -650,7 +663,7 @@ async fn get_document_by_team_slug_resolves_valid_slug() {
 
     let document_id = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt(&team_id.to_string(), "macro|user@user.com"),
+            member_team_receipt(&team_id.to_string(), "macro|user@example.com"),
             "engineering-platform-42",
         )
         .await
@@ -679,7 +692,7 @@ async fn get_document_by_team_slug_rejects_malformed_slugs() {
             .get_document_by_team_slug(
                 member_team_receipt(
                     "00000000-0000-0000-0000-000000000701",
-                    "macro|user@user.com",
+                    "macro|user@example.com",
                 ),
                 slug,
             )
@@ -703,7 +716,7 @@ async fn get_document_by_team_slug_rejects_non_positive_and_overflowing_numbers(
             .get_document_by_team_slug(
                 member_team_receipt(
                     "00000000-0000-0000-0000-000000000701",
-                    "macro|user@user.com",
+                    "macro|user@example.com",
                 ),
                 slug,
             )
@@ -722,7 +735,7 @@ async fn get_document_by_team_slug_rejects_wrong_receipt_entity_type() {
     repo.expect_get_document_id_by_team_task_number().times(0);
     repo.expect_get_basic_document().times(0);
     let receipt = EntityAccessReceipt::<MemberTeamRole>::dangerously_assert_authenticated_user(
-        macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@user.com")
+        macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
             .unwrap()
             .into_owned(),
         "00000000-0000-0000-0000-000000000701",
@@ -744,7 +757,7 @@ async fn get_document_by_team_slug_rejects_malformed_team_uuid() {
 
     let result = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt("not-a-team-uuid", "macro|user@user.com"),
+            member_team_receipt("not-a-team-uuid", "macro|user@example.com"),
             "engineering-1",
         )
         .await;
@@ -763,7 +776,7 @@ async fn get_document_by_team_slug_maps_missing_lookup_to_not_found() {
 
     let result = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt(&team_id.to_string(), "macro|user@user.com"),
+            member_team_receipt(&team_id.to_string(), "macro|user@example.com"),
             "engineering-404",
         )
         .await;
@@ -784,7 +797,7 @@ async fn get_document_by_team_slug_maps_lookup_error_to_internal() {
 
     let result = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt(&team_id.to_string(), "macro|user@user.com"),
+            member_team_receipt(&team_id.to_string(), "macro|user@example.com"),
             "engineering-1",
         )
         .await;
@@ -803,7 +816,7 @@ async fn get_document_by_team_slug_maps_document_load_error_to_internal() {
 
     let result = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt(&team_id.to_string(), "macro|user@user.com"),
+            member_team_receipt(&team_id.to_string(), "macro|user@example.com"),
             "engineering-1",
         )
         .await;
@@ -845,7 +858,7 @@ async fn get_document_by_team_slug_rejects_non_owner_of_deleted_document() {
 
     let result = make_test_service(repo)
         .get_document_by_team_slug(
-            member_team_receipt(&team_id.to_string(), "macro|user@user.com"),
+            member_team_receipt(&team_id.to_string(), "macro|user@example.com"),
             "engineering-1",
         )
         .await;
@@ -1085,7 +1098,7 @@ async fn test_get_task_github_pull_requests_adds_user_foreign_entity_id() {
             foreign_entity_id,
             "macro/repo/pull/8",
             GITHUB_PULL_REQUEST_FOREIGN_ENTITY_SOURCE,
-            "macro|user@user.com",
+            "macro|user@example.com",
             "user",
         )],
     );
@@ -1170,7 +1183,7 @@ async fn test_get_task_github_pull_requests_hydrates_visible_foreign_entity_meta
             foreign_entity_id,
             "macro/repo/pull/14",
             GITHUB_PULL_REQUEST_FOREIGN_ENTITY_SOURCE,
-            "macro|user@user.com",
+            "macro|user@example.com",
             "user",
             metadata.clone(),
         )],
@@ -1221,7 +1234,7 @@ async fn test_get_task_github_pull_requests_falls_back_when_foreign_entity_metad
                 malformed_foreign_entity_id,
                 "macro/repo/pull/15",
                 GITHUB_PULL_REQUEST_FOREIGN_ENTITY_SOURCE,
-                "macro|user@user.com",
+                "macro|user@example.com",
                 "user",
                 serde_json::json!({
                     "githubKey": "macro/repo/pull/15",
@@ -1232,7 +1245,7 @@ async fn test_get_task_github_pull_requests_falls_back_when_foreign_entity_metad
                 mismatched_foreign_entity_id,
                 "macro/repo/pull/16",
                 GITHUB_PULL_REQUEST_FOREIGN_ENTITY_SOURCE,
-                "macro|user@user.com",
+                "macro|user@example.com",
                 "user",
                 serde_json::json!({
                     "githubKey": "macro/repo/pull/999",
@@ -1349,7 +1362,7 @@ async fn test_get_task_github_pull_requests_ignores_unrelated_foreign_entity_sou
         unrelated_foreign_entity_id,
         "macro/repo/pull/10",
         "linear_issue",
-        "macro|user@user.com",
+        "macro|user@example.com",
         "user",
     )]);
     let lookup_requests = foreign_entity_service.lookup_requests();
@@ -1539,7 +1552,7 @@ async fn test_get_task_github_pull_requests_skips_malformed_keys_before_lookup()
 }
 
 fn owner_receipt(document_id: &str) -> EntityAccessReceipt<OwnerAccessLevel> {
-    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@user.com")
+    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
         .unwrap()
         .into_owned();
 
@@ -1812,7 +1825,7 @@ async fn team_edit_rejects_owner_level_and_enable_without_team_before_writes() {
 }
 
 fn edit_receipt(document_id: &str) -> EntityAccessReceipt<EditAccessLevel> {
-    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@user.com")
+    let user_id = macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
         .unwrap()
         .into_owned();
 
@@ -1943,7 +1956,7 @@ async fn test_delete_document_publishes_document_deleted_event() {
     assert_eq!(event.payload["metadata"]["sub_type"], "task");
     assert_eq!(
         event.payload["metadata"]["actor_user_id"],
-        "macro|user@user.com"
+        "macro|user@example.com"
     );
     assert_eq!(event.payload["metadata"]["project_id"], "project-1");
     assert!(
@@ -2060,7 +2073,7 @@ async fn test_edit_document_publishes_document_updated_event() {
     assert_eq!(event.payload["metadata"]["owner"], "macro|owner@user.com");
     assert_eq!(
         event.payload["metadata"]["actor_user_id"],
-        "macro|user@user.com"
+        "macro|user@example.com"
     );
     assert_eq!(event.payload["metadata"]["share_permission_updated"], false);
     assert_eq!(
@@ -2355,7 +2368,7 @@ async fn copy_document_best_effort_bumps_inherited_project_and_publishes_event()
         .withf(|id| id == "project-1")
         .returning(|_| {
             Box::pin(std::future::ready(Ok(
-                macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@user.com")
+                macro_user_id::user_id::MacroUserIdStr::parse_from_str("macro|user@example.com")
                     .unwrap()
                     .into_owned(),
             )))
@@ -2408,16 +2421,19 @@ async fn copy_document_best_effort_bumps_inherited_project_and_publishes_event()
     assert_eq!(event.payload["metadata"]["document_id"], "doc-2");
     assert_eq!(event.payload["metadata"]["source_document_id"], "doc-1");
     assert_eq!(event.payload["metadata"]["document_name"], "copied doc");
-    assert_eq!(event.payload["metadata"]["owner"], "macro|user@user.com");
+    assert_eq!(event.payload["metadata"]["owner"], "macro|user@example.com");
 }
 
 #[derive(Clone, Default)]
 struct RecordingUploadUrlPort {
     copies: Arc<Mutex<Vec<(String, String)>>>,
     deletions: Arc<Mutex<Vec<String>>>,
+    office_asset_copies: Arc<Mutex<Vec<(String, String)>>>,
+    office_asset_deletions: Arc<Mutex<Vec<String>>>,
     uploads: Arc<Mutex<Vec<(String, String)>>>,
     lookups: Arc<Mutex<Vec<String>>>,
     fail_delete: bool,
+    fail_office_asset_copy: bool,
     stored: bool,
 }
 
@@ -2478,6 +2494,29 @@ impl PresignedUploadUrlPort for RecordingUploadUrlPort {
     async fn upload_snapshot(&self, _document_id: &str, _bytes: Vec<u8>) -> anyhow::Result<()> {
         Ok(())
     }
+
+    async fn copy_office_assets(
+        &self,
+        source_document_id: &str,
+        destination_document_id: &str,
+    ) -> anyhow::Result<()> {
+        self.office_asset_copies.lock().unwrap().push((
+            source_document_id.to_string(),
+            destination_document_id.to_string(),
+        ));
+        if self.fail_office_asset_copy {
+            anyhow::bail!("office asset copy unavailable");
+        }
+        Ok(())
+    }
+
+    async fn delete_office_assets(&self, document_id: &str) -> anyhow::Result<()> {
+        self.office_asset_deletions
+            .lock()
+            .unwrap()
+            .push(document_id.to_string());
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -2490,12 +2529,12 @@ async fn bot_owned_copy_reads_the_source_owner_key_and_writes_the_bot_key() {
     for (file_type, source_key, destination_key) in [
         (
             "txt",
-            "macro|user@user.com/doc-1/1",
+            "macro|user@example.com/doc-1/1",
             "bot|00000000-0000-0000-0000-000000000123/doc-2/3",
         ),
         (
             "docx",
-            "macro|user@user.com/doc-1/converted.pdf",
+            "macro|user@example.com/doc-1/converted.pdf",
             "bot|00000000-0000-0000-0000-000000000123/doc-2/converted.pdf",
         ),
     ] {
@@ -2507,6 +2546,8 @@ async fn bot_owned_copy_reads_the_source_owner_key_and_writes_the_bot_key() {
         let mut repo = make_mock_repo();
         repo.expect_get_document_metadata()
             .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+        repo.expect_get_persisted_document_content()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
         repo.expect_get_owner_team()
             .returning(|_| Box::pin(std::future::ready(Ok(None))));
         repo.expect_copy_document().returning(|args, _| {
@@ -2525,11 +2566,17 @@ async fn bot_owned_copy_reads_the_source_owner_key_and_writes_the_bot_key() {
             .returning(|_, _| Box::pin(std::future::ready(Ok(()))));
         repo.expect_get_team_task_metadata()
             .returning(|_| Box::pin(std::future::ready(Ok(None))));
+        // A Word document's copy carries its live room when it has one; this one has none.
+        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
+        sync.expect_exists()
+            .withf(|id| id == "doc-1")
+            .times(usize::from(file_type == "docx"))
+            .returning(|_| Box::pin(std::future::ready(Ok(false))));
         let uploads = RecordingUploadUrlPort::default();
         let service = DocumentServiceImpl::new(
             repo,
             test_cloudfront_config(),
-            crate::ports::sync::MockDocumentSyncPort::new(),
+            sync,
             uploads.clone(),
             TestTaskPropertiesPort,
             TestConnectionService::default(),
@@ -2661,7 +2708,7 @@ async fn creator_forwards_explicit_consent_and_stops_after_repository_failure() 
 }
 
 fn test_user() -> MacroUserIdStr<'static> {
-    MacroUserIdStr::parse_from_str("macro|user@user.com")
+    MacroUserIdStr::parse_from_str("macro|user@example.com")
         .unwrap()
         .into_owned()
 }
@@ -2966,8 +3013,8 @@ async fn create_document_publishes_the_principal_as_owner_and_actor() {
     for (principal, owner, actor, on_behalf_of) in [
         (
             CreationPrincipal::User(test_user()),
-            "macro|user@user.com",
-            "macro|user@user.com",
+            "macro|user@example.com",
+            "macro|user@example.com",
             None,
         ),
         (
@@ -2975,9 +3022,9 @@ async fn create_document_publishes_the_principal_as_owner_and_actor() {
                 bot: bot_id::MACRO_AI_BOT_ID,
                 user: test_user(),
             },
-            "macro|user@user.com",
+            "macro|user@example.com",
             "bot|00000000-0000-0000-0000-00000000a1a1",
-            Some("macro|user@user.com"),
+            Some("macro|user@example.com"),
         ),
         (
             team_bot,
@@ -3054,7 +3101,7 @@ async fn email_import_is_attributed_to_the_system_bot() {
     assert_eq!(published[0].payload["event_type"], "document.created");
     assert_eq!(
         published[0].payload["metadata"]["owner"],
-        "macro|user@user.com"
+        "macro|user@example.com"
     );
     assert_eq!(
         published[0].payload["metadata"]["actor"],
@@ -3424,7 +3471,7 @@ async fn default_task_properties_assign_the_acting_user_and_never_a_team_bot() {
     };
     let assigned_to_user = SetPropertyValue::MultiEntityReference {
         references: vec![EntityReference {
-            entity_id: "macro|user@user.com".to_string(),
+            entity_id: "macro|user@example.com".to_string(),
             entity_type: properties_types::EntityType::User,
             specific_message_id: None,
         }],
@@ -3800,6 +3847,8 @@ async fn canvas_copy_preserves_live_content_and_legacy_canvases_still_copy() {
         original.file_type = Some("canvas".to_string());
         repo.expect_get_document_metadata()
             .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+        repo.expect_get_persisted_document_content()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
         let mut copied = make_test_metadata();
         copied.document_id = "doc-2".to_string();
         copied.project_id = None;
@@ -3856,6 +3905,8 @@ async fn canvas_copy_failure_compensates_only_its_destinations_and_still_removes
         original.file_type = Some("canvas".to_string());
         repo.expect_get_document_metadata()
             .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+        repo.expect_get_persisted_document_content()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
         let mut copied = make_test_metadata();
         copied.document_id = "doc-2".to_string();
         copied.project_id = None;
@@ -3953,7 +4004,7 @@ async fn canvas_copy_failure_compensates_only_its_destinations_and_still_removes
         );
         assert_eq!(
             *deleted.lock().unwrap(),
-            vec!["macro|user@user.com/doc-2/1"]
+            vec!["macro|user@example.com/doc-2/1"]
         );
     }
 }
@@ -4295,7 +4346,7 @@ async fn user_display_names_join_the_parts_a_user_set() {
     ] {
         let mut repo = make_mock_repo();
         repo.expect_get_user_name()
-            .withf(|user_id| user_id == "macro|user@user.com")
+            .withf(|user_id| user_id == "macro|user@example.com")
             .return_once(move |_| {
                 Box::pin(std::future::ready(Ok((
                     first.map(str::to_owned),
@@ -4303,7 +4354,7 @@ async fn user_display_names_join_the_parts_a_user_set() {
                 ))))
             });
         let name = make_test_service(repo)
-            .internal_get_user_display_name("macro|user@user.com")
+            .internal_get_user_display_name("macro|user@example.com")
             .await
             .unwrap();
         assert_eq!(name.as_deref(), expected);
@@ -4344,7 +4395,7 @@ async fn github_pull_request_tasks_are_returned_only_for_visible_pull_requests()
                 uuid::uuid!("00000000-0000-0000-0000-000000000211"),
                 "macro/repo/pull/1",
                 GITHUB_PULL_REQUEST_FOREIGN_ENTITY_SOURCE,
-                "macro|user@user.com",
+                "macro|user@example.com",
                 "user",
             ),
             make_foreign_entity(
@@ -4359,7 +4410,7 @@ async fn github_pull_request_tasks_are_returned_only_for_visible_pull_requests()
 
     let response = service
         .get_github_pull_request_tasks(
-            "macro|user@user.com",
+            "macro|user@example.com",
             vec![
                 "macro/repo/pull/3".to_string(),
                 "macro/repo/pull/1".to_string(),
@@ -4397,7 +4448,7 @@ async fn github_pull_request_tasks_reject_oversized_lookups() {
         .collect();
 
     let result = service
-        .get_github_pull_request_tasks("macro|user@user.com", keys)
+        .get_github_pull_request_tasks("macro|user@example.com", keys)
         .await;
 
     assert!(matches!(result, Err(DocumentError::BadRequest(_))));
@@ -4744,26 +4795,39 @@ async fn strict_task_properties_report_failed_blank_pins_and_invalid_ids() {
     assert!(matches!(result, Err(DocumentError::BadRequest(_))));
 }
 
-/// The live Word rollout flag, on or off for every owner.
-struct DocxLiveFake(bool);
+/// Fake `LiveWordReader` returning canned text and `.docx` bytes when a live room exists.
+struct LiveWordFake {
+    text: Option<String>,
+    docx: Option<Vec<u8>>,
+}
 
-impl crate::ports::DocxLiveFlag for DocxLiveFake {
-    fn enabled<'a>(
+impl crate::ports::LiveWordReader for LiveWordFake {
+    fn plain_text<'a>(
         &'a self,
-        _owner: &'a Owner,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
-        Box::pin(std::future::ready(self.0))
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = anyhow::Result<Option<String>>> + Send + 'a>,
+    > {
+        assert_eq!(access.entity().entity_id, "doc-1");
+        let text = self.text.clone();
+        Box::pin(std::future::ready(Ok(text)))
+    }
+
+    fn export_docx<'a>(
+        &'a self,
+        access: &'a EntityAccessReceipt<ViewAccessLevel>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = anyhow::Result<Option<Vec<u8>>>> + Send + 'a>,
+    > {
+        assert_eq!(access.entity().entity_id, "doc-1");
+        let docx = self.docx.clone();
+        Box::pin(std::future::ready(Ok(docx)))
     }
 }
 
-/// A Word document edited in Macro: the web editor's room of the NDA after a
-/// second peer typed into it (`crates/engines/docx/docx_engine/scripts/loro_fixtures.ts`).
-const EDITED_WORD_ROOM: &[u8] =
-    include_bytes!("../../../../../engines/docx/docx_engine/tests/fixtures/loro/nda.loro");
-
 #[tokio::test]
 async fn a_word_copy_copies_the_room_its_edits_live_in() {
-    for (flag, room) in [(true, true), (true, false), (false, true)] {
+    for room in [true, false] {
         let mut repo = make_mock_repo();
         let mut original = make_test_metadata();
         original.project_id = None;
@@ -4771,6 +4835,8 @@ async fn a_word_copy_copies_the_room_its_edits_live_in() {
         original.document_bom = Some(serde_json::json!([]));
         repo.expect_get_document_metadata()
             .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+        repo.expect_get_persisted_document_content()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
         let mut copied = make_test_metadata();
         copied.document_id = "doc-2".to_string();
         copied.project_id = None;
@@ -4786,7 +4852,7 @@ async fn a_word_copy_copies_the_room_its_edits_live_in() {
         let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
         sync.expect_exists()
             .withf(|id| id == "doc-1")
-            .times(usize::from(flag))
+            .times(1)
             .returning(move |_| Box::pin(std::future::ready(Ok(room))));
         sync.expect_copy_document()
             .withf(|from, to, version| {
@@ -4796,10 +4862,9 @@ async fn a_word_copy_copies_the_room_its_edits_live_in() {
                         .as_ref()
                         .is_some_and(|version| version.counter == 41)
             })
-            .times(usize::from(flag && room))
+            .times(usize::from(room))
             .returning(|_, _, _| Box::pin(std::future::ready(Ok(()))));
-        let service =
-            spreadsheet_test_service(repo, sync).with_docx_live(Arc::new(DocxLiveFake(flag)));
+        let service = spreadsheet_test_service(repo, sync);
         let mut context = task_document_context("doc-1");
         context.file_type = Some("docx".to_string());
         context.sub_type = None;
@@ -4822,7 +4887,7 @@ async fn a_word_copy_copies_the_room_its_edits_live_in() {
 
 #[tokio::test]
 async fn word_text_is_the_rooms_where_it_has_one() {
-    for (flag, room) in [(true, true), (true, false), (false, true)] {
+    for room in [true, false] {
         let mut repo = make_mock_repo();
         repo.expect_get_basic_document().returning(|_| {
             let mut document = task_document_context("doc-1");
@@ -4831,24 +4896,18 @@ async fn word_text_is_the_rooms_where_it_has_one() {
         });
         repo.expect_get_document_text()
             .returning(|_| Box::pin(std::future::ready(Ok("text of the upload".to_string()))));
-        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
-        sync.expect_current_state()
-            .withf(|id| id == "doc-1")
-            .times(usize::from(flag))
-            .returning(move |_| {
-                Box::pin(std::future::ready(Ok(
-                    room.then(|| EDITED_WORD_ROOM.to_vec())
-                )))
-            });
-        let service =
-            spreadsheet_test_service(repo, sync).with_docx_live(Arc::new(DocxLiveFake(flag)));
+        let sync = crate::ports::sync::MockDocumentSyncPort::new();
+        let service = spreadsheet_test_service(repo, sync).with_live_word(Arc::new(LiveWordFake {
+            text: room.then(|| "Edited in Macro: \n\nA paragraph added in Macro.".to_string()),
+            docx: None,
+        }));
 
         let text = service
             .get_document_text(authenticated_receipt("doc-1"))
             .await
             .unwrap();
 
-        if flag && room {
+        if room {
             assert!(text.contains("Edited in Macro: "), "{text}");
             assert!(text.contains("A paragraph added in Macro."), "{text}");
         } else {
@@ -4878,24 +4937,20 @@ impl crate::ports::WordPdfConverter for WordPdfFake {
 
 #[tokio::test]
 async fn a_word_pdf_is_rendered_from_the_room_its_edits_live_in() {
-    for (flag, room) in [(true, true), (true, false), (false, true)] {
+    for room in [true, false] {
         let mut repo = make_mock_repo();
         repo.expect_get_basic_document().returning(|_| {
             let mut document = task_document_context("doc-1");
             document.file_type = Some("docx".to_string());
             Box::pin(std::future::ready(Ok(document)))
         });
-        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
-        sync.expect_current_state()
-            .times(usize::from(flag))
-            .returning(move |_| {
-                Box::pin(std::future::ready(Ok(
-                    room.then(|| EDITED_WORD_ROOM.to_vec())
-                )))
-            });
+        let sync = crate::ports::sync::MockDocumentSyncPort::new();
         let converter = Arc::new(WordPdfFake::default());
         let service = spreadsheet_test_service(repo, sync)
-            .with_docx_live(Arc::new(DocxLiveFake(flag)))
+            .with_live_word(Arc::new(LiveWordFake {
+                text: None,
+                docx: room.then(|| b"PK\x03\x04fake-live-docx".to_vec()),
+            }))
             .with_word_pdf(converter.clone());
 
         let pdf = service
@@ -4904,15 +4959,9 @@ async fn a_word_pdf_is_rendered_from_the_room_its_edits_live_in() {
             .unwrap();
 
         let converted = converter.converted.lock().unwrap();
-        if flag && room {
+        if room {
             assert_eq!(pdf.as_deref(), Some(b"%PDF-live".as_slice()));
-            let text = docx_engine::Document::open(converted[0].clone())
-                .unwrap()
-                .collab_state()
-                .unwrap()
-                .paragraph_texts()
-                .join("\n");
-            assert!(text.contains("Edited in Macro: "), "{text}");
+            assert_eq!(converted[0], b"PK\x03\x04fake-live-docx");
         } else {
             assert_eq!(pdf, None);
             assert!(converted.is_empty());
@@ -4921,36 +4970,366 @@ async fn a_word_pdf_is_rendered_from_the_room_its_edits_live_in() {
 }
 
 #[tokio::test]
-async fn live_word_blocks_are_the_rooms_paragraphs_with_their_ids() {
-    for (flag, room) in [(true, true), (true, false), (false, true)] {
+async fn get_document_location_returns_sync_service_for_synced_office_files_unless_pdf_or_version_requested()
+ {
+    for file_type in ["docx", "pptx", "xlsx", "xlsm"] {
         let mut repo = make_mock_repo();
-        repo.expect_get_basic_document().returning(|_| {
-            let mut document = task_document_context("doc-1");
-            document.file_type = Some("docx".to_string());
-            Box::pin(std::future::ready(Ok(document)))
+        repo.expect_get_persisted_document_content().returning(|_| {
+            Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+                DocumentContentLocation::SyncService,
+            )))))
         });
-        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
-        sync.expect_current_state()
-            .times(usize::from(flag))
-            .returning(move |_| {
-                Box::pin(std::future::ready(Ok(
-                    room.then(|| EDITED_WORD_ROOM.to_vec())
-                )))
-            });
-        let service =
-            spreadsheet_test_service(repo, sync).with_docx_live(Arc::new(DocxLiveFake(flag)));
 
-        let blocks = service.live_word_blocks("doc-1").await.unwrap();
+        let service = DocumentServiceImpl::new(
+            repo,
+            test_cloudfront_config(),
+            crate::ports::sync::MockDocumentSyncPort::new(),
+            TestUploadUrlPort,
+            TestTaskPropertiesPort,
+            TestConnectionService::default(),
+            TestEntityAccessManagementService::default(),
+            TestForeignEntityService::default(),
+            TestEventBroker::default(),
+        );
+        let mut context = task_document_context("doc-office");
+        context.file_type = Some(file_type.to_string());
+        context.sub_type = None;
 
-        if flag && room {
-            let blocks = blocks.unwrap().blocks;
-            let added = blocks
-                .iter()
-                .find(|block| block.id == "fixture-added")
-                .expect("the second peer's paragraph");
-            assert_eq!(added.text, "A paragraph added in Macro.");
-        } else {
-            assert_eq!(blocks, None);
+        let response = service
+            .get_document_location(
+                &context,
+                authenticated_receipt("doc-office"),
+                LocationQueryParams {
+                    document_version_id: None,
+                    get_converted_docx_url: None,
+                },
+            )
+            .await
+            .expect("location_v3 succeeds");
+
+        match response {
+            LocationResponseV3::SyncServiceContent { content, .. } => {
+                assert_eq!(
+                    content,
+                    DocumentContent::ready(DocumentContentLocation::SyncService),
+                    "file_type={file_type}"
+                );
+            }
+            other => panic!("expected SyncServiceContent for {file_type}, got {other:?}"),
         }
     }
+
+    // Requesting converted PDF or an explicit historical version must NOT return SyncServiceContent.
+    let mut repo = make_mock_repo();
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+            DocumentContentLocation::SyncService,
+        )))))
+    });
+    let service = DocumentServiceImpl::new(
+        repo,
+        CloudFrontConfig {
+            signing_mode: Arc::new(LocalSigningMode),
+            ..test_cloudfront_config()
+        },
+        crate::ports::sync::MockDocumentSyncPort::new(),
+        TestUploadUrlPort,
+        TestTaskPropertiesPort,
+        TestConnectionService::default(),
+        TestEntityAccessManagementService::default(),
+        TestForeignEntityService::default(),
+        TestEventBroker::default(),
+    );
+    let mut context = task_document_context("doc-docx");
+    context.file_type = Some("docx".to_string());
+    context.sub_type = None;
+
+    let pdf_resp = service
+        .get_document_location(
+            &context,
+            authenticated_receipt("doc-docx"),
+            LocationQueryParams {
+                document_version_id: None,
+                get_converted_docx_url: Some(true),
+            },
+        )
+        .await
+        .expect("converted pdf location succeeds");
+    assert!(matches!(pdf_resp, LocationResponseV3::PresignedUrl { .. }));
+}
+
+struct LocalSigningMode;
+
+impl crate::models::DocumentUrlSigningMode for LocalSigningMode {
+    fn should_sign_urls(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn copy_document_copies_sync_room_and_office_assets_for_synced_office_files_without_bom() {
+    let principal = CreationPrincipal::User(
+        macro_user_id::user_id::MacroUserIdStr::try_from("macro|user@example.com".to_string())
+            .unwrap(),
+    );
+
+    for file_type in ["docx", "pptx", "xlsx", "xlsm"] {
+        let mut original = make_test_metadata();
+        original.project_id = None;
+        original.project_name = None;
+        original.file_type = Some(file_type.to_string());
+        // SyncService-backed DOCX has no legacy BOM requirement.
+        original.document_bom = None;
+
+        let mut repo = make_mock_repo();
+        repo.expect_get_document_metadata()
+            .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+        repo.expect_get_persisted_document_content().returning(|_| {
+            Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+                DocumentContentLocation::SyncService,
+            )))))
+        });
+        repo.expect_get_owner_team()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
+        repo.expect_copy_document().returning(|args, _| {
+            let mut copied = make_test_metadata();
+            copied.document_id = "doc-copy".to_string();
+            copied.document_version_id = 2;
+            copied.owner = args.owner;
+            copied.project_id = None;
+            copied.file_type = args.original_document.file_type;
+            copied.document_bom = None;
+            Box::pin(std::future::ready(Ok(copied)))
+        });
+        let recorded_content = Arc::new(Mutex::new(None));
+        let recorded_content_clone = Arc::clone(&recorded_content);
+        repo.expect_set_document_content()
+            .returning(move |_, content| {
+                *recorded_content_clone.lock().unwrap() = Some(content);
+                Box::pin(std::future::ready(Ok(())))
+            });
+        repo.expect_get_team_task_metadata()
+            .returning(|_| Box::pin(std::future::ready(Ok(None))));
+
+        let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
+        sync.expect_copy_document()
+            .times(1)
+            .returning(|src, dst, _| {
+                assert_eq!(src, "doc-1");
+                assert_eq!(dst, "doc-copy");
+                Box::pin(std::future::ready(Ok(())))
+            });
+
+        let uploads = RecordingUploadUrlPort::default();
+        let service = DocumentServiceImpl::new(
+            repo,
+            test_cloudfront_config(),
+            sync,
+            uploads.clone(),
+            TestTaskPropertiesPort,
+            TestConnectionService::default(),
+            TestEntityAccessManagementService::default(),
+            TestForeignEntityService::default(),
+            TestEventBroker::default(),
+        );
+        let mut context = task_document_context("doc-1");
+        context.file_type = Some(file_type.to_string());
+        context.sub_type = None;
+
+        service
+            .copy_document(
+                authenticated_receipt("doc-1"),
+                context,
+                &principal,
+                "copied office".to_string(),
+                None,
+                None,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("copy_document failed for {file_type}: {e:?}"));
+
+        assert_eq!(
+            *uploads.office_asset_copies.lock().unwrap(),
+            [("doc-1".to_string(), "doc-copy".to_string())],
+            "expected office assets copied for {file_type}"
+        );
+        assert_eq!(
+            *recorded_content.lock().unwrap(),
+            Some(DocumentContent::ready(DocumentContentLocation::SyncService)),
+            "copied {file_type} must have SyncService content location"
+        );
+    }
+}
+
+#[tokio::test]
+async fn copy_document_copies_live_sync_room_and_office_assets_for_legacy_pptx_with_room() {
+    let principal = CreationPrincipal::User(
+        macro_user_id::user_id::MacroUserIdStr::try_from("macro|user@example.com".to_string())
+            .unwrap(),
+    );
+
+    let mut original = make_test_metadata();
+    original.project_id = None;
+    original.project_name = None;
+    original.file_type = Some("pptx".to_string());
+    original.document_bom = None;
+
+    let mut repo = make_mock_repo();
+    repo.expect_get_document_metadata()
+        .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+    // Pre-Wave-3C-2 `.pptx` still marked ObjectStorage in Postgres, but has a live sync room.
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+            DocumentContentLocation::ObjectStorage,
+        )))))
+    });
+    repo.expect_get_owner_team()
+        .returning(|_| Box::pin(std::future::ready(Ok(None))));
+    repo.expect_get_document_version_id()
+        .returning(|_| Box::pin(std::future::ready(Ok((1, false)))));
+    repo.expect_get_latest_document_version_id()
+        .returning(|_| Box::pin(std::future::ready(Ok((1, false)))));
+    repo.expect_copy_document().returning(|args, _| {
+        let mut copied = make_test_metadata();
+        copied.document_id = "doc-copy".to_string();
+        copied.document_version_id = 2;
+        copied.owner = args.owner;
+        copied.project_id = None;
+        copied.file_type = args.original_document.file_type;
+        copied.document_bom = None;
+        Box::pin(std::future::ready(Ok(copied)))
+    });
+    repo.expect_set_document_content()
+        .returning(|_, _| Box::pin(std::future::ready(Ok(()))));
+    repo.expect_get_team_task_metadata()
+        .returning(|_| Box::pin(std::future::ready(Ok(None))));
+
+    let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
+    sync.expect_exists().times(1).returning(|id| {
+        assert_eq!(id, "doc-1");
+        Box::pin(std::future::ready(Ok(true)))
+    });
+    sync.expect_copy_document()
+        .times(1)
+        .returning(|src, dst, _| {
+            assert_eq!(src, "doc-1");
+            assert_eq!(dst, "doc-copy");
+            Box::pin(std::future::ready(Ok(())))
+        });
+
+    let uploads = RecordingUploadUrlPort::default();
+    let service = DocumentServiceImpl::new(
+        repo,
+        test_cloudfront_config(),
+        sync,
+        uploads.clone(),
+        TestTaskPropertiesPort,
+        TestConnectionService::default(),
+        TestEntityAccessManagementService::default(),
+        TestForeignEntityService::default(),
+        TestEventBroker::default(),
+    );
+    let mut context = task_document_context("doc-1");
+    context.file_type = Some("pptx".to_string());
+    context.sub_type = None;
+
+    service
+        .copy_document(
+            authenticated_receipt("doc-1"),
+            context,
+            &principal,
+            "copied legacy pptx".to_string(),
+            None,
+            None,
+        )
+        .await
+        .expect("legacy pptx with sync room should copy cleanly");
+
+    assert_eq!(
+        *uploads.office_asset_copies.lock().unwrap(),
+        [("doc-1".to_string(), "doc-copy".to_string())],
+        "expected office assets copied alongside live room for legacy pptx"
+    );
+}
+
+#[tokio::test]
+async fn copy_document_rolls_back_sync_room_and_office_assets_when_asset_copy_fails() {
+    let principal = CreationPrincipal::User(
+        macro_user_id::user_id::MacroUserIdStr::try_from("macro|user@example.com".to_string())
+            .unwrap(),
+    );
+
+    let mut original = make_test_metadata();
+    original.project_id = None;
+    original.project_name = None;
+    original.file_type = Some("xlsx".to_string());
+
+    let mut repo = make_mock_repo();
+    repo.expect_get_document_metadata()
+        .returning(move |_| Box::pin(std::future::ready(Ok(original.clone()))));
+    repo.expect_get_persisted_document_content().returning(|_| {
+        Box::pin(std::future::ready(Ok(Some(DocumentContent::ready(
+            DocumentContentLocation::SyncService,
+        )))))
+    });
+    repo.expect_get_owner_team()
+        .returning(|_| Box::pin(std::future::ready(Ok(None))));
+    repo.expect_copy_document().returning(|args, _| {
+        let mut copied = make_test_metadata();
+        copied.document_id = "doc-copy".to_string();
+        copied.owner = args.owner;
+        copied.project_id = None;
+        Box::pin(std::future::ready(Ok(copied)))
+    });
+    repo.expect_delete_document_by_id()
+        .times(1)
+        .returning(|id| {
+            assert_eq!(id, "doc-copy");
+            Box::pin(std::future::ready(Ok(())))
+        });
+
+    let mut sync = crate::ports::sync::MockDocumentSyncPort::new();
+    sync.expect_copy_document()
+        .times(1)
+        .returning(|_, _, _| Box::pin(std::future::ready(Ok(()))));
+    sync.expect_delete_document().times(1).returning(|id| {
+        assert_eq!(id, "doc-copy");
+        Box::pin(std::future::ready(Ok(())))
+    });
+
+    let uploads = RecordingUploadUrlPort {
+        fail_office_asset_copy: true,
+        ..Default::default()
+    };
+    let service = DocumentServiceImpl::new(
+        repo,
+        test_cloudfront_config(),
+        sync,
+        uploads.clone(),
+        TestTaskPropertiesPort,
+        TestConnectionService::default(),
+        TestEntityAccessManagementService::default(),
+        TestForeignEntityService::default(),
+        TestEventBroker::default(),
+    );
+    let mut context = task_document_context("doc-1");
+    context.file_type = Some("xlsx".to_string());
+    context.sub_type = None;
+
+    let err = service
+        .copy_document(
+            authenticated_receipt("doc-1"),
+            context,
+            &principal,
+            "copied xlsx".to_string(),
+            None,
+            None,
+        )
+        .await
+        .expect_err("asset copy failure must fail copy_document");
+    assert!(matches!(err, DocumentError::Internal(_)));
+    assert_eq!(
+        *uploads.office_asset_deletions.lock().unwrap(),
+        ["doc-copy".to_string()]
+    );
 }

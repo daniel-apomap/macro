@@ -293,6 +293,25 @@ pub(crate) async fn resemblance_threshold(
 }
 const _: () = assert!(password_import::vault::MAX_IMPORT_MATCH_NAMES == 500);
 
+/// Creator identities whose items `actor` manages in `team`: `actor` and every
+/// team agent `actor` currently owns in `team`.
+pub(super) async fn managed_creators(
+    transaction: &mut Transaction<'static, Postgres>,
+    actor: &Actor,
+    team: TeamId,
+) -> Result<Vec<String>, Error> {
+    let mut creators = sqlx::query_scalar!(
+        "SELECT user_id FROM team_agents WHERE team_id=$1 AND created_by=$2",
+        team.0,
+        actor.user_id.as_ref()
+    )
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(database_error)?;
+    creators.push(actor.user_id.to_string());
+    Ok(creators)
+}
+
 #[async_trait]
 impl Repository for PgRepository {
     fn import_capacity(&self) -> std::num::NonZeroUsize {
@@ -318,6 +337,50 @@ impl Repository for PgRepository {
         sqlx::query_scalar!(r#"SELECT EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND team_role IN ('owner','admin')) AS "admin!""#,team.0,user.as_ref())
             .fetch_one(&self.pool).await.map_err(database_error)
     }
+    async fn agent_owner(
+        &self,
+        team: TeamId,
+        creator: &macro_user_id::user_id::MacroUserIdStr<'_>,
+    ) -> Result<Option<macro_user_id::user_id::MacroUserIdStr<'static>>, Error> {
+        let owner = sqlx::query_scalar!(
+            r#"SELECT owner.id FROM team_agents agent JOIN "User" owner ON owner.id=agent.created_by WHERE agent.user_id=$1 AND agent.team_id=$2 AND NOT owner."isAgent""#,
+            creator.as_ref(),
+            team.0
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(database_error)?;
+        owner
+            .map(|owner| {
+                macro_user_id::user_id::MacroUserIdStr::parse_from_str(&owner)
+                    .map(macro_user_id::cowlike::CowLike::into_owned)
+                    .map_err(|_| Error::Unavailable)
+            })
+            .transpose()
+    }
+    async fn owned_agents(
+        &self,
+        user: &macro_user_id::user_id::MacroUserIdStr<'_>,
+        team: TeamId,
+    ) -> Result<Vec<macro_user_id::user_id::MacroUserIdStr<'static>>, Error> {
+        let mut transaction = self.bounded_transaction().await?;
+        let rows = sqlx::query_scalar!(
+            "SELECT user_id FROM team_agents WHERE team_id=$1 AND created_by=$2",
+            team.0,
+            user.as_ref()
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(database_error)?;
+        transaction.commit().await.map_err(database_error)?;
+        rows.into_iter()
+            .map(|agent| {
+                macro_user_id::user_id::MacroUserIdStr::parse_from_str(&agent)
+                    .map(macro_user_id::cowlike::CowLike::into_owned)
+                    .map_err(|_| Error::Unavailable)
+            })
+            .collect()
+    }
     async fn has_team_data(&self, team: TeamId) -> Result<bool, Error> {
         PgRepository::has_team_data(self, team).await
     }
@@ -337,8 +400,10 @@ impl Repository for PgRepository {
         state.map(|state| setup_state(&state)).transpose()
     }
     async fn request_vault_setup(&self, team: TeamId) -> Result<bool, Error> {
+        // Never for a closed team: its purge may already have run, and a retry
+        // of that purge returns without asking the provider.
         let inserted = sqlx::query!(
-            "INSERT INTO password_vault_setup(team_id, state, requested_trace_id) VALUES($1, 'setting_up', $2) ON CONFLICT(team_id) DO NOTHING",
+            "INSERT INTO password_vault_setup(team_id, state, requested_trace_id) SELECT $1, 'setting_up', $2 WHERE NOT EXISTS(SELECT 1 FROM password_team_lifecycle WHERE team_id=$1) ON CONFLICT(team_id) DO NOTHING",
             team.0,
             requesting_trace_id()
         )
@@ -458,7 +523,23 @@ impl Repository for PgRepository {
         .execute(&mut *transaction)
         .await
         .map_err(database_error)?;
+        sqlx::query!(
+            "UPDATE password_team_lifecycle SET purged_at = now() WHERE team_id=$1",
+            team.0
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(database_error)?;
         transaction.commit().await.map_err(database_error)
+    }
+    async fn team_purged(&self, team: TeamId) -> Result<bool, Error> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS(SELECT 1 FROM password_team_lifecycle WHERE team_id=$1 AND purged_at IS NOT NULL) AS "purged!""#,
+            team.0
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(database_error)
     }
     async fn item_cleanup_due(&self) -> Result<Vec<(TeamId, ItemId)>, Error> {
         self.pending_item_cleanup().await
@@ -724,6 +805,7 @@ impl Repository for PgRepository {
     }
     async fn list(&self, actor: &Actor, team: TeamId, search: &str) -> Result<Vec<Record>, Error> {
         let mut transaction = self.bounded_transaction().await?;
+        let creators = managed_creators(&mut transaction, actor, team).await?;
         let user_grant = serde_json::json!([{"kind":"user","id":actor.user_id.as_ref()}]);
         let team_grant = serde_json::json!([{"kind":"team","id":team.0.to_string()}]);
         let pattern = format!(
@@ -736,7 +818,7 @@ impl Repository for PgRepository {
         let search = search.trim().to_lowercase();
         let rows = if search.is_empty() {
             // Everything visible, newest first: the primary key's order.
-            sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$2 AND NOT profile."isAgent") AND (user_id=$2 OR grants @> $3 OR grants @> $4 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND team_role IN ('owner','admin'))) ORDER BY id DESC LIMIT 500"#,team.0,actor.user_id.as_ref(),user_grant,team_grant)
+            sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$2 AND NOT profile."isAgent") AND (user_id=ANY($5) OR grants @> $3 OR grants @> $4 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$2 AND team_role IN ('owner','admin'))) ORDER BY id DESC LIMIT 500"#,team.0,actor.user_id.as_ref(),user_grant,team_grant,&creators)
                 .fetch_all(&mut *transaction)
                 .await
                 .map_err(database_error)?
@@ -748,7 +830,7 @@ impl Repository for PgRepository {
             // Through the team's trigram index on name and URL: those that
             // contain the search first, then those it resembles (a typo, or
             // a longer search around a name), then newest. Never values.
-            sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$3 AND NOT profile."isAgent") AND (user_id=$3 OR grants @> $4 OR grants @> $5 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$3 AND team_role IN ('owner','admin'))) AND ((lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) LIKE lower($2) ESCAPE '\' OR $6 <% (lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url','')))) ORDER BY (lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) LIKE lower($2) ESCAPE '\' DESC, word_similarity($6, lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) DESC, similarity($6, lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) DESC, id DESC LIMIT 500"#,team.0,pattern,actor.user_id.as_ref(),user_grant,team_grant,search)
+            sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$3 AND NOT profile."isAgent") AND (user_id=ANY($7) OR grants @> $4 OR grants @> $5 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$3 AND team_role IN ('owner','admin'))) AND ((lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) LIKE lower($2) ESCAPE '\' OR $6 <% (lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url','')))) ORDER BY (lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) LIKE lower($2) ESCAPE '\' DESC, word_similarity($6, lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) DESC, similarity($6, lower(metadata->>'name') || ' ' || lower(COALESCE(metadata->>'url',''))) DESC, id DESC LIMIT 500"#,team.0,pattern,actor.user_id.as_ref(),user_grant,team_grant,search,&creators)
                 .fetch_all(&mut *transaction)
                 .await
                 .map_err(database_error)?
@@ -788,9 +870,10 @@ impl Repository for PgRepository {
         names: &[String],
     ) -> Result<Vec<Record>, Error> {
         let mut transaction = self.bounded_transaction().await?;
+        let creators = managed_creators(&mut transaction, actor, team).await?;
         let user_grant = serde_json::json!([{"kind":"user","id":actor.user_id.as_ref()}]);
         let team_grant = serde_json::json!([{"kind":"team","id":team.0.to_string()}]);
-        let rows=sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$3 AND NOT profile."isAgent") AND (user_id=$3 OR grants @> $4 OR grants @> $5 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$3 AND team_role IN ('owner','admin'))) AND lower(metadata->>'name') = ANY($2::text[]) ORDER BY id DESC LIMIT 500"#,team.0,names,actor.user_id.as_ref(),user_grant,team_grant).fetch_all(&mut *transaction).await.map_err(database_error)?;
+        let rows=sqlx::query!(r#"SELECT metadata,user_id,grants,deleting,revision,totp_key_id,credential_use FROM password_item_entities WHERE team_id=$1 AND deleted_at IS NULL AND NOT deleting AND EXISTS(SELECT 1 FROM team_user membership JOIN "User" profile ON profile.id=membership.user_id WHERE membership.team_id=$1 AND membership.user_id=$3 AND NOT profile."isAgent") AND (user_id=ANY($6) OR grants @> $4 OR grants @> $5 OR EXISTS(SELECT 1 FROM team_user WHERE team_id=$1 AND user_id=$3 AND team_role IN ('owner','admin'))) AND lower(metadata->>'name') = ANY($2::text[]) ORDER BY id DESC LIMIT 500"#,team.0,names,actor.user_id.as_ref(),user_grant,team_grant,&creators).fetch_all(&mut *transaction).await.map_err(database_error)?;
         transaction.commit().await.map_err(database_error)?;
         rows.into_iter()
             .map(|row| {

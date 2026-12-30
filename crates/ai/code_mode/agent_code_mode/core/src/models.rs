@@ -45,8 +45,14 @@ pub struct ExecutionIdentity {
     pub execution: ExecutionId,
     /// Explicit account choice for this execution.
     pub acting_as: ai_toolset::actor::ToolActor,
-    /// Session whose owner authorized this execution.
+    /// Session whose owner authorized this execution. A held program waits
+    /// in it.
     pub session: AgentSessionId,
+    /// The conversation the session belongs to
+    /// ([`AgentSession::conversation_id`](agent_session_core::model::AgentSession::conversation_id)):
+    /// what the agent's policy resolves in and "Allow in this session"
+    /// allows for, so a subagent run shares its delegating session's allows.
+    pub conversation: AgentSessionId,
     /// Session owner; credential issuance resolves acting_as against the verified turn.
     pub owner: MacroUserIdStr<'static>,
     /// Agent from the authenticated session, used to attribute SDK messages.
@@ -69,6 +75,9 @@ pub enum Program {
     Source(String),
     /// An earlier execution's module, changed by edits.
     Revision(Revision),
+    /// A [`CodeModeKind::Permissions`](super::CodeModeKind::Permissions)
+    /// program, which the permission gate checks before it runs.
+    Sdk(super::SdkProgram),
 }
 
 /// Changes to the module an earlier execution of the same caller ran (the
@@ -203,8 +212,15 @@ pub struct ExecutionRecord {
     /// Original turn, preventing another requester from replaying a saved result.
     #[serde(default)]
     pub turn_id: Option<Uuid>,
-    /// The submitted TypeScript module.
+    /// The submitted TypeScript module, or a permissions program's `sdk`.
     pub source: String,
+    /// A permissions program's module; absent on TypeScript executions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// What the permission gate decided; absent on TypeScript executions and
+    /// on permission executions that asked nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<super::ExecutionPermission>,
     /// Overall execution state.
     pub status: ExecutionStatus,
     /// JSON returned by the program, if successful.
@@ -239,6 +255,9 @@ pub struct ExecutionReceipt {
     /// Pixels of the images `main` returned in `images`, for the model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_media: Vec<ModelImage>,
+    /// What the permission gate decided, as on the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<super::ExecutionPermission>,
 }
 
 /// Most images one result may show the model, as for a RenderCanvas result.

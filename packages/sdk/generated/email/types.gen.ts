@@ -140,6 +140,22 @@ export type AgentMailboxResponse = {
     vendorMode: VendorMode;
 };
 
+/**
+ * The signature of one send-as alias of an inbox. An alias without one sends
+ * the inbox's own signature.
+ */
+export type AliasSignature = {
+    /**
+     * The alias's address, in lower case.
+     */
+    email_address: string;
+    /**
+     * Signature HTML. In a patch, an empty string removes the alias's own
+     * signature so it sends the inbox's again.
+     */
+    signature: string;
+};
+
 export type ApiAttachment = {
     contentId?: string | null;
     createdAt: string;
@@ -757,6 +773,12 @@ export type CalendarEvent = {
      * projections stored before calendars were attributed.
      */
     calendarId?: string | null;
+    /**
+     * Provider event color identifier of the canonical copy (`"1"`–`"11"` on
+     * Google). Omitted from stored projections when absent so events synced
+     * without an event color still compare equal.
+     */
+    colorId?: string | null;
     conferenceProvider?: null | ConferenceProvider;
     /**
      * Direct join URL when known.
@@ -893,6 +915,10 @@ export type CalendarEventSourceContent = {
      * Calendar this copy lives on.
      */
     calendarId: string;
+    /**
+     * Provider event color identifier on this copy (`"1"`–`"11"` on Google).
+     */
+    colorId?: string | null;
     /**
      * Provider-reported creator email.
      */
@@ -1936,6 +1962,12 @@ export type Link = {
     photo_url?: string | null;
     provider: UserProvider;
     /**
+     * Whether removing this inbox disconnects it for everyone and deletes its
+     * data, rather than only removing the caller's access: true for the
+     * caller's own inbox and for a shared inbox no one else can still open.
+     */
+    removal_disconnects?: boolean;
+    /**
      * Whether the inbox was disconnected and its data is still being deleted
      * in the background. It leaves the list once that finishes.
      */
@@ -2306,6 +2338,10 @@ export type MessageReadReceipt = {
      */
     first_opened_at?: string | null;
     /**
+     * Approximate fetches recorded before detailed history was available.
+     */
+    historical_open_count: number;
+    /**
      * Latest counted fetch.
      */
     last_opened_at?: string | null;
@@ -2386,6 +2422,104 @@ export type QueuedSend = {
 };
 
 /**
+ * Stable keyset position, ordered newest first.
+ */
+export type ReadReceiptCursor = {
+    /**
+     * Tiebreaker for events with the same timestamp.
+     */
+    id: string;
+    /**
+     * Time of the last event on the preceding page.
+     */
+    observed_at: string;
+};
+
+/**
+ * A coarse device hint; proxies and ambiguous clients reveal no device.
+ */
+export type ReadReceiptDevice = 'computer' | 'phone' | 'unknown';
+
+/**
+ * One observed image load. Its timestamp is not a verified human read time.
+ */
+export type ReadReceiptEvent = {
+    /**
+     * Coarse device hint, if the request exposes one.
+     */
+    device: ReadReceiptDevice;
+    /**
+     * Stable event identity and pagination tiebreaker.
+     */
+    id: string;
+    /**
+     * Sent message carrying the tracking image.
+     */
+    message_id: string;
+    /**
+     * Time the tracking request reached the service.
+     */
+    observed_at: string;
+    /**
+     * Current display name, falling back to the authenticated account address.
+     */
+    reader_name?: string | null;
+    /**
+     * Whether an intermediary is known to have fetched the image.
+     */
+    source: ReadReceiptSource;
+    /**
+     * Authenticated reader; anonymous image fetches never infer an identity.
+     */
+    user_id?: string | null;
+};
+
+/**
+ * A page of per-message image loads.
+ */
+export type ReadReceiptEventPage = {
+    /**
+     * Events ordered newest first.
+     */
+    events: Array<ReadReceiptEvent>;
+    next_cursor?: null | ReadReceiptCursor;
+};
+
+/**
+ * What the image request tells us, never proof that a person read the message.
+ */
+export type ReadReceiptSource = 'image' | 'proxy' | 'macro';
+
+/**
+ * Recent activity with the existing thread destination and display name.
+ */
+export type RecentReadReceipt = {
+    /**
+     * The image load.
+     */
+    event: ReadReceiptEvent;
+    /**
+     * Inbox that owns the sent message.
+     */
+    link_id: string;
+    /**
+     * Thread to open from Mail's activity list.
+     */
+    thread_id: string;
+};
+
+/**
+ * A page of activity across accessible sending inboxes.
+ */
+export type RecentReadReceiptPage = {
+    /**
+     * Events and their thread destinations.
+     */
+    events: Array<RecentReadReceipt>;
+    next_cursor?: null | ReadReceiptCursor;
+};
+
+/**
  * Payload for the `refresh_email` connection gateway event: identifies the
  * inbox that changed and the kind of change.
  */
@@ -2418,6 +2552,24 @@ export type RefreshEmailEvent = {
     event: 'focus_updated';
     link_id: string;
     traceparent?: string | null;
+} | {
+    event: 'label_catalog_updated';
+    link_id: string;
+    traceparent?: string | null;
+};
+
+/**
+ * A new display name for an existing provider label.
+ */
+export type RenameLabelRequest = {
+    label_name: string;
+};
+
+/**
+ * Provider acceptance and whether catalog reconciliation has caught up.
+ */
+export type RenameLabelResponse = {
+    synchronized: boolean;
 };
 
 /**
@@ -2618,6 +2770,12 @@ export type ServerFeatures = {
 };
 
 export type Settings = {
+    /**
+     * Signatures of the inbox's send-as aliases that have their own; an alias
+     * left out sends `signature`. On a patch, each entry sets that alias's
+     * signature (an empty one removes it) and omitted aliases are unchanged.
+     */
+    alias_signatures?: Array<AliasSignature> | null;
     /**
      * Whether messages sent from this inbox carry an open-tracking pixel.
      */
@@ -4162,6 +4320,10 @@ export type InitUserData = {
          */
         link_id?: string;
         /**
+         * Required with `link_id`. The `token` the link's provider callback returned to the browser that consented.
+         */
+        completion_token?: string;
+        /**
          * **OPTIONAL**. Confirms promoting a mailbox already connected by another user into a shared inbox.
          */
         force_share?: boolean;
@@ -4231,6 +4393,26 @@ export type CreateLabelResponses = {
 
 export type CreateLabelResponse2 = CreateLabelResponses[keyof CreateLabelResponses];
 
+export type RefreshLabelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/email/labels/refresh';
+};
+
+export type RefreshLabelsErrors = {
+    401: ErrorResponse;
+    500: ErrorResponse;
+};
+
+export type RefreshLabelsError = RefreshLabelsErrors[keyof RefreshLabelsErrors];
+
+export type RefreshLabelsResponses = {
+    202: EmptyResponse;
+};
+
+export type RefreshLabelsResponse = RefreshLabelsResponses[keyof RefreshLabelsResponses];
+
 export type DeleteLabelData = {
     body?: never;
     path: {
@@ -4257,6 +4439,35 @@ export type DeleteLabelResponses = {
 };
 
 export type DeleteLabelResponse = DeleteLabelResponses[keyof DeleteLabelResponses];
+
+export type RenameLabelData = {
+    body: RenameLabelRequest;
+    path: {
+        /**
+         * Local label ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/email/labels/{id}';
+};
+
+export type RenameLabelErrors = {
+    400: ErrorResponse;
+    401: ErrorResponse;
+    403: ErrorResponse;
+    404: ErrorResponse;
+    429: ErrorResponse;
+    500: ErrorResponse;
+};
+
+export type RenameLabelError = RenameLabelErrors[keyof RenameLabelErrors];
+
+export type RenameLabelResponses = {
+    200: RenameLabelResponse;
+};
+
+export type RenameLabelResponse2 = RenameLabelResponses[keyof RenameLabelResponses];
 
 export type ListLinksData = {
     body?: never;
@@ -4625,6 +4836,31 @@ export type GetMessageEmlResponses = {
 };
 
 export type GetMessageEmlResponse = GetMessageEmlResponses[keyof GetMessageEmlResponses];
+
+export type GetRecentReadReceiptsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        before_at?: string | null;
+        before_id?: string | null;
+        /**
+         * Comma-separated inbox ids. Omission means all accessible inboxes.
+         */
+        inbox_ids?: string | null;
+    };
+    url: '/email/read-receipts';
+};
+
+export type GetRecentReadReceiptsErrors = {
+    400: unknown;
+    401: unknown;
+};
+
+export type GetRecentReadReceiptsResponses = {
+    200: RecentReadReceiptPage;
+};
+
+export type GetRecentReadReceiptsResponse = GetRecentReadReceiptsResponses[keyof GetRecentReadReceiptsResponses];
 
 export type PatchSettingsData = {
     body: PatchSettingsRequest;
@@ -5152,6 +5388,56 @@ export type GetThreadReadReceiptsResponses = {
 };
 
 export type GetThreadReadReceiptsResponse = GetThreadReadReceiptsResponses[keyof GetThreadReadReceiptsResponses];
+
+export type GetMessageReadReceiptEventsData = {
+    body?: never;
+    path: {
+        thread_id: string;
+        message_id: string;
+    };
+    query?: {
+        before_at?: string | null;
+        before_id?: string | null;
+        /**
+         * Comma-separated inbox ids. Omission means all accessible inboxes.
+         */
+        inbox_ids?: string | null;
+    };
+    url: '/email/threads/{thread_id}/read-receipts/{message_id}';
+};
+
+export type GetMessageReadReceiptEventsErrors = {
+    400: unknown;
+    401: unknown;
+    403: unknown;
+};
+
+export type GetMessageReadReceiptEventsResponses = {
+    200: ReadReceiptEventPage;
+};
+
+export type GetMessageReadReceiptEventsResponse = GetMessageReadReceiptEventsResponses[keyof GetMessageReadReceiptEventsResponses];
+
+export type RecordMessageReadReceiptData = {
+    body?: never;
+    path: {
+        thread_id: string;
+        message_id: string;
+    };
+    query?: never;
+    url: '/email/threads/{thread_id}/read-receipts/{message_id}/open';
+};
+
+export type RecordMessageReadReceiptErrors = {
+    401: unknown;
+    403: unknown;
+};
+
+export type RecordMessageReadReceiptResponses = {
+    204: void;
+};
+
+export type RecordMessageReadReceiptResponse = RecordMessageReadReceiptResponses[keyof RecordMessageReadReceiptResponses];
 
 export type HealthHandlerData = {
     body?: never;

@@ -47,7 +47,7 @@ export const theme: EditorThemeClasses = {
     underline: 'md-underline',
     subscript: 'md-subscript',
     superscript: 'md-superscript',
-    highlight: 'text-accent font-semibold',
+    highlight: 'md-highlight',
   },
   paragraph: `${VERTICAL_GAP} md-p text-[1em]`,
   heading: {
@@ -72,6 +72,10 @@ export const theme: EditorThemeClasses = {
   link: 'text-link hover:text-link-hover visited:text-link-visited underline decoration-current/20 decoration-[max(1px,0.1em)] underline-offset-[0.15em] hover:decoration-current cursor-default',
   quote:
     'md-quote border-l-2 border-edge pl-4 py-2 italic text-ink-muted my-4 first:mt-1.5',
+  // Tone tints come from data-tone (info matches the 15% warning and success
+  // tints); styles.css places the icon and spaces children.
+  callout: `md-callout relative rounded-lg py-3 pr-3.5 pl-11 data-[tone=info]:bg-accent/15 data-[tone=warning]:bg-warning-bg data-[tone=success]:bg-success-bg ${VERTICAL_GAP}`,
+  details: `md-toggle ${VERTICAL_GAP}`,
   code: 'bg-code-buffer font-mono p-3 rounded block md-code-box before:text-ink-extra-muted/70 whitespace-pre mb-4',
   static: {
     'code-container': 'bg-code-buffer rounded',
@@ -96,7 +100,7 @@ export const theme: EditorThemeClasses = {
   tableFrozenColumn: 'md-table-frozen-column',
   tableFrozenRow: 'md-table-frozen-row',
   tableRowStriping: 'md-table-row-striping',
-  tableScrollableWrapper: 'md-table-scrollable-wrapper first:mt-1.5',
+  tableScrollableWrapper: 'md-table-scrollable-wrapper',
   tableSelected: 'md-table-selected',
   tableSelection: 'md-table-selection',
   mark: 'md-mark',

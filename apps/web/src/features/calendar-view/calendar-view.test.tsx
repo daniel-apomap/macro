@@ -390,6 +390,36 @@ describe('phone Month presentation', () => {
     }
   });
 
+  it('keeps the day buttons and their focus when the events change', () => {
+    const days = (events: CalendarEvent[]) =>
+      Array.from({ length: 7 }, (_, index) => ({
+        date: new Date(2026, 10, 2 + index),
+        events: index === 0 ? events : [],
+      }));
+    const [weeks, setWeeks] = createSignal([layoutPhoneMonthWeek(days([]), 3)]);
+    const { container } = render(() => (
+      <MonthGrid
+        weeks={weeks()}
+        month={new Date(2026, 10, 2)}
+        today={new Date(2026, 10, 2)}
+        selected={undefined}
+        capacity={3}
+        cardRef={() => {}}
+        isSupported={() => true}
+        onPick={() => {}}
+      />
+    ));
+    const day = container.querySelector<HTMLButtonElement>(
+      '[data-date="2026-11-02"]'
+    );
+    day?.focus();
+
+    setWeeks([layoutPhoneMonthWeek(days([event]), 3)]);
+
+    expect(container.querySelector('[data-date="2026-11-02"]')).toBe(day);
+    expect(document.activeElement).toBe(day);
+  });
+
   it('keeps the day-sheet title noninteractive while preserving event and create actions', async () => {
     vi.stubGlobal('scrollTo', vi.fn());
     vi.stubGlobal(
@@ -431,7 +461,6 @@ describe('phone Month presentation', () => {
         onCreate={create}
         onSelect={select}
         onOpenTask={() => {}}
-        ref={() => {}}
       />
     ));
     const title = await screen.findByRole('heading', {
@@ -463,7 +492,10 @@ describe('phone Month presentation', () => {
       'background-color: var(--color-accent)'
     );
     fireEvent.click(eventRow);
-    expect(select).toHaveBeenCalledWith(event, eventRow);
+    expect(select).toHaveBeenCalledWith(event, eventRow, true);
+    select.mockClear();
+    fireEvent.click(eventRow, { detail: 1 });
+    expect(select).toHaveBeenCalledWith(event, eventRow, false);
     fireEvent.click(
       screen.getByRole('button', { name: 'Create event on selected day' })
     );
@@ -691,7 +723,7 @@ describe('bounded calendar preload window', () => {
       let pager!: ReturnType<typeof useCalendarPager>;
       function Pages() {
         pager = useCalendarPager();
-        return <CalendarPagePreloads />;
+        return <CalendarPagePreloads ready={() => true} />;
       }
       render(() => (
         <CalendarPagerContextProvider
@@ -718,14 +750,15 @@ describe('bounded calendar preload window', () => {
           expect(pager.pager.pages()).toHaveLength(7);
         }
         viewport.dispatchEvent(new Event('touchstart'));
-        const edge = pager.pager.position() + direction * 3;
-        viewport.scrollLeft =
-          base + (pager.pager.position() + direction * 12) * 100;
+        const landing = pager.pager.position() + direction * 12;
+        const left = base + landing * 100;
+        viewport.scrollLeft = left;
         viewport.dispatchEvent(new Event('scroll'));
         await vi.advanceTimersByTimeAsync(16);
-        expect(pager.pager.position()).toBe(edge);
+        expect(viewport.scrollLeft).toBe(left);
+        expect(pager.pager.position()).toBe(landing);
         expect(pager.pager.phase()).toBe('scrolling');
-        const ahead = new Date(2026, 10, 15 + edge + direction * 6);
+        const ahead = new Date(2026, 10, 15 + landing + direction * 6);
         expect(mocks.liveRanges.has(ahead.toISOString())).toBe(true);
         const old = new Date(2026, 10, 15 - direction * 5);
         expect(mocks.liveRanges.has(old.toISOString())).toBe(false);

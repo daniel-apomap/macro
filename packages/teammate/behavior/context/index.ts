@@ -63,8 +63,8 @@ import {
 import {
   type Addresses,
   addresses as addressesFrom,
+  allServices,
   type Hosts,
-  type ServiceName,
 } from './addresses.ts';
 import {
   anthropicKeys,
@@ -79,6 +79,7 @@ import {
   effectLedger,
   effectsRoute,
   relayedEffects,
+  scopedEffects,
   unrecorded,
 } from './effects.ts';
 import { agentEnvironment } from './identity.ts';
@@ -143,8 +144,6 @@ export type Base = {
   readonly ring: WatchedRing;
   /** Runs a capability's side effect, recorded in the session of the run whose script made it. */
   readonly effects: Effects;
-  /** What a child is started under so it can't read the enrollment's secrets: `Startup.sandbox`. */
-  readonly sandbox: readonly string[];
   /** The agent's remote as its launcher set it up (`Startup.gitRemote`): only on a computer, in the agent's own process. */
   readonly gitRemote?: TrustedRemote;
   /** The DevTools endpoint of the agent's browser (`Startup.browserEndpoint`). */
@@ -174,6 +173,8 @@ export type AgentSide = {
   ) => void;
   /** The harness's brain routes (`Addresses.brain`), which take the agent's Macro key. */
   readonly brain: () => Promise<string>;
+  /** Each Macro service's real upstream host (`Addresses.hosts`). */
+  readonly hosts: () => Promise<Hosts>;
 };
 
 /** A relay's address and the capability it takes. */
@@ -291,9 +292,8 @@ export const shell: Shell = {
       stdin: options.stdin === undefined ? 'ignore' : new Blob([options.stdin]),
       stdout: 'pipe',
       stderr: 'pipe',
-      // A group of its own, so its time limit reaches what it started: a
-      // script runs under bwrap, which passes on no signal and leaves its
-      // child running (holding the output open) when it is killed itself.
+      // A group of its own, so its time limit reaches any subprocesses the
+      // command spawned instead of leaving them holding output open.
       detached: timeoutMs !== undefined,
     });
     let late = false;
@@ -351,24 +351,6 @@ const logOwner = 'agent';
 
 /** How long the harness has to name a connected server for the relay's gate. */
 const serverNameTimeoutMs = 10_000;
-
-/** Every service the SDK knows, so a script's client sends none of them past the relay. */
-const allServices: readonly ServiceName[] = [
-  'agent-harness',
-  'storage',
-  'auth',
-  'email',
-  'calendar',
-  'cognition',
-  'notification',
-  'properties',
-  'search',
-  'scheduled-action',
-  'static-files',
-  'connection',
-  'contacts',
-  'unfurl',
-];
 
 const relayHosts = (url: string): Hosts =>
   Object.fromEntries(allServices.map((name) => [name, `${url}/${name}`]));
@@ -754,15 +736,15 @@ export const base = (
           error: errorMessage(error),
         });
       }),
-      effects:
+      effects: scopedEffects(
         given === undefined || startup.invocation === undefined
           ? unrecorded
           : relayedEffects({
               relay: given,
               ...startup.invocation,
               fetch: (request) => fetch(request),
-            }),
-      sandbox: startup.sandbox,
+            })
+      ),
       ...(startup.gitRemote === undefined
         ? {}
         : { gitRemote: startup.gitRemote }),
@@ -781,6 +763,7 @@ export const base = (
                 served.set(name, handler);
               },
               brain: async () => (await addresses()).brain,
+              hosts: async () => (await addresses()).hosts,
             }
           : { kind: 'script' },
     },

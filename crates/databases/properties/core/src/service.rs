@@ -104,6 +104,18 @@ pub trait PropertiesService: Send + Sync + 'static {
         source: Option<PropertyChangeSource>,
     ) -> impl Future<Output = Result<EntityPropertyWithDefinition, PropertiesErr>> + Send;
 
+    /// Deprecated with `system_properties_core::legacy_status_write`: the
+    /// option of the task's catalog a writer means by a Status name, matched
+    /// case-insensitively against the catalog's active options (built-in
+    /// copies, Backlog, Duplicate and custom statuses), then the system
+    /// options. [`PropertiesErr::Validation`] when nothing has the name.
+    fn catalog_status_option_by_name(
+        &self,
+        access: &EditReceipt,
+        source: Option<&PropertyChangeSource>,
+        name: &str,
+    ) -> impl Future<Output = Result<Uuid, PropertiesErr>> + Send;
+
     /// Set one assignment and retain the exact reciprocal endpoints from its transaction.
     fn set_entity_property_with_effects(
         &self,
@@ -281,6 +293,8 @@ pub trait PropertiesService: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), PropertiesErr>> + Send;
 
     /// Get all options for a property definition readable by the caller (for dropdowns).
+    /// Options owned by a user or team are limited to the caller and its team (for
+    /// Status, the system catalog plus the caller's catalogs).
     fn get_property_options(
         &self,
         property_definition_id: Uuid,

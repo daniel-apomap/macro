@@ -6,8 +6,8 @@ use crate::{
     models::{
         Activity, ActivityType, ChannelAttachment, ChannelAttachmentType, ChannelInfo,
         ChannelMetadata, ChannelParticipant, ChannelType, CreateChannelRequest, CreateChannelType,
-        CreateEntityMentionOptions, CreatedChannel, EntityMention, GetOrCreateDmRequest,
-        ParticipantRole, PatchChannelRequest, ReferencedShareItem, Sender,
+        CreateEntityMentionOptions, CreatedChannel, EntityMention, EntityMentionInsert,
+        GetOrCreateDmRequest, ParticipantRole, PatchChannelRequest, ReferencedShareItem, Sender,
     },
     ports::{
         ChannelEventDispatcher, ChannelReferenceSharePermissions, ChannelRepo, CommentParentAccess,
@@ -25,6 +25,7 @@ use std::{
 
 mod auto_join;
 mod deletion;
+mod entity_mentions;
 
 fn empty_repo() -> MockChannelRepo {
     let mut repo = MockChannelRepo::new();
@@ -63,6 +64,8 @@ struct FakeMutationRepoState {
     channel_patches: Vec<(PatchChannelRequest, Option<Uuid>)>,
     /// The team roster an auto-join adds to the channel.
     team_members: Vec<String>,
+    /// Recorded entity mentions.
+    mentions: Vec<EntityMention>,
 }
 
 impl FakeMutationRepo {
@@ -108,6 +111,7 @@ impl FakeMutationRepo {
                 removed_participants: vec![],
                 channel_patches: vec![],
                 team_members: vec![],
+                mentions: vec![],
             })),
         }
     }
@@ -453,9 +457,24 @@ impl ChannelRepo for FakeMutationRepo {
 
     async fn create_entity_mention(
         &self,
-        _options: CreateEntityMentionOptions,
-    ) -> Result<EntityMention, Self::Err> {
-        anyhow::bail!("not implemented in test repo")
+        options: CreateEntityMentionOptions,
+    ) -> Result<EntityMentionInsert, Self::Err> {
+        let mut state = self.state.lock().unwrap();
+        let id = options.id.unwrap_or_else(Uuid::now_v7);
+        if let Some(existing) = state.mentions.iter().find(|mention| mention.id == id) {
+            return Ok(EntityMentionInsert::Existing(existing.clone()));
+        }
+        let mention = EntityMention {
+            id,
+            source_entity_type: options.source_entity_type,
+            source_entity_id: options.source_entity_id,
+            entity_type: options.entity_type,
+            entity_id: options.entity_id,
+            user_id: options.user_id,
+            created_at: Utc::now(),
+        };
+        state.mentions.push(mention.clone());
+        Ok(EntityMentionInsert::Created(mention))
     }
 
     async fn get_entity_mention_by_id(
@@ -2372,3 +2391,58 @@ async fn channel_picture_removal_does_not_require_static_file_availability() {
 }
 
 mod crm_references;
+
+#[tokio::test]
+async fn channel_previews_withhold_channels_the_viewer_may_not_view() {
+    let visible = Uuid::new_v4();
+    let hidden = Uuid::new_v4();
+    let missing = Uuid::new_v4();
+    let row = |id, has_access| crate::models::ChannelPreviewRow {
+        profile_picture_id: Some(Uuid::new_v4()),
+        info: ChannelInfo {
+            id,
+            name: None,
+            channel_type: ChannelType::DirectMessage,
+            org_id: None,
+            team_id: None,
+        },
+        has_access,
+    };
+    let rows = vec![row(visible, true), row(hidden, false)];
+    let mut repo = MockChannelRepo::new();
+    repo.expect_batch_get_channel_previews()
+        .once()
+        .return_once(move |_, _, _| Box::pin(async move { Ok(rows) }));
+    // Only the visible channel's name is resolved: a direct message's name
+    // lists its participants.
+    repo.expect_resolve_channel_name()
+        .once()
+        .withf(move |info, _| info.id == visible)
+        .returning(|_, _| Box::pin(async { Ok("Visible".to_string()) }));
+    let service = ChannelServiceImpl::with_dependencies(
+        repo,
+        FakeEvents::default(),
+        FakeReferenceSharing::default(),
+    );
+
+    let previews = service
+        .batch_get_channel_previews(
+            macro_id("macro|viewer@example.com"),
+            None,
+            vec![visible.to_string(), hidden.to_string(), missing.to_string()],
+        )
+        .await
+        .unwrap();
+
+    let json = serde_json::to_value(&previews).unwrap();
+    assert_eq!(json[0]["type"], "access");
+    assert_eq!(json[0]["channel_name"], "Visible");
+    assert_eq!(
+        json[1],
+        serde_json::json!({ "type": "no_access", "channel_id": hidden.to_string() })
+    );
+    assert_eq!(
+        json[2],
+        serde_json::json!({ "type": "does_not_exist", "channel_id": missing.to_string() })
+    );
+}

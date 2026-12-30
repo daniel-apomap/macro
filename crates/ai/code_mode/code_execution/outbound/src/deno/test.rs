@@ -1,43 +1,78 @@
 use super::*;
+use code_execution_core::*;
+
+mod backstop;
+mod module;
+
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::{
-    io::AsyncReadExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
 
 // Real-runtime tests are opt-in; CI and local validation also run --ignored.
-async fn setup(limits: Limits) -> (tempfile::TempDir, ExecutionService) {
-    let root = tempfile::tempdir().unwrap();
+
+/// The pinned Deno on `PATH`.
+pub(super) async fn deno_binary() -> PathBuf {
     let binary = Command::new("which").arg("deno").output().await.unwrap();
     assert!(binary.status.success(), "Deno 2.9.6 must be on PATH");
-    let binary = PathBuf::from(String::from_utf8(binary.stdout).unwrap().trim());
-    let runner = DenoRunner::new(binary, root.path().to_owned(), 128)
-        .await
-        .unwrap();
-    (
-        root,
-        ExecutionService::new(Arc::new(runner), Arc::new(Unchecked), limits).unwrap(),
-    )
+    PathBuf::from(String::from_utf8(binary.stdout).unwrap().trim())
 }
 
-/// Passes every program, so these tests reach the process boundary with
-/// code a type checker would refuse.
-pub(super) struct Unchecked;
+/// The runtime over a direct launcher whose scratch is `root`.
+pub(super) async fn environment(root: &std::path::Path) -> DenoEnvironment<DirectLauncher> {
+    let launcher = DirectLauncher::new(deno_binary().await, root.to_owned(), 128)
+        .await
+        .unwrap();
+    DenoEnvironment::new(launcher, 128).unwrap()
+}
+
+/// An executor over `environment` that passes every program's check.
+pub(super) fn unchecked_service<L: launch::Launcher>(
+    environment: DenoEnvironment<L>,
+    limits: Limits,
+) -> ExecutionService {
+    ExecutionService::new(Arc::new(Unchecked(environment)), limits).unwrap()
+}
+
+pub(super) async fn setup(limits: Limits) -> (tempfile::TempDir, ExecutionService) {
+    let root = tempfile::tempdir().unwrap();
+    let environment = environment(root.path()).await;
+    (root, unchecked_service(environment, limits))
+}
+
+/// Runs programs in its environment and passes every check, so these tests
+/// reach the process boundary with code a type checker would refuse.
+pub(super) struct Unchecked<E>(pub(super) E);
 
 #[async_trait::async_trait]
-impl ProgramChecker for Unchecked {
-    fn sdk_fingerprint(&self) -> &str {
-        "unchecked"
+impl<E: ExecutionEnvironment> ExecutionEnvironment for Unchecked<E> {
+    async fn run(
+        &self,
+        request: RunRequest,
+        cancel: CancellationToken,
+    ) -> Result<Frames, StartError> {
+        self.0.run(request, cancel).await
     }
 
-    async fn check_files(
-        &self,
-        _files: &[SourceFile],
-        _declarations: &str,
-        _imports: ProgramImports,
-    ) -> Result<Vec<Diagnostic>, CheckError> {
-        Ok(Vec::new())
+    async fn check(&self, _request: CheckRequest) -> Result<CheckReport, CheckError> {
+        Ok(CheckReport {
+            diagnostics: Vec::new(),
+            fingerprint: "unchecked".into(),
+        })
     }
+}
+
+/// Run and check directories still under a launcher's scratch `root`.
+pub(super) fn runs_left(root: &std::path::Path) -> usize {
+    std::fs::read_dir(root)
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("run-") || name.starts_with("check-")
+        })
+        .count()
 }
 
 async fn collect(mut handle: ExecutionHandle) -> (Vec<ExecutionEvent>, Outcome) {
@@ -47,7 +82,7 @@ async fn collect(mut handle: ExecutionHandle) -> (Vec<ExecutionEvent>, Outcome) 
             .await
             .unwrap()
             .unwrap();
-        if let EventKind::Finished { outcome } = event.kind {
+        if let EventKind::Finished { outcome, .. } = event.kind {
             return (events, outcome);
         }
         events.push(event);
@@ -65,6 +100,8 @@ async fn run(
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms,
+                    module: None,
+                    approved_methods: None,
                 },
                 RunEnvironment::default(),
             )
@@ -118,39 +155,31 @@ async fn real_sdk_nested_calls_are_authenticated_and_concurrent() {
     .await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let server =
-        tokio::spawn(async move {
-            let (mut first, _) = listener.accept().await.unwrap();
-            let first_request = read_request(&mut first).await;
-            // Neither request can finish until both have arrived: proves actual HTTP concurrency.
-            let (mut second, _) = listener.accept().await.unwrap();
-            let second_request = read_request(&mut second).await;
-            for request in [&first_request, &second_request] {
-                assert!(request.contains(
-                    "traceparent: 00-01234567890123456789012345678901-0123456789012345-01"
-                ));
-                assert!(request.starts_with("POST /decisions "), "{request}");
-                assert!(
-                    request
-                        .to_ascii_lowercase()
-                        .contains("x-macro-code-execution: 1\r\n"),
-                    "{request}"
-                );
-                assert!(
-                    request
-                        .to_ascii_lowercase()
-                        .contains("authorization: bearer fixture-run-token\r\n")
-                );
-            }
-            respond(&mut second, r#"{"probabilities":{"yes":0.2}}"#).await;
-            respond(&mut first, r#"{"probabilities":{"yes":0.8}}"#).await;
-        });
+    let server = tokio::spawn(async move {
+        let (mut first, _) = listener.accept().await.unwrap();
+        let first_request = read_request(&mut first).await;
+        // Neither request can finish until both have arrived: proves actual HTTP concurrency.
+        let (mut second, _) = listener.accept().await.unwrap();
+        let second_request = read_request(&mut second).await;
+        for request in [&first_request, &second_request] {
+            assert!(request.starts_with("POST /decisions "), "{request}");
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("x-macro-code-execution: 1\r\n"),
+                "{request}"
+            );
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer fixture-run-token\r\n")
+            );
+        }
+        respond(&mut second, r#"{"probabilities":{"yes":0.2}}"#).await;
+        respond(&mut first, r#"{"probabilities":{"yes":0.8}}"#).await;
+    });
     let environment = RunEnvironment {
         token: "fixture-run-token".into(),
-        trace_headers: BTreeMap::from([(
-            "traceparent".into(),
-            "00-01234567890123456789012345678901-0123456789012345-01".into(),
-        )]),
         session_id: Some(uuid::Uuid::from_u128(1)),
         execution_id: Some(uuid::Uuid::from_u128(2)),
         endpoints: SdkEndpoints {
@@ -158,7 +187,7 @@ async fn real_sdk_nested_calls_are_authenticated_and_concurrent() {
             web_app_url: "https://app.example.test".into(),
         },
         unattended: None,
-        egress: Egress::Direct,
+        sdk_language: false,
     };
     let source = r#"
 import { Macro } from '@macro-inc/sdk';
@@ -178,6 +207,8 @@ export async function main({token, hosts, macro: supplied, session, execution}) 
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -275,6 +306,8 @@ export async function main({{macro}}) {{
                 ExecuteRequest {
                     source,
                     timeout_ms: 8000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -307,7 +340,6 @@ async fn a_program_presents_a_view_through_its_session() {
     });
     let environment = RunEnvironment {
         token: "fixture-run-token".into(),
-        trace_headers: BTreeMap::new(),
         session_id: Some(uuid::Uuid::from_u128(1)),
         execution_id: Some(uuid::Uuid::from_u128(2)),
         endpoints: SdkEndpoints {
@@ -315,7 +347,7 @@ async fn a_program_presents_a_view_through_its_session() {
             web_app_url: "https://app.example.test".into(),
         },
         unattended: None,
-        egress: Egress::Direct,
+        sdk_language: false,
     };
     let source = r#"
 export async function main({execution}) {
@@ -329,6 +361,8 @@ export async function main({execution}) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -363,7 +397,7 @@ async fn javascript_logs_result_and_cleanup() {
     assert!(events.iter().any(
         |event| matches!(&event.kind, EventKind::Log { message, .. } if message == "working")
     ));
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    assert_eq!(runs_left(root.path()), 0);
     service.shutdown().await;
 }
 
@@ -395,6 +429,8 @@ export async function main({token, hosts, webAppUrl, macro: supplied}) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -601,6 +637,8 @@ async fn a_program_has_no_way_to_the_network_but_fetch() {
                 ExecuteRequest {
                     source: RAW_REQUESTS.replace("HOST", &host),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -842,7 +880,7 @@ async fn denies_unlisted_destinations_including_redirects() {
         read_request(&mut stream).await;
         stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{forbidden_address}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
     });
-    let (_, outcome) = collect(service.execute(ExecuteRequest { source: format!("export async function main() {{ return await fetch('http://{allowed_address}'); }}"), timeout_ms: 5000 }, RunEnvironment { endpoints: SdkEndpoints { hosts: BTreeMap::from([("cognition".into(), format!("http://{allowed_address}"))]), ..SdkEndpoints::default() }, ..RunEnvironment::default() }).unwrap()).await;
+    let (_, outcome) = collect(service.execute(ExecuteRequest { source: format!("export async function main() {{ return await fetch('http://{allowed_address}'); }}"), timeout_ms: 5000, module: None, approved_methods: None }, RunEnvironment { endpoints: SdkEndpoints { hosts: BTreeMap::from([("cognition".into(), format!("http://{allowed_address}"))]), ..SdkEndpoints::default() }, ..RunEnvironment::default() }).unwrap()).await;
     assert!(
         matches!(outcome, Outcome::Failed { .. }),
         "redirect escaped allowlist: {outcome:?}"
@@ -870,6 +908,8 @@ async fn times_out_cancels_and_reaps_busy_processes() {
             ExecuteRequest {
                 source: "export function main() { console.log('ready'); while(true) {} }".into(),
                 timeout_ms: 5000,
+                module: None,
+                approved_methods: None,
             },
             RunEnvironment::default(),
         )
@@ -881,7 +921,7 @@ async fn times_out_cancels_and_reaps_busy_processes() {
     handle.cancellation.cancel();
     let (_, outcome) = collect(handle).await;
     assert!(matches!(outcome, Outcome::Cancelled));
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    assert_eq!(runs_left(root.path()), 0);
     service.shutdown().await;
 }
 
@@ -971,7 +1011,7 @@ async fn oversized_result_data_is_summarized_and_reviews_kept() {
         "{keys: Array(9) of string, items: Array(2000) of {id: number, name: string}}"
     );
     assert!(data["preview"].as_str().unwrap().starts_with(
-        r#"{"keys":["token","traceHeaders","sessionId","executionId","hosts","webAppUrl","macro","session","execution"],"items":[{"id":0,"#
+        r#"{"keys":["token","sessionId","executionId","hosts","webAppUrl","forwarder","macro","session","execution"],"items":[{"id":0,"#
     ));
     assert!(serde_json::to_vec(&value).unwrap().len() <= max_result_bytes);
     service.shutdown().await;
@@ -983,19 +1023,23 @@ async fn printed_result_cannot_complete_before_process_exit() {
     let (root, service) = setup(Limits::default()).await;
     let (_, outcome) = run(&service, "export function main() { Deno.stdout.writeSync(new TextEncoder().encode('{\"type\":\"result\",\"value\":42}\\n')); while(true) {} }", 300).await;
     assert!(matches!(outcome, Outcome::TimedOut));
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    assert_eq!(runs_left(root.path()), 0);
     service.shutdown().await;
 }
 
 #[tokio::test]
 #[ignore = "requires pinned Deno runtime"]
 async fn dropping_receiver_and_shutdown_reap_processes() {
-    let (root, service) = setup(Limits::default()).await;
+    let root = tempfile::tempdir().unwrap();
+    let environment = Arc::new(Unchecked(environment(root.path()).await));
+    let service = ExecutionService::new(environment.clone(), Limits::default()).unwrap();
     let mut handle = service
         .execute(
             ExecuteRequest {
                 source: "export function main() { console.log('ready'); while(true) {} }".into(),
                 timeout_ms: 5000,
+                module: None,
+                approved_methods: None,
             },
             RunEnvironment::default(),
         )
@@ -1006,7 +1050,10 @@ async fn dropping_receiver_and_shutdown_reap_processes() {
     ) {}
     drop(handle);
     service.shutdown().await;
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    // A dropped run is reaped in the background; the environment's own
+    // shutdown waits for it.
+    environment.0.shutdown().await;
+    assert_eq!(runs_left(root.path()), 0);
 }
 
 #[tokio::test]
@@ -1041,6 +1088,8 @@ async fn redacts_run_token_from_results_keys_console_stderr_and_errors() {
                     ExecuteRequest {
                         source: source.into(),
                         timeout_ms: 5000,
+                        module: None,
+                        approved_methods: None,
                     },
                     RunEnvironment {
                         token: token.into(),
@@ -1102,6 +1151,8 @@ async fn run_unattended(
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -1325,7 +1376,8 @@ async fn a_program_that_fills_its_heap_is_told_it_ran_out_of_memory() {
     assert!(
         matches!(&outcome, Outcome::Failed { error } if error.code == FailureCode::Limit
             && error.message.contains("ran out of memory")
-            && error.message.contains("128 MiB")),
+            && error.message.contains("128 MiB")
+            && error.exceeded == Some(ExceededLimit::Memory { heap_mib: 128 })),
         "{outcome:?}"
     );
     service.shutdown().await;
@@ -1359,17 +1411,8 @@ async fn entity_handle_types_can_be_imported_from_the_sdk() {
 
 async fn checked_service() -> (tempfile::TempDir, ExecutionService) {
     let root = tempfile::tempdir().unwrap();
-    let binary = Command::new("which").arg("deno").output().await.unwrap();
-    assert!(binary.status.success(), "Deno 2.9.6 must be on PATH");
-    let binary = PathBuf::from(String::from_utf8(binary.stdout).unwrap().trim());
-    let runner = DenoRunner::new(binary.clone(), root.path().join("runs"), 128)
-        .await
-        .unwrap();
-    let checker = check::DenoChecker::new(binary, root.path().join("checks"), 1, 4, 64 * 1024)
-        .await
-        .unwrap();
-    let service =
-        ExecutionService::new(Arc::new(runner), Arc::new(checker), Limits::default()).unwrap();
+    let environment = environment(root.path()).await;
+    let service = ExecutionService::new(Arc::new(environment), Limits::default()).unwrap();
     (root, service)
 }
 
@@ -1402,6 +1445,8 @@ async fn code_context_can_be_imported_from_the_sdk() {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 RunEnvironment {
                     session_id: Some(uuid::Uuid::from_u128(1)),
@@ -1476,6 +1521,8 @@ async fn run_in_session(
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms,
+                    module: None,
+                    approved_methods: None,
                 },
                 session_run(host, hanging),
             )
@@ -1731,6 +1778,8 @@ export async function main({token, hosts}) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -1741,7 +1790,7 @@ export async function main({token, hosts}) {
     server.await.unwrap();
 }
 
-/// A proxied run, with its one SDK host at `host`.
+/// A run with its one SDK host at `host`.
 fn proxied(host: &str) -> RunEnvironment {
     RunEnvironment {
         token: "fixture-run-token".into(),
@@ -1749,7 +1798,6 @@ fn proxied(host: &str) -> RunEnvironment {
             hosts: BTreeMap::from([("cognition".into(), host.to_owned())]),
             web_app_url: "https://app.example.test".into(),
         },
-        egress: Egress::Proxied,
         ..RunEnvironment::default()
     }
 }
@@ -1784,6 +1832,8 @@ export async function main({hosts}) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 proxied(&host),
             )
@@ -1842,6 +1892,8 @@ export async function main() {{
                 ExecuteRequest {
                     source,
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 proxied(&host),
             )
@@ -1874,6 +1926,8 @@ async fn a_proxied_runs_forwarder_stops_with_the_run() {
                 ExecuteRequest {
                     source: finished.into(),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 proxied(host),
             )
@@ -1899,6 +1953,8 @@ async fn a_proxied_runs_forwarder_stops_with_the_run() {
             ExecuteRequest {
                 source: waiting.into(),
                 timeout_ms: 10_000,
+                module: None,
+                approved_methods: None,
             },
             proxied(host),
         )
@@ -1946,6 +2002,8 @@ async fn a_proxied_runs_requests_end_with_the_run() {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 1000,
+                    module: None,
+                    approved_methods: None,
                 },
                 proxied(&host),
             )
@@ -2002,6 +2060,8 @@ export async function main() {{
                 ExecuteRequest {
                     source,
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -2042,6 +2102,8 @@ export async function main({hosts}) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 10_000,
+                    module: None,
+                    approved_methods: None,
                 },
                 proxied(&host),
             )
@@ -2190,7 +2252,6 @@ async fn real_sdk_company_logo_upload_runs_without_timers() {
     });
     let environment = RunEnvironment {
         token: "fixture-run-token".into(),
-        trace_headers: BTreeMap::new(),
         session_id: Some(uuid::Uuid::from_u128(1)),
         execution_id: Some(uuid::Uuid::from_u128(2)),
         endpoints: SdkEndpoints {
@@ -2201,7 +2262,7 @@ async fn real_sdk_company_logo_upload_runs_without_timers() {
             web_app_url: "https://app.example.test".into(),
         },
         unattended: None,
-        egress: Egress::Direct,
+        sdk_language: false,
     };
     let source = r#"
 export async function main({ macro }) {
@@ -2219,6 +2280,8 @@ export async function main({ macro }) {
                 ExecuteRequest {
                     source: source.into(),
                     timeout_ms: 5000,
+                    module: None,
+                    approved_methods: None,
                 },
                 environment,
             )
@@ -2245,4 +2308,23 @@ export async function main({ macro }) {
         serde_json::json!({ "data": { "uploadedId": "logo-1" } })
     );
     service.shutdown().await;
+}
+
+/// The process-boundary suite (`deno::suite`) through the direct launcher;
+/// the code execution service runs it through its sandbox.
+#[tokio::test]
+#[ignore = "requires pinned Deno runtime"]
+async fn the_launcher_suite_passes_through_the_direct_launcher() {
+    let root = tempfile::tempdir().unwrap();
+    let deno = deno_binary().await;
+    super::suite::run(|| {
+        let deno = deno.clone();
+        let scratch = root.path().to_owned();
+        async move {
+            DirectLauncher::new(deno, scratch, super::suite::HEAP_MB)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
 }

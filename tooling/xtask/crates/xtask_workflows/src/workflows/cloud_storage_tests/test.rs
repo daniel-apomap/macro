@@ -88,7 +88,7 @@ fn test_job_reads_no_cache_a_pull_request_writes() {
     );
     assert_eq!(
         tag,
-        "cache-tag=${{ inputs.main_caches == 'true' && 'main-tests' || 'sccache-ci' }}"
+        "cache-tag=${{ inputs.main_caches == 'true' && 'main-tests-rust' || 'rust-ci' }}"
     );
     for id in ["path-check", "test"] {
         let job = serde_yaml::to_string(&workflow["jobs"][id]).expect("job");
@@ -129,7 +129,7 @@ fn a_change_to_the_suite_runs_all_of_it() {
         .expect("filter step");
     assert!(
         filter["with"]["filters"].as_str().expect("filters").ends_with(
-            "suite_changed:\n  - '.github/workflows/main_tests.yml'\n  - '.github/workflows/cloud_storage_tests.yml'\n  - '.github/actions/**'\n  - 'tooling/xtask/crates/xtask_workflows/**'\n"
+            "suite_changed:\n  - '.github/workflows/main_tests.yml'\n  - '.github/workflows/train_rust.yml'\n  - '.github/workflows/cloud_storage_tests.yml'\n  - '.github/actions/**'\n  - 'tooling/xtask/crates/xtask_workflows/**'\n"
         ),
         "{filter:?}"
     );

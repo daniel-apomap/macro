@@ -2,10 +2,18 @@ import { t } from '@app/lib/i18n';
 import BlockedMark from '@icon/system/fill/task-blocked-badge-fill.svg';
 import StatusCanceled from '@icon/system/fill/task-canceled-fill.svg';
 import StatusDone from '@icon/system/fill/task-completed-fill.svg';
+import StatusDuplicate from '@icon/system/fill/task-duplicate-fill.svg';
+import StatusBacklog from '@icon/system/regular/circle-dashed.svg';
 import StatusCreated from '@icon/system/regular/task-created.svg';
 import StatusInProgress from '@icon/system/regular/task-in-progress.svg';
 import StatusInReview from '@icon/system/regular/task-in-review.svg';
 import { PROPERTY_OPTION_IDS } from '@property/identifiers';
+import {
+  isClosedStatus,
+  systemTaskStatusId,
+  type TaskStatus,
+  taskStatusOwnColor,
+} from '@property/utils/task-status';
 import { cn } from '@ui/utils/classname';
 import { type Component, type JSX, Match, Switch } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
@@ -20,6 +28,11 @@ const STATUS_ICONS: Record<
     color: string;
   }
 > = {
+  [PROPERTY_OPTION_IDS.STATUS.BACKLOG]: {
+    icon: StatusBacklog,
+    label: () => t('entityActions.taskStatusBacklog'),
+    color: 'text-task-status-not-started',
+  },
   [PROPERTY_OPTION_IDS.STATUS.NOT_STARTED]: {
     icon: StatusCreated,
     label: () => t('entityActions.taskStatusNotStarted'),
@@ -45,24 +58,40 @@ const STATUS_ICONS: Record<
     label: () => t('entityActions.taskStatusCanceled'),
     color: 'text-task-status-canceled',
   },
+  [PROPERTY_OPTION_IDS.STATUS.DUPLICATE]: {
+    icon: StatusDuplicate,
+    label: () => t('entityActions.taskStatusDuplicate'),
+    color: 'text-task-status-canceled',
+  },
 };
 
-export function resolveTaskStatusId(statusId?: string, completed?: boolean) {
-  if (statusId && Object.hasOwn(STATUS_ICONS, statusId)) return statusId;
+/** The system option whose presentation a task's status uses. */
+export function resolveTaskStatusId(status?: TaskStatus, completed?: boolean) {
+  const systemId = systemTaskStatusId(status);
+  if (systemId) return systemId;
   return completed
     ? PROPERTY_OPTION_IDS.STATUS.COMPLETED
     : PROPERTY_OPTION_IDS.STATUS.NOT_STARTED;
 }
 
-/** The resolved color also belongs on a caller-owned icon footprint. */
-export function resolveTaskStatusColor(statusId?: string, completed?: boolean) {
-  return STATUS_ICONS[resolveTaskStatusId(statusId, completed)].color;
+/**
+ * A Status's color for a caller-owned footprint: the option's own color as a
+ * style when it has one, else its system status's color class.
+ */
+export function resolveTaskStatusColor(
+  status?: TaskStatus,
+  completed?: boolean
+): { class?: string; style?: JSX.CSSProperties } {
+  const own = taskStatusOwnColor(status);
+  if (own) return { style: { color: own } };
+  return { class: STATUS_ICONS[resolveTaskStatusId(status, completed)].color };
 }
 
 /** Task identity reflects its live status, including lightweight preview seeds. */
 export function TaskStatusIcon(
   props: Omit<EntityIconProps, 'targetType' | 'shared'> & {
-    statusId?: string;
+    /** The task's Status option, or a system option id. */
+    status?: TaskStatus;
     completed?: boolean;
     blocked?: boolean;
     /** The status slot size when rendering a badge. */
@@ -71,12 +100,9 @@ export function TaskStatusIcon(
     decorative?: boolean;
   }
 ) {
-  const statusId = () => resolveTaskStatusId(props.statusId, props.completed);
+  const statusId = () => resolveTaskStatusId(props.status, props.completed);
   const status = () => STATUS_ICONS[statusId()];
-  const showBadge = () =>
-    props.blocked &&
-    statusId() !== PROPERTY_OPTION_IDS.STATUS.COMPLETED &&
-    statusId() !== PROPERTY_OPTION_IDS.STATUS.CANCELED;
+  const showBadge = () => props.blocked && !isClosedStatus(statusId());
   const badge = () => {
     if (props.badgeSize === 'sm') return { mark: 7, box: 9 };
     if (props.badgeSize === 'xs') return { mark: 6, box: 8 };
@@ -128,11 +154,16 @@ export function TaskStatusIcon(
       </Switch>
     </span>
   );
+  const color = () =>
+    props.theme === 'monochrome'
+      ? { class: 'text-current' }
+      : resolveTaskStatusColor(props.status, props.completed);
   return (
     <span
+      style={color().style}
       class={cn(
         ICON_SIZE_CLASSES[props.size ?? 'xs'],
-        props.theme === 'monochrome' ? 'text-current' : status().color,
+        color().class,
         props.useBackground && 'bg-task/20 p-[20%]',
         props.class,
         showBadge() && 'overflow-visible'

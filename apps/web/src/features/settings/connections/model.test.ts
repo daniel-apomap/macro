@@ -16,6 +16,7 @@ function app(
     mcp: true,
     api: false,
     importAvailable: false,
+    source: 'macro',
     ...overrides,
   };
 }
@@ -23,7 +24,8 @@ function app(
 function server(
   url: string,
   status: ConnectorStatus = 'connected',
-  name = 'My server'
+  name = 'My server',
+  overrides: Partial<Connector> = {}
 ): Connector {
   return {
     key: `server/${btoa(url).replace(/=+$/, '')}`,
@@ -34,6 +36,8 @@ function server(
     mcp: true,
     api: false,
     importAvailable: false,
+    source: 'custom',
+    ...overrides,
   };
 }
 
@@ -68,6 +72,15 @@ describe('toConnectionsModel', () => {
     expect(model.leftovers).toEqual([]);
   });
 
+  it('keeps whether a featured connection can be connected again', () => {
+    const model = toConnectionsModel([
+      app('slack', 'needsReauth', { connectable: false }),
+    ]);
+    expect(model.capabilities).toEqual([
+      expect.objectContaining({ provider: 'slack', connectable: false }),
+    ]);
+  });
+
   it('lists featured apps as capabilities and everything else as leftovers', () => {
     const model = toConnectionsModel([
       app('github'),
@@ -91,6 +104,10 @@ describe('toConnectionsModel', () => {
         status: 'off',
         importAvailable: false,
         needsMoreAccess: false,
+        surfaces: { mcp: true, api: false },
+        connectable: true,
+        notices: [],
+        source: 'macro',
       },
       {
         kind: 'server',
@@ -99,7 +116,29 @@ describe('toConnectionsModel', () => {
         title: 'Example',
         subtitle: 'mcp.example.com/mcp',
         status: 'not-connected',
+        notices: [],
+        source: 'custom',
+        host: 'mcp.example.com',
+        auth: undefined,
       },
+    ]);
+  });
+
+  it('keeps a connection that can no longer be made, with what the server says', () => {
+    const model = toConnectionsModel([
+      app('gmail', 'connected', {
+        connectable: false,
+        notices: [{ kind: 'mustReconnect' }],
+      }),
+    ]);
+    expect(model.leftovers).toEqual([
+      expect.objectContaining({
+        kind: 'app',
+        appSlug: 'gmail',
+        status: 'action-required',
+        connectable: false,
+        notices: [{ kind: 'mustReconnect', message: undefined }],
+      }),
     ]);
   });
 
@@ -113,5 +152,92 @@ describe('toConnectionsModel', () => {
     expect(model.leftovers).toEqual([
       expect.objectContaining({ kind: 'server', title: 'Linear' }),
     ]);
+  });
+
+  it('carries the catalog’s notices on each connection', () => {
+    const model = toConnectionsModel([
+      app('notion', 'connected', {
+        notices: [
+          { kind: 'outage', message: null },
+          { kind: 'upgradeAvailable' },
+        ],
+      }),
+      app('stripe', 'connected', {
+        notices: [{ kind: 'outage', message: 'Stripe is slow.' }],
+      }),
+    ]);
+    expect(capabilityFor(model, 'notion')?.notices).toEqual([
+      { kind: 'outage', message: undefined },
+      { kind: 'upgradeAvailable', message: undefined },
+    ]);
+    // An outage or a nudge leaves the status as the server gave it.
+    expect(capabilityFor(model, 'notion')?.status).toBe('connected');
+    expect(model.leftovers).toEqual([
+      expect.objectContaining({
+        appSlug: 'stripe',
+        status: 'connected',
+        notices: [{ kind: 'outage', message: 'Stripe is slow.' }],
+      }),
+    ]);
+  });
+
+  it.each(['connected', 'disabled', 'needsReauth'] as const)(
+    'shows a %s connection that must reconnect as needing action',
+    (status) => {
+      const mustReconnect = { notices: [{ kind: 'mustReconnect' as const }] };
+      const model = toConnectionsModel([
+        app('linear', status, mustReconnect),
+        app('stripe', status, mustReconnect),
+      ]);
+      expect(capabilityFor(model, 'linear')?.status).toBe('action-required');
+      expect(model.leftovers[0]?.status).toBe('action-required');
+    }
+  );
+
+  it('carries custom server auth metadata onto server leftovers', () => {
+    const model = toConnectionsModel([
+      server('https://mcp.example.com/bearer', 'connected', 'Bearer Server', {
+        auth: { type: 'apiKey' },
+      }),
+      server('https://mcp.example.com/header', 'connected', 'Header Server', {
+        auth: { type: 'apiKey', headerName: 'X-API-Key' },
+      }),
+      server('https://mcp.example.com/oauth', 'notConnected', 'OAuth Server', {
+        auth: { type: 'oauth' },
+      }),
+    ]);
+
+    expect(model.leftovers).toEqual([
+      expect.objectContaining({
+        kind: 'server',
+        title: 'Bearer Server',
+        status: 'connected',
+        auth: { type: 'apiKey' },
+      }),
+      expect.objectContaining({
+        kind: 'server',
+        title: 'Header Server',
+        status: 'connected',
+        auth: { type: 'apiKey', headerName: 'X-API-Key' },
+      }),
+      expect.objectContaining({
+        kind: 'server',
+        title: 'OAuth Server',
+        status: 'not-connected',
+        auth: { type: 'oauth' },
+      }),
+    ]);
+  });
+
+  it('leaves a connection with no notices exactly as before', () => {
+    const model = toConnectionsModel([
+      app('linear'),
+      app('stripe', 'disabled'),
+    ]);
+    expect(capabilityFor(model, 'linear')?.notices).toEqual([]);
+    expect(capabilityFor(model, 'linear')?.status).toBe('connected');
+    expect(model.leftovers[0]).toEqual(
+      expect.objectContaining({ status: 'off', notices: [] })
+    );
   });
 });

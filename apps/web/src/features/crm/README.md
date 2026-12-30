@@ -4,17 +4,27 @@ CRM company and contact screens, settings, filters, saved views, lists, import,
 export, and company actions belong here. The dependency rules are enforced by
 `architecture.test.ts` and the feature rules in `rules/ast-grep`.
 
-Read `crmAccessAllowed` for navigation and create entry points: pending or failed
-proofs keep them visible, while proven denial hides them. Fields that link a
-task to CRM records read `useCanUseCrm` (`can-use-crm.ts`) instead: a signed-in
-member of a team with CRM whose access is proven, so they appear once the first
-proof arrives, never for a pending or failed one, and stay through a later
-re-check until it proves a denial (`crmAccessAuthority.provenAllowed`). Pass
+Read `crmAccessAllowed` for navigation and create entry points: a pending or
+failed access read keeps them visible, while a denial hides them. Fields that
+link a task to CRM records read `useCanUseCrm` (`can-use-crm.ts`) instead: a
+signed-in member of a team with CRM whose access the server confirmed, so they
+appear once the first read answers, never for a pending or failed one, and stay
+through a later read until it answers with a denial
+(`crmAccessAuthority.provenAllowed`). A denial retires nothing cached. Pass
 `crmAccessAuthority.allowed` through `CrmContext.canAccess` for record data and
 CRM-owned views; the workspace retains its loading, retry, and denied states, and
-keeps its sidebar tools (import, export, new list) disabled until access is proven.
-Settings is the exception: its Stages and Email sync sections read `accessState`
-and stay until access is proven denied, with a retry row after a failed check.
+keeps its sidebar tools (import, export, new list) disabled until access is allowed.
+`allowed` is also true from the start for the account this browser last saw allowed,
+and stays while reads fail, as the mirrored policy did; only `provenAllowed` waits
+for a read. Opening CRM or a record, and the no-access view (`CrmAccessFallback`)
+as it opens and on Back, call `CrmContext.recheckAccess`; returning to the window
+rechecks too, and the view's Try again reads at once. A record read refused with
+401 or 403 reads at once as well and fails only after that answer
+(`CrmRecordDependencies.onReadRefused`), and a read that allows the member again
+after a denial invalidates the TanStack queries under `crmKeys`
+(`queries/access-return.ts`).
+Settings is the exception: its Stages, Deals and Email sync sections read `accessState`
+and stay until access is denied, with a retry row after a failed check.
 Keep individually shared pipeline navigation available after CRM denial: the
 app's Customers entry (`useCustomersEntry` over `primitives/customers-entry.ts`)
 stays while the member's pipeline list is not empty, and the workspace's default tab opens the pipeline they
@@ -25,9 +35,15 @@ pipeline (`pipeline-record-mention.tsx` over
 by pipeline so the name never reaches other surfaces), and opening it shows the
 record's denied state. Add deal, Add contact and the board's add-to-column
 action follow `crmAccessAllowed`, as does the CRM import under Integrations.
+The sidebar's Pipelines section (`components/pipeline-sidebar.tsx`) drops New
+pipeline on denial, and the section itself when it has no pipelines to list, no
+load under way and no failed load to retry.
 The workspace owns the record
 detail gate and unmounts its content on denial; standalone record views retain
-their own gate. Close global company/contact creation dialogs and the merge dialog on proven
+their own gate and share `RecordDetailError` (`components/record-error.tsx`)
+with `CrmRecordDetail` when a record query or render fails, offering Try again
+and back navigation (`createRecordBackAction` falls back to Companies or People
+when a cold deep link has no split history). Close global company/contact creation dialogs and the merge dialog on proven
 denial, and do not navigate to a late successful creation after access has been lost.
 The retired CRM/activity/pipeline rollout flags never replace this access gate.
 While sharing is off and no mailbox is linked, the privacy controls offer
@@ -54,13 +70,14 @@ crm/
   tests/        Cross-layer CSV integration coverage
   crm.tsx       Company workspace composition
   crm-company.tsx / crm-contact.tsx / crm-settings.tsx
-  crm-create.tsx / crm-link.tsx
-  crm-hide-action.ts / crm-action-items.ts / crm-user-action.tsx
+  crm-create.tsx
+  crm-hide-action.tsx  Archive and Restore of one record or a selection
+  crm-action-items.tsx / crm-user-action.tsx
   crm-merge.tsx  Merge entry points; crm-merge-dialog.tsx is the dialog the app layout mounts
   crm-search.ts / crm-tool-renderers.tsx
   crm-route.ts  Route params, record and item trails, and legacy pipeline link decoding
   route-views.tsx  Authenticated route and shared-view decoding
-  crm-hosted-content.ts  Split content that opens Customers on a pipeline or record
+  crm-hosted-content.ts  Split content that opens Customers on a list, pipeline, or record
   *-adapter.*   Production sources, navigation, persistence, download, collection wiring
 ```
 
@@ -88,14 +105,22 @@ Pipeline board positions load through the pipeline-authorized endpoint and are
 cached by pipeline and view. Move results update the originating view's cache,
 even if the viewer switches boards while saving. The adapter supplies the selected
 view ID so switching boards also retires unfinished visual moves and sort prompts.
+`pipeline-adapter.tsx` turns on `filterFromColumns`, so pipeline column menus offer
+**Filter** (database-shared `ColumnFilterPanel`, through `ColumnFilterContext`); other
+database hosts leave it off.
 `pipeline-view-state.ts` keeps All records filters, sort and layout in the existing
 browser preference storage, scoped by pipeline, alongside the selected view ID.
 Named views still save through pipeline operations for every viewer. Grid column
 creation and deletion refresh that schema before view settings validate column IDs. The
 `tests/functional/pipeline-view-settings.spec.ts` regressions exercise sort
 restoration after leaving a pipeline and reloading, using production preference state.
-Refresh current pipeline queries after a committed create, rename, trash, or
-sharing change even when retirement prevents applying the old response locally.
+Refresh current pipeline queries after a committed create, rename, trash,
+restore, or sharing change even when retirement prevents applying the old
+response locally. The viewer's own trashed pipelines are the live list's
+`trashed` context (`crmKeys.pipelines(team)._ctx.trashed`), so anything that
+reads the live list again reads them too; Settings → CRM's Trash lists them
+after the removals, and Restore moves the pipeline from one list to the other
+before both are read again.
 
 Selective email settings use generated storage-service schemas through the
 storage client. The owner/session/team query scope retires drafts on account
@@ -130,12 +155,14 @@ company-domain and personal-provider explanations remain distinct.
 Company selection snapshots and deduplicates the company's domains, waits for
 every domain request, and retains failed domains for retry after the company
 disappears from suggestions. Keep successful blocks when another domain fails.
-Companies and People sort from their column headers (`views/list-sort-header.tsx`)
-and, on touch, from the filter drawer's Sort section (`CRM_COMPANY_SORT_OPTIONS`,
-`CRM_PEOPLE_SORT_OPTIONS`). The `name` sort asks Soup for `sort_method=name` in the
-chosen direction; loaded rows reorder with the same comparator (`compareSoupNames`,
-unnamed rows last, ties newest first). Timestamp reversals still reorder only the
-loaded rows. The Soup list registers Enter on the whole split and leaves it to
+Companies and People sort from their column headers (`views/list-sort-header.tsx`),
+the header's `SoupViewContextSort` menu, and, on touch, from the filter drawer's
+Sort section (`CRM_COMPANY_SORT_OPTIONS`, `CRM_PEOPLE_SORT_OPTIONS`). The `name`
+sort asks Soup for `sort_method=name` in the chosen direction; loaded rows reorder
+with the same comparator (`compareSoupNames`, unnamed rows last, ties newest first).
+Timestamp reversals still reorder only the loaded rows. Sort preferences and saved
+views serialize direction via `soup.sort.serialize()` and still accept legacy
+ids-only arrays. The Soup list registers Enter on the whole split and leaves it to
 any focused button or link outside its rows, so a column header, the sidebar,
 the header's menus and search, Sort, Close settings, Retry,
 the opt-in banner and the selection toolbar answer Enter themselves. After a
@@ -158,13 +185,14 @@ collection state to the shared collection renderer. Shared collection code must 
 CRM-specific state again.
 
 A record's top bar holds Ask Macro, then Share with Copy link, each its own
-island; Email and Task sit beside the name (`views/record-actions.tsx`), and
+island; Email and Task sit beside the name (`views/record-actions.tsx`), then
+Add to pipeline and Archive, and
 Recent emails, the newest five threads of the Emails list, sits above the
 discussion. `RecordLayout` opens the details panel beside the record in a pane
-960px or wider and leaves it closed elsewhere; a pane that narrows below 960px
-closes it until it widens again. A visible record's Archive sits at the foot of
-Record details in that panel, and an archived record's Restore takes its place.
-Archived identities group one Archived chip with a flat secondary Restore button;
+900px or wider and leaves it closed elsewhere; a pane that narrows below 900px
+closes it until it widens again. A visible record's Archive follows Add to
+pipeline beside Email and Task; an archived record has none there, only
+Restore beside its name. Archived identities group one Archived chip with a flat secondary Restore button;
 on phones the group wraps beneath the name. Keep identity actions and metadata at
 the compact property scale: 24px visible height, 12px text and 12px icons.
 Interactive controls reserve 10px above and below their touch faces for separate
@@ -173,7 +201,7 @@ Use flat controls here because the glass finish owns its own press pseudo-elemen
 Top-toolbar controls retain their separate navigation scale.
 The chip owns hover/focus/tap explanation; Restore does not trigger that explanation.
 `RecordVisibilityAction` handles confirmation, pending, cancellation and retry.
-Only admins/owners can change visibility. Company archive cascades to all people
+Only admins/owners can archive or restore. Company archive cascades to all people
 and disables email syncing; company restore explicitly confirms restoring every
 person, including individually archived people. Restore resumes email sync unless
 a company domain or its parent is explicitly team-blocked, and queues earlier
@@ -190,15 +218,22 @@ domains wrap. References rows (`RecordItemList` with `panel`) are the side
 panel's own item rows, like a document's References: icon and title in 12px
 text, 32px tall, starting at the section's text edge, with no list metadata,
 and they open their item like the list rows do; its loading rows take the same
-shape. The References empty and error states are muted lines at the same edge,
+shape. The other rows form a grid on the shared `createListController` and
+`useListInteractions` from `@app/components/list`, as the channel Calls tab
+does: the grid is one Tab stop that highlights its first row, or the last one
+used, through `aria-activedescendant`, and its hotkeys live on the list's own
+DOM scope and act only while the grid itself is focused, so the record's tabs
+and j/k record stepping keep the split scope otherwise, and a pill, link or
+menu button inside a row keeps its own keys. Space opens a row like Enter, and every
+activation goes through the same `open` as a click. The References empty and
+error states are muted lines at the same edge,
 like the Lists section's. Companies and contacts list only the team's custom
 properties (a job title); a company's deal stage, owner and revenue live on
-its pipeline entries. Any uncopied legacy company deal value still returned on a
-company renders in a separated read-only block at the foot of Properties with
-plain values (including full Owner display name), no edit, remove, tooltip, or
-focus affordances, and a short note pointing to pipeline entries; a company
-`Deal Stage` whose ownership is still unresolved after a failed catalog read
-also stays read-only until confirmed. Both use the shared
+its pipeline entries, and legacy company deal fields (system Stage, Owner,
+Revenue and any team single-select `Deal Stage`) are omitted from a company's
+Properties using the same write-freeze predicate as the server. If a failed
+catalog read leaves a company `Deal Stage` with unresolved ownership, it stays
+read-only (never editable or removable) until confirmed. Both use the shared
 `EntityPropertiesSection` and the same edit rule.
 
 Contact headers and Record details share `ContactEmailField` and
@@ -218,7 +253,7 @@ an add field above the same rows; adding keeps the field for the next address
 while the contact can take one. The single address in `companyDomainEmails`
 shows no Remove and nothing in its place.
 
-A person's phone numbers are built-in fields. `ContactPhonesField` renders `tel:` chips in the header and `ContactPhonesList` in Record details, including the mobile details sheet. `PhoneEditor` pairs a searchable country calling-code picker (`PhoneCountryPicker`, a Kobalte combobox on desktop and a stacked `PickerSheet` on touch, with country names from `Intl.DisplayNames` in the interface language and no flag emoji) with national-number as-you-type formatting (`core/phone.ts` over `libphonenumber-js/min`). It defaults to the browser's locale region (falling back to `US`), selects the existing number's country when editing, switches country on pasted or typed `+`/`00` numbers, drops national trunk prefixes, and sends canonical E.164 `+<digits>` strings so the server's rule stays unchanged. The server normalizes international numbers and supplies readable labels. The editor retains refused values and stays open during saves. The mutation publishes only the returned phone field to authorized detail/address caches; omitted `phones` on older servers hides the editor. `createCrmUserCardActions` exposes Call actions under the existing CRM-access gate. Merge unions numbers; CSV phone headers populate the person rather than pipeline fields.
+A person's phone numbers are built-in fields. `ContactPhonesField` renders `tel:` chips in the header and `ContactPhonesList` in Record details, including the mobile details sheet. `PhoneEditor` pairs a searchable country calling-code picker (`PhoneCountryPicker`, a Kobalte combobox on desktop and a stacked `PickerSheet` on touch, with country names from `Intl.DisplayNames` in the interface language and no flag emoji) with national-number as-you-type formatting (`core/phone.ts` over `libphonenumber-js/min`). It defaults to the browser's locale region (falling back to `US`), selects the existing number's country when editing, switches country on pasted or typed `+`/`00` numbers, drops national trunk prefixes, and sends canonical E.164 `+<digits>` strings so the server's rule stays unchanged. The field drops letters and symbols as they are typed or pasted and stops at the selected country's longest number (`validatePhoneNumberLength`): extra digits typed or pasted at the end are dropped, and digits inserted earlier are refused. The empty field shows the country's example mobile number, from `libphonenumber-js/mobile/examples` (about 1.4 KB gzipped, imported by the editor in the CRM view chunk, never a startup chunk). From the first blur (other than to the country picker) or Save on, `phoneNumberProblem` marks the field invalid with a short message under it and Save does nothing until the number is fixed; the message clears as soon as it is. Validity is `isValid()` over the min metadata, which checks each country's number ranges and lengths but not per-type patterns, so a number of the right length outside its country's ranges (such as a North American area code starting with 1) is refused while new numbers in existing ranges are not. The server applies the same rule (`PhoneNumber::is_valid`, over a copy of the same metadata) to new numbers from any writer, and the CSV import preview (`importedPhones`) leaves such numbers out, so a refused append never drops the person. The import loads that rule when it reads a contact CSV, keeping `libphonenumber-js/min` out of the CRM chunks that bundle `pipeline-csv.ts`. An unchanged saved number saves as it is. The form keeps Tab, Home, End and the vertical arrows from the hosting menu, so Tab moves between the picker, field and Save, and the caret keys move within the number. Remove moves focus to Add phone, as in the email list. Read-only phone displays (Record details, header Call chips, and person-card Call actions) format saved E.164 numbers with `formatPhoneForDisplay` over the same `libphonenumber-js/min` library (lazy-loaded on person cards so the metadata stays out of startup chunks), falling back to the server's label for unrecognized codes; `tel:` links keep the canonical E.164 value. The editor retains refused values and stays open during saves. The mutation publishes only the returned phone field to authorized detail/address caches; omitted `phones` on older servers hides the editor. `createCrmUserCardActions` exposes Call actions under the existing CRM-access gate. Merge unions numbers; CSV phone headers populate the person rather than pipeline fields.
 
 A person's LinkedIn profile is their own field, not a property:
 `ContactLinkedinField` draws a LinkedIn chip after the company pill in the
@@ -228,12 +263,45 @@ Edit (the side panel's remove-then-pin order), or Add LinkedIn without one;
 both open one field with Save, which stays open until the server answers and
 keeps a refused link with the reason under it. The server stores the link as
 `https://www.linkedin.com/in/<slug>` and refuses anything else (400), so the
-page shows its answer, not the text typed. Links open through
+page shows its answer, not the text typed. `LinkedinEditor` applies the same
+rule first (`linkedinProfileUrl` in `core/contact.ts`, a copy of
+`contact_linkedin.rs` with the same test cases) from the first blur or Save on,
+as `PhoneEditor` does: an invalid link is marked under the field and Save sends
+nothing. Spaces and zero-width characters are dropped as typed or pasted,
+`maxLength` is the server's 2048, and Tab and `CARET_KEYS` are kept from the
+hosting menu. Links open through
 `openExternalUrl`, so the desktop and phone apps hand them to the browser. A
 server that predates the field omits `linkedinUrl` and the row stays hidden.
 The user card's Open LinkedIn (`createCrmUserCardActions`) follows Open
 contact, under the same rule: a contact the viewer can open, nothing without
 CRM access.
+
+Record details puts the Role and LinkedIn labels on the value's line, as the
+Email and Phone labels are, so a refusal's message under the value leaves the
+label in place.
+
+A person's role is free text and their own field: `ContactRoleField` draws a
+Role row after Company in Record details (and the mobile details sheet) with
+the LinkedIn row's Remove and Edit, or Add role. The editor's field stops at
+`CONTACT_ROLE_MAX_CHARS` (`maxLength` and a paste that keeps what fits and
+says so), trims on save, and marks blank text inline without sending it; the
+server repeats both rules (400). The mutation publishes the role to detail and
+address caches and writes it into the GraphQL cache's contact record
+(`CrmContactRoleCacheWrite`), which the People Role column reads. A server that
+predates the field omits `role` and the row stays hidden.
+
+The role, LinkedIn and phone editors type through the field components in
+`components/contact-field-inputs.tsx` (`RoleInput`, `LinkedinUrlInput`,
+`PhoneNumberInput`), which New contact uses too: it offers a role, one number
+(while phone numbers are on) and a profile in the details panel's order, checks
+them with `core/new-contact.ts` as the editors check theirs, and sends them on
+the create. New company and New contact show **Who can see this:** and the
+choice (`CreateVisibilityMenu`) while private records are on. The button names
+what it sets, so it has no tooltip: one would reopen above the dialog when focus
+returns to the button and take the next click outside. A person's dialog reads
+the chosen company's visibility, so a private company's person shows as Just me
+with Team disabled and is sent without a visibility. A Team create sends no
+`visibility` field, which an older server would refuse.
 
 The company is one split pill, like a task's Project: its name opens the
 company as an entity link does. It goes to the split already showing that
@@ -263,14 +331,29 @@ saves cannot be repeated, and record identity keys retire drafts when the record
 changes, and an editor stays open while its change saves so the outcome shows.
 After a desktop change, focus returns to the control that started it:
 the pill, the address, or Add email once its address is gone; in Record details
-Make primary leaves focus on the address and Remove moves it to Add email.
+Make primary leaves focus on the address and Remove moves it to Add email as
+soon as the address leaves the list, while the save still refreshes the
+record's lists, unless focus has moved elsewhere by then; until the save ends,
+Add email shows as busy and opens nothing.
+While either saves, and after a refusal, focus stays on the button, as on the
+phone, role and LinkedIn rows' Remove and on the editors' Save, Add and company
+Retry: they take `aria-disabled` and `data-disabled` while saving, never
+`disabled`, which would drop focus to the page. For the same reason the
+company picker is dimmed but not `inert` while a chosen company saves: focus
+stays in its search and a second choice is ignored. After a refusal, choosing
+the same company again saves it again, as Retry does; the picker reports that
+choice as an empty selection, which otherwise changes nothing. On touch, Done
+saves the chosen company again.
 Property popovers are menus, which send Tab to their last control; the email
 editor stops that so Tab reaches each action. Only committed responses update contact details (the address list
 and company eligibility included), both company lists, address lookups and
 normalized contact fields, with session and stale-response fences. A lookup
 keeps naming the contact only while the contact holds the looked-up address.
-The Emails tab sends every address as the CRM scope (`crmScope.addresses`),
-and Files adds one
+The Emails tab sends the record association (`crmAssociation`) alongside every
+address or domain as the CRM scope (`crmScope.addresses` / `crmScope.domains`),
+so viewer-readable threads linked via the Companies or Contacts property merge
+with team-contributed participant mail (and still list when a record has no
+domains or addresses); Files adds one
 email-attachment participant leaf per address; the server rejects the whole
 Emails request when an address is no longer the contact's, so both read the
 committed list.
@@ -281,11 +364,14 @@ CRM-internal value components: `RecordValuePill` and `RecordValueList` (beside
 `RecordValueRow`, with `createValueChange` (`value-change.ts`) for the pending
 change. `CompanyDomainField` takes a `surface`: the header shows one pill (the
 first domain, which is the primary, `+N` and a caret, every domain on hover),
-and Record details' Website lists one line per domain with Remove, then Add
-domain, its label on the first line. Every domain offers Remove; the server
+and Record details' Website lists one line per domain with Remove, Open website
+and Copy link, then Add domain, its label on the first line. Every domain offers Remove; the server
 refuses the one the company is named after, and the refusal shows beside the
 rows. The editor adds above the same rows and stays open for the next domain;
 the add help sits under its field and the remove help is Remove's tooltip.
+Like `PhoneEditor`, `RecordValueEditor` keeps Tab, Home, End and the vertical
+arrows (`CARET_KEYS`) typed in its field from the hosting menu, so they move the
+caret in an address or domain.
 Only the committed response updates the cached company's domain list; the
 company's contact details and Team list refresh with it, since which contacts
 sit on the company's domains changes, and so does Soup. A refused add keeps its
@@ -304,7 +390,42 @@ Visible/Archived choice and search it came from (anything else answers 400), and
 loaded pages list each contact once. The server's search answer is shown as it
 came; only rows of an earlier search, kept while the new one loads, are narrowed
 on the client. The company read itself passes `includeContacts=false`. Confirmed visibility and contact edits patch cached Team
-pages in place and refresh the lists a contact can move between.
+pages in place and refresh the lists a contact can move between; a company's
+archive or restore also reads again its open tab the change fills (Archived, or
+Visible), whose pages never held the people it brings.
+
+Another device's edit arrives as a Soup patch, which updates list rows through the
+normalized cache. Open records, address lookups and Team lists are REST reads the
+cache doesn't hold: `queries/remote-edits.ts` reads one again when the patch
+differs from it (a person's `updatedAt`, a company's name, logo, domains, email
+sync or archive state), so the editing device's own echo reads nothing but lookups
+that found no one. An archive
+or a change to Private sends viewers who lose the record a Soup deletion: the
+normalized cache drops its rows, a person leaves the Team lists holding them in
+place, and `remote-edits.ts` reads the open record again, which fails and shows
+it unavailable. A restore patch reads a refused record again.
+A visible person's patch, or one for a company the viewer didn't hold as visible,
+reads again every address lookup that found no one: a lookup matches any of the
+person's addresses, while a patch names only the primary one (a company's none).
+A company's archive or restore, like a change of its visibility, patches every
+person it sets (a private one for their owner alone), so open People lists drop
+or show them in place; open people of
+it and its Team list read again when their archive state differs or their read
+failed.
+The first CRM view (`createAppCrmContext`) or person card's address lookup
+(`useCrmContactByEmailQuery` in `record-adapter.ts`) starts it through
+`keepCrmReadsCurrent`, one reader per query client for the client's life, so a
+card keeps its lookup current with no CRM view open, and a record the viewer
+lost is dropped from the cache if no view shows it when the removal arrives,
+so opening it again reads the server before showing anything; a view that
+shows it reads it again and says it is unavailable. A change made before any of
+them opened, or while the client was offline, reaches no reader, so a card
+reads its lookup again each time it opens, as a record view does
+(`refreshRecordWhenShown`). A Team list whose read
+failed shows loading, not its failure, while it is read again, never lends
+its rows to a new search as placeholder rows, and keeps its failure when an
+edit patches its rows (`patchCompanyContacts` writes them with
+`query.setState`, since `setQueryData` would mark the read as succeeded).
 
 Successful REST mutations write confirmed flags through the normalized Soup update
 path and patch paginated suggestions, company search pages and embedded detail
@@ -348,12 +469,14 @@ The workspace activity tabs are labelled Sales Tasks, Sales Email, Sales Notes a
 Sales Calls. CRM supplies its composer context, and the task composer and Universal
 Input's task mode show the Customer / Contact pill to people who can use CRM
 (`useCanUseCrm`). The same people get empty Companies and Contacts rows in every
-task's and project's Properties panel, desktop and phone
-(`block-md/component/sidepanel/markdown-panel-rows.ts`), so linking an
-existing task to a record needs no Add property, which then doesn't offer them.
-Everyone else sees neither row nor a pinned title pill for them, set or not,
-and no Add property offer, on a task, a project or a document (Markdown or a
-file): `useCrmRecordRows` (`crm-record-properties.ts`) gives the panels both the
+task's, project's and email thread's Properties panel, desktop and phone
+(`block-md/component/sidepanel/markdown-panel-rows.ts`,
+`block-email/component/sidepanel/EmailSidePanelSections.tsx`), so linking an
+existing task, project or email thread to a record needs no Add property, which
+then doesn't offer them. Everyone else sees neither row nor a pinned title pill
+for them, set or not, and no Add property offer, on a task, a project, an email
+thread or a document (Markdown or a file): `useCrmRecordRows` and
+`useCrmRecordPanelRows` (`crm-record-properties.ts`) give the panels both the
 empty rows and the definitions to leave out, and `useCrmRecordHiddenRows` gives
 panels without rows of their own (files) the same props to spread. The values
 stay stored.

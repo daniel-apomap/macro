@@ -10,8 +10,8 @@ use super::CompaniesRepositoryImpl;
 use crm_core::{
     companies_repo::{CrmCompanyListSort, CrmCompanySoupCursor},
     contact_listing::{
-        CrmContactForSoup, CrmContactListQuery, CrmContactListScope, contact_hidden_requested,
-        contact_ids_only,
+        CrmContactForSoup, CrmContactListQuery, CrmContactListScope, CrmContactListing,
+        contact_hidden_requested, contact_ids_only,
     },
     model::{CrmContact, CrmError},
 };
@@ -25,8 +25,10 @@ struct ContactRow {
     email: Option<String>,
     name: Option<String>,
     linkedin_url: Option<String>,
+    role: Option<String>,
     phones: Vec<String>,
     hidden: bool,
+    private: bool,
     first_interaction: DateTime<Utc>,
     last_interaction: DateTime<Utc>,
     created_at: DateTime<Utc>,
@@ -46,8 +48,15 @@ impl CompaniesRepositoryImpl {
         // Arbitrary boolean filter trees require dynamic SQL. Every value is
         // bound, and all SQL identifiers/operators come from closed Rust enums.
         let ids_only = contact_ids_only(&query.filter);
-        let mut sql = QueryBuilder::<Postgres>::new(include_str!("contact_listing/candidates.sql"));
-        if ids_only {
+        let membership = query.listing == CrmContactListing::SyncMembership;
+        let mut sql = QueryBuilder::<Postgres>::new(if membership {
+            include_str!("contact_listing/membership_candidates.sql")
+        } else {
+            include_str!("contact_listing/candidates.sql")
+        });
+        if membership {
+            sql.push_bind(viewer_id.to_owned());
+        } else if ids_only {
             // A hydration batch targets a few contact IDs. Keep the directory
             // and history reads as point lookups even with a generic plan.
             sql.push(include_str!("contact_listing/explicit_id_joins.sql"))
@@ -68,14 +77,24 @@ impl CompaniesRepositoryImpl {
                 sql.push(" JOIN team_user tu ON tu.team_id = ct.team_id AND tu.user_id = ")
                     .push_bind(user_id.to_owned())
                     .push(
-                        " WHERE (tu.crm_access OR tu.team_role <> 'member') AND (NOT (ct.hidden OR co.hidden IS TRUE) OR tu.team_role <> 'member')",
-                    );
+                        " WHERE (tu.crm_access OR tu.team_role <> 'member') AND (NOT (ct.hidden OR co.hidden IS TRUE) OR tu.team_role <> 'member') AND (ct.visibility = 'team' OR ct.user_id = ",
+                    )
+                    .push_bind(user_id.to_owned())
+                    .push(
+                        ") AND (ct.company_id IS NULL OR (co.team_id = ct.team_id AND (co.visibility = 'team' OR co.user_id = ",
+                    )
+                    .push_bind(user_id.to_owned())
+                    .push(")))");
             }
             CrmContactListScope::Team {
                 team_id,
                 include_hidden,
             } => {
-                sql.push(" WHERE ct.team_id = ").push_bind(team_id);
+                sql.push(" WHERE ct.team_id = ")
+                    .push_bind(team_id)
+                    .push(
+                        " AND ct.visibility = 'team' AND (ct.company_id IS NULL OR (co.team_id = ct.team_id AND co.visibility = 'team'))",
+                    );
                 if !include_hidden {
                     sql.push(" AND NOT (ct.hidden OR co.hidden IS TRUE)");
                 }
@@ -86,7 +105,11 @@ impl CompaniesRepositoryImpl {
         }
         sql.push(" AND ");
         push_filter(&mut sql, &query.filter);
-        sql.push(include_str!("contact_listing/page.sql"));
+        sql.push(if membership {
+            include_str!("contact_listing/membership_page.sql")
+        } else {
+            include_str!("contact_listing/page.sql")
+        });
         sql.push(if ids_only { "TRUE" } else { "email_rank = 1" });
         let sort = match query.sort {
             CrmCompanyListSort::CreatedAt => "first_interaction",
@@ -152,6 +175,7 @@ impl CompaniesRepositoryImpl {
                     email: row.email,
                     name: row.name,
                     linkedin_url: row.linkedin_url,
+                    role: row.role,
                     phones: row.phones,
                     hidden: row.hidden,
                     first_interaction: row.first_interaction,
@@ -164,6 +188,7 @@ impl CompaniesRepositoryImpl {
                 team_id: row.team_id,
                 company_name: row.company_name,
                 viewed_at: row.viewed_at,
+                private: row.private,
             })
             .collect())
     }
@@ -270,6 +295,8 @@ fn push_filter(sql: &mut QueryBuilder<'_, Postgres>, filter: &Expr<CrmContactLit
                 sql.push("STRPOS(LOWER(ct.email), ")
                     .push_bind(query.clone())
                     .push(") > 0 OR STRPOS(LOWER(COALESCE(ct.name, '')), ")
+                    .push_bind(query.clone())
+                    .push(") > 0 OR STRPOS(LOWER(COALESCE(ct.role, '')), ")
                     .push_bind(query)
                     .push(") > 0");
             }

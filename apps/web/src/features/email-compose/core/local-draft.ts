@@ -55,10 +55,17 @@ export type LocalDraft = {
   queuedAttemptId?: string;
   /**
    * A discard requested for this revision that the queue has not admitted.
-   * The copy stays editable until admission makes it `deleting`. Only an edit
-   * withdraws the request; a save of this revision yields to it.
+   * The copy stays editable until admission makes it `deleting`, though
+   * neither Drafts nor the thread offers it any longer. Only an edit from
+   * the composer that asked withdraws the request; any other writer's edit is
+   * refused and kept as a new draft. A save of this revision yields to it.
    */
   deleteAttemptId?: string;
+  /**
+   * The composer that requested `deleteAttemptId`. A list or card discard
+   * names the attempt itself, so no writer's edit withdraws it.
+   */
+  deleteRequestedBy?: string;
   draftId: string;
   threadId?: string;
   serverDraftId?: string;
@@ -71,6 +78,22 @@ export type LocalDraft = {
   errorCode?: string;
   updatedAt: number;
 };
+
+/**
+ * A write the store refused because the copy it would replace is going away:
+ * a discard the queue admitted (`discarding`), or a delete or send that has
+ * already removed it.
+ */
+export class LocalDraftRemoved extends Error {
+  constructor(readonly discarding: boolean) {
+    super(
+      discarding
+        ? 'This draft is being discarded'
+        : 'This draft was removed from this device'
+    );
+    this.name = 'LocalDraftRemoved';
+  }
+}
 
 /** Opaque to the normalized cache; only the email adapter interprets it. */
 export type DraftAttempt = {

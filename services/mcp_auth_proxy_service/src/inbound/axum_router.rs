@@ -15,10 +15,12 @@ use axum::{
     routing,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use ip_extractor::{ClientIp, ClientIpError};
 use macro_auth::middleware::decode_jwt::JwtValidationArgs;
 use serde::Deserialize;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
+use super::browser::{BrowserContext, SEC_FETCH_SITE};
 use crate::domain::{
     browser_binding::BrowserBinding,
     models::{
@@ -32,11 +34,11 @@ use crate::domain::{
         McpAuthProxyServiceImpl, RegisterClientError, RevokeTokenError, StartAuthorizationError,
         TokenExchangeError,
     },
+    sign_in_budgets::CallerNetwork,
 };
 
-/// Fetch metadata header naming how the request's initiator relates to this
-/// origin; browsers set it on every request.
-const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+/// The header the load balancer appends each caller's address to.
+const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 
 const INVALID_REDIRECT_URI: &str =
     "redirect_uri must be an https URL or an http URL on a loopback address";
@@ -107,12 +109,13 @@ const EMAIL_SIGN_IN_PATH: &str = "email-sign-in";
 /// sibling domain can plant one.
 const BROWSER_BINDING_COOKIE: &str = "__Host-macro_mcp_oauth";
 
-/// The consent screen loads nothing, runs nothing, and cannot be framed, so a
-/// page that overlays it cannot trick a click onto Allow.
-const CONSENT_PAGE_CSP: &str =
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+/// The consent screen loads nothing but its embedded font, runs nothing, and
+/// cannot be framed, so a page that overlays it cannot trick a click onto Allow.
+const CONSENT_PAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; frame-ancestors 'none'; base-uri 'none'";
 
-const CONSENT_DECLINED_PAGE: &str = include_str!("../../templates/consent_declined.html");
+/// The email step's policy is the consent screen's plus one script, allowed by
+/// its hash, that moves the caret after an address kept from a refused request.
+const EMAIL_SIGN_IN_PAGE_CSP: &str = "default-src 'none'; script-src 'sha256-2pTGxaVQ0qJD4ecnUFMjyU7gu8Op138cmjf1epN4oJQ='; style-src 'unsafe-inline'; font-src data:; frame-ancestors 'none'; base-uri 'none'";
 
 #[derive(Template)]
 #[template(path = "consent.html")]
@@ -129,6 +132,7 @@ struct ConsentPage<'a> {
 struct SignInChoicePage {
     params: Vec<(String, String)>,
     offers_manual_delivery: bool,
+    offers_microsoft: bool,
 }
 
 #[derive(Template)]
@@ -137,8 +141,15 @@ struct EmailSignInPage<'a> {
     session: &'a str,
     form_token: &'a str,
     code_sent_to: Option<&'a str>,
+    /// The address a refused code request asked for, kept in the field so it
+    /// can be corrected rather than retyped.
+    entered_email: Option<&'a str>,
     error: Option<&'a str>,
 }
+
+#[derive(Template)]
+#[template(path = "consent_declined.html")]
+struct ConsentDeclinedPage;
 
 #[derive(Template)]
 #[template(path = "manual_delivery.html")]
@@ -182,8 +193,17 @@ fn browser_binding_cookie(browser: &BrowserBinding) -> Cookie<'static> {
 
 /// Renders a template as a broker page, naming it in the log if it cannot be.
 fn render_page(page: &impl Template, name: &'static str) -> Response {
+    render_page_with_csp(page, name, CONSENT_PAGE_CSP)
+}
+
+/// Renders a template as a broker page served under `policy`.
+fn render_page_with_csp(
+    page: &impl Template,
+    name: &'static str,
+    policy: &'static str,
+) -> Response {
     match page.render() {
-        Ok(body) => html_page(body),
+        Ok(body) => html_page(body, policy),
         Err(error) => {
             tracing::error!(error=?error, page = name, "failed to render a broker page");
             (
@@ -197,11 +217,11 @@ fn render_page(page: &impl Template, name: &'static str) -> Response {
 
 /// A broker-rendered page with the headers that keep it from being framed,
 /// cached, or leaking its URL.
-fn html_page(body: String) -> Response {
+fn html_page(body: String, policy: &'static str) -> Response {
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CONTENT_SECURITY_POLICY, CONSENT_PAGE_CSP),
+            (header::CONTENT_SECURITY_POLICY, policy),
             (header::X_FRAME_OPTIONS, "DENY"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CACHE_CONTROL, "no-store"),
@@ -214,7 +234,11 @@ fn html_page(body: String) -> Response {
 
 /// The sign-in chooser, shown before any flow starts so it stores nothing.
 /// Its form repeats the authorize request with the choices added.
-fn sign_in_choice(query: Option<&str>, offers_manual_delivery: bool) -> Response {
+fn sign_in_choice(
+    query: Option<&str>,
+    offers_manual_delivery: bool,
+    offers_microsoft: bool,
+) -> Response {
     let params = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
         .into_owned()
         .collect();
@@ -223,6 +247,7 @@ fn sign_in_choice(query: Option<&str>, offers_manual_delivery: bool) -> Response
         &SignInChoicePage {
             params,
             offers_manual_delivery,
+            offers_microsoft,
         },
         "sign_in_choice",
     )
@@ -292,12 +317,27 @@ async fn authorization_response<I: InflightAuthStore + 'static>(
 async fn authorize<I: InflightAuthStore + 'static>(
     State(auth_proxy): State<McpAuthProxyServiceImpl<I>>,
     jar: CookieJar,
+    headers: HeaderMap,
     RawQuery(query): RawQuery,
     Query(params): Query<AuthorizeRequest>,
 ) -> Response {
+    let browser_context = BrowserContext::from_headers(&headers, browser_binding(&jar).is_some());
+    tracing::info!(
+        client_id = %params.client_id,
+        sign_in = ?params.sign_in,
+        user_agent = browser_context.user_agent.as_deref(),
+        fetch_dest = browser_context.fetch_dest.as_deref(),
+        fetch_site = browser_context.fetch_site.as_deref(),
+        has_binding_cookie = browser_context.has_binding_cookie,
+        "MCP authorize page requested"
+    );
     if params.sign_in.is_none() {
         let offers_manual_delivery = auth_proxy.allows_manual_delivery(&params.redirect_uri);
-        return sign_in_choice(query.as_deref(), offers_manual_delivery);
+        return sign_in_choice(
+            query.as_deref(),
+            offers_manual_delivery,
+            auth_proxy.offers_microsoft(),
+        );
     }
 
     let browser = browser_binding(&jar).unwrap_or_else(BrowserBinding::generate);
@@ -337,8 +377,14 @@ async fn submit_consent<I: InflightAuthStore + 'static>(
     axum::Form(submission): axum::Form<ConsentSubmission>,
 ) -> Response {
     let Some(browser) = form_browser(&jar, &headers, &submission.consent_token) else {
+        let browser_context =
+            BrowserContext::from_headers(&headers, browser_binding(&jar).is_some());
         tracing::warn!(
             client_id = %submission.request.client_id,
+            user_agent = browser_context.user_agent.as_deref(),
+            fetch_dest = browser_context.fetch_dest.as_deref(),
+            fetch_site = browser_context.fetch_site.as_deref(),
+            has_binding_cookie = browser_context.has_binding_cookie,
             "consent form submission could not be verified"
         );
         return (
@@ -352,7 +398,7 @@ async fn submit_consent<I: InflightAuthStore + 'static>(
     match submission.decision {
         ConsentDecision::Deny => {
             tracing::info!(client_id = %submission.request.client_id, "user declined an MCP client");
-            html_page(CONSENT_DECLINED_PAGE.to_owned())
+            render_page(&ConsentDeclinedPage, "consent_declined")
         }
         ConsentDecision::Approve => {
             authorization_response(
@@ -388,24 +434,33 @@ fn email_sign_in_page(
     session: &str,
     browser: &BrowserBinding,
     code_sent_to: Option<&str>,
+    entered_email: Option<&str>,
     error: Option<&str>,
 ) -> Response {
-    render_page(
+    render_page_with_csp(
         &EmailSignInPage {
             session,
             form_token: &browser.form_token(),
             code_sent_to,
+            entered_email,
             error,
         },
         "email_sign_in",
+        EMAIL_SIGN_IN_PAGE_CSP,
     )
 }
+
+/// What a caller whose code budgets are spent is told.
+const TOO_MANY_CODE_REQUESTS: &str = "Too many sign-in codes were asked for. Wait a few minutes, then start connecting again \
+     from the app you are connecting.";
 
 /// What the user is told about a refused step, or `None` when the page cannot
 /// help and the flow has to be answered as an error.
 fn email_code_refusal(error: &EmailSignInError) -> Option<&'static str> {
-    let EmailSignInError::EmailCode(error) = error else {
-        return None;
+    let error = match error {
+        EmailSignInError::TooManyCodeRequests => return Some(TOO_MANY_CODE_REQUESTS),
+        EmailSignInError::EmailCode(error) => error,
+        _ => return None,
     };
 
     match error {
@@ -430,6 +485,20 @@ fn email_sign_in_error_response(error: EmailSignInError) -> Response {
              app you are connecting, and finish signing in in the browser it opens.",
         )
             .into_response(),
+        // The form shows this refusal on the page; this answers any other caller.
+        EmailSignInError::TooManyCodeRequests => (
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            TOO_MANY_CODE_REQUESTS,
+        )
+            .into_response(),
+        EmailSignInError::SignInBudgets(error) => {
+            tracing::error!(error=?error, "failed to count sign-in code requests");
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "Email sign-in is unavailable right now. Try again shortly.",
+            )
+                .into_response()
+        }
         EmailSignInError::EmailCode(error) => {
             tracing::error!(error=?error, "email sign-in step failed");
             (
@@ -461,9 +530,18 @@ fn email_sign_in_error_response(error: EmailSignInError) -> Response {
 async fn show_email_sign_in<I: InflightAuthStore + 'static>(
     State(auth_proxy): State<McpAuthProxyServiceImpl<I>>,
     jar: CookieJar,
+    headers: HeaderMap,
     Query(query): Query<EmailSignInQuery>,
 ) -> Response {
     let Some(browser) = browser_binding(&jar) else {
+        let browser_context = BrowserContext::from_headers(&headers, false);
+        tracing::warn!(
+            session_id = %query.session,
+            user_agent = browser_context.user_agent.as_deref(),
+            fetch_dest = browser_context.fetch_dest.as_deref(),
+            fetch_site = browser_context.fetch_site.as_deref(),
+            "email sign-in page opened without the browser binding cookie"
+        );
         return email_sign_in_error_response(EmailSignInError::DifferentBrowser);
     };
 
@@ -471,9 +549,27 @@ async fn show_email_sign_in<I: InflightAuthStore + 'static>(
         .check_email_sign_in(&query.session, &browser)
         .await
     {
-        Ok(()) => email_sign_in_page(&query.session, &browser, None, None),
+        Ok(()) => {
+            tracing::info!(session_id = %query.session, "showing the email sign-in form");
+            email_sign_in_page(&query.session, &browser, None, None, None)
+        }
         Err(error) => email_sign_in_error_response(error),
     }
+}
+
+/// The network a request came from: the address the load balancer appended
+/// to `X-Forwarded-For`. A request with more than one `X-Forwarded-For` line
+/// brought lines of its own, and which one the load balancer extended is not
+/// certain, so it is counted, like a request with no usable address, with
+/// every other such request.
+fn caller_network(
+    headers: &HeaderMap,
+    client_ip: Result<ClientIp, ClientIpError>,
+) -> CallerNetwork {
+    if headers.get_all(X_FORWARDED_FOR).iter().nth(1).is_some() {
+        return CallerNetwork::Unknown;
+    }
+    CallerNetwork::of(client_ip.ok().map(|client_ip| client_ip.origin_ip()))
 }
 
 /// Receives the email form: asks for a code, or redeems one.
@@ -481,11 +577,19 @@ async fn submit_email_sign_in<I: InflightAuthStore + 'static>(
     State(auth_proxy): State<McpAuthProxyServiceImpl<I>>,
     jar: CookieJar,
     headers: HeaderMap,
+    client_ip: Result<ClientIp, ClientIpError>,
     axum::Form(submission): axum::Form<EmailSignInSubmission>,
 ) -> Response {
+    let caller = caller_network(&headers, client_ip);
     let Some(browser) = form_browser(&jar, &headers, &submission.form_token) else {
+        let browser_context =
+            BrowserContext::from_headers(&headers, browser_binding(&jar).is_some());
         tracing::warn!(
             session_id = %submission.session,
+            user_agent = browser_context.user_agent.as_deref(),
+            fetch_dest = browser_context.fetch_dest.as_deref(),
+            fetch_site = browser_context.fetch_site.as_deref(),
+            has_binding_cookie = browser_context.has_binding_cookie,
             "email sign-in submission could not be verified"
         );
         return (
@@ -508,21 +612,26 @@ async fn submit_email_sign_in<I: InflightAuthStore + 'static>(
                 .verify_email_code(&session, &email, &code, &browser)
                 .await
             {
-                Ok(delivery) => delivery_response(&delivery, Redirect::to),
+                Ok(delivery) => {
+                    tracing::info!(session_id = %session, "email sign-in code redeemed");
+                    delivery_response(&delivery, Redirect::to)
+                }
                 Err(error) => match email_code_refusal(&error) {
                     Some(refusal) => {
-                        email_sign_in_page(&session, &browser, Some(&email), Some(refusal))
+                        tracing::warn!(session_id = %session, refusal, "email sign-in code refused");
+                        email_sign_in_page(&session, &browser, Some(&email), None, Some(refusal))
                     }
                     None => email_sign_in_error_response(error),
                 },
             }
         }
         None => match auth_proxy
-            .request_email_code(&session, &email, &browser)
+            .request_email_code(&session, &email, &browser, caller)
             .await
         {
             Ok(EmailSignInStep::EnterCode) => {
-                email_sign_in_page(&session, &browser, Some(&email), None)
+                tracing::info!(session_id = %session, "sent an email sign-in code");
+                email_sign_in_page(&session, &browser, Some(&email), None, None)
             }
             Ok(EmailSignInStep::Sso(url)) => (
                 [(header::REFERRER_POLICY, "no-referrer")],
@@ -530,7 +639,10 @@ async fn submit_email_sign_in<I: InflightAuthStore + 'static>(
             )
                 .into_response(),
             Err(error) => match email_code_refusal(&error) {
-                Some(refusal) => email_sign_in_page(&session, &browser, None, Some(refusal)),
+                Some(refusal) => {
+                    tracing::warn!(session_id = %session, refusal, "email sign-in code request refused");
+                    email_sign_in_page(&session, &browser, None, Some(&email), Some(refusal))
+                }
                 None => email_sign_in_error_response(error),
             },
         },
@@ -600,8 +712,17 @@ fn start_authorization_error_response(error: StartAuthorizationError) -> Respons
 async fn oauth_callback<I: InflightAuthStore + 'static>(
     State(auth_proxy): State<McpAuthProxyServiceImpl<I>>,
     jar: CookieJar,
+    headers: HeaderMap,
     Query(params): Query<CallbackRequest>,
 ) -> Response {
+    let browser_context = BrowserContext::from_headers(&headers, browser_binding(&jar).is_some());
+    tracing::info!(
+        user_agent = browser_context.user_agent.as_deref(),
+        fetch_dest = browser_context.fetch_dest.as_deref(),
+        fetch_site = browser_context.fetch_site.as_deref(),
+        has_binding_cookie = browser_context.has_binding_cookie,
+        "upstream sign-in returned to the broker"
+    );
     match auth_proxy
         .complete_callback(params, browser_binding(&jar))
         .await
@@ -874,10 +995,16 @@ pub fn oauth_router<I>(auth_proxy: McpAuthProxyServiceImpl<I>) -> Router
 where
     I: InflightAuthStore + 'static,
 {
-    oauth_routes(auth_proxy).route("/health", routing::get(health))
+    discovery_routes(auth_proxy.clone())
+        .route("/health", routing::get(health))
+        .merge(broker_routes(auth_proxy))
 }
 
-fn oauth_routes<I: InflightAuthStore + 'static>(auth_proxy: McpAuthProxyServiceImpl<I>) -> Router {
+/// Discovery metadata. Clients look for it beside the MCP transport and at
+/// the paths the bearer challenge names, so it is served on both mounts.
+fn discovery_routes<I: InflightAuthStore + 'static>(
+    auth_proxy: McpAuthProxyServiceImpl<I>,
+) -> Router {
     Router::new()
         .route(
             "/.well-known/oauth-protected-resource",
@@ -895,6 +1022,16 @@ fn oauth_routes<I: InflightAuthStore + 'static>(auth_proxy: McpAuthProxyServiceI
             "/.well-known/oauth-authorization-server/mcp",
             routing::get(authorization_server_metadata),
         )
+        .layer(axum::middleware::from_fn(refuse_programs))
+        .with_state(auth_proxy)
+}
+
+/// The endpoints that sign a user in and issue grants, served only under the
+/// path the discovery metadata names. A second mount would be a second set of
+/// paths for every rule in front of the broker to cover.
+fn broker_routes<I: InflightAuthStore + 'static>(auth_proxy: McpAuthProxyServiceImpl<I>) -> Router {
+    let served_path = auth_proxy.served_path().to_owned();
+    let routes = Router::new()
         .route("/authorize", routing::get(authorize).post(submit_consent))
         .route(
             &format!("/{EMAIL_SIGN_IN_PATH}"),
@@ -905,7 +1042,13 @@ fn oauth_routes<I: InflightAuthStore + 'static>(auth_proxy: McpAuthProxyServiceI
         .route("/token", routing::post(token))
         .route("/revoke", routing::post(revoke))
         .layer(axum::middleware::from_fn(refuse_programs))
-        .with_state(auth_proxy)
+        .with_state(auth_proxy);
+
+    if served_path.is_empty() {
+        routes
+    } else {
+        Router::new().nest(&served_path, routes)
+    }
 }
 
 /// Refuse the broker to a program: one that drives the email sign-in and
@@ -955,7 +1098,8 @@ where
     {
         let clients = auth_proxy.access_token_clients();
         mcp_router_with_oauth(
-            oauth_router(auth_proxy),
+            discovery_routes(auth_proxy.clone()).route("/health", routing::get(health)),
+            broker_routes(auth_proxy),
             super::middleware::BearerAuth {
                 jwt_args,
                 clients,
@@ -986,7 +1130,8 @@ where
     {
         let clients = auth_proxy.access_token_clients();
         mcp_router_with_oauth(
-            oauth_routes(auth_proxy),
+            discovery_routes(auth_proxy.clone()),
+            broker_routes(auth_proxy),
             super::middleware::BearerAuth {
                 jwt_args,
                 clients,
@@ -1023,7 +1168,8 @@ where
 }
 
 fn mcp_router_with_oauth<S>(
-    oauth: Router,
+    discovery: Router,
+    broker: Router,
     auth: super::middleware::BearerAuth,
     mcp_service: S,
 ) -> Router
@@ -1044,7 +1190,9 @@ where
                 super::middleware::validate_bearer,
             ));
 
-    mount_at_root_and_prefix(oauth.merge(mcp_route)).layer(mcp_cors_layer())
+    mount_at_root_and_prefix(discovery.merge(mcp_route))
+        .merge(broker)
+        .layer(mcp_cors_layer())
 }
 
 fn mount_at_root_and_prefix(inner: Router) -> Router {
@@ -1070,6 +1218,10 @@ fn mcp_cors_layer() -> CorsLayer {
             HeaderName::from_static("x-macro-user-api-key"),
             HeaderName::from_static("mcp-protocol-version"),
             HeaderName::from_static("mcp-session-id"),
+            // Routing headers the MCP HTTP standardization (SEP-2243) has
+            // clients send, which MCP Events requests must carry.
+            HeaderName::from_static("mcp-method"),
+            HeaderName::from_static("mcp-name"),
         ])
         .expose_headers([
             HeaderName::from_static("mcp-session-id"),

@@ -1,4 +1,8 @@
-import { Telemetry } from '@macro-inc/observability';
+import {
+  createAutomaticReloadHold,
+  holdAutomaticReload,
+} from '@core/util/reloadForNewerBuild';
+import { type Span, Telemetry } from '@macro-inc/observability';
 import type { DatabaseOpsError } from '@service-storage/databases';
 import { err, ok, type Result } from 'neverthrow';
 import {
@@ -67,6 +71,26 @@ const GROUP_UNMOUNTED: DatabaseOpsError = {
   refusal: null,
 };
 
+/**
+ * Until an edit is written, the page does not reload by itself into a newer
+ * build, and a reload or close asks first. The release can run twice.
+ */
+export function holdPageForEdit() {
+  const releaseReload = holdAutomaticReload();
+  const warn = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  window.addEventListener('beforeunload', warn);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    releaseReload();
+    window.removeEventListener('beforeunload', warn);
+  };
+}
+
 /** The same edit: one object, or a later value for the same cell. */
 function sameEdit(left: DatabaseRowMutation, right: DatabaseRowMutation) {
   return (
@@ -90,6 +114,7 @@ export function createTableController(
   );
   const [pending, setPending] = createSignal<PendingWrite[]>([]);
   const [failures, setFailures] = createSignal<FailedWrite[]>([]);
+  createAutomaticReloadHold(() => failures().length > 0);
   const [committed, setCommitted] = createSignal<
     {
       version: number | undefined;
@@ -133,7 +158,9 @@ export function createTableController(
     span.event('queued');
     let result: DatabaseSave;
     let didWrite = false;
+    let releasePage = () => {};
     try {
+      releasePage = holdPageForEdit();
       result = await span.run(() =>
         writes.run(TABLE_WRITES, async (): Promise<DatabaseSave> => {
           span.setAttr('database.queue_ms', performance.now() - queued);
@@ -202,6 +229,7 @@ export function createTableController(
             return err(failure);
           }
           didWrite = true;
+          releasePage();
           span.event('committed');
           const saved = written.value;
           batch(() => {
@@ -229,26 +257,71 @@ export function createTableController(
               },
             ]);
           });
-          // A failed refresh cannot turn a committed write into a failed edit.
           span.event('committed_state_applied');
-          await span.span('database.rows.refresh', async () =>
-            refresh('after-write')
-          );
-          span.event('refresh_completed');
           return ok(saved);
         })
       );
+      // The queue sends the next edit as soon as this write is answered; the
+      // read back runs outside it, and the save ends once it is done.
+      // A failed refresh cannot turn a committed write into a failed edit.
+      if (didWrite) {
+        await span.span('database.rows.read_back', async (wait) =>
+          readBack(wait)
+        );
+        span.event('refresh_completed');
+      }
       span.setAttr('database.outcome', result.isOk() ? 'success' : 'error');
     } catch (error) {
       span.setAttr('database.outcome', 'error');
       throw error;
     } finally {
+      releasePage();
       setPending((writes) => writes.filter((write) => write.id !== id));
       span.end();
     }
     if (result.isOk() && didWrite && !disposed)
       onSaved?.(mutation, result.value);
     return result;
+  }
+
+  let currentReadBack: Promise<void> | undefined;
+  let queuedReadBack:
+    | { done: Promise<void>; trace: string | undefined }
+    | undefined;
+  async function startReadBack(span: Span) {
+    const read = span.span('database.rows.refresh', async () =>
+      refresh('after-write')
+    );
+    currentReadBack = read;
+    try {
+      await read;
+    } finally {
+      if (currentReadBack === read) currentReadBack = undefined;
+    }
+  }
+  /**
+   * The read back of a write just answered: a new read, or, while one is out,
+   * the read after it, which every write answered before it starts shares.
+   * A save that shares a read records the trace that read runs in.
+   */
+  function readBack(span: Span): Promise<void> {
+    span.setAttr('database.read_back_joined', queuedReadBack !== undefined);
+    if (queuedReadBack) {
+      const { done, trace } = queuedReadBack;
+      if (trace) span.setAttr('database.read_back_trace', trace);
+      return done;
+    }
+    const current = currentReadBack;
+    if (!current) return startReadBack(span);
+    span.event('read_back_queued');
+    async function readAfterCurrent(previous: Promise<void>) {
+      await Promise.allSettled([previous]);
+      queuedReadBack = undefined;
+      await startReadBack(span);
+    }
+    const done = readAfterCurrent(current);
+    queuedReadBack = { done, trace: span.traceparent() };
+    return done;
   }
 
   async function retry() {
@@ -380,6 +453,16 @@ export function createTableController(
           ? write.mutation.rowIds.includes(rowId)
           : write.mutation.kind !== 'create' && write.mutation.rowId === rowId
       ),
+    /** Whether an edit to the cell is queued or saving. */
+    cellPending: (rowId: string, columnId: string) =>
+      pending().some(({ mutation }) =>
+        mutation.kind === 'clear'
+          ? mutation.rowIds.includes(rowId) &&
+            mutation.columnIds.includes(columnId)
+          : mutation.kind === 'cell' &&
+            mutation.rowId === rowId &&
+            mutation.columnId === columnId
+      ),
     failure: () => failures()[0],
     refreshWarning,
     save: (...request: Parameters<typeof save>): Promise<DatabaseSave> =>
@@ -396,5 +479,10 @@ export function createTableController(
     ): ReturnType<typeof addGroup> =>
       disposed ? Promise.resolve(err(GROUP_UNMOUNTED)) : addGroup(...request),
     dismissFailure: () => setFailures((failed) => failed.slice(1)),
+    /** Dismisses a failed create of a draft, wherever it is in the list. */
+    dismissCreateFailure: (intentId: string) =>
+      setFailures((failed) =>
+        failed.filter((write) => write.createIntentId !== intentId)
+      ),
   };
 }

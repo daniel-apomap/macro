@@ -1,7 +1,9 @@
 //! The connector catalog consulted when an agent pins apps.
 
 use {bots_core::ports::BotError, bots_core::ports::McpAppCatalog};
-use {connectors_core::models::ConnectorId, connectors_core::service::ConnectionManagementService};
+use {
+    integrations_core::models::ConnectorId, integrations_core::service::ConnectionManagementService,
+};
 
 /// Confirms the apps an agent pins against the connectors catalog.
 ///
@@ -30,7 +32,9 @@ impl<S> std::fmt::Debug for ConnectorsAppCatalog<S> {
 
 impl<S: ConnectionManagementService> McpAppCatalog for ConnectorsAppCatalog<S> {
     async fn is_connectable_app(&self, slug: &str) -> Result<bool, BotError> {
-        let Ok(app) = ConnectorId::parse(slug) else {
+        // A legacy product id is checked as its integration, which is what
+        // the agent's write stores (`AgentMcpServers::into_integrations`).
+        let Ok(app) = ConnectorId::from_legacy(slug) else {
             return Ok(false);
         };
         let Some(connectors) = &self.connectors else {

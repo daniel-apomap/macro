@@ -9,7 +9,8 @@ delivery adapters. Most modules are feature-gated (`ai_tools`, `annotations`,
 
 ## Checks
 
-- `cargo test -p messages_core -p messages_inbound -p messages_outbound --all-features` (`SQLX_OFFLINE` unset).
+- `just rust-test -p messages_core -p messages_inbound -p messages_outbound --all-features`.
+  SQL fixtures live in `fixtures/`.
 
 ## Gotchas
 
@@ -19,6 +20,9 @@ delivery adapters. Most modules are feature-gated (`ai_tools`, `annotations`,
   `comms_message_threads_anchor_check` (`NOT VALID`, then `VALIDATE`) and a
   round-trip test in `outbound/src/pg_message_repo/test.rs`; service tests use
   an in-memory repo and never meet the constraint.
+- A `markdown_block` anchor is valid on an `md` document and stores the
+  editor's durable node ID on the thread. The optional block type is a
+  snapshot bounded by the same rule as marked text.
 - New posts use the message sender receipt to keep signed code-mode
   attribution; every other operation uses the caller receipt. Tools change a
   message as their bot only when `Message::posted_by_bot_for` says so.

@@ -29,10 +29,11 @@ use super::models::{
     CalendarMentionRequestItem, CalendarOccurrenceCursor, CalendarReminderDeliveryOutcome,
     CalendarReminderDispatchMessage, CalendarReminderFiring, CalendarReminderSweepSummary,
     CalendarSyncFailure, CalendarSyncHealth, CalendarSyncStatus, DisconnectedCalendar,
-    DueCalendarReminder, EventDetails, GoogleCalendarSyncSnapshot, GoogleEventSyncBatch,
-    GoogleScopeSet, GoogleSyncPlan, GoogleWatchChannel, GoogleWatchConfig, GuestPolicy,
-    MeetingCopy, OccurrenceListing, OccurrenceRange, OwnOrganizers, OwnedInbox, ProviderCalendar,
-    ProviderCalendarTarget, StoredGoogleCalendar, TeamOutOfOffice, VisibleCalendar,
+    DueCalendarReminder, EventDetails, GoogleBackfillCursor, GoogleCalendarSyncSnapshot,
+    GoogleEventSyncBatch, GoogleScopeSet, GoogleSyncPlan, GoogleWatchChannel, GoogleWatchConfig,
+    GuestPolicy, MeetingCopy, OccurrenceListing, OccurrenceRange, OwnOrganizers, OwnedInbox,
+    ProviderCalendar, ProviderCalendarTarget, StoredGoogleCalendar, TeamOutOfOffice,
+    VisibleCalendar,
 };
 use super::time_zone::{ResolvedTimeZone, TimeZoneFacts, TimeZoneSettings, TimeZoneSettingsChange};
 
@@ -64,6 +65,9 @@ pub struct CalendarProviderError {
     message: String,
     retry_after: Option<std::time::Duration>,
     refused: bool,
+    client_timeout: bool,
+    http_status: Option<u16>,
+    graph_error_code: Option<String>,
 }
 
 impl CalendarProviderError {
@@ -74,6 +78,9 @@ impl CalendarProviderError {
             message: message.into(),
             retry_after: None,
             refused: false,
+            client_timeout: false,
+            http_status: None,
+            graph_error_code: None,
         }
     }
 
@@ -81,10 +88,8 @@ impl CalendarProviderError {
     /// retry after `retry_after` when the admission names a delay.
     pub fn deferred(retry_after: Option<std::time::Duration>, message: impl Into<String>) -> Self {
         Self {
-            kind: CalendarProviderErrorKind::Deferred,
-            message: message.into(),
             retry_after,
-            refused: false,
+            ..Self::new(CalendarProviderErrorKind::Deferred, message)
         }
     }
 
@@ -94,11 +99,43 @@ impl CalendarProviderError {
     /// failed" prefix, since no request was made.
     pub fn refused(message: impl Into<String>) -> Self {
         Self {
-            kind: CalendarProviderErrorKind::Permanent,
-            message: message.into(),
-            retry_after: None,
             refused: true,
+            ..Self::new(CalendarProviderErrorKind::Permanent, message)
         }
+    }
+
+    /// A client deadline elapsed without a provider error response.
+    pub fn client_timeout() -> Self {
+        Self {
+            client_timeout: true,
+            ..Self::new(
+                CalendarProviderErrorKind::Transient,
+                "Calendar request timed out",
+            )
+        }
+    }
+
+    /// The client or the server ran out of time processing the request.
+    pub fn is_timeout(&self) -> bool {
+        self.client_timeout || matches!(self.http_status, Some(408 | 504))
+    }
+
+    /// Attach only the response status and a bounded machine code. Graph
+    /// messages and request URLs can contain calendar content.
+    pub fn with_graph_response(mut self, status: u16, code: Option<String>) -> Self {
+        self.http_status = Some(status);
+        self.graph_error_code = code;
+        self
+    }
+
+    /// Absent for failures without a provider response.
+    pub fn http_status(&self) -> Option<u16> {
+        self.http_status
+    }
+
+    /// Graph's machine-readable error code, when supplied.
+    pub fn graph_error_code(&self) -> Option<&str> {
+        self.graph_error_code.as_deref()
     }
 
     /// Whether the adapter refused the change before any provider request;
@@ -634,8 +671,8 @@ pub trait CalendarOccurrenceService: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<ResolvedTimeZone>, Report>> + Send;
 
     /// Every copy of `event_id`'s meeting the requester holds through one of
-    /// their own inboxes, so a caller can tell when one meeting sits on
-    /// several of them.
+    /// their own or linked inboxes, so a caller can tell when one meeting sits
+    /// on several of them.
     fn meeting_copies(
         &self,
         requester_id: &str,
@@ -803,9 +840,9 @@ pub trait CalendarRepository: Send + Sync + 'static {
         event_id: Uuid,
     ) -> impl Future<Output = Result<Option<CalendarEventExport>, Report>> + Send;
 
-    /// What the requester's own `event_id` copy shows about where its
-    /// invitation came from, and its conference link, for forwarding it.
-    /// `None` when the requester owns no live copy by that id.
+    /// What the requester's own or linked `event_id` copy shows about where
+    /// its invitation came from, and its conference link, for forwarding it.
+    /// `None` when the requester holds no live copy by that id.
     fn forwarded_copy(
         &self,
         requester_id: &str,
@@ -1057,8 +1094,10 @@ pub trait CalendarRepository: Send + Sync + 'static {
         event_ids: &[Uuid],
     ) -> impl Future<Output = Result<Vec<EventCopy>, Report>> + Send;
 
-    /// Every connected inbox the requester owns
-    /// (`email_links.macro_id = requester`). Raw and unnormalized;
+    /// Every connected inbox the requester owns directly
+    /// (`email_links.macro_id = requester`) or has linked under their main
+    /// account (`macro_user_links.primary_macro_id = requester`), tagged with
+    /// [`super::models::InboxOwnership`]. Raw and unnormalized;
     /// [`ActorInboxes::from_owned`] is the single normalization point.
     fn owned_inboxes(
         &self,
@@ -1304,11 +1343,11 @@ pub trait CalendarSnapshotImporter: Send + Sync + 'static {
 /// Inbound service port reading what forwarding one of the requester's
 /// events by email sends, for the host that sends the email.
 pub trait CalendarEventForwardSource: Send + Sync + 'static {
-    /// The requester's own copy of `event_id` as an iCalendar document for
-    /// a forward to `invitees`, with the inbox holding that copy, which
-    /// sends it, and whether the document is an invitation naming them or
-    /// the shared-event file. `None` when the event is cancelled, unknown,
-    /// or not held through one of their own inboxes.
+    /// The requester's copy of `event_id` as an iCalendar document for a
+    /// forward to `invitees`, with the inbox holding that copy, which sends
+    /// it, and whether the document is an invitation naming them or the
+    /// shared-event file. `None` when the event is cancelled, unknown, or not
+    /// held through one of their own or linked inboxes.
     fn event_forward(
         &self,
         requester_id: &str,
@@ -1491,15 +1530,15 @@ pub trait GoogleCalendarProvider: Send + Sync + 'static {
 
 /// Durable scheduling operations for periodic provider maintenance.
 pub trait GoogleCalendarSyncRepository: Send + Sync + 'static {
-    /// Reset completed current-grant jobs that are due for another incremental poll.
+    /// Schedule due current-grant polls and resume rate-limited jobs after cooldown.
     fn schedule_due_google_syncs(
         &self,
         due_before: DateTime<Utc>,
     ) -> impl Future<Output = Result<usize, Report>> + Send;
 
     /// Re-arm current-grant jobs stranded off the queue: `pending` jobs whose
-    /// outbox row is already published yet went untouched since `stalled_before`
-    /// (a deterministic delivery that dead-lettered), and `running` jobs whose
+    /// delivery went unclaimed for an hour or stalled after
+    /// a claim, and `running` jobs whose
     /// lease expired before `stalled_before` (a worker that died mid-run).
     /// Republishing the outbox row lets the drain redeliver them.
     fn reap_wedged_google_syncs(
@@ -1510,10 +1549,10 @@ pub trait GoogleCalendarSyncRepository: Send + Sync + 'static {
     /// Turn calendar off for Google accounts whose current grant lacks
     /// Macro's calendar capability, as a grant that loses it does: the
     /// account is disabled and its local copy removed, and a new grant
-    /// re-imports it. Returns how many accounts were turned off.
+    /// re-imports it. Returns the inbox link ids of the accounts turned off.
     fn disable_google_accounts_without_calendar_capability(
         &self,
-    ) -> impl Future<Output = Result<usize, Report>> + Send;
+    ) -> impl Future<Output = Result<Vec<Uuid>, Report>> + Send;
 }
 
 /// Durable lifecycle and lease operations for calendar backfill jobs.
@@ -1565,12 +1604,12 @@ pub trait CalendarBackfillRepository: Send + Sync + 'static {
     ) -> impl Future<Output = Result<CalendarBackfillFailureOutcome, Report>> + Send;
 
     /// Release the lease of a round Macro's own request admission stopped,
-    /// returning the job to pending with its round start kept and recording
-    /// no failure on the job or the account: nothing reached Google.
+    /// atomically saving its progress without recording a provider failure.
     fn defer_google_backfill(
         &self,
         key: CalendarBackfillJobKey,
         lease_token: Uuid,
+        cursor: &GoogleBackfillCursor,
     ) -> impl Future<Output = Result<(), Report>> + Send;
 }
 

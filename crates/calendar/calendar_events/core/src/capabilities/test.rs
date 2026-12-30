@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::*;
 use crate::models::{
     ActorInboxes, AttendeeResponseStatus, CalendarAttendee, EventReminders, EventTime,
-    EventTransparency, EventType, EventVisibility,
+    EventTransparency, EventType, EventVisibility, InboxOwnership,
 };
 
 const ORGANIZER: &str = "olivia@example.com";
@@ -17,6 +17,17 @@ fn google(email: &str) -> OwnedInbox {
         provider: CalendarProvider::Google,
         writable_calendar_ids: Vec::new(),
         aliases: Vec::new(),
+        ownership: InboxOwnership::Own,
+    }
+}
+
+fn linked(provider: CalendarProvider, email: &str) -> OwnedInbox {
+    OwnedInbox {
+        link_id: Uuid::from_u128(1),
+        email: email.to_string(),
+        provider,
+        writable_calendar_ids: Vec::new(),
+        ownership: InboxOwnership::Linked,
     }
 }
 
@@ -56,6 +67,7 @@ fn event(attendees: Vec<CalendarAttendee>, guest_policy: GuestPolicy) -> Calenda
         organizer_name: None,
         creator_email: None,
         creator_name: None,
+        color_id: None,
         conference_url: None,
         conference_provider: None,
         sequence: 0,
@@ -122,6 +134,60 @@ fn an_organizer_without_an_attendee_row_cannot_answer() {
             rsvp: false,
             ..EVERYTHING
         }
+    );
+}
+
+#[test]
+fn an_organizer_listed_alone_cannot_answer() {
+    let event = event(vec![attendee(ORGANIZER, true)], LOCKED_DOWN);
+
+    let capabilities = ViewerCapabilities::for_event(&event, Some(&google("Olivia@Example.com")));
+
+    assert_eq!(
+        capabilities,
+        ViewerCapabilities {
+            rsvp: false,
+            ..EVERYTHING
+        }
+    );
+}
+
+#[test]
+fn an_occurrence_exception_re_resolves_rsvp_against_effective_attendees() {
+    let solo_series = ViewerCapabilities {
+        rsvp: false,
+        ..EVERYTHING
+    };
+    let mut own = attendee(ORGANIZER, true);
+    own.is_self = true;
+
+    assert_eq!(
+        solo_series.for_occurrence_attendees(
+            EventStatus::Confirmed,
+            &[own.clone(), attendee(GUEST, false)],
+        ),
+        EVERYTHING
+    );
+    assert_eq!(
+        EVERYTHING.for_occurrence_attendees(EventStatus::Confirmed, &[own.clone()]),
+        solo_series
+    );
+    assert!(
+        !ViewerCapabilities {
+            set_guest_policy: false,
+            rsvp: false,
+            ..EVERYTHING
+        }
+        .for_occurrence_attendees(
+            EventStatus::Confirmed,
+            &[own.clone(), attendee(GUEST, false)],
+        )
+        .rsvp
+    );
+    assert!(
+        EVERYTHING
+            .for_occurrence_attendees(EventStatus::Cancelled, &[own, attendee(GUEST, false)])
+            .is_none()
     );
 }
 
@@ -231,6 +297,21 @@ fn a_guest_without_permissions_may_only_answer() {
 }
 
 #[test]
+fn a_guest_listed_alone_on_a_hidden_guest_list_may_still_answer() {
+    let event = event(vec![attendee(GUEST, false)], LOCKED_DOWN);
+
+    let capabilities = ViewerCapabilities::for_event(&event, Some(&google(GUEST)));
+
+    assert_eq!(
+        capabilities,
+        ViewerCapabilities {
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+}
+
+#[test]
 fn a_read_only_event_allows_nothing_even_to_its_organizer() {
     let mut event = meeting(GuestPolicy::default());
     event.is_read_only = true;
@@ -299,6 +380,7 @@ fn three_inboxes() -> ActorInboxes {
             provider: CalendarProvider::Google,
             writable_calendar_ids: Vec::new(),
             aliases: Vec::new(),
+            ownership: InboxOwnership::Own,
         },
         OwnedInbox {
             link_id: GUEST_LINK,
@@ -306,6 +388,7 @@ fn three_inboxes() -> ActorInboxes {
             provider: CalendarProvider::Google,
             writable_calendar_ids: Vec::new(),
             aliases: Vec::new(),
+            ownership: InboxOwnership::Own,
         },
         OwnedInbox {
             link_id: OUTLOOK_LINK,
@@ -313,6 +396,7 @@ fn three_inboxes() -> ActorInboxes {
             provider: CalendarProvider::Outlook,
             writable_calendar_ids: Vec::new(),
             aliases: Vec::new(),
+            ownership: InboxOwnership::Own,
         },
     ])
     .expect("the actor owns inboxes")
@@ -389,6 +473,25 @@ fn an_outlook_guest_copy_of_a_google_meeting_may_only_answer() {
 }
 
 #[test]
+fn an_outlook_guest_of_an_outlook_meeting_may_only_answer() {
+    let mut copy = event(
+        vec![attendee("host@example.com", true), attendee(OUTLOOK, false)],
+        GuestPolicy::default(),
+    );
+    copy.organizer_email = Some("host@example.com".to_string());
+
+    three_inboxes().mark_event(&mut copy, OUTLOOK_LINK);
+
+    assert_eq!(
+        copy.viewer_can,
+        ViewerCapabilities {
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+}
+
+#[test]
 fn an_outlook_organizer_copy_may_do_everything_but_set_a_guest_policy_or_answer() {
     let mut copy = event(
         vec![attendee(OUTLOOK, true), attendee(GUEST, false)],
@@ -440,9 +543,21 @@ fn an_inbox_that_can_write_the_organizing_calendar_may_do_everything() {
         &[GUEST, "C_0123ABCD@group.calendar.google.com"],
     );
 
-    let capabilities = ViewerCapabilities::for_event(&made_on_secondary_calendar(), Some(&inbox));
+    let solo = ViewerCapabilities::for_event(&made_on_secondary_calendar(), Some(&inbox));
+    assert_eq!(
+        solo,
+        ViewerCapabilities {
+            rsvp: false,
+            ..EVERYTHING
+        }
+    );
 
-    assert_eq!(capabilities, EVERYTHING);
+    let mut with_guest = made_on_secondary_calendar();
+    with_guest.attendees.push(attendee(ORGANIZER, false));
+    assert_eq!(
+        ViewerCapabilities::for_event(&with_guest, Some(&inbox)),
+        EVERYTHING
+    );
 }
 
 #[test]
@@ -551,4 +666,83 @@ fn a_read_only_or_snapshot_caldav_copy_allows_nothing() {
 
     assert!(ViewerCapabilities::for_event(&read_only, Some(&caldav(ORGANIZER, &[]))).is_none());
     assert!(ViewerCapabilities::for_event(&snapshot, Some(&caldav(ORGANIZER, &[]))).is_none());
+}
+
+#[test]
+fn a_linked_inbox_may_rsvp_without_advertising_unimplemented_guest_writes() {
+    let guest_caps = ViewerCapabilities::for_event(
+        &meeting(GuestPolicy::default()),
+        Some(&linked(CalendarProvider::Google, GUEST)),
+    );
+    assert_eq!(
+        guest_caps,
+        ViewerCapabilities {
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+
+    let modifiable_guest = ViewerCapabilities::for_event(
+        &meeting(GuestPolicy {
+            can_modify: true,
+            ..GuestPolicy::default()
+        }),
+        Some(&linked(CalendarProvider::Google, GUEST)),
+    );
+    assert_eq!(
+        modifiable_guest,
+        ViewerCapabilities {
+            edit_details: true,
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+
+    let google_organizer = ViewerCapabilities::for_event(
+        &meeting(LOCKED_DOWN),
+        Some(&linked(CalendarProvider::Google, ORGANIZER)),
+    );
+    assert_eq!(
+        google_organizer,
+        ViewerCapabilities {
+            edit_details: true,
+            rsvp: true,
+            ..ViewerCapabilities::NONE
+        }
+    );
+
+    let solo_organizer = ViewerCapabilities::for_event(
+        &event(vec![attendee(ORGANIZER, true)], LOCKED_DOWN),
+        Some(&linked(CalendarProvider::Google, ORGANIZER)),
+    );
+    assert_eq!(
+        solo_organizer,
+        ViewerCapabilities {
+            edit_details: true,
+            rsvp: false,
+            ..ViewerCapabilities::NONE
+        }
+    );
+
+    let mut own_organizer = attendee(ORGANIZER, true);
+    own_organizer.is_self = true;
+    assert!(
+        !google_organizer
+            .for_occurrence_attendees(EventStatus::Confirmed, &[own_organizer])
+            .rsvp,
+        "an occurrence exception that removes the last other guest hides organizer RSVP on a linked inbox too"
+    );
+
+    let outlook_organizer = ViewerCapabilities::for_event(
+        &meeting(LOCKED_DOWN),
+        Some(&linked(CalendarProvider::Outlook, ORGANIZER)),
+    );
+    assert_eq!(
+        outlook_organizer,
+        ViewerCapabilities {
+            edit_details: true,
+            rsvp: false,
+            ..ViewerCapabilities::NONE
+        }
+    );
 }

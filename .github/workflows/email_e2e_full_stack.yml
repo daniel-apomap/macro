@@ -15,7 +15,7 @@ on:
 jobs:
   email-e2e-full-stack:
     name: Email end-to-end (full stack)
-    runs-on: namespace-profile-linux-large-build;overrides.cache-tag=sccache-ci
+    runs-on: namespace-profile-linux-large-build;overrides.cache-tag=rust-ci
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -372,6 +372,9 @@ jobs:
               esac
             done < "$env_file"
             cat "$env_file" >> "$GITHUB_ENV"
+            # This endpoint accepts direct PUTs to nested keys, just like the
+            # code-mode assets. Skip WebDAV's per-directory PROPFIND and MKCOL.
+            echo "SCCACHE_WEBDAV_DISABLE_CREATE_DIR=true" >> "$GITHUB_ENV"
             # The server checks the WebDAV backend before it reports ready, and the
             # client's default 10s wait can run out. This limit has no env var.
             sccache_conf="$RUNNER_TEMP/sccache.toml"

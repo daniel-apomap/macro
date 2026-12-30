@@ -57,6 +57,12 @@ impl PipelineService for BeforeApplyPipelines {
     ) -> Result<Vec<crm_core::pipelines::AccessiblePipeline>, PipelineError> {
         self.inner.list(team).await
     }
+    async fn trashed(
+        &self,
+        team: CrmTeamReceipt<MemberTeamRole>,
+    ) -> Result<Vec<crm_core::pipelines::AccessiblePipeline>, PipelineError> {
+        self.inner.trashed(team).await
+    }
     async fn entries(
         &self,
         viewer: &MacroUserIdStr<'static>,
@@ -133,6 +139,13 @@ impl PipelineService for BeforeApplyPipelines {
         rows: &[&databases_core::storage::StorageRow],
     ) -> Result<Vec<crm_core::pipelines::records::PipelineRecord>, PipelineError> {
         self.inner.row_records(receipt, rows).await
+    }
+    async fn ranked_row_records(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+        rows: &[&databases_core::storage::StorageRow],
+    ) -> Result<crm_core::pipelines::records::RankedPipelineRecords, PipelineError> {
+        self.inner.ranked_row_records(receipt, rows).await
     }
     async fn entry_records(
         &self,

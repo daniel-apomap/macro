@@ -31,8 +31,56 @@ fn auth_service_url_parses() {
 }
 
 #[test]
+fn auth_service_rpc_url_parses() {
+    assert_parses_for_all_environments(AuthServiceRpcUrl::default_for_environment);
+}
+
+#[test]
+fn auth_service_rpc_identity_parses() {
+    assert_parses_for_all_environments(AuthServiceRpcIdentity::default_for_environment);
+}
+
+#[test]
+fn code_execution_service_rpc_url_parses() {
+    assert_parses_for_all_environments(CodeExecutionServiceRpcUrl::default_for_environment);
+    assert_eq!(
+        CodeExecutionServiceRpcUrl::local().override_env_var_name(),
+        "OVERRIDE_CODE_EXECUTION_SERVICE_RPC_URL",
+    );
+}
+
+#[test]
+fn code_execution_service_rpc_identity_parses() {
+    assert_parses_for_all_environments(CodeExecutionServiceRpcIdentity::default_for_environment);
+}
+
+#[test]
+fn artifact_content_url_parses() {
+    assert_parses_for_all_environments(ArtifactContentUrl::default_for_environment);
+}
+
+#[test]
 fn document_storage_service_url_parses() {
     assert_parses_for_all_environments(DocumentStorageServiceUrl::default_for_environment);
+}
+
+#[test]
+fn event_stream_service_url_parses() {
+    assert_parses_for_all_environments(EventStreamServiceUrl::default_for_environment);
+}
+
+#[test]
+fn document_storage_service_rpc_url_parses() {
+    assert_parses_for_all_environments(DocumentStorageServiceRpcUrl::default_for_environment);
+    assert_eq!(
+        DocumentStorageServiceRpcUrl::local().override_env_var_name(),
+        "OVERRIDE_DOCUMENT_STORAGE_SERVICE_RPC_URL",
+    );
+}
+
+#[test]
+fn document_storage_service_rpc_identity_parses() {
+    assert_parses_for_all_environments(DocumentStorageServiceRpcIdentity::default_for_environment);
 }
 
 #[test]
@@ -53,8 +101,41 @@ fn convert_service_url_has_no_trailing_slash() {
 }
 
 #[test]
+fn document_content_public_url_parses_and_names_its_override() {
+    assert_parses_for_all_environments(DocumentContentPublicUrl::default_for_environment);
+    assert_eq!(
+        DocumentContentPublicUrl::local().override_env_var_name(),
+        "OVERRIDE_DOCUMENT_CONTENT_PUBLIC_URL",
+    );
+}
+
+#[test]
+fn nango_api_url_parses() {
+    assert_parses_for_all_environments(NangoApiUrl::default_for_environment);
+}
+
+#[test]
+fn composio_api_url_parses() {
+    assert_parses_for_all_environments(ComposioApiUrl::default_for_environment);
+}
+
+#[test]
 fn search_processing_service_url_parses() {
     assert_parses_for_all_environments(SearchProcessingServiceUrl::default_for_environment);
+}
+
+#[test]
+fn search_processing_service_rpc_url_parses() {
+    assert_parses_for_all_environments(SearchProcessingServiceRpcUrl::default_for_environment);
+    assert_eq!(
+        SearchProcessingServiceRpcUrl::local().override_env_var_name(),
+        "OVERRIDE_SEARCH_PROCESSING_SERVICE_RPC_URL",
+    );
+}
+
+#[test]
+fn search_processing_service_rpc_identity_parses() {
+    assert_parses_for_all_environments(SearchProcessingServiceRpcIdentity::default_for_environment);
 }
 
 #[test]
@@ -330,6 +411,16 @@ fn contacts_service_url_has_no_trailing_slash() {
 #[test]
 fn email_service_url_parses() {
     assert_parses_for_all_environments(EmailServiceUrl::default_for_environment);
+}
+
+#[test]
+fn email_service_rpc_url_parses() {
+    assert_parses_for_all_environments(EmailServiceRpcUrl::default_for_environment);
+}
+
+#[test]
+fn email_service_rpc_identity_parses() {
+    assert_parses_for_all_environments(EmailServiceRpcIdentity::default_for_environment);
 }
 
 #[test]
@@ -884,5 +975,37 @@ fn google_oauth_token_info_url_honors_the_standard_override() {
                 assert_eq!(url.as_str(), "http://127.0.0.1:9100/oauth2/v3/tokeninfo");
             }
         },
+    );
+}
+
+#[test]
+fn posthog_url_is_posthogs_origin_everywhere() {
+    assert_parses_for_all_environments(PosthogUrl::default_for_environment);
+    for environment in ENVS {
+        assert_eq!(
+            PosthogUrl::default_for_environment(environment).as_ref(),
+            "https://us.i.posthog.com"
+        );
+    }
+    assert_eq!(PosthogUrl::OVERRIDE_ENV_VAR_NAME, "OVERRIDE_POSTHOG_URL");
+}
+
+#[test]
+fn flag_pig_url_is_the_local_stack_port() {
+    assert_parses_for_all_environments(FlagPigUrl::default_for_environment);
+    assert_eq!(FlagPigUrl::LOCAL, "http://localhost:8486");
+    assert_eq!(FlagPigUrl::OVERRIDE_ENV_VAR_NAME, "OVERRIDE_FLAG_PIG_URL");
+}
+
+#[test]
+fn grouped_urls_lists_every_field() {
+    let service_urls = TestServiceUrls::default_for_environment(macro_env::Environment::Develop);
+
+    assert_eq!(
+        service_urls.urls(),
+        [
+            "https://dev-gateway.macro.com/dss",
+            "https://dev-gateway.macro.com/email"
+        ],
     );
 }

@@ -185,6 +185,20 @@ fn plan(
         });
     }
 
+    let remap_column_config =
+        |config: &Option<ColumnConfig>| -> Result<Option<ColumnConfig>, DatabaseError> {
+            match config {
+                Some(ColumnConfig::EntityProperty {
+                    source_column_id,
+                    target,
+                }) => Ok(Some(ColumnConfig::EntityProperty {
+                    source_column_id: ColumnId::from_uuid(remap.id(source_column_id.into_uuid())),
+                    target: target.clone(),
+                })),
+                other => remap.value(other),
+            }
+        };
+
     let mut created: Vec<PropertyDefinitionId> = Vec::new();
     for column in &columns {
         let definition = source
@@ -201,7 +215,7 @@ fn plan(
                 table_id: table_id(column.table_id),
                 property_definition_id: definition_id(column.property_definition_id),
                 position: column.position.clone(),
-                config: remap.value(&column.config)?,
+                config: remap_column_config(&column.config)?,
                 display_name: column.display_name.clone(),
                 infer_type: column.infer_type,
                 // Protections belong to the feature using the source's
@@ -281,12 +295,14 @@ fn plan(
                             id: ColumnId::from_uuid(remap.id(column.id.into_uuid())),
                             table_id: table_id(column.table_id),
                             property_definition_id: definition_id(column.property_definition_id),
-                            config: remap.value(&column.config)?,
+                            config: remap_column_config(&column.config)?,
                             protections: Vec::new(),
                             ..(*column).clone()
                         },
                         definition: remap.value(definition)?,
-                        writable: true,
+                        writable: !column.is_entity_property(),
+                        entity_property_status: None,
+                        entity_property_target_name: None,
                     })
                 })
                 .collect::<Result<_, DatabaseError>>()?,
@@ -304,7 +320,12 @@ fn plan(
         let table_columns: Vec<&&Column> = columns
             .iter()
             .filter(|column| column.table_id == table.id)
-            .filter(|column| !matches!(column.config, Some(ColumnConfig::Derived { .. })))
+            .filter(|column| {
+                !matches!(
+                    column.config,
+                    Some(ColumnConfig::Derived { .. } | ColumnConfig::EntityProperty { .. })
+                )
+            })
             .collect();
         let mut cells = Vec::with_capacity(rows.len());
         for row in rows {
@@ -379,6 +400,7 @@ fn plan(
     for view in &source.views {
         let mut query = view.query.clone();
         let mut layout = Some(view.layout.clone());
+        let mut display = view.display.clone();
         for column in &dropped {
             let next_title = columns
                 .iter()
@@ -386,6 +408,7 @@ fn plan(
                 .map(|kept| kept.id);
             query = query.without_column(*column);
             layout = layout.and_then(|layout| layout.without_column(*column, next_title));
+            display = display.map(|display| display.without_column(*column));
         }
         let Some(layout) = layout else {
             continue;
@@ -398,6 +421,10 @@ fn plan(
             position: view.position.clone(),
             query: remap.value(&query)?,
             layout: remap.value(&layout)?,
+            display: display
+                .as_ref()
+                .map(|display| remap.value(display))
+                .transpose()?,
             created_at: now,
             updated_at: now,
         };

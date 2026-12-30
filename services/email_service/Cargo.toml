@@ -11,35 +11,43 @@ path = "src/main.rs"
 
 [[bin]]
 name = "backfill_contacts"
-path = "src/bin/backfill_contacts/backfill_contacts.rs"
+path = "src/bin/backfill_contacts/main.rs"
 
 [[bin]]
 name = "backfill_calendar_flags"
-path = "src/bin/backfill_calendar_flags/backfill_calendar_flags.rs"
+path = "src/bin/backfill_calendar_flags/main.rs"
 
 [[bin]]
 name = "backfill_attachment_flags"
-path = "src/bin/backfill_attachment_flags/backfill_attachment_flags.rs"
+path = "src/bin/backfill_attachment_flags/main.rs"
 
 [[bin]]
 name = "backfill_signal_flags"
-path = "src/bin/backfill_signal_flags/backfill_signal_flags.rs"
+path = "src/bin/backfill_signal_flags/main.rs"
 
 [[bin]]
 name = "backfill_outlook_snippets"
-path = "src/bin/backfill_outlook_snippets/backfill_outlook_snippets.rs"
+path = "src/bin/backfill_outlook_snippets/main.rs"
+
+[[bin]]
+name = "backfill_shown_inline"
+path = "src/bin/backfill_shown_inline/main.rs"
 
 [[bin]]
 name = "reimport_outlook_folders"
-path = "src/bin/reimport_outlook_folders/reimport_outlook_folders.rs"
+path = "src/bin/reimport_outlook_folders/main.rs"
+
+[[bin]]
+name = "recheck_outlook_unlisted_mail"
+path = "src/bin/recheck_outlook_unlisted_mail/main.rs"
 
 [[bin]]
 name = "backfill_gmail_attachments"
-path = "src/bin/backfill_gmail_attachments/backfill_gmail_attachments.rs"
+path = "src/bin/backfill_gmail_attachments/main.rs"
 
 [[bin]]
 name = "backfill_sfs_attachments"
-path = "src/bin/backfill_sfs_attachments/backfill_sfs_attachments.rs"
+path = "src/bin/backfill_sfs_attachments/main.rs"
 
 [[bin]]
 name = "pubsub_workers"
@@ -47,19 +55,19 @@ path = "src/bin/pubsub_workers/pubsub_workers.rs"
 
 [[bin]]
 name = "find_used_sfs_ids"
-path = "src/bin/find_used_sfs_ids/find_used_sfs_ids.rs"
+path = "src/bin/find_used_sfs_ids/main.rs"
 
 [[bin]]
 name = "find_unused_sfs_ids"
-path = "src/bin/find_unused_sfs_ids/find_unused_sfs_ids.rs"
+path = "src/bin/find_unused_sfs_ids/main.rs"
 
 [[bin]]
 name = "cleanup_unused_sfs"
-path = "src/bin/cleanup_unused_sfs/cleanup_unused_sfs.rs"
+path = "src/bin/cleanup_unused_sfs/main.rs"
 
 [[bin]]
 name = "reverse_sfs_mappings"
-path = "src/bin/reverse_sfs_mappings/reverse_sfs_mappings.rs"
+path = "src/bin/reverse_sfs_mappings/main.rs"
 
 [[bin]]
 name = "email_service_openapi"
@@ -113,7 +121,7 @@ imap_engine_outbound = { workspace = true }
 log = { workspace = true }
 mailparse = { workspace = true }
 anyhow = { workspace = true }
-authentication_service_client = { workspace = true }
+authentication_service_rpc = { workspace = true }
 email_thread_id = { workspace = true }
 macro_aws_config = { workspace = true, features = ["s3", "sqs"] }
 aws-sdk-s3 = { workspace = true }
@@ -125,6 +133,7 @@ axum-extra = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
+clap = { workspace = true }
 cloudfront_sign = { workspace = true }
 connection_gateway_client = { workspace = true }
 strum = { workspace = true }
@@ -134,7 +143,25 @@ ego-tree = { workspace = true }
 entity_access_outbound = { workspace = true, default-features = true }
 email_api_client_core = { workspace = true  }
 email_api_client_outbound = { workspace = true, features = ["outbound-gmail", "outbound-outlook", "microsoft-gate"] }
-email_db_client = { workspace = true }
+email_attachments_core = { workspace = true }
+email_attachments_outbound = { workspace = true }
+email_backfill_core = { workspace = true }
+email_backfill_outbound = { workspace = true }
+email_contacts_outbound = { workspace = true }
+email_messages_outbound = { workspace = true }
+email_inbox_state_core = { workspace = true }
+email_inbox_state_outbound = { workspace = true }
+email_service_rpc = { workspace = true }
+email_labels_core = { workspace = true }
+email_labels_outbound = { workspace = true }
+email_threads_core = { workspace = true }
+email_threads_outbound = { workspace = true }
+email_links_core = { workspace = true }
+email_links_outbound = { workspace = true }
+email_sfs_mappings_core = { workspace = true }
+email_sfs_mappings_outbound = { workspace = true }
+email_thread_summary_core = { workspace = true }
+email_thread_summary_outbound = { workspace = true }
 email_utils = { workspace = true }
 futures = { workspace = true }
 gmail_client = { workspace = true }
@@ -153,20 +180,19 @@ macro_entrypoint = { workspace = true }
 macro_env = { workspace = true }
 macro_env_var = { workspace = true }
 macro_queues = { workspace = true }
+macro_rpc = { workspace = true }
 macro_middleware = { workspace = true }
 notification_outbound = { workspace = true, default-features = true }
 macro_user_id = { workspace = true }
 macro_uuid = { workspace = true }
 mime_guess = "2.0.5"
 nom = { workspace = true }
-generic_email_domains = { workspace = true }
 shared_types = { workspace = true, default-features = true }
 entity_kind = { workspace = true }
 model_file_type = { workspace = true }
 model_notifications = { workspace = true }
 email_types = { workspace = true }
 properties_types = { workspace = true }
-channels_outbound = { workspace = true, default-features = true }
 rand = { workspace = true }
 redis = { workspace = true, features = [
   "cluster-async",
@@ -176,6 +202,7 @@ redis = { workspace = true, features = [
 regex = { workspace = true }
 reqwest = { workspace = true, features = ["stream"] }
 rootcause = { workspace = true }
+rustls = { workspace = true }
 s3_client = { workspace = true }
 scraper = { workspace = true }
 secretsmanager_client = { workspace = true }
@@ -195,7 +222,7 @@ sqs_worker = { workspace = true }
 static_file_service_client = { workspace = true }
 strum_macros = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["signal"] }
+tokio = { workspace = true, features = ["net", "signal"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tokio-retry.workspace = true
 tower = { workspace = true }
@@ -203,6 +230,7 @@ tower-http = { workspace = true, features = [
   "compression-gzip",
 ] }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 unicode-segmentation = { workspace = true }
 upstream_error = { workspace = true, features = ["axum"] }
 url = { workspace = true }
@@ -239,7 +267,6 @@ macro_authorization_outbound = {workspace = true, features = ["postgres"], defau
 macro_event_broker_core = {workspace = true, default-features = false}
 macro_event_broker_outbound = {workspace = true,  default-features = true}
 notification_core = {workspace = true, default-features = false}
-channels_core = {workspace = true, default-features = false}
 contacts_core = {workspace = true}
 contacts_inbound = {workspace = true, features = ["worker"]}
 contacts_outbound = {workspace = true}
@@ -255,7 +282,6 @@ macro_kms = { workspace = true, features = ["fake"] }
 opentelemetry = { workspace = true, features = ["trace"] }
 opentelemetry_sdk = { workspace = true, features = ["trace", "testing"] }
 tracing-opentelemetry = { workspace = true }
-tracing-subscriber = { workspace = true }
 macro_auth = { workspace = true, features = ["testing"] }
 macro_db_migrator = { workspace = true }
 wiremock = { workspace = true }

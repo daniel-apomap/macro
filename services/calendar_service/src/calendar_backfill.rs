@@ -5,10 +5,12 @@
 //! branch of email_service's backfill worker, but self-contained: tokens come
 //! from [`google_token`] rather than the Gmail provider stack.
 
+use email_links_core::ports::LinkReads;
 use std::sync::Arc;
 use std::time::Duration;
 
-use authentication_service_client::{AuthServiceClient, error::AuthServiceClientError};
+use authentication_service_rpc::client::AuthRpcClient;
+use authentication_service_rpc::{AuthRpcError, ErrorCode};
 use chrono::Utc;
 use email_types::email::service::link::Link;
 use redis::aio::MultiplexedConnection;
@@ -36,7 +38,7 @@ use {
 };
 
 use crate::backfill_queue::CalendarBackfillMessage;
-use crate::calendar_backfill_adapters::RedisCalendarRequestGate;
+use crate::calendar_backfill_adapters::{RedisCalendarRequestGate, count_google_calls};
 use crate::calendar_outbox::republish_calendar_job;
 use crate::calendar_ratelimit::CalendarRateLimiter;
 use crate::calendar_reauth::LinkManagerReauthNotifier;
@@ -69,7 +71,7 @@ pub struct CalendarBackfillContext {
     db: PgPool,
     sqs_worker: sqs_worker::SQSWorker,
     redis_conn: MultiplexedConnection,
-    auth_service_client: AuthServiceClient,
+    auth_service_client: AuthRpcClient,
     calendar_refresh: GatewayCalendarRefresh,
     coordinator: Arc<GoogleCalendarBackfillService>,
     failure: Arc<GoogleCalendarBackfillFailureHandler>,
@@ -85,7 +87,7 @@ impl CalendarBackfillContext {
         sqs_worker: sqs_worker::SQSWorker,
         rate_limiter: CalendarRateLimiter,
         redis_conn: MultiplexedConnection,
-        auth_service_client: AuthServiceClient,
+        auth_service_client: AuthRpcClient,
         calendar_refresh: GatewayCalendarRefresh,
         macro_event_broker: CalendarEventBroker,
         reauth_notifier: LinkManagerReauthNotifier,
@@ -239,7 +241,7 @@ async fn dispatch(ctx: &CalendarBackfillContext, data: &CalendarBackfillMessage)
     }
 }
 
-#[tracing::instrument(skip(ctx), fields(%calendar_job_id, %link_id))]
+#[tracing::instrument(skip(ctx), fields(%calendar_job_id, %link_id, google_calls = tracing::field::Empty))]
 async fn google_backfill(
     ctx: &CalendarBackfillContext,
     link_id: Uuid,
@@ -257,7 +259,10 @@ async fn google_backfill(
         };
     }
 
-    let link = match email_db_client::links::get::fetch_link_by_id(&ctx.db, link_id).await {
+    let link = match email_links_outbound::PgEmailLinks::new(ctx.db.clone())
+        .link_by_id(link_id)
+        .await
+    {
         Ok(Some(link)) => link,
         Ok(None) => {
             tracing::error!(%link_id, "link not found for calendar backfill; failing job");
@@ -271,9 +276,22 @@ async fn google_backfill(
             .await;
         }
         Err(error) => {
-            return Disposition::Retry(error.context("failed to load link for calendar backfill"));
+            return Disposition::Retry(
+                anyhow::Error::new(error).context("failed to load link for calendar backfill"),
+            );
         }
     };
+
+    if link.needs_reauth {
+        return fail_unclaimed(
+            ctx,
+            link_id,
+            calendar_job_id,
+            CalendarBackfillFailureDisposition::InboxNeedsReauth,
+            "Reconnect your Google account to resume calendar sync",
+        )
+        .await;
+    }
 
     // Calendar jobs can be created immediately after an incremental Google scope
     // grant. Bypass the token cache so this job does not reuse a pre-consent
@@ -308,7 +326,10 @@ async fn google_backfill(
         }
     };
 
-    run_coordinator(ctx, &access_token, &link, calendar_job_id).await
+    let (disposition, calls) =
+        count_google_calls(run_coordinator(ctx, &access_token, &link, calendar_job_id)).await;
+    tracing::Span::current().record("google_calls", calls);
+    disposition
 }
 
 async fn run_coordinator(
@@ -419,14 +440,12 @@ async fn fail_unclaimed(
 
 fn is_reauth_required_error(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
-        cause
-            .downcast_ref::<AuthServiceClientError>()
-            .is_some_and(|cause| {
-                matches!(
-                    cause,
-                    AuthServiceClientError::Forbidden | AuthServiceClientError::NotFound
-                )
-            })
+        cause.downcast_ref::<AuthRpcError>().is_some_and(|cause| {
+            matches!(
+                cause.code(),
+                Some(ErrorCode::Forbidden | ErrorCode::NotFound)
+            )
+        })
     })
 }
 

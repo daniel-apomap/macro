@@ -7,6 +7,8 @@ import {
   DATADOG_API_KEY,
   DEFAULT_CONTINUE_BEFORE_STEADY_STATE,
   EcsDeploymentFailureAlarm,
+  INTERNAL_RPC_STOP_TIMEOUT_SECONDS,
+  InternalRpcLoadBalancer,
   withTelemetry,
   ServiceTargetGroup,
 } from '../../packages/resources';
@@ -17,12 +19,15 @@ import {
   getKafkaClusterPolicy,
   stack,
   getGatewayAlb,
+  GATEWAY_PRIORITIES,
   GatewayService,
+  MACRO_ORG_NAME,
 } from '../../packages/shared';
 
 const gatewayLoadBalancer = getGatewayAlb();
 
 const BASE_NAME = pulumi.getProject();
+const RPC_PORT = 8447;
 const REPO_ROOT = '../../..';
 
 type CreateCloudStorageServiceServiceArgs = {
@@ -325,6 +330,32 @@ export class CloudStorageService extends pulumi.ComponentResource {
     );
 
     this.targetGroup = gatewayTargetGroup.target_group;
+    this.routeArtifactContent();
+
+    const rpc = new InternalRpcLoadBalancer(
+      `dss-rpc-${stack}`,
+      {
+        vpcId: vpc.vpcId,
+        subnetIds: vpc.privateSubnetIds,
+        dnsName:
+          stack === 'prod'
+            ? 'dss-rpc.internal.macro.com'
+            : 'dss-rpc.dev.internal.macro.com',
+        port: RPC_PORT,
+        targetSecurityGroupId: this.serviceSg.id,
+        callerSecurityGroups: Object.fromEntries(
+          ['authentication-service', 'agent-harness-service'].map((caller) => [
+            caller,
+            aws.ec2.getSecurityGroupOutput({
+              vpcId: vpc.vpcId,
+              name: `${caller}-sg-${stack}`,
+            }).id,
+          ])
+        ),
+        tags,
+      },
+      { parent: this }
+    );
 
     const dopplerEcsEnvironment = new DopplerEcsEnvironment(
       BASE_NAME,
@@ -347,12 +378,16 @@ export class CloudStorageService extends pulumi.ComponentResource {
           enable: true,
           rollback: true,
         },
-        // Register tasks only with the shared gateway.
         loadBalancers: [
           {
             targetGroupArn: gatewayTargetGroup.target_group.arn,
             containerName: 'service',
             containerPort: serviceContainerPort,
+          },
+          {
+            targetGroupArn: rpc.targetGroup.arn,
+            containerName: 'service',
+            containerPort: RPC_PORT,
           },
         ],
         taskDefinitionArgs: {
@@ -366,7 +401,7 @@ export class CloudStorageService extends pulumi.ComponentResource {
             service: {
               name: BASE_NAME,
               image: image.image.imageUri,
-              stopTimeout: 10, // 10 seconds to force kill the task
+              stopTimeout: INTERNAL_RPC_STOP_TIMEOUT_SECONDS,
               cpu: stack === 'prod' ? 2048 : 512,
               memory: stack === 'prod' ? 4096 : 2048,
               environment: [...(containerEnvVars ?? [])],
@@ -391,6 +426,7 @@ export class CloudStorageService extends pulumi.ComponentResource {
                   containerPort: serviceContainerPort,
                   targetGroup: this.targetGroup,
                 },
+                { containerPort: RPC_PORT },
               ],
             },
           }),
@@ -410,7 +446,7 @@ export class CloudStorageService extends pulumi.ComponentResource {
         // ECS refuses a service whose target group is not yet associated with
         // a load balancer; it is the listener rule that creates that
         // association
-        dependsOn: [gatewayTargetGroup.listener_rule],
+        dependsOn: [gatewayTargetGroup.listener_rule, rpc.listener],
       }
     );
 
@@ -419,6 +455,45 @@ export class CloudStorageService extends pulumi.ComponentResource {
     this.setupAutoScaling();
 
     this.setupServiceAlarms();
+  }
+
+  /**
+   * Every host under the artifact content domain reaches this service, whose
+   * content router answers it before anything else (`crates/documents/artifacts`). The
+   * preview gateway stack owns that zone, its certificate and its DNS.
+   */
+  routeArtifactContent() {
+    const preview = new pulumi.StackReference(
+      'preview-gateway-artifacts',
+      { name: `${MACRO_ORG_NAME}/preview-gateway/${stack}` },
+      { parent: this }
+    );
+    const host = preview
+      .requireOutput('artifactContentHost')
+      .apply((value) => value as string);
+    new aws.lb.ListenerCertificate(
+      `${BASE_NAME}-artifact-content-cert-${stack}`,
+      {
+        listenerArn: gatewayLoadBalancer.httpsListenerArn,
+        certificateArn: preview
+          .requireOutput('artifactContentCertificateArn')
+          .apply((value) => value as string),
+      },
+      { parent: this }
+    );
+    new aws.lb.ListenerRule(
+      `${BASE_NAME}-artifact-content-host-${stack}`,
+      {
+        listenerArn: gatewayLoadBalancer.httpsListenerArn,
+        priority: GATEWAY_PRIORITIES[GatewayService.ARTIFACT_CONTENT_HOST],
+        conditions: [
+          { hostHeader: { values: [pulumi.interpolate`*.${host}`] } },
+        ],
+        actions: [{ type: 'forward', targetGroupArn: this.targetGroup.arn }],
+        tags: this.tags,
+      },
+      { parent: this }
+    );
   }
 
   initializeSecurityGroups({

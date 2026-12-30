@@ -12,7 +12,7 @@ import { optimisticMutationDispositionOf } from '@graphql-cache/exchange/optimis
 import { cacheSessionGeneration } from '@graphql-cache/session-generation';
 import { Telemetry, type TraceContext } from '@macro-inc/observability';
 import { entityPropertyFromApi } from '@property/api/converters';
-import { PROPERTY_OPTION_IDS, SYSTEM_PROPERTY_IDS } from '@property/constants';
+import { SYSTEM_PROPERTY_IDS } from '@property/constants';
 import type {
   Property,
   PropertyApiValues,
@@ -24,7 +24,9 @@ import {
   needsDefinitionOptions,
   withDefinitionOptions,
 } from '@property/utils/select-options';
+import { isCompletedStatus } from '@property/utils/task-status';
 import { refreshCrmAssociatedSoupQueries } from '@queries/soup/crm-association';
+import { notifyEntityPropertyEntityChanged } from '@queries/soup/graphql/entity-property-revalidation';
 import { DeleteEntityPropertyDocument } from '@service-storage/graphql/generated/graphql';
 import {
   getGraphqlCacheHost,
@@ -242,6 +244,7 @@ async function invalidatePropertiesForEntity(
   entityType: EntityType | PropertyTargetEntityType,
   entityId: string
 ) {
+  notifyEntityPropertyEntityChanged(entityType, entityId);
   const invalidate = queryClient.invalidateQueries({
     queryKey: propertiesKeys.entity({ entityType, entityId }).queryKey,
   });
@@ -492,7 +495,7 @@ function trackTaskPropertySave(
         : undefined;
     if (!newStatus) return;
     detail.newStatus = newStatus;
-    detail.completed = newStatus === PROPERTY_OPTION_IDS.STATUS.COMPLETED;
+    detail.completed = isCompletedStatus(newStatus);
   } else if (property === 'priority') {
     detail.newPriority =
       apiValues.valueType === 'SELECT_STRING'
@@ -684,7 +687,11 @@ async function reportBulkPropertySaveFailure(
       : undefined;
   if (!blockedError) {
     Telemetry.error(error, { surface: 'task-properties' });
-    toast.failure(propertySaveRefusal(error) ?? 'Failed to save properties');
+    toast.failure(
+      propertySaveRefusal(error) ??
+        variables.failureMessage ??
+        'Failed to save properties'
+    );
     return;
   }
   const item = variables.properties.find(

@@ -1,4 +1,4 @@
-import { t } from '@app/lib/i18n';
+import { connectFailureMessage } from '@core/connectors/connect-failure';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { appConnectorKey, connectConnector } from '@queries/connectors';
 import { Button } from '@ui';
@@ -29,8 +29,14 @@ export function SlackChannelImportFlow(props: {
       });
       if (disposed) return;
       if (outcome === 'connected') setAuthorized(true);
-    } catch {
-      if (!disposed) setError(t('settingsIntegrations.slackConnectFailed'));
+    } catch (error) {
+      if (!disposed)
+        setError(
+          connectFailureMessage(
+            { error, key: appConnectorKey('slack'), name: 'Slack' },
+            'Could not connect Slack. Please try again.'
+          )
+        );
     } finally {
       if (!disposed) setBusy(false);
     }

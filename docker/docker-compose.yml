@@ -383,6 +383,44 @@ services:
           - agent-harness-service
 
   # ============================================================================
+  # code-execution-service (gRPC 8449, health 8080)
+  # Runs every code-mode program for the harness, each in a single-use
+  # bubblewrap sandbox. Privileged with a private cgroup namespace and a
+  # read-only root for the same reason as in AWS: the entrypoint delegates a
+  # cgroup subtree to the service, masks the kernel's knobs and drops to uid
+  # 10001, starting the spawner (the only process with CAP_SETUID/CAP_SETGID)
+  # as PID 1, and sandboxes need
+  # user namespaces (hosts with `kernel.apparmor_restrict_unprivileged_userns=1`
+  # fail its self-test; docs/development/running-locally.md). The entrypoint
+  # takes the binary as its argument; code_sandbox_init and
+  # code_sandbox_spawner sit next to it in /app/out. Host ports are published by the generated override.
+  # ============================================================================
+  code-execution-service:
+    <<: [*common-env, *rust-services-image]
+    entrypoint: ["/app/code-execution-entrypoint.sh"]
+    command: ["/app/out/code_execution_service"]
+    restart: on-failure
+    privileged: true
+    cgroup: private
+    read_only: true
+    tmpfs:
+      - /run:rw,nosuid,nodev,noexec,mode=0755,size=128m
+      - /tmp:rw,nosuid,nodev,noexec,size=64m
+    stop_grace_period: 45s
+    volumes:
+      - ./docker/code_execution_service/entrypoint.sh:/app/code-execution-entrypoint.sh:ro
+    networks:
+      services:
+        aliases:
+          - code-execution-service
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # ============================================================================
   # whatsapp_session_service
   # Personal WhatsApp linked devices: one outbound websocket per account,
   # leased through Postgres advisory locks on a DATABASE_URL connection
@@ -596,9 +634,7 @@ services:
     <<: *common-env
     build:
       context: .
-      dockerfile: docker/lexical-service.Dockerfile
-      args:
-        GITHUB_PACKAGES_TOKEN: ${GITHUB_PACKAGES_TOKEN}
+      dockerfile: docker/lexical-service.local.Dockerfile
     ports:
       - "8096:8096"
     depends_on:
@@ -654,6 +690,11 @@ services:
       # `services = true`; the collector then copies everything it receives
       # there. Changing it recreates the container (run_local does that).
       OTEL_EXPORTER_OTLP_ENDPOINT: ${MACRO_LGTM_FORWARD_ENDPOINT:-}
+      # Store OTLP delta metrics as they arrive. mj (tooling/mj) sends each
+      # build command's numbers once, as deltas: a short-lived process has no
+      # running total, and cumulative points from separate runs would collide
+      # on one series. Dashboards sum them with sum_over_time.
+      PROMETHEUS_EXTRA_ARGS: "--enable-feature=otlp-native-delta-ingestion"
     ports:
       - "3001:3000"
       - "4317:4317"
@@ -669,6 +710,10 @@ services:
       # Tempo's MCP server (TraceQL query tools), which mcp-grafana proxies
       # to agents via its proxied-tools discovery.
       - ./docker/lgtm/tempo-config.yaml:/otel-lgtm/tempo-config.yaml:ro,Z
+      # The cluster Grafana's "Builds" dashboard (fed by mj), next to the
+      # image's own, to try changes to it against a local collector.
+      - ./docker/lgtm/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/macro.yaml:ro,Z
+      - ./infra/stacks/observability/nixos/grafana-provisioning/builds-dashboard.json:/otel-lgtm/macro-dashboards/builds.json:ro,Z
     networks:
       services:
         aliases:

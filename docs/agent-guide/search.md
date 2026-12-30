@@ -348,14 +348,22 @@ the wide row reads); none show until the viewer is known.
 answers: one-to-one DMs whose person matches first, then by how well the name
 matches (whole name, first word, start of a word, inside a word), with group
 chats after other kinds. The other matching chats fold behind an `N more chats`
-row under them, which lists them in place (Enter or a click) until the text
-changes or `Show less` (the same row, now under the last chat, its caret turned
-up and `aria-expanded`) folds them again; ArrowLeft or H on one of the listed
-chats folds them too, leaving keyboard focus on the last best match. In Search
+row under them, which lists them in place (Enter, ArrowRight or a click) until
+the text changes or `Show less` (the same row, now under the last chat, its
+caret turned up and `aria-expanded`) folds them again; ArrowLeft or H on it or
+on one of the listed chats folds them too, leaving keyboard focus on the last
+best match. The row is not one of the list's rows: the arrow keys and j/k stop
+on its button between the row above and the next (`chatsFold` in
+`use-soup-navigation-hotkeys.ts`), with no row focused, so Enter presses it,
+row keys act on no row and H is not Remind me there. In Search
 H collapses whatever ArrowLeft would (a result's shown matches, the listed
 chats) before it means Remind me, which it still means where nothing is open;
 other list views keep H for tasks only. Other name matches start `More Results`. A search narrowed to one type
-by `type:` lists every match without folding. They match the query's words
+by `type:` lists every match without folding. Name matches hold at most 100
+channels (`LOCAL_CHANNEL_MATCH_LIMIT` in `soup/search/create-search-state.ts`),
+the ones the best matches would rank first, so one letter in thousands of
+channels lists one page; the search service's pages list the rest, and Search
+folds the chats among them that the name search matched too. They match the query's words
 only and follow `type:`; they are not listed while another operator narrows the
 search (a status, a tag, a channel, a sender), which name matches cannot be
 checked against. Featured documents, tasks, channels, chats and folders show
@@ -364,7 +372,7 @@ the same properties as the rows below them: local name matches carry none, so
 list shows as Soup rows by id, cache first (a folder by `projectIdSelf`, since
 `folderId` names its subfolders). The chats folded behind `N more chats` are
 read on their own once that row lists them, so the rows already read stay. Other list views (Home, Chat, Drive) still feature every name
-match under `Featured Results`, and read only their documents back.
+match (at most 100 channels) under `Featured Results`, and read only their documents back.
 
 Routines are found by name in a typed `Ctrl+K` **All** query, in touch Search's
 **All** name results, and in the desktop Search page's `Best Matches`. They
@@ -401,7 +409,8 @@ while another entry is in front. Name results follow `type:` alone, listing
 that type only as the Search view does (`type:doc` leaves out the folders,
 databases and forms the Documents category lists, `searchIndexLeavesOut` in
 `command/category-search-filters.ts`, and says Loading while only such rows
-have loaded); any other operator, Mail's among them, lists full text, which sends operators beside a
+have loaded; `type:channel` adds DMs, the `dm` bucket the Channels category
+leaves to DMs, `searchIndexAlsoLists`); any other operator, Mail's among them, lists full text, which sends operators beside a
 word to the search service and lists operators alone through the feed. Typed
 operators don't count toward the length that turns a search into a composer
 draft. Commands and creation shortcuts are excluded. Empty queries show recent
@@ -477,28 +486,70 @@ search (`match_channel_names.sql`, one member probe per channel and address
 word, under a 5 s statement timeout only then), which Search, the SDK's
 `channels.search` and the agent's NameSearch use, with the query's phrase
 quotes left out (`simple_channel::search_names`), so a quoted phrase matches
-as its words; Search and the agent's NameSearch (`/search/channel/name`) drop
+as its words; Search and the agent's NameSearch (`SearchChannelNames` over internal gRPC) drop
 an `OR` between words, as no channel name needs it; `in:#` names match whole
-channel names only (`member_address: None`). The client
+channel names only (`member_address: None`, `outside_members: false`). The client
 applies the same rule to its local rows with `memberAddressMatch`
 (`core/util/member-address-match.ts`), through `createFreshSearch`'s
 `getMemberAddresses`: Quick Access, Cmd+K and phone name search, the Search
 view's and Chat sidebar's local matches (`createSearchState`'s `viewerId`), and
 `in:#ana@`, which offers her channels and writes `in:#<name>`. In the Search
-view a named channel whose name holds none of the typed words shows the address
-beside it (`search.memberAddress`, from `onlyMemberAddressMatch`, drawn by
-`EntityTitle`); a DM or a group named after its people doesn't.
+view and Cmd+K a named channel whose name holds none of the typed words shows
+the address beside it (`search.matchedMember`, from `onlyMemberAddressMatch`,
+through `shownMatchedMember` and drawn by `EntityTitle`; Cmd+K rows carry it as
+`EntityItem.matchedMember`); a DM or a group named after its people doesn't.
 `createSearchState` sets it on both lists it returns, `localFuzzyResults` and
 `serviceSearchResults`, because the Search view builds its rows from those and
 not from the merged `data`. Every wide channel row draws it in its own slot
 after the 10rem name column, with or without a latest message, so the
 addresses line up (`ChannelWideContent`); narrow rows keep it after the name. Phone
-Search lists Cmd+K's items, which leave it out as Cmd+K does. Local rows
+Search lists Cmd+K's items and shows it as Cmd+K does. Local rows
 match a quoted address in part, as they match names loosely, and leave out a
 channel by a minus address (`leavesOutRow`) on the Search view and in Cmd+K's
 search draft. The search field (`SearchbarInput`) passes `keepsAsText`
 to its mentions: `@ana` still opens the people menu, while a dot or a second
 `@` (`@example.com`) turns it back into text that searches.
+
+Every word, `@` or not, also finds a named channel through its outside members:
+at most 20 active members other than the viewer who are not agents, not on the
+viewer's team and not on the viewer's work domain (`channels_core::outside_members`).
+A member's name, their address's local part and their domain match; a generic
+domain (`gmail.com`) is left out and never the whole address. A word never starts
+in the domain's last label, so `com` finds no customer channel while `acme`,
+`acme.com` and a subdomain's `acme` do: the device writes `TOP_LEVEL_MARK`
+(subsequence_match, mirrored in `string.ts`) before that label and its run
+matchers start no word after it, and the SQL matches a word without a dot
+against the domain minus its last label. The server sends
+the list per viewer as `GraphqlSoupChannel.outsideMembers`, synced by the
+channel lane's `SoupBackfillSyncChannelsWithMembers` (an older client's
+`SoupBackfillSyncChannels` still runs instead: exactly one runs per pass), and
+`match_channel_names.sql` applies the same rule, under a 5 s `statement_timeout`.
+For a viewer in 500 or more channels a word first finds the people it names
+through trigram indexes on `"User"` (an address's local part, its domain without
+the last label, its whole domain) and on `macro_user_info` (the name), and only
+their channels read outside members; a word without three letters or digits in
+a row, or naming over 5,000 memberships, still reads them in every named
+channel. A member without a `"User"` row (a deleted account, whose signup
+support channel and memberships stay) then matches only by the channel's name.
+When it fires, unified search leaves channel names out of that page (done)
+rather than failing, and records `search.channel_names_outcome = timed_out` on
+`perform_unified_search`; the channel-only gRPC search answers search busy, and
+the agent's name search tool then answers without channels when it searched other
+types too (a search for channels alone still fails, so an empty answer never
+claims no channel has the name). The spans under it (`match_channel_names`, `search_channel_names`,
+`search_names`) record `outcome = timed_out` rather than an error. The device indexes it in the
+Quick Access projection (version 7, `outside_member_text` in cache_core), so
+Cmd+K's and phone's cache search find the channel (each `quick_access.search_page`
+span records `search.scanned_rows`, the rows the engine read, beside its
+duration); the browser reads it with a
+second by-key read (`GraphqlChannelOutsideMembers`), apart from the row's own
+fields, because a record synced before the field lacks it.
+`createFreshSearch`'s `getOutsideMembers` matches it in the in-memory matchers
+(Quick Access, the Search view's local rows), after every name match. The
+member a word found shows beside the name (`outsideMemberMatch`: the name when a
+word found the name, else the address), on rows with the list and, for a
+service row, from the pool's row or from its participants' addresses when no
+row has the list.
 
 For a nonempty query, **Search full text for “…”** appears above name results,
 including when there are no matches. It retains the query and category and stays

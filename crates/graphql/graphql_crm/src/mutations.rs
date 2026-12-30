@@ -9,16 +9,24 @@ use macro_user_id::user_id::MacroUserIdStr;
 use uuid::Uuid;
 use {
     crm_core::auth::CrmCompanyReceipt, crm_core::auth::CrmTeamReceipt, crm_core::model::CrmContact,
-    crm_core::model::CrmDomain, crm_core::model::CrmError, crm_core::service::CrmService,
+    crm_core::model::CrmDomain, crm_core::model::CrmError,
+    crm_core::record_visibility::PrivateRecordEligibility,
+    crm_core::record_visibility::RecordVisibility, crm_core::service::CrmService,
+    crm_core::service::NewCompany, crm_core::service::NewContact,
 };
 use {entity_access_core::models::AccessError, entity_access_core::ports::EntityAccessService};
+
+use crate::context::PersonSession;
 
 mod mailbox_removal;
 mod pipeline_import;
 mod record_merge;
+#[cfg(test)]
+mod test;
 use mailbox_removal::{
-    CrmMailboxRemovalPayload, CrmRemovalWriteAdapter, CrmRemovalWriteApi, CrmTrashRestorePayload,
-    RemoveCrmMailboxRecordsInput, RestoreCrmTrashRecordsInput,
+    CrmMailboxRemovalPayload, CrmRecordDeletionPayload, CrmRemovalWriteAdapter, CrmRemovalWriteApi,
+    CrmTrashRestorePayload, DeleteCrmRecordsInput, RemoveCrmMailboxRecordsInput,
+    RestoreCrmTrashRecordsInput,
 };
 use pipeline_import::{
     CrmPipelineImportAdapter, CrmPipelineImportApi, CrmPipelineImportPayload,
@@ -30,6 +38,26 @@ use {
     crm_core::record_merge::service::RecordMerges,
 };
 
+/// Who sees a CRM record.
+#[derive(Clone, Copy, Debug, Default, Enum, Eq, PartialEq)]
+enum CrmRecordVisibility {
+    /// Every teammate with CRM access.
+    #[default]
+    Team,
+    /// Only its creator. Asked only from the person's own session, with
+    /// private records on for them.
+    Private,
+}
+
+impl From<CrmRecordVisibility> for RecordVisibility {
+    fn from(visibility: CrmRecordVisibility) -> Self {
+        match visibility {
+            CrmRecordVisibility::Team => Self::Team,
+            CrmRecordVisibility::Private => Self::Private,
+        }
+    }
+}
+
 /// Manual company creation request.
 #[derive(InputObject)]
 struct CreateCrmCompanyInput {
@@ -39,6 +67,9 @@ struct CreateCrmCompanyInput {
     name: String,
     /// Optional company's website domain.
     domain: Option<String>,
+    /// Who sees the company; Team when omitted.
+    #[graphql(default)]
+    visibility: CrmRecordVisibility,
 }
 
 /// Manual contact creation request.
@@ -52,6 +83,17 @@ struct CreateCrmContactInput {
     email: Option<String>,
     /// Existing parent company. When omitted, the team may file the contact by email domain.
     company_id: Option<ID>,
+    /// Who sees the contact; Team when omitted. A contact at a private company
+    /// is private through it.
+    #[graphql(default)]
+    visibility: CrmRecordVisibility,
+    /// Optional role at their company.
+    role: Option<String>,
+    /// Optional LinkedIn profile URL.
+    linkedin_url: Option<String>,
+    /// Phone numbers with their country codes, such as +14155550123.
+    #[graphql(default)]
+    phones: Vec<String>,
 }
 
 struct CreateCrmRecordPayload<E: SoupEntityEdges> {
@@ -217,6 +259,23 @@ impl<E: SoupEntityEdges> CrmMutationRoot<E> {
         Ok(CrmMailboxRemovalPayload::from(outcome))
     }
 
+    /// Delete companies and people, as a preview counted them, into the CRM
+    /// Trash. A company takes its people.
+    #[tracing::instrument(name = "crm.delete_records", skip_all, err(Debug))]
+    async fn delete_crm_records(
+        &self,
+        ctx: &Context<'_>,
+        input: DeleteCrmRecordsInput,
+    ) -> async_graphql::Result<CrmRecordDeletionPayload<E>> {
+        let user = require_authenticated_user(ctx)?;
+        if ctx.data_opt::<PersonSession>().is_none() {
+            let refused = crm_core::mailbox_removal::RemovalError::ConfirmationRequired;
+            return Err(coded_error(refused.to_string(), refused.code()));
+        }
+        let outcome = removals(ctx)?.delete(user, input).await?;
+        Ok(CrmRecordDeletionPayload::from(outcome))
+    }
+
     /// Put records from the CRM Trash back.
     #[tracing::instrument(name = "crm.restore_trash_records", skip_all, err(Debug), fields(removal_id = %input.removal_id.as_str()))]
     async fn restore_crm_trash_records(
@@ -281,13 +340,14 @@ impl<E: SoupEntityEdges> CrmMutationRoot<E> {
     }
 
     /// Create a company for the authenticated user's team.
-    #[tracing::instrument(name = "crm.create_company", skip_all, err(Debug), fields(company_id = tracing::field::Empty))]
+    #[tracing::instrument(name = "crm.create_company", skip_all, err(Debug), fields(company_id = tracing::field::Empty, visibility = ?input.visibility))]
     async fn create_crm_company(
         &self,
         ctx: &Context<'_>,
         input: CreateCrmCompanyInput,
     ) -> async_graphql::Result<CreateCrmRecordPayload<E>> {
         let user = require_authenticated_user(ctx)?;
+        refuse_private_from_programs(ctx, input.visibility)?;
         let id = ctx
             .data::<CrmMutationContext>()?
             .records
@@ -303,13 +363,14 @@ impl<E: SoupEntityEdges> CrmMutationRoot<E> {
     }
 
     /// Create a contact for a visible company or for the authenticated user's team.
-    #[tracing::instrument(name = "crm.create_contact", skip_all, err(Debug), fields(contact_id = tracing::field::Empty))]
+    #[tracing::instrument(name = "crm.create_contact", skip_all, err(Debug), fields(contact_id = tracing::field::Empty, visibility = ?input.visibility, phones = input.phones.len()))]
     async fn create_crm_contact(
         &self,
         ctx: &Context<'_>,
         input: CreateCrmContactInput,
     ) -> async_graphql::Result<CreateCrmRecordPayload<E>> {
         let user = require_authenticated_user(ctx)?;
+        refuse_private_from_programs(ctx, input.visibility)?;
         let team_contact = input.company_id.is_none();
         let contact = ctx
             .data::<CrmMutationContext>()?
@@ -504,8 +565,11 @@ impl<C: CrmService, A: EntityAccessService> CrmWriteApi for CrmWriteAdapter<C, A
                 .crm
                 .create_company_with_request_id(
                     &receipt,
-                    &input.name,
-                    input.domain.as_deref(),
+                    NewCompany {
+                        name: &input.name,
+                        domain: input.domain.as_deref(),
+                        visibility: input.visibility.into(),
+                    },
                     Some(id),
                 )
                 .await
@@ -521,9 +585,16 @@ impl<C: CrmService, A: EntityAccessService> CrmWriteApi for CrmWriteAdapter<C, A
     ) -> WriteFuture<'_, CrmContact> {
         Box::pin(async move {
             let id = parse_id(&input.request_id, "requestId")?;
-            let email = input.email.as_deref();
-            let result = if let Some(company_id) = input.company_id {
-                let company_id = parse_id(&company_id, "companyId")?;
+            let contact = NewContact {
+                name: &input.name,
+                email: input.email.as_deref(),
+                visibility: input.visibility.into(),
+                role: input.role.as_deref(),
+                linkedin_url: input.linkedin_url.as_deref(),
+                phones: &input.phones,
+            };
+            let result = if let Some(company_id) = &input.company_id {
+                let company_id = parse_id(company_id, "companyId")?;
                 let receipt = CrmCompanyReceipt::for_user(
                     self.access.as_ref(),
                     viewer,
@@ -532,14 +603,14 @@ impl<C: CrmService, A: EntityAccessService> CrmWriteApi for CrmWriteAdapter<C, A
                 .await
                 .map_err(|error| access_error(error.into_access_error(), "NOT_FOUND"))?;
                 self.crm
-                    .create_contact_with_request_id(&receipt, &input.name, email, Some(id))
+                    .create_contact_with_request_id(&receipt, contact, Some(id))
                     .await
             } else {
                 let receipt = CrmTeamReceipt::for_user(self.access.as_ref(), viewer)
                     .await
                     .map_err(|error| access_error(error, "FORBIDDEN"))?;
                 self.crm
-                    .create_team_contact_with_request_id(&receipt, &input.name, email, Some(id))
+                    .create_team_contact_with_request_id(&receipt, contact, Some(id))
                     .await
             };
             result.map_err(write_error)
@@ -575,15 +646,23 @@ fn access_error(error: AccessError, denied_code: &'static str) -> async_graphql:
     }
 }
 
-fn write_error(error: CrmError) -> async_graphql::Error {
+pub(crate) fn write_error(error: CrmError) -> async_graphql::Error {
     let code = match &error {
         CrmError::CrmDisabledForTeam
         | CrmError::AccessDenied
-        | CrmError::CompanyDomainAdminRequired => "FORBIDDEN",
+        | CrmError::CompanyDomainAdminRequired
+        | CrmError::LogoUrlImportRefused => "FORBIDDEN",
         CrmError::CompanyNotFoundForTeam | CrmError::ContactNotFoundForTeam => "NOT_FOUND",
         CrmError::InvalidRequest(_) => "BAD_REQUEST",
-        CrmError::CompanyAlreadyExistsForTeam | CrmError::ContactAlreadyExistsForCompany => {
-            "CONFLICT"
+        CrmError::CompanyAlreadyExistsForTeam
+        | CrmError::ContactAlreadyExistsForCompany
+        | CrmError::ContactAlreadyExistsForTeam => "CONFLICT",
+        CrmError::CompanyHidden => {
+            return coded_error(
+                "crm company is archived, so this change can't be made",
+                "CONFLICT",
+            )
+            .extend_with(|_, extensions| extensions.set("companyArchived", true));
         }
         CrmError::CompanyDomainTaken(holder) => {
             return coded_error(error.to_string(), "CONFLICT").extend_with(|_, extensions| {
@@ -593,12 +672,49 @@ fn write_error(error: CrmError) -> async_graphql::Error {
                 }
             });
         }
+        CrmError::Contended => {
+            return coded_error("CRM record is busy, retry the request", "CRM_BUSY")
+                .extend_with(|_, extensions| extensions.set("retryable", true));
+        }
+        CrmError::PrivateRecordsUnavailable => "PRIVATE_RECORDS_UNAVAILABLE",
+        CrmError::PrivateRecordsAvailabilityUnknown => {
+            return coded_error(error.to_string(), "PRIVATE_RECORDS_AVAILABILITY_UNKNOWN")
+                .extend_with(|_, extensions| extensions.set("retryable", true));
+        }
+        CrmError::PrivateRecordRefused(eligibility) => {
+            let refusal = match eligibility {
+                PrivateRecordEligibility::Eligible => "eligible",
+                PrivateRecordEligibility::Inherited => "inherited",
+                PrivateRecordEligibility::SharedWithOthers => "shared_with_others",
+                PrivateRecordEligibility::NoOwnershipEvidence => "no_ownership_evidence",
+            };
+            return coded_error(error.to_string(), "PRIVATE_RECORD_REFUSED")
+                .extend_with(|_, extensions| extensions.set("refusal", refusal));
+        }
+        CrmError::ContactPhonesUnavailable => "CONTACT_PHONES_UNAVAILABLE",
+        CrmError::ContactPhonesAvailabilityUnknown => {
+            return coded_error(error.to_string(), "CONTACT_PHONES_AVAILABILITY_UNKNOWN")
+                .extend_with(|_, extensions| extensions.set("retryable", true));
+        }
         _ => {
             tracing::error!(?error, "CRM write failed");
             return coded_error("CRM write failed", "INTERNAL_SERVER_ERROR");
         }
     };
     coded_error(error.to_string(), code)
+}
+
+/// Only the person decides who sees a record, as the visibility routes hold:
+/// a record kept to its creator is refused outside their own session.
+fn refuse_private_from_programs(
+    ctx: &Context<'_>,
+    visibility: CrmRecordVisibility,
+) -> async_graphql::Result<()> {
+    if visibility == CrmRecordVisibility::Private && ctx.data_opt::<PersonSession>().is_none() {
+        tracing::warn!("refused a private record created outside a person's session");
+        return Err(write_error(CrmError::PrivateRecordsUnavailable));
+    }
+    Ok(())
 }
 
 fn coded_error(message: impl Into<String>, code: &'static str) -> async_graphql::Error {

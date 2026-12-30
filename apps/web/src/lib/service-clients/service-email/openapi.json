@@ -2694,6 +2694,15 @@
             }
           },
           {
+            "name": "completion_token",
+            "in": "query",
+            "description": "Required with `link_id`. The `token` the link's provider callback returned to the browser that consented.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "force_share",
             "in": "query",
             "description": "**OPTIONAL**. Confirms promoting a mailbox already connected by another user into a shared inbox.",
@@ -2913,6 +2922,45 @@
         }
       }
     },
+    "/email/labels/refresh": {
+      "post": {
+        "tags": ["Labels"],
+        "summary": "Reads Gmail's label list again for each Gmail inbox the caller owns or is\na delegate of, at most once per inbox per five minutes. Gmail reports\nneither a new label nor a rename, so without new mail they reach Macro only\nwhen someone looks at labels. The reads are queued and the response returns\nat once; changed labels arrive the way other label changes do.",
+        "operationId": "refresh_labels",
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/email/labels/{id}": {
       "delete": {
         "tags": ["Labels"],
@@ -2962,6 +3010,104 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Labels"],
+        "operationId": "rename_label",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Local label ID.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenameLabelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "",
             "content": {
               "application/json": {
@@ -4059,6 +4205,59 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/email/read-receipts": {
+      "get": {
+        "tags": ["email"],
+        "operationId": "get_recent_read_receipts",
+        "parameters": [
+          {
+            "name": "before_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "inbox_ids",
+            "in": "query",
+            "description": "Comma-separated inbox ids. Omission means all accessible inboxes.",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentReadReceiptPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
           }
         }
       }
@@ -5315,6 +5514,117 @@
         }
       }
     },
+    "/email/threads/{thread_id}/read-receipts/{message_id}": {
+      "get": {
+        "tags": ["email"],
+        "operationId": "get_message_read_receipt_events",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "inbox_ids",
+            "in": "query",
+            "description": "Comma-separated inbox ids. Omission means all accessible inboxes.",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadReceiptEventPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/email/threads/{thread_id}/read-receipts/{message_id}/open": {
+      "post": {
+        "tags": ["email"],
+        "operationId": "record_message_read_receipt",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": ["Health"],
@@ -5540,6 +5850,21 @@
           "vendorMode": {
             "$ref": "#/components/schemas/VendorMode",
             "description": "Whether the provider behind it is real."
+          }
+        }
+      },
+      "AliasSignature": {
+        "type": "object",
+        "description": "The signature of one send-as alias of an inbox. An alias without one sends\nthe inbox's own signature.",
+        "required": ["email_address", "signature"],
+        "properties": {
+          "email_address": {
+            "type": "string",
+            "description": "The alias's address, in lower case."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Signature HTML. In a patch, an empty string removes the alias's own\nsignature so it sends the inbox's again."
           }
         }
       },
@@ -6897,6 +7222,10 @@
             "format": "uuid",
             "description": "Calendar the canonical source belongs to, when known. Absent only in\nprojections stored before calendars were attributed."
           },
+          "colorId": {
+            "type": ["string", "null"],
+            "description": "Provider event color identifier of the canonical copy (`\"1\"`–`\"11\"` on\nGoogle). Omitted from stored projections when absent so events synced\nwithout an event color still compare equal."
+          },
           "conferenceProvider": {
             "oneOf": [
               {
@@ -7042,6 +7371,10 @@
             "type": "string",
             "format": "uuid",
             "description": "Calendar this copy lives on."
+          },
+          "colorId": {
+            "type": ["string", "null"],
+            "description": "Provider event color identifier on this copy (`\"1\"`–`\"11\"` on Google)."
           },
           "creatorEmail": {
             "type": ["string", "null"],
@@ -8678,6 +9011,10 @@
           "provider": {
             "$ref": "#/components/schemas/UserProvider"
           },
+          "removal_disconnects": {
+            "type": "boolean",
+            "description": "Whether removing this inbox disconnects it for everyone and deletes its\ndata, rather than only removing the caller's access: true for the\ncaller's own inbox and for a shared inbox no one else can still open."
+          },
           "removing": {
             "type": "boolean",
             "description": "Whether the inbox was disconnected and its data is still being deleted\nin the background. It leaves the list once that finishes."
@@ -9348,12 +9685,18 @@
       "MessageReadReceipt": {
         "type": "object",
         "description": "Open state of one tracked, sent message.",
-        "required": ["message_id", "open_count"],
+        "required": ["message_id", "open_count", "historical_open_count"],
         "properties": {
           "first_opened_at": {
             "type": ["string", "null"],
             "format": "date-time",
             "description": "First counted fetch."
+          },
+          "historical_open_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Approximate fetches recorded before detailed history was available.",
+            "minimum": 0
           },
           "last_opened_at": {
             "type": ["string", "null"],
@@ -9542,6 +9885,143 @@
           }
         }
       },
+      "ReadReceiptCursor": {
+        "type": "object",
+        "description": "Stable keyset position, ordered newest first.",
+        "required": ["observed_at", "id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Tiebreaker for events with the same timestamp."
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the last event on the preceding page."
+          }
+        }
+      },
+      "ReadReceiptDevice": {
+        "type": "string",
+        "description": "A coarse device hint; proxies and ambiguous clients reveal no device.",
+        "enum": ["computer", "phone", "unknown"]
+      },
+      "ReadReceiptEvent": {
+        "type": "object",
+        "description": "One observed image load. Its timestamp is not a verified human read time.",
+        "required": ["id", "message_id", "observed_at", "device", "source"],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/ReadReceiptDevice",
+            "description": "Coarse device hint, if the request exposes one."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable event identity and pagination tiebreaker."
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Sent message carrying the tracking image."
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time the tracking request reached the service."
+          },
+          "reader_name": {
+            "type": ["string", "null"],
+            "description": "Current display name, falling back to the authenticated account address."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ReadReceiptSource",
+            "description": "Whether an intermediary is known to have fetched the image."
+          },
+          "user_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Authenticated reader; anonymous image fetches never infer an identity."
+          }
+        }
+      },
+      "ReadReceiptEventPage": {
+        "type": "object",
+        "description": "A page of per-message image loads.",
+        "required": ["events"],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadReceiptEvent"
+            },
+            "description": "Events ordered newest first."
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReadReceiptCursor",
+                "description": "Present only when another page exists."
+              }
+            ]
+          }
+        }
+      },
+      "ReadReceiptSource": {
+        "type": "string",
+        "description": "What the image request tells us, never proof that a person read the message.",
+        "enum": ["image", "proxy", "macro"]
+      },
+      "RecentReadReceipt": {
+        "type": "object",
+        "description": "Recent activity with the existing thread destination and display name.",
+        "required": ["event", "thread_id", "link_id"],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/ReadReceiptEvent",
+            "description": "The image load."
+          },
+          "link_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Inbox that owns the sent message."
+          },
+          "thread_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Thread to open from Mail's activity list."
+          }
+        }
+      },
+      "RecentReadReceiptPage": {
+        "type": "object",
+        "description": "A page of activity across accessible sending inboxes.",
+        "required": ["events"],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentReadReceipt"
+            },
+            "description": "Events and their thread destinations."
+          },
+          "next_cursor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReadReceiptCursor",
+                "description": "Present only when another page exists."
+              }
+            ]
+          }
+        }
+      },
       "RefreshEmailEvent": {
         "oneOf": [
           {
@@ -9686,9 +10166,47 @@
                 "type": ["string", "null"]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The label catalog of `link_id` changed outside Macro: a label was\nadded, renamed or removed in the mailbox, so readers of the catalog read\nit again. `traceparent` is the W3C trace context of the catalog sync,\nfor that read to join.",
+            "required": ["link_id", "event"],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": ["label_catalog_updated"]
+              },
+              "link_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "traceparent": {
+                "type": ["string", "null"]
+              }
+            }
           }
         ],
         "description": "Payload for the `refresh_email` connection gateway event: identifies the\ninbox that changed and the kind of change."
+      },
+      "RenameLabelRequest": {
+        "type": "object",
+        "description": "A new display name for an existing provider label.",
+        "required": ["label_name"],
+        "properties": {
+          "label_name": {
+            "type": "string"
+          }
+        }
+      },
+      "RenameLabelResponse": {
+        "type": "object",
+        "description": "Provider acceptance and whether catalog reconciliation has caught up.",
+        "required": ["synchronized"],
+        "properties": {
+          "synchronized": {
+            "type": "boolean"
+          }
+        }
       },
       "ReplyAgentMessageRequest": {
         "type": "object",
@@ -9959,6 +10477,13 @@
       "Settings": {
         "type": "object",
         "properties": {
+          "alias_signatures": {
+            "type": ["array", "null"],
+            "items": {
+              "$ref": "#/components/schemas/AliasSignature"
+            },
+            "description": "Signatures of the inbox's send-as aliases that have their own; an alias\nleft out sends `signature`. On a patch, each entry sets that alias's\nsignature (an empty one removes it) and omitted aliases are unchanged."
+          },
           "read_receipts_enabled": {
             "type": ["boolean", "null"],
             "description": "Whether messages sent from this inbox carry an open-tracking pixel."

@@ -69,9 +69,9 @@ remove those compatibility resource declarations; do not delete the retained
 Doppler values while historical-image rollback is still needed. `APP_BASE_URL`
 is also ignored by the new harness; other services may still consume it.
 
-`POSTHOG_API_KEY` and `POSTHOG_HOST` are already typed harness fields. They
-drive feature flags and the public MCP and integration analytics; when the key
-is unset, analytics are off.
+`POSTHOG_API_KEY` is a required harness field; it drives feature flags and the
+public MCP and integration analytics. PostHog's origin is the typed
+`PosthogUrl`; the Doppler `POSTHOG_HOST` value is no longer read.
 
 ## Prepare preview stack outputs
 
@@ -240,8 +240,8 @@ web app's direct local URLs use the shared host port with each feature prefix.
 Use an isolated, migrated test database and run the affected packages:
 
 ```sh
-cargo test -p agent_harness_service -p scheduled_action_core -p scheduled_action_inbound -p scheduled_action_outbound -p mcp_auth_proxy
-cargo test -p service_urls -p xtask_local
+just rust-test -p agent_harness_service -p scheduled_action_core -p scheduled_action_inbound -p scheduled_action_outbound -p mcp_auth_proxy
+just rust-test -p service_urls -p xtask_local
 just check
 bun run --cwd infra check
 ```

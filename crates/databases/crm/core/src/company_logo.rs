@@ -13,7 +13,7 @@ use crate::{
 pub enum CompanyLogoUpdate {
     /// Use an image already uploaded by the caller.
     File(Uuid),
-    /// Copy a public image through the safe unfurl fetch path into static storage.
+    /// Copy a public image through the image proxy's safe fetch path into static storage.
     PublicUrl(String),
     /// Remove the custom image and use the primary domain's resolved logo.
     Automatic,
@@ -28,7 +28,7 @@ pub struct CompanyLogoFile {
     pub content_type: String,
 }
 
-/// Static image capabilities. Public URL reads must use the existing safe unfurl
+/// Static image capabilities. Public URL reads must use the image proxy's safe
 /// fetcher, with its redirect, DNS and response-size restrictions.
 #[async_trait::async_trait]
 pub trait CompanyLogoImages: std::fmt::Debug + Send + Sync {
@@ -66,6 +66,19 @@ impl<CR: CompaniesRepository, R: CompanyMetadataResolver> CrmServiceImpl<CR, R> 
         let EntityAccessAuth::Authenticated(actor) = access.receipt().auth() else {
             return Err(CrmError::AccessDenied);
         };
+        // An import fetches whatever URL the caller names, so a scoped run
+        // could carry data to a host of its choosing in the URL itself. Refuse
+        // it before any fetch; uploads and the automatic logo fetch nothing.
+        if matches!(update, CompanyLogoUpdate::PublicUrl(_))
+            && !agent_attribution::context::may_fetch_urls()
+        {
+            tracing::warn!(
+                scope = agent_attribution::context::current_scope()
+                    .map(agent_attribution::scope::SessionScope::as_str),
+                "refused a scoped logo import from a URL"
+            );
+            return Err(CrmError::LogoUrlImportRefused);
+        }
         let team_id = access.team_id();
         let company_id = access.company_id()?;
         if !self
@@ -128,6 +141,8 @@ impl<CR: CompaniesRepository, R: CompanyMetadataResolver> CrmServiceImpl<CR, R> 
                 actor.as_ref(),
                 access.include_hidden(),
             )
-            .await
+            .await?;
+        self.record_changed(super::record_changes::ChangedRecord::Company(company_id));
+        Ok(())
     }
 }

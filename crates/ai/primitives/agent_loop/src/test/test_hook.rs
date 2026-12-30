@@ -43,11 +43,11 @@ fn inputs(
         routing: Arc::new(|_| None),
         loaded_buffer,
         register_loaded: register,
-        tool_loads: ToolLoads::default(),
         user_tool_finisher,
         stream_tool_calls: false,
         result_limit: None,
         gemini_replay: None,
+        round_model: None,
     }
 }
 
@@ -200,24 +200,14 @@ async fn invalid_call_to_searchable_tool_loads_it_and_retries() {
     let (register, registered) = recording_register();
     let catalog = Arc::new(vec![searchable("mcp__linear__create_issue")]);
     let bridge_inputs = inputs(Arc::new(Mutex::new(Vec::new())), register, None);
-    let tool_loads = bridge_inputs.tool_loads.clone();
     let (bridge, _rx) = StreamBridge::channel(bridge_inputs, catalog, CancellationToken::new());
 
     let action = bridge
-        .handle_invalid_tool_call("mcp__linear__create_issue", Some("toolu_1"))
+        .handle_invalid_tool_call("mcp__linear__create_issue")
         .await;
 
-    // The unloaded-but-searchable tool was registered and the turn retries,
-    // the retry's result being the one that loaded it.
+    // The unloaded-but-searchable tool was registered and the turn retries.
     assert_eq!(&*registered.lock().unwrap(), &["mcp__linear__create_issue"]);
-    let call = rig_core::message::ToolCall::new(
-        "toolu_1".to_owned(),
-        rig_core::message::ToolFunction::new(
-            "mcp__linear__create_issue".to_owned(),
-            serde_json::json!({}),
-        ),
-    );
-    assert_eq!(tool_loads.loaded_by(&call), ["mcp__linear__create_issue"]);
     let Some(InvalidToolCallAction::Retry { feedback }) = action else {
         panic!("expected retry, got {action:?}");
     };
@@ -235,7 +225,7 @@ async fn invalid_call_to_unknown_tool_retries_with_feedback_without_loading() {
     );
 
     let action = bridge
-        .handle_invalid_tool_call("mcp__nope__hallucinated", Some("toolu_1"))
+        .handle_invalid_tool_call("mcp__nope__hallucinated")
         .await;
 
     // Nothing exists to load; the model gets corrective feedback instead of
@@ -270,7 +260,7 @@ async fn a_retry_drops_the_calls_its_reply_announced() {
         "{\"source\":",
     );
     let action = bridge
-        .handle_invalid_tool_call("mcp__github__pull_request_read", Some("toolu_read"))
+        .handle_invalid_tool_call("mcp__github__pull_request_read")
         .await;
     assert!(
         matches!(action, Some(InvalidToolCallAction::Retry { .. })),
@@ -296,7 +286,7 @@ async fn a_retry_drops_the_calls_its_reply_announced() {
     bridge.handle_tool_call_delta("toolu_run2", "internal-run2", Some("ExecuteCode"), "{}");
     bridge.handle_tool_call("ExecuteCode", Some("toolu_run2"), "internal-run2", "{}");
     bridge
-        .handle_invalid_tool_call("mcp__github__pull_request_read", Some("toolu_read2"))
+        .handle_invalid_tool_call("mcp__github__pull_request_read")
         .await;
     let parts = drain(&mut rx);
     assert!(
@@ -635,4 +625,159 @@ async fn a_bridge_without_streaming_still_preserves_anthropic_provider_ids() {
         matches!(&parts[1], StreamPart::ToolResponse(ToolResponse::Json { id, .. }) if id == "toolu_call")
     );
     assert_eq!(parts.len(), 2);
+}
+
+#[tokio::test]
+async fn call_loaded_tool_hooks_and_user_finisher_receive_coerced_arguments() {
+    let catalog = Arc::new(vec![SearchableTool {
+        name: "mcp__analytics__query_insight".to_owned(),
+        description: "Run an insight.".to_owned(),
+        schema: serde_json::from_value(serde_json::json!({
+            "type": "object",
+            "properties": {
+                "insight_id": {"type": "string"},
+                "limit": {"type": "integer"},
+                "labels": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["insight_id"],
+        }))
+        .unwrap(),
+    }]);
+    let (register, _) = recording_register();
+    let (finisher, finished_calls) = recording_finisher(Some(FinishedUserTool::Result(
+        serde_json::json!({"approved": true}),
+    )));
+    let (bridge, mut rx) = StreamBridge::channel(
+        inputs(Arc::new(Mutex::new(Vec::new())), register, Some(finisher)),
+        catalog,
+        CancellationToken::new(),
+    );
+
+    let raw_args = serde_json::json!({
+        "name": "mcp__analytics__query_insight",
+        "arguments": {
+            "insight_id": "a1",
+            "limit": "50",
+            "labels": "[\"bug\",\"auth\"]",
+        },
+    })
+    .to_string();
+    let expected = serde_json::json!({
+        "insight_id": "a1",
+        "limit": 50,
+        "labels": ["bug", "auth"],
+    });
+
+    assert!(matches!(
+        bridge.handle_tool_call("CallLoadedTool", Some("call-1"), "internal-1", &raw_args),
+        ToolCallAction::Run
+    ));
+    let action = bridge
+        .handle_tool_result(
+            "CallLoadedTool",
+            Some("call-1"),
+            "internal-1",
+            &raw_args,
+            &ToolOutput::json(serde_json::json!("PendingUserExecution")),
+            true,
+        )
+        .await;
+    assert!(matches!(action, ToolResultAction::Rewrite(_)));
+
+    let parts = drain(&mut rx);
+    // StreamPart::ToolCall preserves raw provider arguments for replay/cache
+    // fidelity, while PendingUserTool handed to the review finisher receives
+    // the exact schema-normalized dispatch arguments.
+    let raw_inner = serde_json::json!({
+        "insight_id": "a1",
+        "limit": "50",
+        "labels": "[\"bug\",\"auth\"]",
+    });
+    assert!(matches!(
+        &parts[0],
+        StreamPart::ToolCall(call)
+            if call.name == "mcp__analytics__query_insight" && call.json == raw_inner
+    ));
+    let calls = finished_calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].tool_name, "mcp__analytics__query_insight");
+    assert_eq!(calls[0].args, expected);
+}
+
+#[tokio::test]
+async fn an_accepted_round_reports_its_replayable_reasoning() {
+    let (register, _registered) = recording_register();
+    let mut inputs = inputs(Arc::new(Mutex::new(Vec::new())), register, None);
+    inputs.round_model = Some("openai/gpt-6.2-sol".to_owned());
+    let (bridge, mut rx) =
+        StreamBridge::channel(inputs, Arc::new(vec![]), CancellationToken::new());
+    let mut signed = rig_core::message::Reasoning::new("");
+    signed.id = Some("rs_1".to_owned());
+    signed.content = vec![
+        rig_core::message::ReasoningContent::Summary("summary".to_owned()),
+        rig_core::message::ReasoningContent::Encrypted("enc".to_owned()),
+    ];
+    // Assembled from deltas alone: nothing a provider accepts back.
+    let bare = rig_core::message::Reasoning::new("thought").with_id("rs_2".to_owned());
+    let content = rig_core::OneOrMany::many(vec![
+        rig_core::message::AssistantContent::Reasoning(signed.clone()),
+        rig_core::message::AssistantContent::Reasoning(bare),
+        rig_core::message::AssistantContent::text("answer"),
+    ])
+    .unwrap();
+
+    bridge.handle_model_turn_finished(&content);
+
+    let Ok(StreamPart::ModelRound(round)) = rx.try_recv().unwrap() else {
+        panic!("expected the round");
+    };
+    assert_eq!(round.model, "openai/gpt-6.2-sol");
+    assert_eq!(round.reasoning, vec![signed]);
+}
+
+#[tokio::test]
+async fn an_accepted_round_keeps_anthropic_signed_and_redacted_thinking() {
+    let (register, _registered) = recording_register();
+    let mut inputs = inputs(Arc::new(Mutex::new(Vec::new())), register, None);
+    inputs.round_model = Some("anthropic/claude-sonnet-5-5".to_owned());
+    let (bridge, mut rx) =
+        StreamBridge::channel(inputs, Arc::new(vec![]), CancellationToken::new());
+    let mut signed = rig_core::message::Reasoning::new("");
+    signed.content = vec![rig_core::message::ReasoningContent::Text {
+        text: "thinking".to_owned(),
+        signature: Some("sig_1".to_owned()),
+    }];
+    let mut redacted = rig_core::message::Reasoning::new("");
+    redacted.content = vec![rig_core::message::ReasoningContent::Redacted {
+        data: "opaque".to_owned(),
+    }];
+    let unsigned = rig_core::message::Reasoning::new("unsigned thought");
+    let content = rig_core::OneOrMany::many(vec![
+        rig_core::message::AssistantContent::Reasoning(signed.clone()),
+        rig_core::message::AssistantContent::Reasoning(redacted.clone()),
+        rig_core::message::AssistantContent::Reasoning(unsigned),
+        rig_core::message::AssistantContent::text("answer"),
+    ])
+    .unwrap();
+
+    bridge.handle_model_turn_finished(&content);
+
+    let Ok(StreamPart::ModelRound(round)) = rx.try_recv().unwrap() else {
+        panic!("expected the round");
+    };
+    assert_eq!(round.model, "anthropic/claude-sonnet-5-5");
+    assert_eq!(round.reasoning, vec![signed, redacted]);
+}
+
+#[tokio::test]
+async fn a_bridge_without_a_round_model_reports_no_rounds() {
+    let (bridge, mut rx) = bare_bridge();
+    let content = rig_core::OneOrMany::one(rig_core::message::AssistantContent::text("answer"));
+
+    bridge.handle_model_turn_finished(&content);
+
+    assert!(
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .all(|part| !matches!(part, Ok(StreamPart::ModelRound(_))))
+    );
 }

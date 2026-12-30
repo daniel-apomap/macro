@@ -7,8 +7,11 @@ import {
   caretPositionAfterFormat,
   defaultPhoneCountry,
   filterPhoneCountries,
+  formatPhoneForDisplay,
   getPhoneCountries,
   parseExistingPhone,
+  phoneExample,
+  phoneNumberProblem,
   reformatPhoneForCountry,
   toE164PhoneNumber,
 } from './phone';
@@ -160,7 +163,7 @@ describe('applyPhoneInput', () => {
     expect(withoutTrunk.value).toContain(' ');
   });
 
-  it('preserves non-geographic calling codes and rejects stray mid-string plus signs', () => {
+  it('preserves non-geographic calling codes and drops stray mid-string plus signs', () => {
     const uifn = ['+', '800', '1234', '5678'].join('');
     expect(applyPhoneInput(uifn, 'GB')).toEqual({
       country: 'GB',
@@ -174,10 +177,71 @@ describe('applyPhoneInput', () => {
     });
     expect(applyPhoneInput('415+5550199', 'US')).toEqual({
       country: 'US',
-      value: '415+5550199',
+      value: '(415) 555-0199',
       switchedCountry: false,
       strippedPrefix: false,
     });
+  });
+
+  it('drops letters and symbols as they are typed or pasted', () => {
+    expect(applyPhoneInput('(823) 132s', 'US', '(823) 132').value).toBe(
+      '(823) 132'
+    );
+    expect(applyPhoneInput('(823) 132sssdfsdfsd', 'US').value).toBe(
+      '(823) 132'
+    );
+    expect(applyPhoneInput('415abc555#0199*', 'US').value).toBe(
+      '(415) 555-0199'
+    );
+    expect(applyPhoneInput('abc', 'US').value).toBe('');
+    expect(applyPhoneInput('Call +44 7400 123456 now', 'US')).toEqual({
+      country: 'GB',
+      value: '7400 123456',
+      switchedCountry: true,
+      strippedPrefix: true,
+    });
+  });
+
+  it('stops at the longest number the selected country allows', () => {
+    expect(applyPhoneInput('415555019912345', 'US').value).toBe(
+      '(415) 555-0199'
+    );
+    expect(
+      applyPhoneInput('(415) 555-01991', 'US', '(415) 555-0199').value
+    ).toBe('(415) 555-0199');
+    expect(applyPhoneInput('141555501990', 'US').value).toBe(
+      '1 (415) 555-0199'
+    );
+    expect(applyPhoneInput('7400123456789', 'GB').value).toBe('7400 123456');
+    expect(applyPhoneInput('074001234567', 'GB').value).toBe('07400 123456');
+    expect(applyPhoneInput('15123456789012345678', 'DE').value).toBe(
+      '151234567890123'
+    );
+    expect(applyPhoneInput('81234567890123456', 'IN').value).toBe(
+      '8123456789012'
+    );
+    expect(applyPhoneInput('119612345678', 'BR').value).toBe('(11) 96123-4567');
+    expect(applyPhoneInput('+44 7400 1234567', 'US')).toEqual({
+      country: 'GB',
+      value: '7400 123456',
+      switchedCountry: true,
+      strippedPrefix: true,
+    });
+  });
+
+  it('keeps the first digits of a long paste at the end and refuses digits inserted before it', () => {
+    expect(
+      applyPhoneInput('(415) 555-01991234', 'US', '(415) 555-01', null).value
+    ).toBe('(415) 555-0199');
+    expect(
+      applyPhoneInput('(415) 555-01991234', 'US', '(415) 555-01', 18).value
+    ).toBe('(415) 555-0199');
+    expect(
+      applyPhoneInput('(4155) 555-0199', 'US', '(415) 555-0199', 5).value
+    ).toBe('(415) 555-0199');
+    expect(
+      applyPhoneInput('(415) 555-0199', 'US', '(415) 555-019', 13).value
+    ).toBe('(415) 555-0199');
   });
 
   it('switches the country when pasting or typing + or 00 numbers', () => {
@@ -277,6 +341,45 @@ describe('applyPhoneInput', () => {
       switchedCountry: false,
       strippedPrefix: false,
     });
+  });
+});
+
+describe('phoneNumberProblem', () => {
+  it('accepts complete numbers each country uses', () => {
+    expect(phoneNumberProblem('(415) 555-0199', 'US')).toBeUndefined();
+    expect(phoneNumberProblem('7400 123456', 'GB')).toBeUndefined();
+    expect(phoneNumberProblem('07400 123456', 'GB')).toBeUndefined();
+    expect(phoneNumberProblem('1512 3456789', 'DE')).toBeUndefined();
+    expect(phoneNumberProblem('030 123456', 'DE')).toBeUndefined();
+    expect(phoneNumberProblem('81234 56789', 'IN')).toBeUndefined();
+    expect(phoneNumberProblem('(11) 96123-4567', 'BR')).toBeUndefined();
+    expect(phoneNumberProblem('+44 7400 123456', 'US')).toBeUndefined();
+  });
+
+  it('calls numbers missing digits too short', () => {
+    expect(phoneNumberProblem('(415) 555', 'US')).toBe('tooShort');
+    expect(phoneNumberProblem('7400 12', 'GB')).toBe('tooShort');
+    expect(phoneNumberProblem('151', 'DE')).toBe('tooShort');
+    expect(phoneNumberProblem('81234', 'IN')).toBe('tooShort');
+    expect(phoneNumberProblem('(11) 9612', 'BR')).toBe('tooShort');
+  });
+
+  it("refuses possible-length numbers outside the country's ranges", () => {
+    expect(phoneNumberProblem('1234567890', 'US')).toBe('invalid');
+    expect(phoneNumberProblem('7400 12345', 'GB')).toBe('invalid');
+    expect(phoneNumberProblem('81234 5678', 'IN')).toBe('invalid');
+    expect(phoneNumberProblem('', 'US')).toBe('invalid');
+    expect(phoneNumberProblem('415-555-0199 ext 12', 'US')).toBe('invalid');
+  });
+});
+
+describe('phoneExample', () => {
+  it("formats each country's example mobile number as the field shows it", () => {
+    expect(phoneExample('US', examples)).toBe('(201) 555-0123');
+    expect(phoneExample('GB', examples)).toBe('7400 123456');
+    expect(phoneExample('DE', examples)).toBe('1512 3456789');
+    expect(phoneExample('IN', examples)).toBe('81234 56789');
+    expect(phoneExample('BR', examples)).toBe('(11) 96123-4567');
   });
 });
 
@@ -452,6 +555,63 @@ describe('parseExistingPhone and reformatPhoneForCountry', () => {
       strippedPrefix: false,
     });
     expect(toE164PhoneNumber('1 (415) 555-0199', 'US')).toBe(usControl);
+  });
+});
+
+describe('formatPhoneForDisplay', () => {
+  it('formats US and international E.164 numbers consistently for read-only display', () => {
+    const ru843 = ['+', '7', '843', '2345678'].join('');
+    const ruNormal = ['+', '7', '916', '1234567'].join('');
+    const kz701 = ['+', '7', '701', '2345678'].join('');
+    const by801 = ['+', '375', '801', '5550178'].join('');
+    const gbMobile = ['+', '44', '7400', '123456'].join('');
+    const gbLondon = ['+', '44', '20', '79460958'].join('');
+    const deBerlin = ['+', '49', '30', '1234567'].join('');
+    const itLandline = ['+', '39', '06', '12345678'].join('');
+    const nonGeo = ['+', '800', '12345678'].join('');
+
+    expect(formatPhoneForDisplay('+14155550199', '+1 415-555-0199')).toBe(
+      ['+1', '415', '555', '0199'].join(' ')
+    );
+    expect(formatPhoneForDisplay(ru843, ru843)).toBe(
+      ['+7', '843', '234', '56', '78'].join(' ')
+    );
+    expect(formatPhoneForDisplay(ruNormal, ruNormal)).toBe(
+      ['+7', '916', '123', '45', '67'].join(' ')
+    );
+    expect(formatPhoneForDisplay(kz701, kz701)).toBe(
+      ['+7', '701', '234', '5678'].join(' ')
+    );
+    expect(formatPhoneForDisplay(by801, by801)).toBe(
+      ['+375', '801', '555', '0178'].join(' ')
+    );
+    expect(formatPhoneForDisplay(gbMobile, gbMobile)).toBe(
+      ['+44', '7400', '123456'].join(' ')
+    );
+    expect(formatPhoneForDisplay(gbLondon, gbLondon)).toBe(
+      ['+44', '20', '7946', '0958'].join(' ')
+    );
+    expect(formatPhoneForDisplay(deBerlin, deBerlin)).toBe(
+      ['+49', '30', '1234567'].join(' ')
+    );
+    expect(formatPhoneForDisplay(itLandline, itLandline)).toBe(
+      ['+39', '06', '1234', '5678'].join(' ')
+    );
+    expect(formatPhoneForDisplay(nonGeo, nonGeo)).toBe(
+      ['+800', '1234', '5678'].join(' ')
+    );
+  });
+
+  it('falls back to the provided label or raw value when no country rule matches or digits would change', () => {
+    const unknown = ['+', '999', '1234567'].join('');
+    const strayTrunk = ['+', '44', '0', '7400', '123456'].join('');
+    expect(formatPhoneForDisplay(unknown, unknown)).toBe(unknown);
+    expect(formatPhoneForDisplay(unknown)).toBe(unknown);
+    expect(formatPhoneForDisplay(strayTrunk, strayTrunk)).toBe(strayTrunk);
+    expect(formatPhoneForDisplay('', '+1 202-555-0143')).toBe(
+      '+1 202-555-0143'
+    );
+    expect(formatPhoneForDisplay('')).toBe('');
   });
 });
 

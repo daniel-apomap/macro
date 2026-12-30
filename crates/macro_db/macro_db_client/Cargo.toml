@@ -24,7 +24,6 @@ shared_types = { workspace = true, default-features = true }
 entity_kind = { workspace = true }
 model_owner = { workspace = true }
 dcs_types = { workspace = true }
-opensearch_types = { workspace = true }
 permissions_types = { workspace = true }
 team_types = { workspace = true, optional = true }
 non_empty = { workspace = true }
@@ -42,6 +41,8 @@ chat_message = { workspace = true }
 system_properties_core = {workspace = true, default-features = false}
 
 [dev-dependencies]
+macro_db_migrator = { workspace = true }
 message_id = { workspace = true }
 messages_core = {workspace = true, features = ["annotations"], default-features = false}
 messages_outbound = {workspace = true, features = ["annotations"], default-features = false}
+tracing-subscriber = { workspace = true }

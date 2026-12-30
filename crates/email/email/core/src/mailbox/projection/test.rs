@@ -37,6 +37,7 @@ fn context() -> ProjectionContext {
             thread_inbox_visible: true,
             is_signal: true,
             version: Some("v1".into()),
+            provider_is_draft: false,
         }),
         viewers: HashSet::from([
             owner,
@@ -97,34 +98,32 @@ fn mail_dated_more_than_seven_days_before_it_was_stored_does_not_notify() {
 }
 
 #[test]
-fn notification_retry_preserves_ids_and_staff_push_policy() {
+fn signal_mail_pushes_to_every_viewer_under_a_stable_id() {
     let context = context();
-    let lease = ProjectionLease {
-        id: Uuid::now_v7(),
-        lease_id: Uuid::now_v7(),
-        mailbox: MailboxKey {
-            link_id: context.link.id,
-            sync_generation: 1,
-            grant_generation: 1,
-        },
-        event: ProjectionEvent::LinkConnected {
-            actor_id: context.link.macro_id.to_string(),
-            is_new: true,
-        },
-        from_current_generation: true,
-        attempts: 1,
-        unfinished_claims: 0,
-    };
-    let first = notifications(&lease, &context);
-    let retry = notifications(&lease, &context);
-    assert_eq!(first.len(), 2);
-    assert_eq!(
-        first.iter().map(|n| n.id).collect::<Vec<_>>(),
-        retry.iter().map(|n| n.id).collect::<Vec<_>>()
-    );
-    assert!(first[0].push);
-    assert!(!first[1].push);
-    assert_ne!(first[0].id, first[1].id);
+    let first = notification(&context).unwrap();
+    let retry = notification(&context).unwrap();
+    assert_eq!(first.id, retry.id);
+    assert_eq!(first.recipients, context.viewers);
+    assert!(first.push);
+    assert!(first.signal);
+}
+
+#[test]
+fn other_inbox_mail_notifies_only_a_staff_inbox_without_push() {
+    let mut context = context();
+    context.message.as_mut().unwrap().is_signal = false;
+    assert!(notification(&context).is_none());
+
+    context.link.macro_id = context
+        .viewers
+        .iter()
+        .find(|viewer| viewer.is_macro_staff())
+        .cloned()
+        .unwrap();
+    let staff = notification(&context).unwrap();
+    assert_eq!(staff.recipients, context.viewers);
+    assert!(!staff.push);
+    assert!(!staff.signal);
 }
 
 #[test]
@@ -250,6 +249,10 @@ impl MailboxProjectionRepository for OneEvent {
 #[derive(Default, Clone)]
 struct Published(
     std::sync::Arc<std::sync::Mutex<Vec<macro_event_broker_core::Event<EmailTopicEvent>>>>,
+    /// The connections each `contacts` effect carried.
+    std::sync::Arc<std::sync::Mutex<Vec<Vec<MacroUserIdStr<'static>>>>>,
+    /// The viewers each `label_catalog_changed` effect told.
+    std::sync::Arc<std::sync::Mutex<Vec<HashSet<MacroUserIdStr<'static>>>>>,
 );
 
 impl MailboxProjectionEffects for Published {
@@ -272,10 +275,19 @@ impl MailboxProjectionEffects for Published {
     ) -> Result<(), MailboxError> {
         Ok(())
     }
+    async fn label_catalog_changed(
+        &self,
+        _: Uuid,
+        viewers: &HashSet<MacroUserIdStr<'static>>,
+    ) -> Result<(), MailboxError> {
+        self.2.lock().unwrap().push(viewers.clone());
+        Ok(())
+    }
     async fn notify(&self, _: MailboxNotification) -> Result<(), MailboxError> {
         Ok(())
     }
-    async fn contacts(&self, _: CorrespondenceProjection) -> Result<(), MailboxError> {
+    async fn contacts(&self, correspondence: CorrespondenceProjection) -> Result<(), MailboxError> {
+        self.1.lock().unwrap().push(correspondence.connections);
         Ok(())
     }
     async fn attachments(
@@ -289,6 +301,153 @@ impl MailboxProjectionEffects for Published {
     async fn invitations(&self, _: Uuid, _: &[CalendarInvitation]) -> Result<(), MailboxError> {
         Ok(())
     }
+}
+
+fn people(emails: &[&str]) -> Vec<MacroUserIdStr<'static>> {
+    emails
+        .iter()
+        .map(|email| MacroUserIdStr::try_from_email(email).unwrap())
+        .collect()
+}
+
+#[test]
+fn correspondence_connects_own_and_tagged_addresses_and_junk_or_trash_connects_nobody() {
+    for (junk, trash) in [(false, false), (true, false), (false, true)] {
+        let mut context = context();
+        let current = context.message.as_mut().unwrap();
+        current.in_junk = junk;
+        current.in_trash = trash;
+        current.message.is_sent = true;
+        current.message.to = [
+            " Owner@Example.com ",
+            "pal+news@example.com",
+            "pal@example.com",
+        ]
+        .into_iter()
+        .map(|email| ContactInfo {
+            email: email.into(),
+            ..Default::default()
+        })
+        .collect();
+
+        let result = correspondence(&context);
+
+        let expected = if junk || trash {
+            vec![]
+        } else {
+            people(&[
+                "owner@example.com",
+                "pal+news@example.com",
+                "pal@example.com",
+            ])
+        };
+        assert_eq!(result.connections, expected);
+        // The owner is never sent to CRM.
+        let crm: Vec<_> = result.contacts.iter().map(|c| c.email.as_str()).collect();
+        assert_eq!(crm, ["pal+news@example.com", "pal@example.com"]);
+    }
+}
+
+/// `context()` holding a mail from `from` to a colleague: neither a draft nor
+/// sent by Macro's row, and `provider_is_draft` by the provider's state.
+fn unsent_mail(from: &str, provider_is_draft: bool) -> ProjectionContext {
+    let mut context = context();
+    let current = context.message.as_mut().unwrap();
+    current.provider_is_draft = provider_is_draft;
+    current.in_inbox = !provider_is_draft;
+    let message = &mut current.message;
+    message.is_draft = false;
+    message.is_sent = false;
+    message.from = Some(ContactInfo {
+        email: from.into(),
+        ..Default::default()
+    });
+    message.to = vec![ContactInfo {
+        email: "pal@example.com".into(),
+        ..Default::default()
+    }];
+    context
+}
+
+#[test]
+fn queued_mail_from_the_owners_address_connects_nobody() {
+    let result = correspondence(&unsent_mail("Owner@example.com", true));
+
+    assert_eq!(result.connections, []);
+    assert!(result.contacts.is_empty());
+}
+
+#[test]
+fn queued_mail_from_an_alias_of_the_owner_connects_nobody() {
+    // Not the link's address: any address the owner sends from.
+    let result = correspondence(&unsent_mail("owner.alias@example.com", true));
+
+    assert_eq!(result.connections, []);
+    assert!(result.contacts.is_empty());
+}
+
+#[test]
+fn a_received_note_to_self_connects_the_owner_as_before() {
+    let result = correspondence(&unsent_mail("Owner@example.com", false));
+
+    assert_eq!(result.connections, people(&["owner@example.com"]));
+    // The owner is never sent to CRM.
+    assert!(result.contacts.is_empty());
+}
+
+#[tokio::test]
+async fn address_book_contacts_connect_each_saved_address_as_written() {
+    let published = Published::default();
+    let repository = OneEvent {
+        event: std::sync::Mutex::new(Some(
+            serde_json::from_value(serde_json::json!({
+                "kind": "address_book_contacts",
+                "emails": [" Owner@Example.com", "pal+news@example.com", "noreply@example.com", "PAL+news@example.com"],
+            }))
+            .unwrap(),
+        )),
+        context: std::sync::Mutex::new(Some(context())),
+        current_generation: true,
+    };
+
+    MailboxProjectionService::new(repository, published.clone())
+        .project_once()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        *published.1.lock().unwrap(),
+        [people(&["owner@example.com", "pal+news@example.com"])]
+    );
+}
+
+/// The viewers told the label catalog changed, for one projected event.
+async fn catalog_announcements(current_generation: bool) -> Vec<HashSet<MacroUserIdStr<'static>>> {
+    let published = Published::default();
+    let repository = OneEvent {
+        event: std::sync::Mutex::new(Some(
+            serde_json::from_value(serde_json::json!({ "kind": "label_catalog_changed" })).unwrap(),
+        )),
+        context: std::sync::Mutex::new(Some(context())),
+        current_generation,
+    };
+    MailboxProjectionService::new(repository, published.clone())
+        .project_once()
+        .await
+        .unwrap();
+    published.2.lock().unwrap().clone()
+}
+
+// When this fails, a category added or removed in Outlook shows in an open
+// Mail tab only after a reload.
+#[tokio::test]
+async fn a_changed_label_catalog_reaches_every_viewer_of_the_inbox() {
+    assert_eq!(catalog_announcements(true).await, [context().viewers]);
+}
+
+#[tokio::test]
+async fn a_catalog_change_from_an_older_sync_generation_reaches_nobody() {
+    assert!(catalog_announcements(false).await.is_empty());
 }
 
 /// The events that report labels a thread gained, and those labels.

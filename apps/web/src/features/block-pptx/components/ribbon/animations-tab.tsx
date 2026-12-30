@@ -4,7 +4,15 @@
  * Animation Pane, timing, reordering, and preview.
  */
 
-import { type TranslationKey, t } from '@app/lib/i18n';
+import {
+  NumberField,
+  PopoverItem,
+  PopoverLabel,
+  RibbonGroup,
+  RibbonPopover,
+  RibbonStack,
+  RibbonTextButton,
+} from '@core/component/OfficeRibbon/controls';
 import type {
   AnimationClass,
   AnimationOutline,
@@ -20,15 +28,6 @@ import Plus from '@icon/system/regular/plus.svg';
 import Sliders from '@icon/system/regular/sliders-horizontal.svg';
 import { For, type JSX, Show } from 'solid-js';
 import { EFFECTS, effectInfo, effectLabel } from '../../core/animation-catalog';
-import {
-  NumberField,
-  PopoverItem,
-  PopoverLabel,
-  RibbonGroup,
-  RibbonPopover,
-  RibbonStack,
-  RibbonTextButton,
-} from './controls';
 import { useRibbon } from './ribbon';
 
 const CLASS_COLORS: Record<string, string> = {

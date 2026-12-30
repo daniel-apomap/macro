@@ -12,10 +12,13 @@ checks. Used across email crates, `services/email_service` and `services/calenda
 
 ## Checks
 
-- `cargo test -p email_utils` (`tests/text_conversion_memory.rs` measures the memory peak
+- `just rust-test -p email_utils` (`tests/text_conversion_memory.rs` measures the memory peak
   of each parse and conversion limit).
 
 ## Gotchas
+
+- `src/inline_images.rs` ports the web thread's inline-image rule (`inline-images.ts`), JS
+  regex semantics included; change both with their shared `inline-images-cases.json`.
 
 - Sanitization is an XSS boundary: every HTML body reaching `body_html_sanitized` passes
   through `sanitize_email_html`, `sanitize_authored_html` or `sanitize_html_fragment`. An

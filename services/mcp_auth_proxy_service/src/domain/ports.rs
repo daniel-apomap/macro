@@ -2,9 +2,12 @@
 
 use std::{future::Future, pin::Pin, time::Duration};
 
-use super::models::{
-    AccessToken, EmailCodeRequest, RefreshToken, RefreshTokenBinding, RegisteredClient,
-    UpstreamLogin, UpstreamTokens,
+use super::{
+    models::{
+        AccessToken, EmailCodeRequest, RefreshToken, RefreshTokenBinding, RegisteredClient,
+        UpstreamLogin, UpstreamTokens,
+    },
+    sign_in_budgets::{SignInBudget, SignInBudgetOutcome},
 };
 
 /// Boxed future returning a token grant from the upstream provider.
@@ -100,6 +103,10 @@ pub trait RefreshTokenBindingStore: Send + Sync {
 
 /// Upstream OAuth provider used by the broker.
 pub trait OAuthProvider: Send + Sync {
+    /// Whether the upstream can sign users in with Microsoft, so the sign-in
+    /// chooser offers it.
+    fn offers_microsoft(&self) -> bool;
+
     /// Builds the upstream authorize URL for a broker session.
     fn construct_authorize_url(
         &self,
@@ -186,9 +193,26 @@ pub enum EmailCodeError {
 /// Object-safe, like the other ports here, so the service holds it as a
 /// trait object.
 pub trait EmailCodeProvider: Send + Sync {
-    /// Emails a sign-in code, or reports the single sign-on the address needs.
+    /// Emails a sign-in code if the address already has an account, or
+    /// reports the single sign-on the address needs. Never creates an account,
+    /// and answers an address with no account as if its code were sent.
+    ///
+    /// The authentication service sees only the broker's address, so its
+    /// per-address limits never see the caller: call this only after the
+    /// request spent its [`SignInBudgets`].
     fn request_code<'a>(&'a self, email: &'a str) -> EmailCodeRequestFuture<'a>;
 
     /// Redeems an emailed code for tokens.
     fn redeem_code<'a>(&'a self, email: &'a str, code: &'a str) -> EmailCodeTokensFuture<'a>;
+}
+
+/// Boxed future returning whether a request fit in its sign-in budgets.
+pub type SignInBudgetsFuture<'a> =
+    Pin<Box<dyn Future<Output = anyhow::Result<SignInBudgetOutcome>> + Send + 'a>>;
+
+/// Counts sign-in code requests in budgets every replica shares.
+pub trait SignInBudgets: Send + Sync {
+    /// Spends one request from each budget when all of them have room, and
+    /// from none otherwise.
+    fn spend<'a>(&'a self, budgets: &'a [SignInBudget]) -> SignInBudgetsFuture<'a>;
 }

@@ -137,6 +137,15 @@ pub enum Port {
     /// The local connector service's public pages (`MACRO_LOCAL_CONNECTOR`):
     /// its issuer, where the browser consents.
     Connector = 8485,
+    /// flagPig, the stack's feature flags (API and dashboard), a host
+    /// process. Containers reach it on the host gateway; the browser goes
+    /// through the proxy.
+    FlagPig = 8486,
+    /// `code_execution_service`'s internal gRPC listener (mTLS), which only
+    /// the agent harness calls.
+    CodeExecutionRpc = 8449,
+    /// `code_execution_service`'s `GET /health` (its container port 8080).
+    CodeExecutionHealth = 8114,
 }
 
 impl Port {

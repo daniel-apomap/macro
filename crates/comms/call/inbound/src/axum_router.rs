@@ -56,6 +56,7 @@ use {
     macro_authorization_inbound::AnyPrincipal, macro_authorization_inbound::CODE_EXECUTION_HEADER,
     macro_authorization_inbound::MacroAuthorizationExtractor,
     macro_authorization_inbound::MacroAuthorizationState,
+    macro_authorization_inbound::NotAccountManager,
     macro_authorization_inbound::OptionalMacroAuthorizationExtractor,
     macro_authorization_inbound::UserOrInternal, macro_authorization_inbound::is_program_run,
 };
@@ -577,12 +578,15 @@ pub(super) fn refuse_code_execution_token(headers: &HeaderMap) -> Result<(), Cal
     Ok(())
 }
 
+/// Whether the credential is an API credential a program holds rather than
+/// a person's own session: an API key or token, or an account manager's.
 fn credential_is_program(origin: &CredentialOrigin) -> bool {
     matches!(
         origin,
         CredentialOrigin::UserApiKey
             | CredentialOrigin::MacroApiJwt
             | CredentialOrigin::ScopedMacroApiJwt
+            | CredentialOrigin::AccountManager(_)
     )
 }
 
@@ -641,13 +645,6 @@ pub async fn start_call_handler<
     request: Option<Json<JoinCallRequest>>,
 ) -> Result<Json<CallTokenResponse>, CallHttpError> {
     refuse_program_token(user.authorization.user.attribution(), &headers)?;
-    if !state
-        .service
-        .programmatic_calls_enabled(user.authorization.user.macro_user_id.clone())
-        .await
-    {
-        return Err(CallError::NotFound("call".to_string()).into());
-    }
     let channel_id = Uuid::parse_str(&access.entity_access_receipt.entity().entity_id)
         .map_err(|_| CallError::Internal(anyhow::anyhow!("invalid channel_id")))?;
     Ok(Json(
@@ -680,14 +677,6 @@ pub async fn join_call_handler<
     request: Option<Json<JoinCallRequest>>,
 ) -> Result<Json<CallTokenResponse>, CallHttpError> {
     refuse_program_token(user.authorization.user.attribution(), &headers)?;
-    if !user.authorization.user.is_human_session()
-        && !state
-            .service
-            .programmatic_calls_enabled(user.authorization.user.macro_user_id.clone())
-            .await
-    {
-        return Err(CallError::NotFound("call".to_string()).into());
-    }
     Ok(Json(
         state
             .service
@@ -715,13 +704,6 @@ pub async fn leave_call_handler<
     axum::extract::Path(call_id): axum::extract::Path<Uuid>,
     user: MacroAuthorizationExtractor<Auth, UserOrInternal>,
 ) -> Result<Json<LeaveCallResponse>, CallHttpError> {
-    if !state
-        .service
-        .programmatic_calls_enabled(user.authorization.user.macro_user_id.clone())
-        .await
-    {
-        return Err(CallError::NotFound("call".to_string()).into());
-    }
     Ok(Json(
         state
             .service
@@ -1043,6 +1025,8 @@ pub async fn delete_call_record_handler<
     Auth: MacroAuthorizationService,
 >(
     State(state): State<CallRouterState<S, Svc, Auth>>,
+    // Deleting a record can't be undone: an account manager may not.
+    _holder: MacroAuthorizationExtractor<Auth, NotAccountManager<AnyPrincipal>>,
     access: CallAccessLevelExtractor<EditAccessLevel, Svc, Auth>,
 ) -> Result<StatusCode, CallHttpError> {
     state
@@ -1085,6 +1069,7 @@ pub async fn edit_call_record_handler<
 >(
     State(state): State<CallRouterState<S, Svc, Auth>>,
     access: CallAccessLevelExtractor<EditAccessLevel, Svc, Auth>,
+    principal: OptionalMacroAuthorizationExtractor<Auth, AnyPrincipal>,
     Json(request): Json<EditCallRecordRequest>,
 ) -> Result<StatusCode, CallHttpError> {
     // A scoped session shares nothing; this route's path can't say whether
@@ -1093,6 +1078,17 @@ pub async fn edit_call_record_handler<
         request.share_permission.is_some() || request.share_with_team.is_some(),
     )
     .map_err(|refused| CallError::Forbidden(refused.to_string()))?;
+    // A public link to a recording outlasts an account manager's access and
+    // reaches anybody.
+    if request
+        .share_permission
+        .as_ref()
+        .is_some_and(|share| share.opens_public_link())
+        && let Some(principal) = &principal.authorization
+    {
+        macro_authorization_inbound::refuse_account_manager_principal(principal)
+            .map_err(|refused| CallError::Forbidden(refused.message.into_owned()))?;
+    }
     state
         .service
         .edit_call_record(access.entity_access_receipt, request)
@@ -1177,10 +1173,11 @@ pub async fn toggle_share_with_team_handler<
 
 /// Handler for `POST /call/record/preview`.
 ///
-/// Batch-fetches lightweight previews for a list of call ids. Mirrors the
-/// `POST /documents/preview` endpoint: no per-id access checks, duplicate
-/// ids are deduplicated server-side, and missing ids come back as
-/// `CallRecordPreview::DoesNotExist` rather than producing an error.
+/// Batch-fetches lightweight previews for a list of call ids. Each call
+/// answers as `GET /call/record/{call_id}` would for the caller: one they may
+/// view previews in full; one they may not, and a missing one, come back as
+/// `CallRecordPreview::DoesNotExist` with only the id. Duplicate ids are
+/// deduplicated server-side.
 #[utoipa::path(
     post,
     operation_id = "get_batch_call_record_preview",

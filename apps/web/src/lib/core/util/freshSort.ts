@@ -3,7 +3,6 @@
  */
 
 import uFuzzy from '@leeoniya/ufuzzy';
-import { differenceInMilliseconds } from 'date-fns';
 import type { Accessor } from 'solid-js';
 import type { DateValue } from './date';
 import {
@@ -14,13 +13,18 @@ import {
   ANY_SCRIPT_FUZZY_OPTIONS,
   fuzzyScoreCommaSpaceSeparated,
 } from './fuzzy';
-import { memberAddressMatch } from './member-address-match';
+import {
+  memberAddressMatch,
+  type OutsideMember,
+  outsideMemberMatch,
+} from './member-address-match';
 import {
   type NameQuery,
   nameMatchQuality,
   nameQuery,
   normalizeNameText,
 } from './name-match-score';
+import { holdsTokenRun } from './string';
 
 const fuzzyEligibility = new uFuzzy(ANY_SCRIPT_FUZZY_OPTIONS);
 
@@ -69,6 +73,8 @@ export interface FreshSortConfig<T = unknown> {
   startBonusDecay?: number;
   /** Rank names equal to the query first, then names starting with it, then other matches, ignoring case; the blended score orders each group. People whose first name equals the query count as equal to it. Default: false */
   rankNameMatchesFirst?: boolean;
+  /** Match only rows whose text holds every query word as an unbroken run, as the Quick Access cache search does; without it, a word's letters may also be spread across the text. Rows found by a member's address still match. Default: false */
+  unbrokenTermsOnly?: boolean;
 }
 
 type FreshSortConfigWithDefaults = Required<FreshSortConfig<unknown>>;
@@ -104,6 +110,7 @@ const DEFAULT_CONFIG = {
   gapPenaltyWeight: 0,
   startBonusDecay: 0,
   rankNameMatchesFirst: false,
+  unbrokenTermsOnly: false,
 } as const;
 
 function extractTimestamp(
@@ -117,16 +124,34 @@ function extractTimestamp(
   return item.updatedAt ?? item.lastInteraction ?? null;
 }
 
+/** Timestamp strings past this many are forgotten together; the bound only
+ * caps memory. */
+const REMEMBERED_TIMESTAMPS = 50_000;
+const parsedTimestamps = new Map<string, number>();
+
+/** A timestamp's epoch milliseconds. Rows carry ISO strings, and ranking reads
+ * every row's on every keystroke, so each string is parsed once. Some sources
+ * pass epoch numbers despite the type, which `Date` reads as date-fns did. */
+function timestampMs(timestamp: DateValue): number {
+  if (typeof timestamp !== 'string') return new Date(timestamp).getTime();
+  const known = parsedTimestamps.get(timestamp);
+  if (known !== undefined) return known;
+  const ms = new Date(timestamp).getTime();
+  if (parsedTimestamps.size >= REMEMBERED_TIMESTAMPS) parsedTimestamps.clear();
+  parsedTimestamps.set(timestamp, ms);
+  return ms;
+}
+
 function calculateTimeScore(
   timestamp: DateValue | null,
-  config: FreshSortConfigWithDefaults,
-  now: Date
+  timeDecayFactor: number,
+  maxAgeMs: number,
+  nowMs: number
 ): number {
   if (timestamp == null) return 0;
 
-  const ageMs = Math.max(0, differenceInMilliseconds(now, timestamp));
+  const ageMs = Math.max(0, nowMs - timestampMs(timestamp));
   if (!Number.isFinite(ageMs)) return 0;
-  const maxAgeMs = parsedDurationToMilliseconds(config.maxAge);
 
   if (ageMs >= maxAgeMs) {
     return 0;
@@ -134,7 +159,7 @@ function calculateTimeScore(
 
   // exponential decay: e^(-decay * normalizedAge)
   const normalizedAge = ageMs / maxAgeMs;
-  return Math.exp(-config.timeDecayFactor * normalizedAge);
+  return Math.exp(-timeDecayFactor * normalizedAge);
 }
 
 export function normalizeFuzzyScore(
@@ -197,11 +222,11 @@ function namesEveryParticipant(normalizedName: string, term: string): boolean {
   );
 }
 
-function containsEveryTerm(normalizedText: string, term: string): boolean {
-  return term
-    .split(/[\s,]+/)
-    .filter(Boolean)
-    .every((word) => normalizedText.includes(word));
+function containsEveryTerm(
+  normalizedText: string,
+  termWords: readonly string[]
+): boolean {
+  return termWords.every((word) => normalizedText.includes(word));
 }
 
 /** The `nameMatchRank` of a name that starts with the query; higher ranks match more closely. */
@@ -236,7 +261,8 @@ function filterNameMatches<T>(
   getDisplayName: NameFn<T>,
   query: NameQuery,
   gapPenaltyWeight: number,
-  startBonusDecay: number
+  startBonusDecay: number,
+  unbrokenRuns: boolean
 ): FuzzyFilterResult<T>[] {
   return items.flatMap((item) => {
     const text = getName(item);
@@ -246,7 +272,8 @@ function filterNameMatches<T>(
       text,
       query,
       gapPenaltyWeight,
-      startBonusDecay
+      startBonusDecay,
+      unbrokenRuns
     );
     return quality === undefined
       ? []
@@ -295,6 +322,29 @@ function memberAddressMatches<T>(
   });
 }
 
+/** Channel rows no other matcher found that the query finds through an
+ * outside member's name, address local part or work domain, matched as
+ * `unbrokenRuns` says. They rank after every name match. */
+function outsideMemberMatches<T>(
+  items: T[],
+  matched: ReadonlySet<T>,
+  query: string,
+  getDisplayName: NameFn<T>,
+  isChannelItem: BooleanFn<T>,
+  getOutsideMembers: (item: T) => readonly OutsideMember[] | undefined,
+  unbrokenRuns: boolean
+): FuzzyFilterResult<T>[] {
+  return items.flatMap((item) => {
+    if (!isChannelItem(item) || matched.has(item)) return [];
+    const members = getOutsideMembers(item);
+    if (!members?.length) return [];
+    const name = getDisplayName(item);
+    return outsideMemberMatch(name, members, query, { unbrokenRuns })
+      ? [{ original: item, string: name, score: 100 }]
+      : [];
+  });
+}
+
 function freshSort<T>(
   filterResults: FuzzyFilterResult<T>[],
   getNameMatchRank: (item: T) => number,
@@ -318,15 +368,18 @@ function freshSort<T>(
   // A row keeps the same score in every window and corpus.
   const maxFuzzyScore = 100;
 
-  const now = new Date();
+  // Read once per ranking pass, not once per row.
+  const nowMs = Date.now();
+  const maxAgeMs = parsedDurationToMilliseconds(finalConfig.maxAge);
   const scoredResults: FreshSortResult<T>[] = filterResults.map((result) => {
     const timestampInfo = getTimestamp(result.original);
     const rawScore = result.score === Infinity ? maxFuzzyScore : result.score;
     const fuzzyScore = normalizeFuzzyScore(rawScore, maxFuzzyScore);
     const timeScore = calculateTimeScore(
       extractTimestamp(timestampInfo, finalConfig.useViewedAt),
-      finalConfig,
-      now
+      finalConfig.timeDecayFactor,
+      maxAgeMs,
+      nowMs
     );
 
     const textForBrevity = result.string || '';
@@ -386,6 +439,10 @@ interface CreateFreshSearchArgs<T> {
    * word holding `@` also finds the channel by one of them, as the server's
    * channel name search does. Default: none */
   getMemberAddresses?: (item: T) => readonly string[];
+  /** A channel row's outside members, as the server lists them for the
+   * viewer: the query also finds the channel through one of them, listed
+   * after every name match. Default: none */
+  getOutsideMembers?: (item: T) => readonly OutsideMember[] | undefined;
 }
 
 export function createFreshSearch<T>({
@@ -397,6 +454,7 @@ export function createFreshSearch<T>({
   isPersonItem = () => false,
   getTimestamp,
   getMemberAddresses,
+  getOutsideMembers,
 }: CreateFreshSearchArgs<T>) {
   return (items: T[], query: string): FreshSortResult<T>[] => {
     const finalConfig = { ...DEFAULT_CONFIG, ...config };
@@ -404,6 +462,8 @@ export function createFreshSearch<T>({
     const prepared = nameQuery(query);
     const trimmedQuery = prepared.term;
     const term = trimmedQuery;
+    // Split once per pass: every row is checked for the query's words.
+    const termWords = term.split(/[\s,]+/).filter(Boolean);
     const foundByAddress = new Set<T>();
     const getNameMatchRank = (item: T) => {
       const name = normalizeNameText(getDisplayName(item));
@@ -417,7 +477,7 @@ export function createFreshSearch<T>({
         finalConfig.rankNameMatchesFirst &&
         nameRank === 0 &&
         !foundByAddress.has(item) &&
-        !containsEveryTerm(normalizeNameText(getName(item)), term)
+        !containsEveryTerm(normalizeNameText(getName(item)), termWords)
       )
         nameRank = -1;
       const namesParticipants =
@@ -454,6 +514,14 @@ export function createFreshSearch<T>({
 
     if (finalConfig.commaSeparatedChannelMatch && !hasTerms) return [];
 
+    const holdsEveryRun = finalConfig.unbrokenTermsOnly
+      ? (text: string) => {
+          const name = normalizeNameText(text);
+          for (const word of termWords)
+            if (!holdsTokenRun(name, word)) return false;
+          return true;
+        }
+      : undefined;
     // Multi-person channel matching adds reversed participant terms without
     // widening other local entity rows. Single-token subsequences retain the
     // shared corpus-independent matcher used by cached/local rows.
@@ -468,20 +536,24 @@ export function createFreshSearch<T>({
       getDisplayName,
       prepared,
       finalConfig.gapPenaltyWeight,
-      finalConfig.startBonusDecay
+      finalConfig.startBonusDecay,
+      finalConfig.unbrokenTermsOnly
     );
-    const nameResults = useMultiTermChannelMatch
-      ? [
-          ...fuzzyResults,
-          ...outOfOrderChannelMatches(
-            items,
-            fuzzyResults,
-            trimmedQuery,
-            getName,
-            isChannelItem
-          ),
-        ]
-      : fuzzyResults;
+    const outOfOrder = useMultiTermChannelMatch
+      ? outOfOrderChannelMatches(
+          items,
+          fuzzyResults,
+          trimmedQuery,
+          getName,
+          isChannelItem
+        )
+      : [];
+    const nameResults = [
+      ...fuzzyResults,
+      ...(holdsEveryRun
+        ? outOfOrder.filter((result) => holdsEveryRun(result.string))
+        : outOfOrder),
+    ];
     const addressResults = getMemberAddresses
       ? memberAddressMatches(
           items,
@@ -493,7 +565,20 @@ export function createFreshSearch<T>({
         )
       : [];
     for (const result of addressResults) foundByAddress.add(result.original);
-    const results = [...nameResults, ...addressResults];
+    const memberResults = getOutsideMembers
+      ? outsideMemberMatches(
+          items,
+          new Set(
+            [...nameResults, ...addressResults].map((result) => result.original)
+          ),
+          trimmedQuery,
+          getDisplayName,
+          isChannelItem,
+          getOutsideMembers,
+          finalConfig.unbrokenTermsOnly
+        )
+      : [];
+    const results = [...nameResults, ...addressResults, ...memberResults];
     return freshSort(
       results,
       getNameMatchRank,

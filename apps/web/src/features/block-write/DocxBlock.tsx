@@ -7,6 +7,7 @@ import { useShareModal } from '@core/component/TopBar/shareModal';
 import { useUserId } from '@core/context/user';
 import { blockDataSignal } from '@core/internal/BlockLoader';
 import { EntityDiscussion } from '@core/messages/EntityDiscussion';
+import { isMobile } from '@core/mobile/isMobile';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { blockMetadataSignal } from '@core/signal/load';
 import {
@@ -20,6 +21,7 @@ import { useBlockDocumentName } from '@core/util/currentBlockDocumentName';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { lazyNamed } from '@core/util/lazyNamed';
 import { useMessageRootsQuery } from '@queries/messages/document-messages';
+import { openOfficeDocument } from '@queries/storage/office-runtime';
 import {
   createMemo,
   Match,
@@ -36,13 +38,7 @@ import {
   createDocxDownload,
   type DocxDownloadFailure,
 } from './primitives/create-docx-download';
-import {
-  buildDocxSeed,
-  connectDocxSync,
-  docxSyncExists,
-  fetchOriginalDocx,
-  initializeDocxSync,
-} from './queries/docx-document';
+import { connectDocxSync } from './queries/docx-document';
 import { createDocxSession } from './queries/docx-session';
 import { DocxCommentMargin, DocxDetachedComments } from './views/DocxComments';
 import { DocxEditorView } from './views/DocxEditorView';
@@ -132,7 +128,9 @@ export default function DocxBlock(props: { share?: string }) {
   });
 
   return (
-    <DocumentBlockContainer loadingFallback={<DocxSkeleton />}>
+    <DocumentBlockContainer
+      loadingFallback={<DocxSkeleton ribbon={!isMobile()} />}
+    >
       {/* On touch the header floats over the pane, so every state starts below it. */}
       <div class="flex size-full min-h-0 min-w-0 flex-col overflow-hidden touch:pt-(--mobile-content-inset-top)">
         <Show
@@ -160,11 +158,7 @@ export default function DocxBlock(props: { share?: string }) {
               userId: userId(),
               canEdit,
               canComment,
-              exists: () => docxSyncExists(documentId),
-              fetchOriginal: () => fetchOriginalDocx(documentId),
-              buildSeed: buildDocxSeed,
-              initialize: (snapshot) =>
-                initializeDocxSync(documentId, snapshot),
+              openDocument: () => openOfficeDocument(documentId),
               connect: () =>
                 connectDocxSync(documentId, loaded.token, loaded.authorization),
             });
@@ -177,17 +171,10 @@ export default function DocxBlock(props: { share?: string }) {
             const target = createMemo(
               () => {
                 const current = state();
-                if (current.t === 'ready')
-                  return { doc: current.doc, original: undefined };
-                if (current.t === 'original')
-                  return { doc: null, original: current.bytes };
-                return undefined;
+                return current.t === 'ready' ? current.doc : undefined;
               },
               undefined,
-              {
-                equals: (a, b) =>
-                  a?.doc === b?.doc && a?.original === b?.original,
-              }
+              { equals: (a, b) => a === b }
             );
             return (
               <Switch>
@@ -207,17 +194,17 @@ export default function DocxBlock(props: { share?: string }) {
                   )}
                 </Match>
                 <Match when={!target()}>
-                  <DocxSkeleton />
+                  <DocxSkeleton ribbon={!isMobile()} />
                 </Match>
                 <Match when={target()} keyed>
-                  {({ doc, original }) => {
+                  {(doc) => {
                     onCleanup(() => docxDownload.setEditor(undefined));
                     return (
                       <DocxEditorView
+                        commands={isMobile() ? 'phone' : 'ribbon'}
                         doc={doc}
-                        original={original}
-                        canEdit={!!doc && canEdit()}
-                        canComment={() => !!doc && canComment()}
+                        canEdit={canEdit()}
+                        canComment={canComment}
                         fileName={fileName()}
                         peers={session.peers}
                         displayName={displayName}
@@ -225,14 +212,14 @@ export default function DocxBlock(props: { share?: string }) {
                         documentId={documentId}
                         searchHit={searchHit}
                         onSelection={session.setSelection}
-                        commentRoots={doc ? rootThreads : undefined}
+                        commentRoots={rootThreads}
                         margin={(context) => (
                           <DocxCommentMargin
                             documentId={documentId}
                             comments={context.comments}
                             geometry={context.geometry}
                             selectionTop={context.selectionTop}
-                            canComment={() => !!doc && canComment()}
+                            canComment={canComment}
                             isOwner={isOwner}
                             userId={userId}
                           />
@@ -253,9 +240,9 @@ export default function DocxBlock(props: { share?: string }) {
                             />
                           </>
                         )}
-                        onDownload={(bytes) =>
+                        onDownload={() =>
                           fireAndForget(
-                            docxDownload.save(bytes),
+                            docxDownload.download(),
                             'docx-download'
                           )
                         }

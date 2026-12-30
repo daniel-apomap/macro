@@ -81,7 +81,8 @@ async fn files_each_contact_by_its_domain_and_counts_what_it_left(
     let archived = repo
         .create_contact_for_team(&team, Some("archived@tracked.example.com"), "Archived", now)
         .await?;
-    repo.set_contact_hidden(&team, &archived.id, true).await?;
+    repo.set_contact_hidden_for_viewer(&team, &archived.id, true, None)
+        .await?;
 
     // Email sync files a personal address without a company. Such a contact
     // is sync's decision, even if its address were a company's.
@@ -103,6 +104,7 @@ async fn files_each_contact_by_its_domain_and_counts_what_it_left(
         skipped_blocked_domain: 1,
         skipped_hidden_company: 1,
         skipped_duplicate_address: 1,
+        skipped_private_without_company: 0,
         skipped_changed: 0,
         failed: 0,
         next_after: None,
@@ -226,15 +228,22 @@ async fn a_filed_contact_is_tied_to_its_company_like_a_synced_one(
         .await?;
 
     let filed = repo
-        .get_contact_for_team(&team, &contact.id, true)
+        .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
         .await?
         .expect("contact kept");
     assert_eq!(filed.id, contact.id);
     assert_eq!(filed.company_domain_emails, ["jane@example.com"]);
     assert!(
-        repo.update_contact(&team, &contact.id, &ContactFieldUpdate::NoCompany, true)
-            .await
-            .is_err()
+        repo.update_contact_for_viewer(
+            &team,
+            &contact.id,
+            &ContactFieldUpdate::NoCompany,
+            true,
+            None,
+            false
+        )
+        .await
+        .is_err()
     );
     Ok(())
 }
@@ -253,7 +262,8 @@ async fn an_archived_contact_stays_without_a_company(pool: PgPool) -> anyhow::Re
             Utc::now(),
         )
         .await?;
-    repo.set_contact_hidden(&team, &archived.id, true).await?;
+    repo.set_contact_hidden_for_viewer(&team, &archived.id, true, None)
+        .await?;
 
     for dry_run in [true, false] {
         let batch = service(&pool)
@@ -274,5 +284,162 @@ async fn an_archived_contact_stays_without_a_company(pool: PgPool) -> anyhow::Re
         None
     );
     assert_eq!(fetch_contact_hidden(&pool, archived.id).await?, Some(true));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn private_company_domains_are_skipped_not_failed(pool: PgPool) -> anyhow::Result<()> {
+    let team = Uuid::now_v7();
+    let owner = "macro|owner@example.com";
+    seed_team(&pool, team, owner).await?;
+    enable_crm_for_team(&pool, team).await?;
+    let repo = CompaniesRepositoryImpl::new(pool.clone());
+
+    let unblocked_private = insert_company(&pool, team, true, &["private.example.com"]).await?;
+    let blocked_private =
+        insert_company(&pool, team, true, &["blocked-private.example.com"]).await?;
+    for id in [unblocked_private, blocked_private] {
+        sqlx::query!(
+            "UPDATE crm_companies SET visibility = 'private', user_id = $2 WHERE id = $1",
+            id,
+            owner,
+        )
+        .execute(&pool)
+        .await?;
+    }
+    repo.block_domain(&team, "blocked-private.example.com")
+        .await?;
+
+    // Unfiled manual contacts seeded before privacy existed (or directly in DB)
+    // must be skipped cleanly rather than reported as retryable failures.
+    let unfiled_unblocked = Uuid::now_v7();
+    let unfiled_blocked = Uuid::now_v7();
+    for (id, email) in [
+        (unfiled_unblocked, "a@private.example.com"),
+        (unfiled_blocked, "b@blocked-private.example.com"),
+    ] {
+        sqlx::query!(
+            "INSERT INTO crm_contacts (id, team_id, email, name, manually_created, first_interaction, last_interaction) VALUES ($1, $2, $3, 'Unfiled', TRUE, now(), now())",
+            id,
+            team,
+            email,
+        )
+        .execute(&pool)
+        .await?;
+    }
+
+    for dry_run in [true, false] {
+        let batch = service(&pool)
+            .file_unfiled_contacts(team, None, 100, dry_run)
+            .await?;
+        assert_eq!(batch.examined, 2);
+        assert_eq!(batch.filed, 0);
+        assert_eq!(batch.failed, 0, "private domains must skip, not fail");
+        assert_eq!(batch.skipped_hidden_company, 1);
+        assert_eq!(batch.skipped_blocked_domain, 1);
+    }
+    assert_eq!(company_of(&pool, unfiled_unblocked).await?, None);
+    assert_eq!(company_of(&pool, unfiled_blocked).await?, None);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn a_private_person_files_where_their_owner_would(pool: PgPool) -> anyhow::Result<()> {
+    let team = Uuid::now_v7();
+    let owner = "macro|owner@example.com";
+    let teammate = "macro|teammate@example.com";
+    seed_team(&pool, team, owner).await?;
+    sqlx::query!(
+        "INSERT INTO macro_user (id, username, email, stripe_customer_id) VALUES ($1, $2, $2, $3)",
+        Uuid::now_v7(),
+        teammate,
+        format!("stripe_{teammate}"),
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        r#"INSERT INTO "User" (id, email, macro_user_id) SELECT $1, $1, id FROM macro_user WHERE username = $1"#,
+        teammate,
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, 'owner'), ($1, $3, 'member')",
+        team,
+        owner,
+        teammate,
+    )
+    .execute(&pool)
+    .await?;
+    enable_crm_for_team(&pool, team).await?;
+
+    let team_company = insert_company(&pool, team, true, &["team.example.com"]).await?;
+    let own_private = insert_company(&pool, team, true, &["own.example.com"]).await?;
+    let teammates_private = insert_company(&pool, team, true, &["theirs.example.com"]).await?;
+    for (id, holder) in [(own_private, owner), (teammates_private, teammate)] {
+        sqlx::query!(
+            "UPDATE crm_companies SET visibility = 'private', user_id = $2 WHERE id = $1",
+            id,
+            holder,
+        )
+        .execute(&pool)
+        .await?;
+    }
+    let mut people = Vec::new();
+    for (email, private) in [
+        ("a@team.example.com", true),
+        ("b@own.example.com", true),
+        ("c@theirs.example.com", true),
+        ("d@nobody-yet.example.com", true),
+        ("e@own.example.com", false),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO crm_contacts (id, team_id, email, name, manually_created, visibility, user_id, first_interaction, last_interaction)
+             VALUES ($1, $2, $3, 'Unfiled', TRUE, $4, $5, now(), now())",
+            id,
+            team,
+            email,
+            if private { "private" } else { "team" },
+            private.then_some(owner),
+        )
+        .execute(&pool)
+        .await?;
+        people.push(id);
+    }
+
+    let batch = service(&pool)
+        .file_unfiled_contacts(team, None, 100, false)
+        .await?;
+    assert_eq!((batch.examined, batch.filed, batch.failed), (5, 2, 0));
+    assert_eq!(batch.companies_created, 0);
+    // A teammate's private company, and a Team person at the owner's.
+    assert_eq!(batch.skipped_hidden_company, 2);
+    assert_eq!(batch.skipped_private_without_company, 1);
+    assert_eq!(company_of(&pool, people[0]).await?, Some(team_company));
+    assert_eq!(company_of(&pool, people[1]).await?, Some(own_private));
+    for unfiled in &people[2..] {
+        assert_eq!(company_of(&pool, *unfiled).await?, None);
+    }
+    // Filed people stay private to their owner; no company was made for the
+    // domain nobody holds yet.
+    let still_private: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT visibility, user_id FROM crm_contacts WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(&people[..2])
+    .fetch_all(&pool)
+    .await?;
+    assert!(
+        still_private
+            .iter()
+            .all(|(visibility, user)| visibility == "private" && user.as_deref() == Some(owner))
+    );
+    let made = sqlx::query_scalar!(
+        "SELECT count(*) FROM crm_domains WHERE team_id = $1 AND domain = 'nobody-yet.example.com'",
+        team,
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(made, Some(0));
     Ok(())
 }

@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { RemoteFlag } from '@core/constant/featureFlags';
 import type { ImportSource } from '@service-cognition/import';
 import type { Component, JSX } from 'solid-js';
@@ -8,7 +9,7 @@ export type ImportIcon = Component<JSX.SvgSVGAttributes<SVGSVGElement>>;
 export type ImportCategory = 'files' | 'tasks' | 'crm' | 'channels';
 
 export type ImportProvider = {
-  /** Catalog app slug; also keys the provider's connection state. */
+  /** Catalog integration id; also keys the provider's connection state. */
   appSlug: string;
   name: string;
   /** What comes over, in a few words. */
@@ -36,6 +37,10 @@ type ImportCategoryCopy = {
   /** Sidebar card button and dialog title. */
   action: string;
   dialogDescription: string;
+  /** The sidebar card's dismiss button. */
+  dismissLabel: string;
+  /** The dialog's list of apps. */
+  appsLabel: string;
   /** Plural noun for imported items, as used in agent prompts. */
   items: string;
   /** Where imported items land, as used in agent prompts. */
@@ -46,3 +51,8 @@ export type ImportCategoryConfig = ImportCategoryCopy & {
   category: ImportCategory;
   providers: readonly ImportProvider[];
 };
+
+/** Shown on every card and dialog; grounded in Macro's security page. */
+export function importSecurityNote(): string {
+  return t('connectorImport.securityNote');
+}

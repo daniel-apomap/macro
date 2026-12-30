@@ -34,6 +34,13 @@ fragment PropertyCatalogOptionFields on GraphqlPropertyOption {
 		}
 	}
 	color
+	group
+	owner {
+		scope
+		principalId
+	}
+	sourceOptionId
+	archived
 	createdAt
 	updatedAt
 }

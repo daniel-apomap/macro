@@ -43,12 +43,12 @@ snapshots:
       start: 22
       end: 35
   ? |
-    use ::email_db_client::messages;
+    use ::email_messages_outbound::get;
   : labels:
-    - source: ::email_db_client::messages
+    - source: ::email_messages_outbound::get
       style: primary
       start: 4
-      end: 31
+      end: 34
   ? |
     use ::tokio::fs::{read, File};
   : labels:
@@ -57,12 +57,12 @@ snapshots:
       start: 4
       end: 29
   ? |
-    use authentication_service_client::Client;
+    use authentication_service_rpc::Client;
   : labels:
-    - source: authentication_service_client::Client
+    - source: authentication_service_rpc::Client
       style: primary
       start: 4
-      end: 41
+      end: 38
   ? |
     use aws_config::Client;
   : labels:
@@ -243,12 +243,12 @@ snapshots:
       start: 4
       end: 76
   ? |
-    use email_db_client::Client;
+    use email_messages_outbound::Client;
   : labels:
-    - source: email_db_client::Client
+    - source: email_messages_outbound::Client
       style: primary
       start: 4
-      end: 27
+      end: 35
   ? |
     use email_outbound::EmailPgRepo;
   : labels:

@@ -1,6 +1,6 @@
 //! SDK discovery and one awaited code execution exposed as ordinary tools.
 use agent_code_mode_core::{
-    CodeModeError, ExecutionId, ExecutionReceipt, Program, ProgramRequest, Revision,
+    CodeModeError, CodeModeKind, ExecutionId, ExecutionReceipt, Program, ProgramRequest, Revision,
     SessionCodeMode, SymbolReferences, TaskDocumentation, UserCodeMode, UserExecutionReceipt,
     documentation_for_task, read_symbols, with_attached_skill,
 };
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+mod lenient;
 #[cfg(test)]
 mod test;
 
@@ -31,12 +32,28 @@ pub struct CodeModeToolContext {
     pub cognition: Option<Arc<dyn Cognition>>,
 }
 
-/// Tools advertised only when a runner is configured.
+/// Tools advertised only when a runner is configured: a
+/// [`CodeModeKind::TypeScript`] turn's.
 pub fn toolset() -> AsyncToolCollection<CodeModeToolContext> {
     AsyncToolCollection::new()
         .add_tool::<ExecuteCode, CodeModeToolContext>()
         .add_tool::<DescribeCodeTools, CodeModeToolContext>()
         .add_tool::<ReadCodeDocs, CodeModeToolContext>()
+}
+
+pub mod permissions;
+
+pub mod user_permissions;
+
+/// The code-mode tools of a turn of `kind`: [`toolset`] when agent
+/// permissions are off, else an `ExecuteCode` that takes `{sdk, module?}`.
+/// The permission tools are listed beside them by the hosts, for
+/// [`CodeModeKind::Permissions`] only.
+pub fn session_toolset(kind: CodeModeKind) -> AsyncToolCollection<CodeModeToolContext> {
+    match kind {
+        CodeModeKind::TypeScript => toolset(),
+        CodeModeKind::Permissions => permissions::toolset(),
+    }
 }
 
 /// Facts supplied by an adapter that authenticated a user, not a session.
@@ -120,7 +137,8 @@ pub struct ExecuteCode {
     /// Never reuse an ID from another turn or discover a replacement for a stale call.
     pub turn_id: macro_uuid::Uuid,
     /// A TypeScript ES module, with imports and an exported async main function.
-    #[serde(default)]
+    // Clients often call it `code`.
+    #[serde(default, alias = "code")]
     #[schemars(
         description = "TypeScript module, at most 64 KiB, type-checked against the SDK before it runs. Import { Macro } from '@macro-inc/sdk' and Handlebars from 'handlebars'. Export async function main({token, hosts, webAppUrl}: CodeContext) { const macro = new Macro({token, hosts, webAppUrl}); return {data: ...}; }. The optional reviews array defaults to empty. Dependencies are preinstalled; no package downloads. The token, hosts and webAppUrl are supplied by the runner; never return or log the token. Omit it when you send revise."
     )]
@@ -211,7 +229,8 @@ impl AsyncTool<CodeModeToolContext> for ExecuteCode {
 )]
 pub struct UserExecuteCode {
     /// A TypeScript ES module, with imports and an exported async main function.
-    #[serde(default)]
+    // Clients often call it `code`.
+    #[serde(default, alias = "code")]
     #[schemars(
         description = "TypeScript module, at most 64 KiB, type-checked against the SDK before it runs. Export async function main({macro}: CodeContext) { return {data: ...}; }. Optional imports: {Macro} from '@macro-inc/sdk' and Handlebars from 'handlebars'. Dependencies are preinstalled; no package downloads. Never return or log the token main receives. Omit it when you send revise."
     )]
@@ -228,6 +247,11 @@ pub struct UserExecuteCode {
         description = "Total deadline in milliseconds, from 1 to 30000; defaults to 30000."
     )]
     pub timeout_ms: u64,
+    /// The session tool's turn_id, which clients copy onto this one; it
+    /// means nothing here, so it is accepted and dropped.
+    #[serde(default, rename = "turn_id")]
+    #[schemars(skip)]
+    _turn_id: Option<serde::de::IgnoredAny>,
 }
 
 impl ToolAnnotated for UserExecuteCode {
@@ -266,7 +290,7 @@ impl AsyncTool<UserCodeModeToolContext> for UserExecuteCode {
 #[serde(deny_unknown_fields)]
 #[schemars(
     title = "DescribeCodeTools",
-    description = "Find Macro SDK methods for ExecuteCode. Before writing a program, pass task, a short description of what the program must do, to receive the index of every relevant SDK entity in one call; skip it only when the indexes you need are already in context. An index lists each class, method and type by symbol with its signature; read the symbols you need with ReadCodeDocs. Never guess a method, its arguments or its result's fields. Request up to five entity names together for their indexes, e.g. entities omitted for size. Request topics for workflow guides. With no arguments, returns the compact entity catalog."
+    description = "Find Macro SDK methods for ExecuteCode. Before writing a program, pass task, a short description of what the program must do, to receive the index of every relevant SDK entity in one call; skip it only when the indexes you need are already in context. An index lists each class, method and type by symbol with its signature; read the symbols you need with ReadCodeDocs. Never guess a method, its arguments or its result's fields. Request up to five entities together for their indexes with names, e.g. names: [\"tasks\", \"email\"]. Request topics for workflow guides. With no arguments, returns the compact entity catalog."
 )]
 pub struct DescribeCodeTools {
     /// What the next program must do; selects relevant references.
@@ -276,13 +300,17 @@ pub struct DescribeCodeTools {
     )]
     pub task: Option<String>,
     /// Entity names whose indexes to return; empty means list the catalog.
-    #[serde(default)]
+    // Clients often call it `entities` or send one comma-separated string.
+    #[serde(default, alias = "entities", deserialize_with = "lenient::strings")]
     #[schemars(
+        with = "Vec<String>",
         description = "Up to five SDK entity names such as documents, email, ai, or core, for their indexes. Empty names, topics and task list the compact entity catalog."
     )]
     pub names: Vec<String>,
     /// Workflow guides to read directly, without starting a code execution.
-    #[serde(default)]
+    // Clients often call it `topic` or send a single topic.
+    #[serde(default, alias = "topic", deserialize_with = "lenient::one_or_many")]
+    #[schemars(with = "Vec<CodeGuideTopic>")]
     pub topics: Vec<CodeGuideTopic>,
 }
 
@@ -413,43 +441,16 @@ impl DescribeCodeTools {
                 "Only the search and ai guides are available here.".into(),
             ));
         }
-        let task_documentation = match self.task.as_deref().map(str::trim) {
-            Some(task) if !task.is_empty() => {
-                Some(documentation_for_task(user, task, cognition, cancel).await)
-            }
-            _ => None,
-        };
-        let selected = task_documentation
-            .as_ref()
-            .is_some_and(|task| !task.entities.is_empty());
-        let catalog = sdk_documentation();
-        let tools = if !self.names.is_empty() {
-            self.names
-                .iter()
-                .map(|name| {
-                    catalog
-                        .iter()
-                        .find(|doc| &doc.name == name)
-                        .map(with_attached_skill)
-                        .ok_or_else(|| {
-                            CodeModeError::Invalid(format!(
-                                "Unknown SDK entity {name}; request the catalog first."
-                            ))
-                        })
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        } else if self.topics.is_empty() && !selected {
-            catalog
-                .iter()
-                .map(|doc| CodeToolDescription {
-                    index: None,
-                    guide: None,
-                    ..doc.clone()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let (task_documentation, tools) = entities(
+            self.task.as_deref(),
+            &self.names,
+            !self.topics.is_empty(),
+            with_attached_skill,
+            user,
+            cognition,
+            cancel,
+        )
+        .await?;
         let (overview, instructions) = match host {
             CodeHost::Session => (
                 concat!(
@@ -483,6 +484,59 @@ impl DescribeCodeTools {
     }
 }
 
+/// The entity documentation a discovery call returns: the indexes selected
+/// for `task`, and the named entities' indexes (each with its guide as
+/// `guide` hands it out), or the compact catalog when nothing else was asked
+/// for (`topics_requested` counts as asking).
+async fn entities(
+    task: Option<&str>,
+    names: &[String],
+    topics_requested: bool,
+    guide: fn(&CodeToolDescription) -> CodeToolDescription,
+    user: &MacroUserIdStr<'static>,
+    cognition: Option<&Arc<dyn Cognition>>,
+    cancel: &CancellationToken,
+) -> Result<(Option<TaskDocumentation>, Vec<CodeToolDescription>), CodeModeError> {
+    let task_documentation = match task.map(str::trim) {
+        Some(task) if !task.is_empty() => {
+            Some(documentation_for_task(user, task, cognition, cancel).await)
+        }
+        _ => None,
+    };
+    let selected = task_documentation
+        .as_ref()
+        .is_some_and(|task| !task.entities.is_empty());
+    let catalog = sdk_documentation();
+    let tools = if !names.is_empty() {
+        names
+            .iter()
+            .map(|name| {
+                catalog
+                    .iter()
+                    .find(|doc| &doc.name == name)
+                    .map(guide)
+                    .ok_or_else(|| {
+                        CodeModeError::Invalid(format!(
+                            "Unknown SDK entity {name}; request the catalog first."
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else if !topics_requested && !selected {
+        catalog
+            .iter()
+            .map(|doc| CodeToolDescription {
+                index: None,
+                guide: None,
+                ..doc.clone()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok((task_documentation, tools))
+}
+
 /// Read the references of SDK symbols an entity index or reference names.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -492,7 +546,15 @@ impl DescribeCodeTools {
 )]
 pub struct ReadCodeDocs {
     /// Symbols exactly as an index or reference names them.
+    // Clients often call it `names` or `entities` or send one
+    // comma-separated string.
+    #[serde(
+        alias = "names",
+        alias = "entities",
+        deserialize_with = "lenient::strings"
+    )]
     #[schemars(
+        with = "Vec<String>",
         description = "Up to ten symbols exactly as an index or reference names them, e.g. [\"TaskNamespace.create\", \"Task\"]."
     )]
     pub symbols: Vec<String>,

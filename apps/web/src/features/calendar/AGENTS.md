@@ -47,4 +47,4 @@ Route: `../calendar-view/`; legacy: `../block-calendar/`.
 
 ## Checks (from `apps/web`)
 
-- `bun run test src/features/calendar src/features/calendar-view src/components/date-time-range`
+- `just test src/features/calendar src/features/calendar-view src/components/date-time-range`

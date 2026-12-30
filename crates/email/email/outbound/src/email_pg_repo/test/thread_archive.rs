@@ -490,8 +490,11 @@ async fn a_label_write_waits_for_the_one_already_staging_on_its_thread(
 
     // Another write holds the thread's label-write lock while it archives `first`.
     let mut staging = pool.begin().await?;
-    email_db_client::labels::pending_writes::lock_thread_label_writes(&mut staging, &[thread])
-        .await?;
+    email_labels_core::statements::LabelStatements::lock_thread_label_writes(
+        &mut email_labels_outbound::PgLabelState(&mut staging),
+        &[thread],
+    )
+    .await?;
     sqlx::query!(
         "DELETE FROM email_message_labels WHERE message_id = $1",
         first
@@ -1014,7 +1017,7 @@ async fn unarchive_gives_the_inbox_lists_the_thread_inbound_time(
         .await?
         .unwrap()
         .link_id;
-    email_db_client::threads::update::recompute_thread_metadata(
+    email_threads_outbound::update::recompute_thread_metadata(
         &mut *pool.acquire().await?,
         id,
         link_id,

@@ -459,7 +459,8 @@ impl PgMessageRepository {
                 NewThreadAnchor::Markdown { .. }
                 | NewThreadAnchor::Spreadsheet { .. }
                 | NewThreadAnchor::Fig { .. }
-                | NewThreadAnchor::Video { .. },
+                | NewThreadAnchor::Video { .. }
+                | NewThreadAnchor::MarkdownBlock { .. },
             )
             | None => {}
         }
@@ -835,8 +836,8 @@ impl MessageRepository for PgMessageRepository {
         sqlx::query!(
             r#"INSERT INTO comms_messages(id, parent_entity_type, parent_entity_id, thread_id,
                     sender_id, triggered_by_user_id, triggered_via, content, client_message_id,
-                    guest_name, kind)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"#,
+                    guest_name, kind, account_manager_grant_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"#,
             id,
             command.parent.entity_type(),
             command.parent.entity_id(),
@@ -851,6 +852,7 @@ impl MessageRepository for PgMessageRepository {
                 MessageKind::Message => "message",
                 MessageKind::CallRoot => "call_root",
             },
+            command.account_manager_grant_id,
         )
         .execute(&mut *tx)
         .await
@@ -972,7 +974,8 @@ impl MessageRepository for PgMessageRepository {
         let id = id.into_uuid();
         let row = sqlx::query!(
             "SELECT parent_entity_type, parent_entity_id FROM comms_messages
-             WHERE id = $1 AND deleted_at IS NULL",
+             WHERE id = $1 AND deleted_at IS NULL
+               AND parent_entity_type NOT IN ('crm_company_removed', 'crm_contact_removed')",
             id
         )
         .fetch_optional(&self.pool)

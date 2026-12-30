@@ -27,6 +27,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Text,
             multi: false,
             options: vec![],
+            read_only: false,
         },
         SchemaColumn {
             id: STATUS,
@@ -35,6 +36,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Options,
             multi: false,
             options: vec![GOING, DECLINED],
+            read_only: false,
         },
         SchemaColumn {
             id: DIET,
@@ -43,6 +45,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Options,
             multi: true,
             options: vec![VEGAN],
+            read_only: false,
         },
         SchemaColumn {
             id: PLUS_ONES,
@@ -51,6 +54,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Number,
             multi: false,
             options: vec![],
+            read_only: false,
         },
         SchemaColumn {
             id: HOST,
@@ -62,6 +66,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Entities,
             multi: false,
             options: vec![],
+            read_only: false,
         },
         SchemaColumn {
             id: HELPERS,
@@ -73,6 +78,7 @@ fn guests() -> Vec<SchemaColumn> {
             values: ValueKind::Entities,
             multi: true,
             options: vec![],
+            read_only: false,
         },
     ]
 }
@@ -164,6 +170,7 @@ fn a_view_reads_from_json_with_its_filter_tree_and_layout() {
                 card_fields: vec![NAME],
                 hide_empty_lanes: false,
             },
+            display: None,
         }
     );
 }
@@ -658,10 +665,12 @@ fn removing_a_column_drops_its_conditions_sort_and_fields() {
                 ViewColumn {
                     column: NAME,
                     width: Some(240),
+                    wrap: None,
                 },
                 ViewColumn {
                     column: PLUS_ONES,
                     width: None,
+                    wrap: None,
                 },
             ],
         }
@@ -670,6 +679,7 @@ fn removing_a_column_drops_its_conditions_sort_and_fields() {
             columns: vec![ViewColumn {
                 column: PLUS_ONES,
                 width: None,
+                wrap: None,
             }],
         })
     );
@@ -957,6 +967,7 @@ fn a_stored_view_crosses_the_wire_in_camel_case() {
         layout: ViewLayout::Table { columns: vec![] },
         created_at: created,
         updated_at: created,
+        display: None,
     };
     assert_eq!(
         serde_json::to_value(&view).unwrap(),
@@ -968,6 +979,7 @@ fn a_stored_view_crosses_the_wire_in_camel_case() {
             "position": "80",
             "query": {"filter": null, "sort": []},
             "layout": {"kind": "table", "columns": []},
+            "display": null,
             "createdAt": "2026-10-01T09:00:00Z",
             "updatedAt": "2026-10-01T09:00:00Z",
         })
@@ -1060,4 +1072,96 @@ fn a_card_moved_into_a_lane_takes_its_value() {
         }])
     );
     assert_eq!(LaneKey::None.cell(), CellValue::Clear);
+}
+
+#[test]
+fn display_settings_read_from_json_with_defaults_for_what_is_left_out() {
+    let display: ViewDisplay = serde_json::from_value(json!({
+        "pinnedColumns": 2,
+        "rowHeight": "medium",
+        "calculations": [{"column": NAME, "calculation": "percentChecked"}],
+    }))
+    .unwrap();
+    assert_eq!(
+        display,
+        ViewDisplay {
+            pinned_columns: 2,
+            hidden_columns: vec![],
+            row_height: RowHeight::Medium,
+            stripes: None,
+            calculations: vec![SavedCalculation {
+                column: NAME,
+                calculation: Calculation::PercentChecked,
+            }],
+        }
+    );
+    assert_eq!(
+        serde_json::from_value::<ViewDisplay>(json!({})).unwrap(),
+        ViewDisplay::default()
+    );
+}
+
+#[test]
+fn removing_a_column_unhides_it_and_drops_its_calculation() {
+    let display = ViewDisplay {
+        hidden_columns: vec![NAME, STATUS],
+        calculations: vec![
+            SavedCalculation {
+                column: STATUS,
+                calculation: Calculation::Unique,
+            },
+            SavedCalculation {
+                column: PLUS_ONES,
+                calculation: Calculation::Sum,
+            },
+        ],
+        ..ViewDisplay::default()
+    };
+    assert_eq!(
+        display.without_column(STATUS),
+        ViewDisplay {
+            hidden_columns: vec![NAME],
+            calculations: vec![SavedCalculation {
+                column: PLUS_ONES,
+                calculation: Calculation::Sum,
+            }],
+            ..ViewDisplay::default()
+        }
+    );
+}
+
+#[test]
+fn display_settings_name_each_column_of_the_table_once() {
+    let columns = guests();
+    let calculation = |column| SavedCalculation {
+        column,
+        calculation: Calculation::Count,
+    };
+    let fits = ViewDisplay {
+        hidden_columns: vec![NAME, STATUS],
+        calculations: vec![calculation(NAME), calculation(PLUS_ONES)],
+        ..ViewDisplay::default()
+    };
+    assert_eq!(check_display(&fits, &columns), Ok(()));
+
+    let unknown = ColumnId::from_uuid(Uuid::from_u128(0xdead));
+    let hides_unknown = ViewDisplay {
+        hidden_columns: vec![unknown],
+        ..ViewDisplay::default()
+    };
+    assert_eq!(
+        check_display(&hides_unknown, &columns),
+        Err(ViewProblem::UnknownColumn { column: unknown })
+    );
+
+    let calculates_twice = ViewDisplay {
+        calculations: vec![calculation(NAME), calculation(NAME)],
+        ..ViewDisplay::default()
+    };
+    assert_eq!(
+        check_display(&calculates_twice, &columns),
+        Err(ViewProblem::RepeatedColumn {
+            column: "Name".into()
+        })
+    );
 }

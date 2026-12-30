@@ -1,5 +1,6 @@
 import { t } from '@app/lib/i18n';
 import { registerHotkey, useHotkeyDOMScope } from '@core/hotkey/hotkeys';
+import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import EnvelopeIcon from '@icon/system/regular/envelope.svg';
 import GlobeIcon from '@icon/system/regular/globe.svg';
@@ -28,39 +29,71 @@ import {
   GridCell,
   type GridCellProps,
 } from '../../database/components/grid-cell';
-import { PropertyIcon } from '../../database/components/property-icon';
 import type {
   DatabaseCellValue,
   DatabaseViewColumn,
 } from '../../database/core/database-view';
+import type { GridCellControl } from '../../database/core/grid-cell-editor';
 import { canEditCell, titleColumn } from '../../database/core/table';
 import type { RecordCreation } from '../../database/primitives/record-actions';
-import { CompanySelect } from '../components/company-select';
-import { RecordSearch } from '../components/record-search';
-import { startingValues } from '../core/add-to-pipeline';
-import type { PipelineRecordType, TrackedPipeline } from '../core/pipeline';
+import { PropertyIcon } from '../../database-shared/property-icon';
 import {
+  type CompanyOption,
+  CompanySelect,
+} from '../components/company-select';
+import { PickedRecord, RecordSearch } from '../components/record-search';
+import {
+  fieldFiltered,
+  inputFiltered,
+  pasteNormalized,
+} from '../components/record-value-editor';
+import { startingValues } from '../core/add-to-pipeline';
+import {
+  companyDomainOf,
+  companyDomainProblem,
+  companyDomainTyped,
+  MAX_COMPANY_DOMAIN_LENGTH,
+} from '../core/company';
+import type { TrackedPipeline } from '../core/pipeline';
+import {
+  COMPANY_DOMAIN_HINT,
   contactCompany,
   type DomainCompany,
   newRecordChoice,
   type RecordChoice,
+  type RecordChoiceProblem,
+  type RecordField,
   type RecordOption,
   recordChoiceProblem,
-  recordDetail,
 } from '../core/pipeline-record';
 import {
   missingStageFields,
   requiredStageFields,
   type StageRequirement,
 } from '../core/stage-requirements';
+import { useCompanySelectSearch } from './company-select-search';
+import { contactCreationError } from './contact-creation-error';
 import { companyCreationError } from './create-company';
-import { contactCreationError } from './create-contact';
 import {
   useCreateCompanyMutation,
   useCreateContactMutation,
+  useIsTeamAdmin,
   useQuickAccessCrmCompaniesQuery,
   useQuickAccessCrmContactsQuery,
 } from './use-crm';
+
+/** Why Add was refused: at the record, at pipeline fields, or for the row as a whole. */
+type Refusal =
+  | { kind: 'record'; problem: RecordChoiceProblem }
+  | { kind: 'missing' }
+  | { kind: 'deleted-option' }
+  | { kind: 'row'; message: string };
+
+const missingMessage = (columns: DatabaseViewColumn[]) =>
+  `Fill in ${columns.map((column) => column.name).join(', ')} for the selected stage.`;
+
+const deletedOptionMessage = (column: DatabaseViewColumn) =>
+  `The selected ${column.name} option was deleted. Choose another value.`;
 
 type CellRenderers = Pick<
   GridCellProps,
@@ -90,6 +123,7 @@ export function AddPipelineRecordDialog(
   const company = props.pipeline.recordType === 'company';
   const createCompany = useCreateCompanyMutation(false);
   const createContact = useCreateContactMutation(false);
+  const isTeamAdmin = useIsTeamAdmin();
   // A row added from the record's own page has no record to pick or create,
   // so it reads neither list.
   const companies = props.record
@@ -97,6 +131,19 @@ export function AddPipelineRecordDialog(
     : useQuickAccessCrmCompaniesQuery();
   const contacts =
     company || props.record ? undefined : useQuickAccessCrmContactsQuery();
+  // Only a new contact chooses a company.
+  const companySearch =
+    company || props.record ? undefined : useCompanySelectSearch();
+  // A company the server search found lies beyond Quick Access: keep the one
+  // picked, so the draft can show it and the contact can join it.
+  const [pickedCompany, setPickedCompany] = createSignal<CompanyOption>();
+  const pickedBeyondList = () => {
+    const picked = pickedCompany();
+    return picked &&
+      !companies?.companies().some((entry) => entry.id === picked.id)
+      ? picked
+      : undefined;
+  };
   const companyList = () => companies?.companies() ?? [];
   const options = (): RecordOption[] =>
     contacts
@@ -110,8 +157,8 @@ export function AddPipelineRecordDialog(
           name: entry.name,
           detail: entry.domains[0]?.domain ?? '',
         }));
-  const domainCompanies = () =>
-    companyList().flatMap<DomainCompany>((entry) =>
+  const domainCompanies = () => {
+    const listed = companyList().flatMap<DomainCompany>((entry) =>
       entry.domains.length
         ? entry.domains.map((domain) => ({
             id: entry.id,
@@ -119,13 +166,20 @@ export function AddPipelineRecordDialog(
           }))
         : [{ id: entry.id, domain: undefined }]
     );
-  const companyOptions = createMemo(() =>
-    companyList().map((company) => ({
+    const picked = pickedBeyondList();
+    return picked
+      ? [...listed, { id: picked.id, domain: picked.domain }]
+      : listed;
+  };
+  const companyOptions = createMemo(() => {
+    const listed = companyList().map((company) => ({
       id: company.id,
       name: company.name,
       domain: company.domains[0]?.domain,
-    }))
-  );
+    }));
+    const picked = pickedBeyondList();
+    return picked ? [...listed, picked] : listed;
+  });
   // One intent per dialog, so submitting again never adds a second row.
   const intentId = `pipeline-record:${createUniqueId()}`;
   const [choice, setChoice] = createSignal<RecordChoice | undefined>(
@@ -164,7 +218,16 @@ export function AddPipelineRecordDialog(
   );
   const [newOption, setNewOption] = createSignal<string>();
   const [pending, setPending] = createSignal(false);
-  const [error, setError] = createSignal<string>();
+  const [refusal, setRefusal] = createSignal<Refusal>();
+  const [domainTried, setDomainTried] = createSignal(false);
+  const fieldIds = createUniqueId();
+  const recordFieldId = `${fieldIds}-record`;
+  const recordMessageId = `${recordFieldId}-problem`;
+  const rowMessageId = `${fieldIds}-row-problem`;
+  const nameInputId = `${recordFieldId}-name`;
+  const emailInputId = `${recordFieldId}-email`;
+  const domainInputId = `${recordFieldId}-domain`;
+  const columnFieldId = (columnId: string) => `${fieldIds}-${columnId}`;
   const [dialog, setDialog] = createSignal<HTMLElement>();
   let fieldList: HTMLDivElement | undefined;
   const title = () => titleColumn(props.columns);
@@ -189,13 +252,152 @@ export function AddPipelineRecordDialog(
     const current = choice();
     return current?.kind === 'new-contact' ? current : undefined;
   };
+  /** What the new company's domain needs, once it is worth saying. */
+  const domainHint = () => {
+    const problem = companyDomainProblem(newCompany()?.domain ?? '');
+    return problem === 'invalid' || (problem && domainTried())
+      ? COMPANY_DOMAIN_HINT
+      : undefined;
+  };
+  const recordProblem = () => {
+    const current = refusal();
+    return current?.kind === 'record' ? current.problem : undefined;
+  };
+  const recordMessage = () => recordProblem()?.message ?? domainHint();
+  const invalidRecordField = (): RecordField | undefined =>
+    recordProblem()?.field ?? (domainHint() ? 'domain' : undefined);
+  // The company picker marks itself; the other record fields have no frame
+  // of their own, so their box shows it.
+  const recordBoxInvalid = () => {
+    const field = invalidRecordField();
+    return field !== undefined && field !== 'company';
+  };
+  const recordDescribedBy = (field: RecordField) =>
+    invalidRecordField() === field ? recordMessageId : undefined;
+  const missingNow = () => {
+    const titleField = title();
+    return missingStageFields(
+      required().filter((column) => column.id !== titleField?.id),
+      values()
+    );
+  };
+  /** The fields a refused Add found missing, as they stand now. */
+  const stillMissing = () =>
+    refusal()?.kind === 'missing' ? missingNow() : [];
+  const shown = (column: DatabaseViewColumn) =>
+    fields().some((field) => field.id === column.id);
+  const deletedSelection = () =>
+    props.columns.find(
+      (column) =>
+        column.dataType === 'SELECT_STRING' &&
+        !column.isMultiSelect &&
+        selectedOptions()[column.id] &&
+        !column.options.some(
+          (option) => option.id === selectedOptions()[column.id]
+        )
+    );
+  /** The field a refused Add found holding a deleted option, while it still does. */
+  const deletedOption = () =>
+    refusal()?.kind === 'deleted-option' ? deletedSelection() : undefined;
+  const fieldMessage = (columnId: string) => {
+    const column = deletedOption();
+    return column?.id === columnId ? deletedOptionMessage(column) : undefined;
+  };
+  const fieldMissing = (columnId: string) =>
+    stillMissing().some((column) => column.id === columnId);
+  // Above the buttons, outside the scrolling fields: the missing fields, which
+  // can be several and far apart, so the list stays in view while any is
+  // empty, and a refused field the form doesn't show.
+  const rowMessage = () => {
+    const current = refusal();
+    if (current?.kind === 'row') return current.message;
+    const column = deletedOption();
+    if (column) return shown(column) ? undefined : deletedOptionMessage(column);
+    const missing = stillMissing();
+    return missing.length ? missingMessage(missing) : undefined;
+  };
   const suggestedCompany = () => {
     const match = contactCompany(newContact()?.email ?? '', domainCompanies());
     return companyOptions().find((company) => company.id === match?.id);
   };
   const changeChoice = (next: RecordChoice | undefined) => {
+    if (next?.kind !== 'new-company') setDomainTried(false);
     setChoice(next);
-    setError(undefined);
+    setRefusal((current) =>
+      current?.kind === 'record' || current?.kind === 'row'
+        ? undefined
+        : current
+    );
+  };
+  // Choosing a record, going back to the search, or a submit that creates the
+  // record replaces the control that had focus, which would leave it on the
+  // page behind the dialog. A choice moves focus on to the next field (not to
+  // Change, which a second Enter would press), going back focuses the search,
+  // and a failed submit focuses the submit button for another try. Phones
+  // leave focus alone, as the other CRM pickers do.
+  const focusLost = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || active === dialog();
+  };
+  /** Tries each target in turn while focus is still lost. */
+  const focusReplacement = (...targets: (() => void)[]) => {
+    if (isTouchDevice()) return;
+    queueMicrotask(() => {
+      for (const focus of targets) {
+        if (!focusLost()) return;
+        focus();
+      }
+    });
+  };
+  const cellControls = new Map<string, GridCellControl>();
+  const focusFirstField = () => {
+    const first = fields()[0];
+    if (first) cellControls.get(first.id)?.focus();
+  };
+  const focusPicker = () =>
+    dialog()
+      ?.querySelector<HTMLElement>('[data-picker-focus]:not(:disabled)')
+      ?.focus();
+  const choose = (next: RecordChoice | undefined) => {
+    changeChoice(next);
+    if (next) focusReplacement(focusFirstField, focusPicker);
+    else focusReplacement(focusPicker);
+  };
+  const companySelectId = createUniqueId();
+  // A refused Add brings the field it is about into view with its message,
+  // and on a keyboard moves focus there.
+  const reveal = (fieldId: string, focus: () => void) =>
+    queueMicrotask(() => {
+      if (!isTouchDevice()) focus();
+      document.getElementById(fieldId)?.scrollIntoView({ block: 'nearest' });
+    });
+  const revealRecordField = (field: RecordField) => {
+    const control = {
+      name: nameInputId,
+      email: emailInputId,
+      domain: domainInputId,
+      company: companySelectId,
+    }[field];
+    reveal(recordFieldId, () => document.getElementById(control)?.focus());
+  };
+  const refuseRecord = (problem: RecordChoiceProblem) => {
+    setRefusal({ kind: 'record', problem });
+    revealRecordField(problem.field);
+  };
+  const focusSubmit = () =>
+    dialog()
+      ?.querySelector<HTMLElement>('button[type="submit"]:not(:disabled)')
+      ?.focus();
+  const refuseFields = (columns: DatabaseViewColumn[], next: Refusal) => {
+    setRefusal(next);
+    const first = fields().find((field) =>
+      columns.some((column) => column.id === field.id)
+    );
+    if (first)
+      reveal(columnFieldId(first.id), () =>
+        cellControls.get(first.id)?.focus()
+      );
+    else if (!isTouchDevice()) queueMicrotask(focusSubmit);
   };
   const write = (columnId: string, value: DatabaseCellValue) => {
     setDraftValues((current) => ({ ...current, [columnId]: value }));
@@ -210,7 +412,9 @@ export function AddPipelineRecordDialog(
       else delete next[columnId];
       return next;
     });
-    setError(undefined);
+    // Missing fields and a deleted option follow the values, and the record's
+    // refusal its own edits; only a failed save is cleared by any edit.
+    setRefusal((current) => (current?.kind === 'row' ? undefined : current));
     return Promise.resolve(true);
   };
 
@@ -218,7 +422,7 @@ export function AddPipelineRecordDialog(
   async function savedRecordId(current: RecordChoice): Promise<string> {
     if (current.kind === 'existing') return current.record.id;
     if (current.kind === 'new-company') {
-      const domain = current.domain.trim().toLowerCase();
+      const domain = companyDomainOf(current.domain) ?? '';
       const { id } = await createCompany.mutateAsync({
         name: current.name.trim(),
         domain: domain || undefined,
@@ -232,7 +436,7 @@ export function AddPipelineRecordDialog(
     }
     const email = current.email.trim().toLowerCase();
     const joins = current.companyId
-      ? companyList().find((company) => company.id === current.companyId)
+      ? companyOptions().find((company) => company.id === current.companyId)
       : undefined;
     if (!joins) throw new Error('A new contact needs a company.');
     const { id } = await createContact.mutateAsync({
@@ -278,38 +482,32 @@ export function AddPipelineRecordDialog(
       !titleField
     )
       return;
-    const deleted = props.columns.find(
-      (column) =>
-        column.dataType === 'SELECT_STRING' &&
-        !column.isMultiSelect &&
-        selectedOptions()[column.id] &&
-        !column.options.some(
-          (option) => option.id === selectedOptions()[column.id]
-        )
-    );
-    if (deleted) {
-      setError(
-        `The selected ${deleted.name} option was deleted. Choose another value.`
-      );
-      return;
-    }
-    const missing = missingStageFields(
-      required().filter((column) => column.id !== titleField.id),
-      values()
-    );
-    if (missing.length) {
-      setError(
-        `Fill in ${missing.map((column) => column.name).join(', ')} for the selected stage.`
-      );
+    if (
+      current.kind === 'new-company' &&
+      companyDomainProblem(current.domain)
+    ) {
+      setDomainTried(true);
+      revealRecordField('domain');
       return;
     }
     const problem = recordChoiceProblem(current, domainCompanies());
     if (problem) {
-      setError(problem);
+      refuseRecord(problem);
       return;
     }
-    setError(undefined);
+    const deleted = deletedSelection();
+    if (deleted) {
+      refuseFields([deleted], { kind: 'deleted-option' });
+      return;
+    }
+    const missing = missingNow();
+    if (missing.length) {
+      refuseFields(missing, { kind: 'missing' });
+      return;
+    }
+    setRefusal(undefined);
     setPending(true);
+    let failed = false;
     try {
       const recordId = await savedRecordId(current);
       const saved = await props.onCreate({
@@ -319,15 +517,26 @@ export function AddPipelineRecordDialog(
         option: newOption(),
       });
       if (saved) props.onClose();
-      else setError(`Could not add this ${noun}. Try again.`);
+      else {
+        failed = true;
+        setRefusal({
+          kind: 'row',
+          message: `Could not add this ${noun}. Try again.`,
+        });
+      }
     } catch (cause) {
+      failed = true;
       console.error(`Failed to add a pipeline ${noun}`, cause);
-      setError(
-        company ? companyCreationError(cause) : contactCreationError(cause)
-      );
+      setRefusal({
+        kind: 'row',
+        message: company
+          ? companyCreationError(cause)
+          : contactCreationError(cause, isTeamAdmin()),
+      });
     } finally {
       setPending(false);
     }
+    if (failed) focusReplacement(focusSubmit);
   }
 
   function close() {
@@ -342,7 +551,7 @@ export function AddPipelineRecordDialog(
           options={options()}
           loading={(contacts ?? companies)?.query.isLoading ?? false}
           mount={dialog()}
-          onPick={(record) => changeChoice({ kind: 'existing', record })}
+          onPick={(record) => choose({ kind: 'existing', record })}
           onCreate={(search) =>
             changeChoice(newRecordChoice(props.pipeline.recordType, search))
           }
@@ -355,18 +564,20 @@ export function AddPipelineRecordDialog(
             recordType={props.pipeline.recordType}
             record={record()}
             disabled={pending()}
-            onChange={props.record ? undefined : () => changeChoice(undefined)}
+            onChange={props.record ? undefined : () => choose(undefined)}
           />
         )}
       </Match>
       <Match when={newCompany()}>
         {(draft) => (
           <NewRecordFields
+            nameId={nameInputId}
+            nameDescribedBy={recordDescribedBy('name')}
             name={draft().name}
             namePlaceholder="Company name"
             disabled={pending()}
             onName={(name) => changeChoice({ ...draft(), name })}
-            onCancel={() => changeChoice(undefined)}
+            onCancel={() => choose(undefined)}
             cancelLabel="Choose an existing company"
           >
             <GlobeIcon
@@ -374,20 +585,51 @@ export function AddPipelineRecordDialog(
               class="size-4 shrink-0 text-ink-muted"
             />
             <input
-              aria-label="Domain"
-              placeholder="Domain (optional), like acme.com"
+              id={domainInputId}
+              aria-label={t('crm.domain')}
+              placeholder={t('crm.domain')}
               autocomplete="off"
               spellcheck={false}
               data-1p-ignore
               class="ph-no-capture w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-ink-placeholder"
+              inputMode="url"
+              autocapitalize="off"
+              maxLength={MAX_COMPANY_DOMAIN_LENGTH}
+              aria-invalid={invalidRecordField() === 'domain' || undefined}
+              aria-describedby={recordDescribedBy('domain')}
               value={draft().domain}
               disabled={pending()}
               onInput={(event) =>
                 changeChoice({
                   ...draft(),
-                  domain: event.currentTarget.value,
+                  domain: inputFiltered(event, companyDomainTyped),
                 })
               }
+              onCompositionEnd={(event) =>
+                changeChoice({
+                  ...draft(),
+                  domain: fieldFiltered(
+                    event.currentTarget,
+                    companyDomainTyped
+                  ),
+                })
+              }
+              onPaste={(event) =>
+                pasteNormalized(event, companyDomainOf, (domain) =>
+                  changeChoice({ ...draft(), domain })
+                )
+              }
+              onBlur={() => {
+                // Switching windows is not leaving the field.
+                if (!document.hasFocus()) return;
+                const domain = companyDomainOf(draft().domain);
+                // Tidying the domain is no edit: a refusal that just moved
+                // focus to another field stays.
+                if (domain && domain !== draft().domain)
+                  setChoice({ ...draft(), domain });
+                else if (companyDomainProblem(draft().domain))
+                  setDomainTried(true);
+              }}
             />
           </NewRecordFields>
         )}
@@ -396,11 +638,13 @@ export function AddPipelineRecordDialog(
         {(draft) => (
           <>
             <NewRecordFields
+              nameId={nameInputId}
+              nameDescribedBy={recordDescribedBy('name')}
               name={draft().name}
               namePlaceholder="Contact name"
               disabled={pending()}
               onName={(name) => changeChoice({ ...draft(), name })}
-              onCancel={() => changeChoice(undefined)}
+              onCancel={() => choose(undefined)}
               cancelLabel="Choose an existing contact"
             >
               <EnvelopeIcon
@@ -408,8 +652,11 @@ export function AddPipelineRecordDialog(
                 class="size-4 shrink-0 text-ink-muted"
               />
               <input
-                aria-label={t('settingsNav.tabEmail')}
-                placeholder="Email, like jane@example.com"
+                id={emailInputId}
+                aria-label={t('crm.email')}
+                aria-invalid={invalidRecordField() === 'email' || undefined}
+                aria-describedby={recordDescribedBy('email')}
+                placeholder={t('crm.email')}
                 type="email"
                 autocomplete="off"
                 spellcheck={false}
@@ -426,35 +673,49 @@ export function AddPipelineRecordDialog(
               />
             </NewRecordFields>
             <CompanySelect
+              id={companySelectId}
               companies={companyOptions()}
+              search={companySearch}
               value={companyOptions().find(
                 (company) => company.id === draft().companyId
               )}
-              onChange={(company) =>
-                changeChoice({ ...draft(), companyId: company.id })
-              }
+              onChange={(company) => {
+                setPickedCompany(company);
+                changeChoice({ ...draft(), companyId: company.id });
+              }}
               loading={companies?.query.isLoading ?? false}
               disabled={pending()}
               mount={dialog()}
+              aria-invalid={invalidRecordField() === 'company'}
+              aria-describedby={recordDescribedBy('company')}
             />
             <Show when={!draft().companyId && suggestedCompany()} keyed>
-              {(suggestion) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  class="max-w-full self-start"
-                  tooltip={suggestion.name}
-                  disabled={pending()}
-                  onClick={() =>
-                    changeChoice({ ...draft(), companyId: suggestion.id })
-                  }
-                >
-                  <span class="truncate">
-                    Use suggested company: {suggestion.name}
-                  </span>
-                </Button>
-              )}
+              {(suggestion) => {
+                let suggestionText: HTMLSpanElement | undefined;
+                return (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="max-w-full self-start"
+                    tooltip={{
+                      content: `Use suggested company: ${suggestion.name}`,
+                      measureTarget: () => suggestionText,
+                    }}
+                    disabled={pending()}
+                    onClick={() => {
+                      changeChoice({ ...draft(), companyId: suggestion.id });
+                      focusReplacement(focusFirstField, () =>
+                        document.getElementById(companySelectId)?.focus()
+                      );
+                    }}
+                  >
+                    <span ref={suggestionText} class="truncate">
+                      Use suggested company: {suggestion.name}
+                    </span>
+                  </Button>
+                );
+              }}
             </Show>
           </>
         )}
@@ -475,6 +736,10 @@ export function AddPipelineRecordDialog(
       renderMentionPicker={props.renderMentionPicker}
       renderMentionValue={props.renderMentionValue}
       popupMount={dialog()}
+      onReady={(control) => {
+        if (control) cellControls.set(column().id, control);
+        else cellControls.delete(column().id);
+      }}
       onMention={(mention) => write(column().id, mention.id)}
       onWrite={(value) => write(column().id, value)}
       onAddOption={(label, value) => {
@@ -508,6 +773,7 @@ export function AddPipelineRecordDialog(
           <form
             class="h-full min-h-0"
             aria-label={submitLabel}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               fireAndForget(submit(), 'crm');
@@ -533,23 +799,43 @@ export function AddPipelineRecordDialog(
                 </Dialog.CloseButton>
               </EntityComposer.Header>
               <EntityComposer.Main class="gap-5 overflow-y-auto px-5 py-5">
-                <StackedField column={title()}>
+                <StackedField id={recordFieldId} column={title()}>
                   <div
+                    data-invalid={recordBoxInvalid() || undefined}
                     class={`${FIELD_BOX} flex min-h-9 flex-col justify-center gap-2 px-2.5 py-1.5 [&_input]:text-[13px] [&_input]:font-normal [&_svg]:size-4 [&>label]:border-t [&>label]:border-edge-muted/60 [&>label]:pt-2`}
                   >
                     {recordPicker()}
                   </div>
+                  <Show when={recordMessage()}>
+                    {(message) => (
+                      <FieldMessage id={recordMessageId} text={message()} />
+                    )}
+                  </Show>
                 </StackedField>
                 <div ref={fieldList} class="flex flex-col gap-5">
                   <Key each={fields()} by="id">
                     {(column) => (
                       <StackedField
+                        id={columnFieldId(column().id)}
                         column={column()}
                         required={required().some(
                           (field) => field.id === column().id
                         )}
+                        message={fieldMessage(column().id)}
+                        describedBy={
+                          fieldMissing(column().id) ? rowMessageId : undefined
+                        }
                       >
-                        <div class={FIELD_BOX}>{cell(column)}</div>
+                        <div
+                          data-invalid={
+                            !!fieldMessage(column().id) ||
+                            fieldMissing(column().id) ||
+                            undefined
+                          }
+                          class={FIELD_BOX}
+                        >
+                          {cell(column)}
+                        </div>
                       </StackedField>
                     )}
                   </Key>
@@ -565,20 +851,24 @@ export function AddPipelineRecordDialog(
                     <Skeleton.Box radius="full" class="h-8 w-full" />
                   </Skeleton.Root>
                 </Show>
-                <Show when={props.requirementsError}>
-                  <p role="status" class="text-sm text-ink-muted">
-                    Could not load stage requirements. Reopen this form to
-                    retry.
-                  </p>
-                </Show>
-                <Show when={error()}>
-                  {(message) => (
-                    <p role="alert" class="text-sm text-failure">
-                      {message()}
-                    </p>
-                  )}
-                </Show>
               </EntityComposer.Main>
+              {/* Outside the scrolling fields, so it shows wherever they are scrolled. */}
+              <Show when={props.requirementsError}>
+                <p role="status" class="px-5 py-3 text-sm text-ink-muted">
+                  Could not load stage requirements. Reopen this form to retry.
+                </p>
+              </Show>
+              <Show when={rowMessage()}>
+                {(message) => (
+                  <p
+                    id={rowMessageId}
+                    role="alert"
+                    class="px-5 py-3 text-sm text-failure"
+                  >
+                    {message()}
+                  </p>
+                )}
+              </Show>
               <EntityComposer.Footer class="items-center justify-end border-t border-edge-muted/60 px-5 py-3">
                 <Button
                   variant="secondary"
@@ -595,6 +885,7 @@ export function AddPipelineRecordDialog(
                   disabled={
                     !choice() ||
                     pending() ||
+                    !!domainHint() ||
                     props.requirementsLoading ||
                     props.requirementsError
                   }
@@ -611,19 +902,46 @@ export function AddPipelineRecordDialog(
 }
 
 const FIELD_BOX =
-  'rounded-lg border border-edge-frame bg-control transition-[border-color,box-shadow] duration-120 focus-within:border-ink/40 focus-within:ring-2 focus-within:ring-ink/10 motion-reduce:transition-none [&_[data-cell-display]]:hover:bg-transparent [&_[data-cell-display]]:focus-visible:ring-0 [&_[data-cell-text-editor]]:border-0 [&_[data-cell-text-editor]]:bg-transparent [&_[data-cell-text-editor]]:ring-0';
+  'rounded-lg border border-edge-frame bg-control transition-[border-color,box-shadow] duration-120 focus-within:border-ink/40 focus-within:ring-2 focus-within:ring-ink/10 data-invalid:border-failure data-invalid:ring-2 data-invalid:ring-failure/20 motion-reduce:transition-none [&_[data-cell-display]]:hover:bg-transparent [&_[data-cell-display]]:focus-visible:ring-0 [&_[data-cell-text-editor]]:border-0 [&_[data-cell-text-editor]]:bg-transparent [&_[data-cell-text-editor]]:ring-0';
 
-/** A field with its label stacked above the input. */
+/** What is wrong with a field, under it. */
+function FieldMessage(props: { id: string; text: string }) {
+  return (
+    <p id={props.id} role="alert" class="text-xs text-failure">
+      {props.text}
+    </p>
+  );
+}
+
+/**
+ * A field with its label stacked above the input, and what is wrong with it
+ * below. The group carries the message for controls that can't take it.
+ */
 function StackedField(props: {
+  id: string;
   column: DatabaseViewColumn | undefined;
   required?: boolean;
+  message?: string;
+  /** A message about the field shown elsewhere, when it has none of its own. */
+  describedBy?: string;
   children: JSX.Element;
 }) {
+  const labelId = `${props.id}-label`;
+  const messageId = `${props.id}-message`;
   return (
-    <div class="flex min-w-0 flex-col gap-1.5">
+    <div
+      id={props.id}
+      role="group"
+      aria-labelledby={props.column ? labelId : undefined}
+      aria-describedby={props.message ? messageId : props.describedBy}
+      class="flex min-w-0 flex-col gap-1.5"
+    >
       <Show when={props.column}>
         {(column) => (
-          <div class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-muted">
+          <div
+            id={labelId}
+            class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-muted"
+          >
             <PropertyIcon
               type={column().dataType}
               relation={!!column().relation}
@@ -637,41 +955,8 @@ function StackedField(props: {
         )}
       </Show>
       {props.children}
-    </div>
-  );
-}
-
-function PickedRecord(props: {
-  recordType: PipelineRecordType;
-  record: RecordOption;
-  disabled: boolean;
-  /** Absent when the row is added from the record's own page. */
-  onChange?: () => void;
-}) {
-  return (
-    <div class="flex min-w-0 items-center gap-2">
-      <span class="min-w-0 truncate text-[13px] font-medium">
-        {props.record.name}
-      </span>
-      <Show when={recordDetail(props.record)}>
-        {(detail) => (
-          <span class="min-w-0 shrink-[2] truncate text-xs text-ink-extra-muted">
-            {detail()}
-          </span>
-        )}
-      </Show>
-      <Show when={props.onChange}>
-        {(change) => (
-          <Button
-            variant="ghost"
-            size="xs"
-            class="ml-auto shrink-0"
-            disabled={props.disabled}
-            onClick={change()}
-          >
-            Change {props.recordType}
-          </Button>
-        )}
+      <Show when={props.message}>
+        {(message) => <FieldMessage id={messageId} text={message()} />}
       </Show>
     </div>
   );
@@ -679,6 +964,9 @@ function PickedRecord(props: {
 
 /** A record being added with the row: its name as the title, then its identifying field. */
 function NewRecordFields(props: {
+  nameId: string;
+  /** The message the name is refused with, when it is. */
+  nameDescribedBy?: string;
   name: string;
   namePlaceholder: string;
   disabled: boolean;
@@ -692,7 +980,10 @@ function NewRecordFields(props: {
       <div class="flex min-w-0 items-center gap-2">
         <input
           ref={(element) => queueMicrotask(() => element.focus())}
+          id={props.nameId}
           aria-label={props.namePlaceholder}
+          aria-invalid={!!props.nameDescribedBy || undefined}
+          aria-describedby={props.nameDescribedBy}
           placeholder={props.namePlaceholder}
           autocomplete="off"
           data-1p-ignore

@@ -5,16 +5,17 @@
 
 use chrono::{TimeZone, Utc};
 use databases_types::views::{
-    CardPosition, Conjunction, DatabaseView, DateOperator, FilterCondition, FilterGroup,
-    FilterNode, FilterTest, Lane, LaneKey, NewView, NumberOperator, PresenceOperator,
-    RequestedLayout, SetOperator, SortDirection, SortKey, TextOperator, ViewColumn, ViewLayout,
-    ViewPosition, ViewQuery,
+    Calculation, CardPosition, Conjunction, DatabaseView, DateOperator, FilterCondition,
+    FilterGroup, FilterNode, FilterTest, Lane, LaneKey, NewView, NumberOperator, PresenceOperator,
+    RequestedLayout, RowHeight, SavedCalculation, SetOperator, SortDirection, SortKey,
+    TextOperator, ViewColumn, ViewDisplay, ViewLayout, ViewPosition, ViewQuery,
 };
 use databases_types::{
     CellValue, CellWrite, ColumnChange, ColumnId, ColumnKind, ColumnResult, DatabaseId, DatabaseOp,
-    EntityKind, EntityRef, Formula, NewColumn, NewOption, OpResult, Operator, OptionId, OptionRef,
-    PropertyId, RowChange, RowChanges, RowId, RowsChange, RowsResult, TableChange, TableId,
-    TableResult, TableVersion, VersionedTable, ViewChange, ViewId, ViewResult,
+    EntityKind, EntityPropertyTarget, EntityRef, Formula, NewColumn, NewOption, OpResult, Operator,
+    OptionId, OptionRef, PropertyId, RowChange, RowChanges, RowId, RowsChange, RowsResult,
+    TableChange, TableId, TableResult, TableVersion, VersionedTable, ViewChange, ViewId,
+    ViewResult,
 };
 use serde_json::{Map, Value};
 use utoipa::OpenApi;
@@ -108,6 +109,7 @@ fn table_layout() -> ViewLayout {
         columns: vec![ViewColumn {
             column: NAME,
             width: Some(120),
+            wrap: Some(false),
         }],
     }
 }
@@ -215,8 +217,24 @@ fn ops() -> Vec<DatabaseOp> {
             },
             after: Some(NAME),
         }),
+        column(ColumnChange::Create {
+            definition: NewColumn::EntityProperty {
+                name: "Role".into(),
+                source_column: NAME,
+                target: EntityPropertyTarget::Property {
+                    property_id: PROPERTY,
+                },
+            },
+            after: Some(NAME),
+        }),
         column(ColumnChange::SetFormula {
             formula: every_formula(),
+        }),
+        column(ColumnChange::SetEntityProperty {
+            source_column: NAME,
+            target: EntityPropertyTarget::Property {
+                property_id: PROPERTY,
+            },
         }),
         column(ColumnChange::Rename {
             name: "Title".into(),
@@ -283,6 +301,7 @@ fn ops() -> Vec<DatabaseOp> {
                     card_fields: vec![NAME],
                     hide_empty_lanes: false,
                 },
+                display: None,
             },
         }),
         view(ViewChange::Create {
@@ -290,22 +309,26 @@ fn ops() -> Vec<DatabaseOp> {
                 name: "Grid".into(),
                 query: ViewQuery::default(),
                 layout: table_layout().into(),
+                display: Some(display()),
             },
         }),
         view(ViewChange::Update {
             name: Some("Grid".into()),
             query: Some(query()),
             layout: Some(table_layout().into()),
+            display: Some(display()),
         }),
         view(ViewChange::Update {
             name: None,
             query: None,
             layout: Some(board().into()),
+            display: None,
         }),
         view(ViewChange::Update {
             name: None,
             query: None,
             layout: None,
+            display: None,
         }),
         view(ViewChange::Delete),
         view(ViewChange::MoveCard {
@@ -372,7 +395,21 @@ fn stored_view() -> Box<DatabaseView> {
         layout: board(),
         created_at: at,
         updated_at: at,
+        display: Some(display()),
     })
+}
+
+fn display() -> ViewDisplay {
+    ViewDisplay {
+        pinned_columns: 1,
+        hidden_columns: vec![STATUS],
+        row_height: RowHeight::Medium,
+        stripes: Some(false),
+        calculations: vec![SavedCalculation {
+            column: NAME,
+            calculation: Calculation::PercentChecked,
+        }],
+    }
 }
 
 fn results() -> Vec<OpResult> {
@@ -428,6 +465,7 @@ fn results() -> Vec<OpResult> {
         column(ColumnResult::OptionUpdated),
         column(ColumnResult::OptionDeleted),
         column(ColumnResult::FormulaSet),
+        column(ColumnResult::EntityPropertySet),
         rows(RowsResult::Inserted { rows: vec![ROW] }),
         rows(RowsResult::Updated { affected: 1 }),
         rows(RowsResult::Deleted { affected: 2 }),

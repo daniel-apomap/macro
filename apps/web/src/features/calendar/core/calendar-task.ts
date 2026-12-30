@@ -1,5 +1,7 @@
+import type { TaskStatus } from '@property/utils/task-status';
 import {
   addDays,
+  addMinutes,
   differenceInCalendarDays,
   format,
   startOfDay,
@@ -17,7 +19,8 @@ export interface CalendarTask {
   /** Whether the due date has its time of day. */
   timed: boolean;
   completed: boolean;
-  statusId?: string;
+  /** The task's Status option. */
+  status?: TaskStatus;
 }
 
 /** A local-day range, end exclusive. */
@@ -40,9 +43,38 @@ export function taskIdOfDueFlag(id: string): string | undefined {
     : undefined;
 }
 
+/** Footprint a timed due marker takes on the time grid. */
+export const TIMED_DUE_MARKER_MINUTES = 15;
+
 /** The local day a task's due flag sits on: a timed due date's day too. */
 export function taskDueDay(task: Pick<CalendarTask, 'due'>): Date | undefined {
   return task.due ? startOfDay(task.due) : undefined;
+}
+
+/**
+ * Where a task's due date lands on a FullCalendar grid: whole-day due dates
+ * sit in the all-day lane, while timed due dates pin to that hour on the
+ * time grid.
+ */
+export function taskDueGridSpan(
+  task: Pick<CalendarTask, 'due' | 'timed'>
+): { start: Date; end?: Date; allDay: boolean } | undefined {
+  if (!task.due) return undefined;
+  if (task.timed) {
+    const nextDay = startOfDay(addDays(task.due, 1));
+    const end = new Date(
+      Math.min(
+        addMinutes(task.due, TIMED_DUE_MARKER_MINUTES).getTime(),
+        nextDay.getTime()
+      )
+    );
+    return {
+      start: task.due,
+      end,
+      allDay: false,
+    };
+  }
+  return { start: startOfDay(task.due), allDay: true };
 }
 
 /**
@@ -192,4 +224,16 @@ export function taskDueLabel(due: Date, now: Date, locale: string): string {
     day: 'numeric',
     ...(due.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   }).format(due);
+}
+
+/** Sidebar due label, appending the clock time when the due date is timed. */
+export function taskSidebarDueLabel(
+  task: Pick<CalendarTask, 'due' | 'timed'>,
+  now: Date,
+  locale: string,
+  formatTime: (date: Date) => string
+): string | undefined {
+  if (!task.due) return undefined;
+  const day = taskDueLabel(task.due, now, locale);
+  return task.timed ? `${day} ${formatTime(task.due)}` : day;
 }

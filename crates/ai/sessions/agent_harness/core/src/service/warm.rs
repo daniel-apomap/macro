@@ -180,7 +180,7 @@ where
             None
         };
         self.inner
-            .admit_open(bot_id, &harness, &owner_user)
+            .admit_open(kind, bot_id, &owner_user)
             .instrument(tracing::info_span!("agent.init.admission", agent.session.id = %session_id))
             .await
             .map_err(into_session_error)?;
@@ -196,7 +196,8 @@ where
                 && request.source == SessionSource::User
                 // A warm row is billable; a non-billable session opens its own
                 // row.
-                && request.billing.is_billable();
+                && request.billing.is_billable()
+                && request.reasoning_effort.is_none();
             let claim = match &self.warm_lifecycle {
                 Some(lifecycle) if eligible => Some(
                     lifecycle
@@ -281,9 +282,12 @@ where
                             visibility: request.visibility,
                         }
                     }
-                    (false, SessionSource::Agent) => {
-                        agent_session_core::model::SessionPurpose::Dispatched
-                    }
+                    (false, SessionSource::Agent) => match request.parent_session_id {
+                        Some(parent) => {
+                            agent_session_core::model::SessionPurpose::Subagent { parent }
+                        }
+                        None => agent_session_core::model::SessionPurpose::Dispatched,
+                    },
                     // Asked for out of sight, such as a routine draft.
                     (false, SessionSource::User)
                         if request.visibility == SessionVisibility::Hidden =>
@@ -344,6 +348,7 @@ where
                     .map_err(anyhow::Error::from)?,
                 size: sandbox_size,
                 egress: egress.sandbox,
+                reasoning_effort: request.reasoning_effort,
             })
             .instrument(tracing::info_span!("agent.init.runtime", agent.session.id = %session_id))
             .await
@@ -481,6 +486,7 @@ where
             reservations.insert(id, (owner.clone(), Instant::now()));
         }
         let request = OpenManagedSession {
+            parent_session_id: None,
             billing: Default::default(),
             origin: trigger_context::TriggerOrigin::Unknown,
             id: Some(id),
@@ -496,6 +502,7 @@ where
             model: None,
             source: SessionSource::User,
             visibility: SessionVisibility::Listed,
+            reasoning_effort: None,
         };
         match tokio::time::timeout(
             WARM_PREPARATION_TIMEOUT,

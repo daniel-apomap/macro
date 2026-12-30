@@ -35,12 +35,13 @@ use crate::access::{
 use crate::admission::{AdmissionRefusal, admit};
 use crate::agent_session::{AgentSessionSearchService, AgentSessionSearchSource};
 use crate::content::{ContentIndex, ContentSearchError, search_content};
-use crate::email_search::{EmailSearchService, EmailSearchSource};
+use crate::email_search::{EmailSearchService, EmailSearchSource, record_set_paths};
 use crate::names::{
     CrmSearch, NameIndex, NameMatch, channel_name_page, chat_name_page, crm_company_page,
 };
 use crate::search_allowance::SearchTokenBuckets;
 use crate::search_lanes::{SearchCaller, SearchLanes};
+use crate::sender_narrowing::sender_search;
 use crate::term_matching::{
     TermMatchingRollout, resolve_document_term_matching, term_matching_for_cursor,
 };
@@ -440,21 +441,27 @@ where
         filter_chat_response.terms = search_terms.clone();
         filter_chat_response.tag_groups = tag_groups.clone();
         let email_searchable = email.is_some();
-        let (mut filter_email_response, email_hit_states) = match email {
+        let (mut filter_email_response, email_hit_states, set_window) = match email {
             Some(EmailSearch {
                 args,
                 hit_states,
                 shared_capped,
                 project_capped,
+                set_paths,
+                set_window,
             }) => {
                 tracing::Span::current().record("search.email_shared_capped", shared_capped);
                 tracing::Span::current().record("search.email_project_capped", project_capped);
-                (args, hit_states)
+                record_set_paths(&tracing::Span::current(), &set_paths);
+                (args, hit_states, set_window)
             }
             None => Default::default(),
         };
         filter_email_response.terms = search_terms.clone();
         filter_email_response.tag_groups = tag_groups.clone();
+        let sender = email_searchable
+            .then(|| sender_search(&filter_email_response, &email_hit_states))
+            .flatten();
         filter_call_record_response.terms = search_terms.clone();
         filter_call_record_response.excluded_speaker_ids = left_out.senders;
         filter_call_record_response.tag_groups = tag_groups.clone();
@@ -640,20 +647,24 @@ where
             async {
                 let args = unified_search_args;
                 if args.search_indices.is_empty() || args.cursor.is_done() {
-                    Ok(ContentHits {
-                        hits: vec![],
-                        cursor: SearchCursorOption::Done,
-                        email_states_checked: false,
-                    })
+                    Ok(ContentHits::unbounded(Vec::new(), SearchCursorOption::Done))
                 } else {
-                    search_content(&self.content, &self.emails, user, args, &email_hit_states)
-                        .await
-                        .map_err(|error| match error {
-                            ContentSearchError::Index(error) => UnifiedSearchError::Index(error),
-                            ContentSearchError::ThreadStates(error) => {
-                                UnifiedSearchError::Internal(error)
-                            }
-                        })
+                    search_content(
+                        &self.content,
+                        &self.emails,
+                        user,
+                        args,
+                        &email_hit_states,
+                        sender.as_ref(),
+                        set_window.as_ref(),
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        ContentSearchError::Index(error) => UnifiedSearchError::Index(error),
+                        ContentSearchError::ThreadStates(error) => {
+                            UnifiedSearchError::Internal(error)
+                        }
+                    })
                 }
             },
             crm_company_page(

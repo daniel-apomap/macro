@@ -43,7 +43,7 @@ export function failedProjectDraft(
     error:
       error instanceof Error && error.message
         ? error.message
-        : t('workspaceTasks.projectCreationFailed'),
+        : t('tasksView.createProjectFailed'),
   };
 }
 

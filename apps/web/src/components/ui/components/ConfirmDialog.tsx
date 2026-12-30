@@ -1,5 +1,6 @@
 import { ConfirmDrawer } from '@components/app/mobile/ConfirmDrawer';
 import { isMobile } from '@core/mobile/isMobile';
+import { fireAndForget } from '@core/util/fireAndForget';
 import { createSignal, type JSX, onCleanup, Show } from 'solid-js';
 import { cn } from '../utils/classname';
 import { ActionDialogShell } from './ActionDialogShell';
@@ -49,7 +50,7 @@ export type ConfirmDialogProps = ManagedDialogProps &
   ConfirmDialogDisplayProps & {
     onConfirm: () => void;
     pending?: boolean;
-    /** Which choice is pending, shown with a spinner on phones: confirm by default. */
+    /** Which choice is pending, shown with a spinner: confirm by default. */
     pendingAction?: 'confirm' | 'cancel';
   };
 
@@ -60,6 +61,9 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
     if (props.tone === 'success') return 'success';
     return 'primary';
   };
+  const cancelPending = () =>
+    !!props.pending && props.pendingAction === 'cancel';
+  const confirmPending = () => !!props.pending && !cancelPending();
   return (
     <Show
       when={isMobile()}
@@ -90,6 +94,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
                 type="button"
                 variant="ghost"
                 disabled={props.pending}
+                loading={cancelPending()}
                 onClick={() =>
                   props.onCancel ? props.onCancel() : props.onOpenChange(false)
                 }
@@ -100,6 +105,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
                 type="button"
                 variant={confirmVariant()}
                 disabled={props.pending}
+                loading={confirmPending()}
                 onClick={props.onConfirm}
               >
                 {props.confirmLabel ?? 'Confirm'}
@@ -120,16 +126,21 @@ const CLOSE_MS = 250;
 /**
  * Opens the shared confirmation UI and resolves with the user's choice —
  * this dialog on desktop, a bottom drawer (`ConfirmDrawer`) on mobile.
+ * With `save`, confirming keeps it open and pending until the save settles:
+ * it closes once `save` resolves true, and stays open to try again or cancel
+ * when it resolves false or rejects.
  */
 export async function confirmDialog(
   props: PropsSource<ConfirmDialogDisplayProps>,
-  options?: OpenDialogOptions
+  options?: OpenDialogOptions & { save?: () => Promise<boolean> }
 ): Promise<boolean> {
+  const { save, ...dialogOptions } = options ?? {};
   let confirmed = false;
 
   const handle = openDialog(
     (managedProps: ManagedDialogProps & ConfirmDialogDisplayProps) => {
       const [open, setOpen] = createSignal(true);
+      const [saving, setSaving] = createSignal(false);
       let closeTimer: ReturnType<typeof setTimeout> | undefined;
       onCleanup(() => clearTimeout(closeTimer));
 
@@ -147,17 +158,40 @@ export async function confirmDialog(
         else finalize();
       };
 
+      const confirm = async () => {
+        if (!open() || saving()) return;
+        if (!save) return close(true);
+        const pressed = document.activeElement;
+        setSaving(true);
+        let saved = false;
+        try {
+          saved = await save();
+        } finally {
+          if (!saved) {
+            setSaving(false);
+            // The pending button dropped focus; give it back to try again.
+            const lost =
+              !document.activeElement ||
+              document.activeElement === document.body;
+            if (lost && pressed instanceof HTMLElement && pressed.isConnected)
+              pressed.focus();
+          }
+        }
+        if (saved) close(true);
+      };
+
       return (
         <ConfirmDialog
           {...managedProps}
           open={managedProps.open && open()}
+          pending={saving()}
           onOpenChange={(open) => !open && close(false)}
-          onConfirm={() => close(true)}
+          onConfirm={() => fireAndForget(confirm(), 'confirm-dialog')}
         />
       );
     },
     props,
-    options
+    dialogOptions
   );
 
   await handle.closed;

@@ -831,7 +831,9 @@ async fn owner_session_answered(
     id: AgentSessionId,
     reply: &str,
 ) -> ContainerMock {
-    let open = service.execute(id, HarnessCommand::Open(open_command()));
+    // An in-process chat: a wake's prompter does not depend on the runtime,
+    // and a chat opens for its non-staff owner.
+    let open = service.execute(id, HarnessCommand::Open(chat_open_command()));
     let drive = async {
         containers.first_spawned().await;
         let container = containers.container(id).unwrap();
@@ -1510,5 +1512,240 @@ fn connect_buttons_reads_each_buttons_app() {
             "{ASKS_FOR_CONFLUENCE} or <m-connect-app>{{\"appSlug\":\"confluence_data_center\"}}</m-connect-app> <m-connect-app>not json</m-connect-app>"
         )),
         vec!["confluence".to_owned(), "confluence_data_center".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn wake_notifications_delivers_durable_subagent_completion_without_recover_sweep() {
+    let outbox = Arc::new(Outbox::default());
+    let ((service, _, containers, _, _), mut turns) = harness_with_outbox(outbox.clone());
+    let id = AgentSessionId::new();
+    let container = live_session(&service, &containers, id).await;
+    turns.settled(id).await;
+
+    outbox
+        .enqueue(
+            PendingNotification::new(ProduceNotification {
+                session_id: id,
+                event: NotificationEvent::SubagentFinished {
+                    run_id: Uuid::now_v7(),
+                    finished: agent_runtime_protocol_core::notification::SubagentFinished {
+                        title: "Research".into(),
+                        status: "completed".into(),
+                        summary: "Done.".into(),
+                        model: "google/gemini-4-hydrogen".into(),
+                    },
+                },
+                dedupe_key: None,
+                wake: true,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Push-wake directly without ever calling `recover_notifications()`.
+    service.wake_notifications(id);
+    container.agent().wait_for_requests(4).await;
+    assert_eq!(prompts(&container.agent()).len(), 2);
+}
+
+/// A subagent the parent delegated to in its turn can finish while that turn
+/// is still answering. The push wake then lands on a busy session and must
+/// not be lost: the parent's turn ending dispatches the held result as the
+/// next turn, with no recovery sweep.
+#[tokio::test]
+async fn subagent_completion_pushed_during_the_delegating_turn_runs_after_it() {
+    let outbox = Arc::new(Outbox::default());
+    let ((service, _, containers, _, _), mut turns) = harness_with_outbox(outbox.clone());
+    let id = AgentSessionId::new();
+    let container = live_session(&service, &containers, id).await;
+    turns.settled(id).await;
+
+    service
+        .execute(id, HarnessCommand::Deliver(owners_prompt("delegate this")))
+        .await
+        .unwrap();
+    container.agent().wait_for_requests(4).await;
+    assert_eq!(prompts(&container.agent()).len(), 2);
+
+    outbox
+        .enqueue(
+            PendingNotification::new(ProduceNotification {
+                session_id: id,
+                event: NotificationEvent::SubagentFinished {
+                    run_id: Uuid::now_v7(),
+                    finished: agent_runtime_protocol_core::notification::SubagentFinished {
+                        title: "Research".into(),
+                        status: "completed".into(),
+                        summary: "Done.".into(),
+                        model: "google/gemini-4-hydrogen".into(),
+                    },
+                },
+                dedupe_key: None,
+                wake: true,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    service.wake_notifications(id);
+    // The drain runs on the session's worker behind the busy turn.
+    service
+        .execute(id, HarnessCommand::DrainNotifications)
+        .await
+        .unwrap();
+    assert_eq!(
+        prompts(&container.agent()).len(),
+        2,
+        "the busy delegating turn is not overlapped"
+    );
+
+    container.agent().completes_prompt().await;
+    turns.settled(id).await;
+    container.agent().wait_for_requests(5).await;
+    let prompts = prompts(&container.agent());
+    assert_eq!(prompts.len(), 3, "the parent answers the finished subagent");
+    let input = container
+        .agent()
+        .received_frames()
+        .iter()
+        .rev()
+        .find_map(|frame| input_from_runtime(&ToRuntimeMessage::Acp(AcpMessage(frame.clone()))))
+        .expect("the parent's next turn carries the subagent result");
+    assert!(input.system_turn);
+    assert!(matches!(
+        input.notifications.as_slice(),
+        [notification] if matches!(notification.event, NotificationEvent::SubagentFinished { .. })
+    ));
+}
+
+#[tokio::test]
+async fn recover_notifications_partial_page_does_not_starve_older_sessions_when_newer_uuid_arrives()
+{
+    let outbox = Arc::new(Outbox::default());
+    let ((service, _, containers, _, _), mut turns) = harness_with_outbox(outbox.clone());
+
+    let older = AgentSessionId::new_from_uuid(Uuid::from_u128(10));
+    let middle = AgentSessionId::new_from_uuid(Uuid::from_u128(20));
+    let newer = AgentSessionId::new_from_uuid(Uuid::from_u128(30));
+
+    let older_container = live_session(&service, &containers, older).await;
+    turns.settled(older).await;
+
+    // Tick 1 sees a partial page (< 100): `[older, middle]` where `older` is
+    // currently busy (active prompt) and `middle` is unreachable.
+    service
+        .execute(older, HarnessCommand::Deliver(owners_prompt("busy turn")))
+        .await
+        .unwrap();
+    older_container.agent().wait_for_requests(4).await;
+    event(&outbox, older, Uuid::now_v7(), true).await;
+    event(&outbox, middle, Uuid::now_v7(), true).await;
+    service.recover_notifications().await.unwrap();
+
+    // Finish `older`'s turn and its coalesced notification turn so `older` is
+    // idle again, then enqueue a fresh event for `older` alongside a newer
+    // UUID session `newer > middle`.
+    older_container.agent().completes_prompt().await;
+    turns.settled(older).await;
+    older_container.agent().wait_for_requests(5).await;
+    older_container.agent().completes_prompt().await;
+    turns.settled(older).await;
+
+    event(&outbox, older, Uuid::now_v7(), true).await;
+    event(&outbox, newer, Uuid::now_v7(), true).await;
+
+    // Tick 2 must NOT skip `older` just because `newer > middle` appeared!
+    service.recover_notifications().await.unwrap();
+    older_container.agent().wait_for_requests(6).await;
+    assert_eq!(prompts(&older_container.agent()).len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn recover_notifications_blocked_worker_does_not_stall_subsequent_ticks() {
+    let outbox = Arc::new(Outbox::default());
+    let ((service, _, containers, _, _), mut turns) = harness_with_outbox(outbox.clone());
+
+    let blocked = AgentSessionId::new_from_uuid(Uuid::from_u128(1));
+    let blocked_open = service.enqueue(blocked, HarnessCommand::Open(open_command()), true);
+    containers.first_spawned().await;
+
+    let first = AgentSessionId::new();
+    let first_open = service.enqueue(first, HarnessCommand::Open(open_command()), true);
+    let first_container = containers.wait_for_spawn(first).await;
+    complete_handshake(&first_container).await;
+    first_open.await.unwrap();
+    turns.settled(first).await;
+
+    let second = AgentSessionId::new();
+    let second_open = service.enqueue(second, HarnessCommand::Open(open_command()), true);
+    let second_container = containers.wait_for_spawn(second).await;
+    complete_handshake(&second_container).await;
+    second_open.await.unwrap();
+    turns.settled(second).await;
+
+    // Tick 1 hits the 500ms per-tick budget for newly-started `blocked`, while
+    // delivering `first`.
+    event(&outbox, blocked, Uuid::now_v7(), true).await;
+    event(&outbox, first, Uuid::now_v7(), true).await;
+    let tick1_start = tokio::time::Instant::now();
+    service.recover_notifications().await.unwrap();
+    assert!(
+        tick1_start.elapsed() < std::time::Duration::from_secs(1),
+        "per-tick budget must stay strictly below the 2s recovery interval"
+    );
+    assert_eq!(prompts(&first_container.agent()).len(), 2);
+    // Complete `first`'s delivered notification turn so the test Outbox's
+    // single active lease slot is freed before Tick 2 claims `second`.
+    first_container.agent().completes_prompt().await;
+    turns.settled(first).await;
+    let retained = service.inner.notification_drains.lock().await[&blocked].clone();
+
+    // Tick 2: `blocked` is STILL stuck, while `second` gets a new event.
+    // Tick 2 must deliver `second` without blocking on the already-stuck
+    // `blocked` drain.
+    event(&outbox, second, Uuid::now_v7(), true).await;
+    let tick2_start = tokio::time::Instant::now();
+    service.recover_notifications().await.unwrap();
+    assert!(
+        tick2_start.elapsed() < std::time::Duration::from_millis(100),
+        "already-blocked session must not stall subsequent ticks: elapsed={:?}",
+        tick2_start.elapsed()
+    );
+    assert_eq!(prompts(&second_container.agent()).len(), 2);
+    assert!(retained.ptr_eq(&service.inner.notification_drains.lock().await[&blocked]));
+
+    complete_handshake(&containers.container(blocked).unwrap()).await;
+    blocked_open.await.unwrap();
+}
+
+/// A wake drains through the queue without its staff gate: a sandboxed coder
+/// session owned outside Macro staff must still not have its sandbox brought
+/// back to answer one.
+#[tokio::test]
+async fn a_wake_never_resumes_a_coder_session_owned_outside_staff() {
+    let outbox = Arc::new(Outbox::default());
+    let ((service, repo, containers, _, _), _turns) = harness_with_outbox(outbox.clone());
+    let id =
+        disconnected_session_owned_by(&repo, &containers, model_owner::Owner::User(sender())).await;
+    event(&outbox, id, Uuid::now_v7(), true).await;
+
+    let _ = service.recover_notifications().await;
+    // Serialized behind the wake's dispatch on the session's worker.
+    let _ = service
+        .execute(id, HarnessCommand::DrainNotifications)
+        .await;
+
+    assert_eq!(containers.resumed(), 0);
+    assert_eq!(containers.spawned(), 1, "only the original sandbox");
+    // Settled once, not released to be claimed and refused on every tick.
+    assert_eq!(
+        outbox.completed.lock().unwrap().as_slice(),
+        &[NotificationOutcome::Noop]
+    );
+    assert!(
+        outbox.pending_sessions(None).await.unwrap().is_empty(),
+        "the wake is no longer pending"
     );
 }

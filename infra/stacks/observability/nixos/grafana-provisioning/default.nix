@@ -23,6 +23,8 @@ let
   dev = dashboard ./dashboards.nix;
   aws = import ./aws { inherit lib; };
   slo = dashboard ./slo/dashboards.nix;
+  connect = dashboard ./connect.nix;
+  connector = import ./connector.nix { inherit lib; };
   fromDatadog = import ./datadog-dashboards { inherit lib; };
   provider = name: files: {
     inherit name files;
@@ -91,6 +93,14 @@ in
         dashboard = dashboard ./ci-dashboard.nix;
       }
     ])
+    # Local builds and checks, from mj (tooling/mj). Plain JSON, so the local
+    # lgtm collector mounts the same file (docker/docker-compose.yml).
+    (provider "macro-builds" [
+      {
+        name = "builds.json";
+        dashboard = builtins.fromJSON (builtins.readFile ./builds-dashboard.json);
+      }
+    ])
     # The on-call home dashboard: Grafana's home page in the cluster
     # (`dashboards.default_home_dashboard_path`).
     (provider "macro-home" [
@@ -115,16 +125,47 @@ in
         dashboard = dashboard ./apm/service.nix;
       }
     ])
-    (provider "macro-connector" [
-      {
-        name = "connector.json";
-        dashboard = (import ./connector.nix { inherit lib; }).dashboard;
+    # Macro Connect's connector service, in its own folder: Home routes to
+    # Metrics, Logs and Traces (connect.nix, connector.nix).
+    (
+      (provider "macro-connector" [
+        {
+          name = "connect-home.json";
+          dashboard = connect.home;
+        }
+        {
+          name = "connect-metrics.json";
+          dashboard = connector.dashboard;
+        }
+        {
+          name = "connect-logs.json";
+          dashboard = connect.logs;
+        }
+        {
+          name = "connect-traces.json";
+          dashboard = connect.traces;
+        }
+        {
+          name = "connector.json";
+          dashboard = connector.legacy;
+        }
+      ])
+      // {
+        folder = "Connect";
       }
-    ])
+    )
     (provider "macro-errors" [
       {
         name = "error-tracking.json";
         dashboard = (import ./error-tracking.nix { inherit lib; }).dashboard;
+      }
+    ])
+    # Who pushed the observability cluster into a limit; the cluster's limit
+    # alerts link its panels.
+    (provider "macro-telemetry-limits" [
+      {
+        name = "telemetry-limits.json";
+        dashboard = (import ./telemetry-limits.nix { inherit lib; }).dashboard;
       }
     ])
     # Grafana's own speed, from its metrics and request log.

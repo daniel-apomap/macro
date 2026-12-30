@@ -24,24 +24,22 @@ Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](o
   `agent_session_legacy_warm_write`.
 - `release_session` stops an idle actor silently to free memory; a stop anyone
   should see goes through `close_session`.
-- `modified_at` is list recency: bump it for user-visible work, requested
-  metadata changes and warm claims, never runtime claims, recovery or system
-  events. Wrap new list-field publishers in `SessionListRealtime`.
+- `modified_at` is list recency: bump for user-visible work, requested metadata
+  changes and warm claims, never runtime claims, recovery or system events. Wrap
+  list publishers in `SessionListRealtime` and live log publishers in
+  `OrderedAsyncRealtime` so ACP turns never block on gateway fan-out.
 - The harness publishes `opened` before provisioning, so Home shows it at once.
 - The search indexing lease's `granted_at` is the database clock and versions
   every index write; never use a process clock.
 - `ReadAgentSession` folds the full history; raw log limits break replay.
-- `source` and `visibility` decide behavior; origin is descriptive. Only
-  `agent_trigger`'s teammate depth limit reads `depth`.
-- Following never grants access; a non-billable session never claims a warm
-  row. Only `name_is_generated` names are retitled; `auto_archived_at` is never
-  cleared.
-- Persist `AcpReady` through the fenced log before opening or restoring on an
-  already-initialized shared runtime.
-- Activity hides property events without current definition access.
-- A merged CRM record's old-id rows check as its survivor (`visible_crm_history`).
-- Activity summaries read only reader-visible labels;
-  `disable-agent-activity-summary` is the kill switch.
+- `source`/`visibility` decide behavior; only `agent_trigger` reads `depth`.
+- Following grants no access; non-billable sessions never claim warm rows. Only
+  `name_is_generated` names retitle; `auto_archived_at` is never cleared.
+- Persist `AcpReady` via fenced log before opening/restoring on a shared runtime.
+- Activity hides property events without definition access; merged CRM records check
+  as their survivor (`visible_crm_history`). `disable-agent-activity-summary` kills summaries.
+- Subagent runs: hidden unnamed children (`parent_session_id`) watched by `SubagentTurnWatch`;
+  they act as the parent's `bot_id` and ask in its `conversation_id()`.
 - An agent without HTTP MCP refusing its servers reopens without them.
 
 Docs: [notifications](../../../../docs/design/agent-session-notifications.md),

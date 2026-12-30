@@ -17,8 +17,7 @@ LiveKit calls. Keep start/join/leave policy in `core/src/`.
   claims); `GET /call/record/{id}` omits presigned recording URLs for
   programs, and `POST /call/record/{id}/link` refuses programs and bots.
 - A view grant alone never admits a user to a live call (membership,
-  ownership, attendance or invite). `enable-programmatic-calls` fails closed;
-  only human sessions bypass it on join.
+  ownership, attendance or invite).
 - A live call's recording choices are copied onto its `calls` row at start;
   read them there. Gate new capture on `CallRecordingState::is_recording`,
   and never announce recording while nothing records.
@@ -33,7 +32,7 @@ LiveKit calls. Keep start/join/leave policy in `core/src/`.
   tallies; poll announcements are bare LiveKit data notices.
 - A call's discussion is fixed in `call_entities.discussion` at creation
   (`docs/design/call-chat-in-channel.md`).
-- Decline stops ringing on every device through shared call state. Bot
+- Decline stops ringing on every device via shared call state. Bot
   identities are `bot|<uuid>`; webhooks never write bot attendance.
 - Send call-ID-only gateway invalidations to current grantees after committed
   attendance changes, including partial reconciliation. Refresh live records
@@ -44,15 +43,15 @@ LiveKit calls. Keep start/join/leave policy in `core/src/`.
 - A channel-less call is standalone (never team-shared) unless imported
   (`CallRecord::imported`, `team_shareable`, `list_reach`). Imports are not in
   `call_records`, so call search (`get_accessible_call_ids` and search
-  backfill) omits them; making imports searchable requires updating both.
+  backfill) omits them; searchable imports need both updated.
+- `POST /call/record/preview` checks view per id; hidden calls look missing.
 - `GET /call/{channel_id}` is the legacy get-or-create; new callers use
   `POST /call/{channel_id}` and `POST /call/record/{call_id}/join` (never
   creates). Accept bodyless joins sent with a JSON content type.
 
 ## Checks
 
-- Run `cargo test -p 'call_[cio]*'` (`SQLX_OFFLINE` unset) and
-  `just -f crates/comms/call/justfile check`.
+- `just rust-test -p 'call_[cio]*'`, `just -f crates/comms/call/justfile check`.
 
 ## Self-hosted profile
 

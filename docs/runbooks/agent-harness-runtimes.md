@@ -10,26 +10,37 @@ in `reattach_live_sessions` (`crates/ai/sessions/agent_harness/core/src/service/
 under one `agent.runtime.reattach` span per dial. Sessions with no activity for
 seven days and nothing waiting on them are dormant: the dial only counts them.
 A dial restores at most `MAX_EAGER_PER_DIAL` (50) sessions now, most recently
-active first; the rest bind on their next prompt or delivery. Sessions with a
-turn unfinished, a command in flight or a queued prompt are always restored,
-even past the cap.
+active first; the rest bind on their next prompt or delivery. A harness that
+dialed this replica within the last 5 minutes lost that connection, so its
+next dials restore only 10, then 2 (`EAGER_AFTER_REDIALS`; the span's
+`.reattach_eager_cap`). Sessions with a turn unfinished, a command in flight
+or a queued prompt are always restored, even past the cap.
 
 | What | Search |
 | --- | --- |
 | Dials | Spans: `service:agent-harness-service resource_name:agent.runtime.reattach`, by `@harness` |
 | Sessions per dial | `@agent.runtime.reattach_sessions` (listed, not dormant); `.reattach_eager`, `.reattach_lazy`, `.reattach_capped` (recent, left lazy by the cap), `.reattach_required` (restored past any cap), `.reattach_dormant`, `.reattach_skipped`, `.reattach_failures` |
 | Connects and disconnects | Logs: `@telemetry_event:(harness_runtime_connected OR harness_runtime_disconnected)` `@harness:<id>` |
-| Starvation | Logs: `service:agent-harness-service "tokio runtime starvation detected"`, by `host`; `@delay_ms` |
+| Starvation | Logs (WARN at 100 ms late or more, DEBUG from 5 ms): `service:agent-harness-service "tokio runtime starvation detected"`, by `host`; `@delay_ms`. Every tick's delay: histogram `tokio.runtime.tick_delay` (ms) |
 | Task memory | Metrics: `ecs.fargate.mem.rss` / `ecs.fargate.mem.limit`, `short_image:agent-harness-service-prod,container_name:service`, by `task_arn` |
 
 ## Reattaching in a loop
 
-One runtime dialed more than 15 times in 15 minutes. A healthy runtime dials
-once per connection, so it is reconnecting over and over and every dial
-reattaches its sessions again.
+One runtime dialed more than 15 times in 15 minutes with sessions bound to its
+harness to reattach. A healthy runtime dials once per connection, so it is
+reconnecting over and over and every dial reattaches its sessions again. Dials
+that find no session bound to the harness (`reattach_sessions` 0) are not
+counted: a laptop's macrod redials on every wake from sleep, and such dials
+reattach nothing.
 
 - Read its connect and disconnect logs: the disconnect reason, and whether the
-  dials land on different replicas.
+  dials land on different replicas. A close right after `closing a WebSocket
+  that stopped answering pings` on the same replica means the runtime went
+  silent (its machine slept, its network dropped, or the reattach burst
+  delayed its pongs); the warn carries `harness` from the
+  `agent.runtime.socket` span. macrod backs off its redials when its
+  connections keep dying within a minute, or when three end within 10
+  minutes.
 - A replica that drops it right after reattach is often starving under the
   reattach itself; check **Tokio runtime starving** below.
 - Lever: ask the runtime's owner to stop the daemon until the loop is fixed.

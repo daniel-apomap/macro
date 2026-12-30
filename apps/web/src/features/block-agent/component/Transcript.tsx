@@ -22,7 +22,13 @@ import { SessionEventRow } from '../components/session-event-row';
 import { useAgentSession } from '../context/AgentSessionContext';
 import type { AgentMessageTarget } from '../core/search-location';
 import { isLiveTurn, liveTurnMessage } from '../state/live-turn';
+import {
+  isAboveView,
+  latestPrompt,
+  sentPromptKey,
+} from '../state/pinned-prompt';
 import { timelineNotifications } from '../state/session-notifications';
+import { PinnedPrompt } from '../ui/PinnedPrompt';
 import { WorkingLine } from '../ui/WorkingLine';
 import { Message } from './AgentMessage';
 import { ReplyToSelection } from './ReplyToSelection';
@@ -109,6 +115,43 @@ export function Transcript(props: { searchTarget?: AgentMessageTarget }) {
       ...(showsWorking() ? [workingKey()] : []),
       ...(runtimeRefusal() ? [refusalKey()] : []),
     ];
+  });
+  // The prompt the reply below answers, pinned once it scrolls out of view so
+  // a long reply never sends the reader hunting back up for what they asked.
+  // Its bubble turns into the pin once it has left the view (`ui/PinnedPrompt`).
+  const prompt = createMemo(() => {
+    const latest = latestPrompt(messages());
+    if (!latest) return undefined;
+    const { message, text } = latest;
+    return { key: `${message.agentSessionId}:${message.key}`, text };
+  });
+  const [promptPinned, setPromptPinned] = createSignal(false);
+  // Where the visible transcript starts: below the floating touch header.
+  const viewTop = () =>
+    isTouchDevice() ? (splitPanel?.contentOffsetTop() ?? 0) : 0;
+  const pinTop = () => viewTop() + 8;
+  // Sending takes the reader to their prompt and the start of the reply, even
+  // from far up the transcript; a reply streaming in on its own keeps their place.
+  const sentKey = createMemo(() => sentPromptKey(messages()));
+  // The jump survives the log confirming the prompt within the same frame.
+  let sendFrame: number | undefined;
+  createEffect(
+    on(
+      sentKey,
+      (key) => {
+        if (!key) return;
+        if (sendFrame !== undefined) cancelAnimationFrame(sendFrame);
+        sendFrame = requestAnimationFrame(() => {
+          sendFrame = undefined;
+          setHighlightedId(undefined);
+          navigation()?.scrollToLatest();
+        });
+      },
+      { defer: true }
+    )
+  );
+  onCleanup(() => {
+    if (sendFrame !== undefined) cancelAnimationFrame(sendFrame);
   });
   let positionedTarget: AgentMessageTarget | undefined;
   // Navigation is an external effect. Wait for both log hydration and the
@@ -205,6 +248,7 @@ export function Transcript(props: { searchTarget?: AgentMessageTarget }) {
                 <div
                   class="macro-message-width mx-auto px-4 pb-4 min-w-0 rounded-lg"
                   classList={{ 'bg-accent/10': highlightedId() === id }}
+                  data-prompt-row={id === prompt()?.key ? id : undefined}
                   data-search-target={
                     highlightedId() === id ? 'true' : undefined
                   }
@@ -219,8 +263,36 @@ export function Transcript(props: { searchTarget?: AgentMessageTarget }) {
           </Show>
         )}
       </ThreadList>
+      <Show when={scrollState()?.didInitialScroll && prompt()}>
+        {(current) => (
+          <PinnedPrompt
+            container={transcriptEl()}
+            promptKey={current().key}
+            text={current().text}
+            viewTop={viewTop()}
+            top={pinTop()}
+            isAboveView={() =>
+              isAboveView(
+                keys(),
+                current().key,
+                scrollState()?.visibleRange?.first
+              )
+            }
+            layoutTick={scrollState}
+            onPinnedChange={setPromptPinned}
+            onSelect={() => {
+              setHighlightedId(undefined);
+              navigation()?.scrollToMessage(current().key, {
+                align: 'start',
+                userIntent: 'up',
+              });
+            }}
+          />
+        )}
+      </Show>
       <ScrollToBottomOverlay
         scrollState={scrollState}
+        desktopTop={promptPinned() ? 56 : undefined}
         onScrollToBottom={(behavior) => {
           setHighlightedId(undefined);
           navigation()?.scrollToLatest(behavior);

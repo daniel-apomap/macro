@@ -1,11 +1,15 @@
 import { t } from '@app/lib/i18n';
+import ArrowBendDownRightIcon from '@icon/system/regular/arrow-bend-down-right.svg';
 import ArrowDownIcon from '@icon/system/regular/arrow-down.svg';
 import ArrowUpIcon from '@icon/system/regular/arrow-up.svg';
 import EyeSlashIcon from '@icon/system/regular/eye-slash.svg';
+import LinkIcon from '@icon/system/regular/link.svg';
 import RowsIcon from '@icon/system/regular/rows.svg';
 import TrashIcon from '@icon/system/regular/trash-simple.svg';
+import UsersIcon from '@icon/system/regular/users.svg';
 import XIcon from '@icon/system/regular/x.svg';
 import { Key } from '@solid-primitives/keyed';
+import { TruncatedText } from '@ui';
 import { Button, buttonClasses } from '@ui/components/Button';
 import { Dialog } from '@ui/components/Dialog';
 import {
@@ -15,6 +19,8 @@ import {
   type JSX,
   Show,
 } from 'solid-js';
+import { PropertyIcon } from '../../database-shared/property-icon';
+import type { DatabaseEntityType } from '../core/column-inference';
 import type { DatabaseViewColumn } from '../core/database-view';
 import type {
   GridCellControl,
@@ -26,7 +32,7 @@ import {
   rowTitle,
   titleColumn,
 } from '../core/table';
-import { PropertyIcon } from './property-icon';
+import { RowName } from './row-name';
 
 type RecordPanelProps = {
   row: DatabaseRow;
@@ -44,9 +50,15 @@ type RecordPanelProps = {
     column: Accessor<DatabaseViewColumn>,
     options?: GridCellEditorOptions
   ) => JSX.Element;
+  /** Names a record titled by a company, person or other entity. */
+  renderMentionValue?: (id: string, type: DatabaseEntityType) => JSX.Element;
   onClose: () => void;
   onNavigate: (delta: number) => void;
   onRequestDelete: () => void;
+  /** Copies a direct link to this record, when supported by the host. */
+  onCopyLink?: () => void;
+  /** Opens sharing for the parent database, when permitted by the host. */
+  onShare?: () => void;
   returnFocus?: HTMLElement;
   /** The host's own actions for this record. */
   actions?: JSX.Element;
@@ -108,6 +120,32 @@ export function RecordPanel(props: RecordPanelProps) {
             })}
           </span>
         </Show>
+        <Show when={props.onCopyLink}>
+          {(onCopyLink) => (
+            <Button
+              variant="ghost"
+              aria-label="Copy link"
+              tooltip="Copy link"
+              size="icon-sm"
+              onClick={() => onCopyLink()()}
+            >
+              <LinkIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
+            </Button>
+          )}
+        </Show>
+        <Show when={props.onShare}>
+          {(onShare) => (
+            <Button
+              variant="ghost"
+              aria-label="Share database"
+              tooltip="Share database"
+              size="icon-sm"
+              onClick={() => onShare()()}
+            >
+              <UsersIcon class="size-3.5 touch:size-6 shrink-0 pointer-events-none" />
+            </Button>
+          )}
+        </Show>
         <Button
           variant="ghost"
           aria-label={t('databaseEditor.previousRecord')}
@@ -140,7 +178,11 @@ export function RecordPanel(props: RecordPanelProps) {
       </div>
       <div class="min-h-0 overflow-auto px-5 py-4">
         <Dialog.Title class="sr-only">
-          {rowTitle(props.row, props.columns)}
+          <RowName
+            row={props.row}
+            column={titleColumn(props.columns)}
+            renderMentionValue={props.renderMentionValue}
+          />
         </Dialog.Title>
         <Dialog.Description class="sr-only">
           {t('databaseEditor.recordDetails')}
@@ -291,10 +333,7 @@ function RecordFields(
         <Key each={fields()} by="id">
           {(column) => (
             <div class="grid min-h-9 grid-cols-[minmax(5rem,0.75fr)_minmax(0,1.5fr)] items-start gap-2">
-              <div
-                class="flex min-w-0 items-center gap-2 pt-2.5 text-xs text-ink-muted"
-                title={column().name}
-              >
+              <div class="flex min-w-0 items-center gap-2 pt-2.5 text-xs text-ink-muted">
                 <PropertyIcon
                   type={column().dataType}
                   relation={!!column().relation}
@@ -302,7 +341,10 @@ function RecordFields(
                   percentage={!!column().percentage}
                   entityType={column().specificEntityType}
                 />
-                <span class="truncate">{column().name}</span>
+                <Show when={column().entityProperty}>
+                  <ArrowBendDownRightIcon class="size-3 shrink-0 text-ink-muted/70" />
+                </Show>
+                <TruncatedText text={column().name} />
               </div>
               <div class="min-w-0">
                 {props.renderCell(() => props.row, column, options(column))}

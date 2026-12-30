@@ -47,7 +47,9 @@ use item_filters::{
         },
         initiative::InitiativeLiteral,
         project::ProjectLiteral,
-        properties::{EntityRefId, PropertiesLiteral, PropertyEntityType, PropertyMatchValue},
+        properties::{
+            EntityRefId, OptionGroup, PropertiesLiteral, PropertyEntityType, PropertyMatchValue,
+        },
         share_source::ShareSource,
     },
 };
@@ -327,6 +329,9 @@ pub enum GraphqlFilterPropertyMatchValue {
     EntityRef(ID),
     /// Match a DATE property in a UTC range.
     DateRange(GraphqlPropertyDateRange),
+    /// Match a select value whose option is in this group, in any catalog:
+    /// a Status group such as `completed` or `canceled`.
+    OptionGroup(String),
 }
 
 /// Explicit UTC bounds for a DATE property.
@@ -370,6 +375,10 @@ impl GraphqlFilterPropertyMatchValue {
                     whole_days_in: None,
                 })
             }
+            Self::OptionGroup(group) => PropertyMatchValue::OptionGroup(
+                OptionGroup::new(group)
+                    .map_err(|err| InputError::new(format!("invalid optionGroup: {err}")))?,
+            ),
         })
     }
 }
@@ -1610,6 +1619,8 @@ pub enum GraphqlGithubPullRequestLiteral {
     ReviewStatus(GraphqlGithubPullRequestReviewStatus),
     /// The numeric GitHub user id of someone who submitted a review.
     ReviewedBy(String),
+    /// Text the title, `owner/repo`, number, or author login contains, case-insensitively.
+    Search(String),
 }
 
 impl IntoFilterExpr<GithubPullRequestLiteral> for GraphqlGithubPullRequestLiteral {
@@ -1634,6 +1645,7 @@ impl IntoFilterExpr<GithubPullRequestLiteral> for GraphqlGithubPullRequestLitera
                 GithubPullRequestLiteral::ReviewStatus(status.into_model())
             }
             Self::ReviewedBy(id) => GithubPullRequestLiteral::ReviewedBy(id),
+            Self::Search(text) => GithubPullRequestLiteral::Search(text.trim().to_owned()),
         };
         Ok(Expr::val(literal))
     }

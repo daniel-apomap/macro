@@ -128,18 +128,20 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
   };
 }
 
-function showDetails(selected: CalendarEvent) {
+function showDetails(selected: CalendarEvent, initialFocusRequest = 0) {
   const boundary = document.createElement('div');
   const anchor = document.createElement('button');
   const [selection, setSelection] = createSignal<CalendarEvent | undefined>(
     selected
   );
   const [choice, setChoice] = createSignal<number | undefined>(1);
+  const [focusRequest, setFocusRequest] = createSignal(initialFocusRequest);
   anchor.textContent = 'Open event details';
   anchor.onclick = () =>
     batch(() => {
       setSelection(selected);
       setChoice((previous) => (previous ?? 0) + 1);
+      setFocusRequest(0);
     });
   document.body.append(boundary, anchor);
   render(() => (
@@ -149,18 +151,22 @@ function showDetails(selected: CalendarEvent) {
         anchor={() => anchor}
         event={selection}
         selection={choice}
+        focusRequest={focusRequest}
         timeFormat={() => '12-hour'}
         onClose={() =>
           batch(() => {
             setSelection(undefined);
             setChoice(undefined);
+            setFocusRequest(0);
           })
         }
       />
       <ImperativeDialogHost />
     </>
   ));
-  return anchor;
+  return Object.assign(anchor, {
+    requestFocus: () => setFocusRequest((previous) => previous + 1),
+  });
 }
 
 /**
@@ -237,8 +243,112 @@ afterEach(() => {
 });
 
 describe('desktop focus handoff', () => {
+  // jsdom lays nothing out, so the tab order would count every control hidden.
+  const layout = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    'getClientRects'
+  );
   beforeEach(() => {
     mocks.mobile = false;
+    Object.defineProperty(Element.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => [new DOMRect(0, 0, 1, 1)],
+    });
+  });
+  afterEach(() => {
+    if (layout)
+      Object.defineProperty(Element.prototype, 'getClientRects', layout);
+  });
+
+  it('moves focus into the labelled details card when opened from the keyboard and returns it on Escape', async () => {
+    const user = userEvent.setup();
+    const anchor = showDetails(event(), 1);
+    const card = await screen.findByRole('dialog', {
+      name: 'Projects discussion',
+    });
+
+    expect(document.activeElement).toBe(card);
+
+    await user.tab();
+    expect(card.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+
+    // Re-activating the already-open event from the keyboard moves focus back
+    // into the card without remounting it or triggering onCloseAutoFocus.
+    anchor.focus();
+    expect(document.activeElement).toBe(anchor);
+    anchor.requestFocus();
+    expect(document.activeElement).toBe(card);
+    await user.tab();
+    expect(card.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    await vi.waitFor(() => expect(document.activeElement).toBe(anchor));
+  });
+
+  it('leaves the card by Tab for what follows its event, and by Shift+Tab for the event', async () => {
+    const user = userEvent.setup();
+    const anchor = showDetails(event(), 1);
+    const card = await screen.findByRole('dialog', {
+      name: 'Projects discussion',
+    });
+    // As in the calendar, the card's portal follows the event, and an inactive
+    // page's events, inert, sit between them and what comes next.
+    const boundary = document.body.firstElementChild as HTMLElement;
+    const inactivePage = document.createElement('div');
+    inactivePage.setAttribute('inert', '');
+    inactivePage.append(document.createElement('button'));
+    const next = document.createElement('button');
+    next.textContent = 'Next event';
+    document.body.append(boundary, inactivePage, next);
+    // An editor opened inside the card keeps its own Tab order.
+    const nested = document.createElement('div');
+    nested.setAttribute('role', 'dialog');
+    const nestedControl = document.createElement('button');
+    nested.append(nestedControl);
+    card.append(nested);
+    card.focus();
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(anchor);
+
+    anchor.requestFocus();
+    await user.tab();
+    const controls = Array.from(
+      card.querySelectorAll<HTMLElement>('button')
+    ).filter((control) => !nested.contains(control));
+    expect(controls.length).toBeGreaterThan(1);
+    expect(document.activeElement).toBe(controls[0]);
+
+    const tabInEditor = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    nestedControl.focus();
+    nestedControl.dispatchEvent(tabInEditor);
+    expect(tabInEditor.defaultPrevented).toBe(false);
+
+    controls.at(-1)?.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(next);
+
+    controls[0]?.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(anchor);
+    expect(card.isConnected).toBe(true);
+  });
+
+  it('does not steal focus when opened without keyboard intent', async () => {
+    const outside = document.createElement('button');
+    outside.textContent = 'Inbox row';
+    document.body.append(outside);
+    outside.focus();
+
+    showDetails(event(), 0);
+    await screen.findByRole('dialog', { name: 'Projects discussion' });
+
+    expect(document.activeElement).toBe(outside);
   });
 
   it('returns focus to the event on ordinary dismissal and reopening', async () => {
@@ -278,12 +388,55 @@ describe('desktop focus handoff', () => {
   });
 });
 
+describe('phone drawer focus handoff', () => {
+  beforeEach(() => {
+    mocks.mobile = true;
+  });
+
+  it('returns focus to the event chip when a keyboard-opened drawer closes', async () => {
+    const user = userEvent.setup();
+    const anchor = showDetails(event(), 1);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Close event details' })
+    );
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(anchor));
+  });
+});
+
 describe.each([
   ['desktop popover', false],
   ['phone drawer', true],
 ])('in the %s', (_surface, mobile) => {
   beforeEach(() => {
     mocks.mobile = mobile;
+  });
+
+  it('passes a returnFocus resolver when opening Edit that follows a redrawn chip', async () => {
+    const user = userEvent.setup();
+    const selected = event({
+      viewerCan: { ...NO_CAPABILITIES, organize: true },
+    });
+    const anchor = showDetails(selected, 1);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit event' }));
+
+    expect(mocks.openComposer).toHaveBeenCalledTimes(1);
+    const request = mocks.openComposer.mock.calls[0][0] as {
+      returnFocus?: HTMLElement | (() => HTMLElement | undefined);
+    };
+    expect(typeof request.returnFocus).toBe('function');
+    const resolve = request.returnFocus as () => HTMLElement | undefined;
+    expect(resolve()).toBe(anchor);
+
+    const redrawn = document.createElement('a');
+    redrawn.dataset.calendarEventId = selected.id;
+    const boundary = document.body.firstElementChild as HTMLElement;
+    boundary.append(redrawn);
+    anchor.remove();
+
+    expect(resolve()).toBe(redrawn);
   });
 
   it('stays open while the forward editor is open, so its recipients are not lost', async () => {

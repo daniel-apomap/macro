@@ -200,7 +200,8 @@ impl<Channels: ChannelRepo, Calls: CallRepository> ParentNames
                     .map_err(unknown)?;
                 match previews.into_iter().next() {
                     Some(CallRecordPreview::Exists(call)) => call.custom_name.or(call.channel_name),
-                    Some(CallRecordPreview::DoesNotExist(_)) | None => None,
+                    Some(CallRecordPreview::NoAccess(_) | CallRecordPreview::DoesNotExist(_))
+                    | None => None,
                 }
             }
         };
@@ -486,6 +487,15 @@ async fn anchor(
         ThreadAnchor::PdfPlaceable { anchor_id } => {
             return Some(CommentAnchor::PdfPin {
                 anchor_id: anchor_id.to_string(),
+            });
+        }
+        ThreadAnchor::MarkdownBlock {
+            block_id,
+            block_type,
+        } => {
+            return Some(CommentAnchor::MarkdownBlock {
+                block_id,
+                block_type,
             });
         }
         // The lexical prompt composer has no design or video anchor kind yet,

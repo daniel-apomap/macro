@@ -118,12 +118,12 @@ Backfills are not automatically scheduled or started by deployment.
 Regression checks, from the repository root inside Nix, with `SQLX_OFFLINE` unset:
 
 ```bash
-cargo test -p agent_fold_core -p agent_fold_inbound
-cargo test -p agent_session_core search
-cargo test -p search_processing_service --no-default-features --features processing,service
-cargo test -p opensearch_client
+just rust-test -p agent_fold_core -p agent_fold_inbound
+just rust-test -p agent_session_core search
+just rust-test -p search_processing_service --no-default-features --features processing,service
+just rust-test -p opensearch_client
 # With local OpenSearch running on localhost:9200; creates/deletes only a scratch index:
-cargo test -p opensearch_client empty_index_accepts_both_authors -- --ignored
+just rust-test -p opensearch_client empty_index_accepts_both_authors -- --ignored
 ```
 
 The empty-index check covers parent/child joins across both authors, idempotent
@@ -176,7 +176,7 @@ On dev: `CLUSTER=cloud-storage-cluster-dev SERVICE=search-processing-c84a498 MIN
 - An offset is committed asynchronously immediately after a successful in-memory handoff, not after OpenSearch processing. This commit-after-handoff design creates a loss window: a process or host crash can lose committed events still in those buffers. If the worker channel closes before handoff, the offset is left uncommitted for redelivery.
 - A graceful stop (a scale-in or deploy: SIGTERM) redelivers the events still queued. The consumer stops polling, abandoning a handoff that waits on a full channel, and gives the workers five seconds, half of the ten ECS allows after the stop signal, to finish the record each holds (a record waiting to retry is queued for its replay instead); they start no more, and workers still running are aborted. Each partition it still owns is then committed synchronously back to its first record no worker started, so the partition's next owner redelivers it and everything after it on that partition, including records that did finish. Events a worker had started and did not finish are never the point a partition is committed back to, so an event that hangs or kills its worker is not retried on every stop; one is replayed only when an event queued before it on the same partition is, since a committed offset cannot skip it. Nothing is committed back when a worker panicked during the run, when the stop comes in the middle of a rebalance (the consumer then owns no partitions), or for partitions it lost earlier. A consumer that stops after an error (a worker that died) waits for its workers as before and only logs what it left.
 - Malformed, keyless, and unsupported-schema records are logged and committed without handoff so a poison record cannot wedge a partition. Commit failures are logged and may cause duplicate delivery, which is safe because full upserts and per-call deletes are idempotent.
-- Removing a disconnected inbox (`email.link_disconnected`) deletes the inbox's email documents as an OpenSearch delete-by-query task (`wait_for_completion=false`, sliced, throttled to 1,000 documents per second, no forced refresh), so the delete holds no worker. At most two run at once, since the throttle is per task. With a slot free, the event finishes once OpenSearch accepts the task, and a failure to start retries the event; otherwise the delete waits for a slot in the background and the event is done. Each task carries `X-Opaque-Id: email-link-delete:<link_id>`, and starting one first adopts a delete already running for that inbox, so a retry, a redelivered event or a start whose response was lost adopts the running task instead of starting another; a second event for an inbox this process already follows is skipped. Listing and starting are separate requests, so two consumers starting the same inbox at once (during a rebalance) can still start two tasks, which delete the same documents. The service follows each task until it ends. A task that fails, skips documents on version conflicts, times out or vanishes is started once more after an index refresh, so the replacement sees what changed; a cancelled one is not. Progress that cannot be read is logged and polling goes on with the delete's slot still taken, for up to 30 minutes; past that the delete is given up and its slot freed, so the two-task limit is best effort while a task stays unreadable. On shutdown the service stops following: started tasks keep running in OpenSearch and nothing follows them again, and deletes still waiting for a slot are not started, which leaves their documents in the index. The inbox's mail is out of search results before the task starts: the email service publishes `email.link_disconnected` only after purging the inbox's rows, and email search drops hits it cannot resolve to a row.
+- Removing a disconnected inbox (`email.link_disconnected`) deletes the inbox's email documents as an OpenSearch delete-by-query task (`wait_for_completion=false`, sliced, throttled to 1,000 documents per second, no forced refresh), so the delete holds no worker — and when calendar search is enabled, also starts a background delete-by-query task on `calendar_events` (`X-Opaque-Id: calendar-link-delete:<link_id>`), as does `calendar.link_disconnected` (published when a calendar is disconnected or a Google grant loses calendar capability). Before starting a calendar link delete, the adapter refreshes `calendar_events` and excludes any live `calendar_events.id` rows currently in primary Postgres for `source_link_id = link_id`, so a delayed or replayed disconnect never wipes events synced after a reconnect on the same `email_link_id`. At most two tasks run at once per index, since the throttle is per task. With a slot free, the event finishes once OpenSearch accepts the task, and a failure to start retries the event; otherwise the delete waits for a slot in the background and the event is done. Each email task carries `X-Opaque-Id: email-link-delete:<link_id>` (calendar: `calendar-link-delete:<link_id>`), and starting one first adopts a delete already running for that link, so a retry, a redelivered event or a start whose response was lost adopts the running task instead of starting another; a second event for a link this process already follows is skipped. Listing and starting are separate requests, so two consumers starting the same inbox at once (during a rebalance) can still start two tasks, which delete the same documents. The service follows each task until it ends. A task that fails, skips documents on version conflicts, times out or vanishes is started once more after an index refresh, so the replacement sees what changed; a cancelled one is not. Progress that cannot be read is logged and polling goes on with the delete's slot still taken, for up to 30 minutes; past that the delete is given up and its slot freed, so the two-task limit is best effort while a task stays unreadable. On shutdown the service stops following: started tasks keep running in OpenSearch and nothing follows them again, and deletes still waiting for a slot are not started, which leaves their documents in the index. The inbox's mail is out of search results before the task starts: the email service publishes `email.link_disconnected` only after purging the inbox's rows, and email search drops hits it cannot resolve to a row.
 - Processing gets three total attempts, with retries after 1 and 2 seconds (`src/inbound/kafka_consumer/attempts.rs`). While OpenSearch refuses writes (a 429 for a full write queue or a tripped breaker, or a write block), for the whole request or for items inside a `_bulk` it answered 200, an event gets eight attempts with doubling waits of 0.5 to 30 seconds, half of each random: about 45 to 90 seconds in all. The waiting worker holds its channel, so a cluster shedding load also slows polling. A stop cancels the wait. Failed attempts that will be retried log warnings. Within each attempt, `opensearch_client` resends a request whose connection drops before a complete response, and any item OpenSearch fails inside a successful `_bulk` answer fails the attempt.
 - An event whose attempts fail, or whose wait a stop cuts off, is queued on the search event queue as a `ReplayBrokerEvent` carrying its original record, invisible for a minute, so a later event can continue. The SQS workers decode it as the consumer did and run the same handler once per delivery. A failed replay is delivered again after the queue's visibility timeout, and after its second delivery it moves to `search-event-queue-dlq`, where it can be inspected and redriven. A replay that still finds a row it needs missing ends as `source_missing` instead. A channel message whose channel is gone ends as `source_missing` on its first attempt, without a replay: a channel is deleted with its messages, and the channel's delete event removes their documents (they carry the channel id as `entity_id`). A missing message in a channel that still exists is retried and replayed like any failure. The event is dropped, logged as an error, only when its replay cannot be queued; a dropped agent-session reconcile or thread reindex also drops the events it absorbed. A replay runs outside the consumer's per-entity ordering: it applies its event after, or at the same time as, a later event for the same entity. The handlers reread the source, except deletes, which a replay applies as they were. A replay, like every queue message, stays hidden while it runs (see "Search event queue workers"). A worker that cannot decode a replay, as a task does during a rolling deploy or after a rollback to a release that predates replays, fails it until it dead-letters; redrive `search-event-queue-dlq` once every task runs a release that reads replays.
 
@@ -236,7 +236,7 @@ cargo run --features disable_processing
 3. Before disabling live SQS call publication, confirm the consumer-group lag on `macro.calls` has caught up, worker errors are healthy, and the `call_records` index is fresh. Continue monitoring lag after cutover.
 4. Watch service logs for Kafka receive/decode/commit errors, processing retry warnings, events dropped after three attempts, and consumer supervisor restarts. A commit error can result in a safe duplicate; a dropped processing event or crash in the commit-after-handoff window can require recovery. A stop records a `kafka.consumer_stop` span per lane (`lane`, `leave_wait_ms`, `drain_ms`, `aborted_workers`, `worker_panicked`, `lost`, `rewound_partitions`, `not_rewound`, `unconfirmed`) and logs the partitions committed back for redelivery, queued events on partitions it no longer owned, queued events whose rewind could not be confirmed (check the group's committed offsets before a backfill), and the started events cut off, each as `topic/partition@offset`.
 5. Each Kafka record gets a `kafka.process` span (`kafka_util::consumer_span`), parented on the producer's trace when the record carries one. It covers handoff, the wait in the worker channel and processing, and records `macro.event.type`, `macro.event.id` and, for agent sessions, `agent.session.id`; a dropped event marks it failed. Its child `process_event` span covers processing alone and records `partition`, `offset`, `event_type`, `entity_id` (the producer key, except for entity properties, whose key can name a user), `entity_type`, `delivery` (`kafka`, or `sqs_replay` under a replay's `search.replay_event` span), `record_age_ms` (how long after the broker recorded the event processing began), `attempts`, and `outcome`: `indexed`, `ignored` (nothing to index, including a property change on an entity type without a search index), `retry_queued` (its attempts failed and its replay is queued), `failed` (a replay the queue delivers again), `source_missing` (a replay whose row is still missing, or a channel message whose channel is gone), `dropped` (error status: its replay could not be queued, or failed on its last delivery), `no_index_change` (the event changes nothing indexed: known at handoff, or a property write for an entity the index does not hold yet), or `coalesced`, a zero-length span for an event a queued reread covered. An event whose last attempt failed also records `failure` (`bulk_items`, `overloaded`, `source_missing` or `error`) and `failed_items`, the items OpenSearch failed in that attempt's bulk request. `kafka.process` is the service's top-level consumer span, so exact per-topic throughput and error rates come from `trace.Consumer.hits` and `trace.Consumer.errors` grouped by `peer.messaging.destination`. Breakdowns by `@event_type` or `@outcome` come from indexed spans, which are a sample.
-6. Each inbox removal gets an `email.mailbox_delete` span that lasts until the service stops following it: the task ended, or the service shut down. It records `link_id`, `task_id`, `restarted_task_id` (the replacement after a restart), `queued_ms` (time spent waiting for a slot, when it waited), `deleted`, `total`, `restarts`, `poll_errors` (progress reads that failed) and `outcome`: `completed`; `canceled`; `unfollowed` when the service shut down while following; and, with error status, `failed`, `unreadable` (progress unreadable for 30 minutes; the task may still run), `not_started` (shut down before the delete or its replacement was sent) or `start_interrupted` (shut down after a start was sent, so OpenSearch may have accepted it). A task no longer followed is the one in `restarted_task_id` when it is set, `task_id` otherwise; read it with `GET _tasks/<id>`, or list `GET _tasks?actions=*byquery&detailed=true` and match `X-Opaque-Id`. After `start_interrupted`, check that list before deleting again; after `not_started`, a delete-by-query on the `link_id` removes the documents.
+6. Each inbox removal gets an `email.mailbox_delete` span (and each calendar link removal gets a `calendar.link_delete` span with the same fields) that lasts until the service stops following it: the task ended, or the service shut down. It records `link_id`, `task_id`, `restarted_task_id` (the replacement after a restart), `queued_ms` (time spent waiting for a slot, when it waited), `deleted`, `total`, `restarts`, `poll_errors` (progress reads that failed) and `outcome`: `completed`; `canceled`; `unfollowed` when the service shut down while following; and, with error status, `failed`, `unreadable` (progress unreadable for 30 minutes; the task may still run), `not_started` (shut down before the delete or its replacement was sent) or `start_interrupted` (shut down after a start was sent, so OpenSearch may have accepted it). A task no longer followed is the one in `restarted_task_id` when it is set, `task_id` otherwise; read it with `GET _tasks/<id>`, or list `GET _tasks?actions=*byquery&detailed=true` and match `X-Opaque-Id`. After `start_interrupted`, check that list before deleting again; after `not_started`, a delete-by-query on the `link_id` removes the documents.
 7. Freshness and losses are OTel metrics (`src/inbound/kafka_consumer/metrics.rs`), unsampled and exported every 60 s, graphed on the Search freshness dashboard (`infra/stacks/monitoring/monitors/search-freshness.ts`), whose monitors post to the Alerts channel (runbook `docs/runbooks/search-freshness.md`). `search.index.lag_ms` is a histogram of the time from the record's Kafka timestamp, set when it was published, to the end of its processing (unlike `record_age_ms`, taken when processing begins), tagged `entity_type`, `event_type`, `outcome` and `delivery` (`kafka`, or `sqs_replay` for a replay, whose lag still counts from the original record); freshness reads `outcome:indexed`, `retry_queued` marks an event that will be late, and `refused_stale` an event some of whose email writes the index refused because a later writer had already written those documents. `search.index.oldest_pending_ms` reports every 10 s, per assigned `topic` and `partition`, the age of the oldest record not yet processed, 0 when caught up. It reads the consumer's position, cached watermarks and unfinished records, so it keeps rising while the consumer is stalled, when the lag histogram records nothing. Both lanes also sample librdkafka statistics every 10 s (0.2 callbacks per second per task) to distinguish a caught-up assignment with an unset application position from prefetched records. Statistics older than 30 s or predating a detected position reset cannot clear pending work; a rebalance starts a new watermark history while unfinished worker records remain tracked. Known pending work keeps aging when a blocked poll loop stops statistics callbacks. Elevated and unknown readings emit `search.backlog_sample` diagnostic spans with the topic, partition, positions, queue count, statistics age and age source; no raw statistics are logged. `search.index.dropped_events` counts events committed without reaching the index: by `entity_type`, `event_type`, `delivery` and the last attempt's `failure` (`bulk_items`, `overloaded`, `source_missing` or `error`) when dropped after their attempts and replay, or by `failure` (`undecodable`, `cut_off_at_stop`, `not_rewound`, `rewind_unconfirmed`, `queued_without_rewind`) for records lost outside the workers. `search.index.failed_bulk_items` adds the items OpenSearch failed in the last attempt of an event that was queued for a replay or dropped, by `entity_type`, `outcome` and that attempt's `failure` (`overloaded` for items refused inside the bulk response, such as a 429 per item, `bulk_items` for items failed otherwise); a refusal of the whole request reports no items. The service flushes its telemetry on exit, so losses at a stop are exported. Email writers count the writes OpenSearch refused as stale in `search.index.refused_stale` (`entity_type`, `writer`: `live`, `bulk`, `property`, `delete`; `src/outbound/email_search.rs`), and the time they waited for their thread leases in the histogram `search.index.lease_wait_ms` (`stage`: `connection` for a lock connection, `lock` for the locks; `pool`: `live` or `bulk`; `writer`; `src/outbound/email_thread_leases.rs`). A live writer that meets a queue batch's lease waits for the batch, which is what the live and bulk lanes will remove. Producers count every publish in `event_broker.publishes` (`topic`, wire `event_type`, `outcome`), which separates live email events from imports. Every 60 s each task also publishes the oldest pending age it sees per lane to CloudWatch (`Macro/SearchProcessing` `OldestPendingSeconds`, dimensions `Environment` and `Lane`: `email`, or `live` for every other topic; `src/outbound/cloudwatch_backlog.rs`). A task sends a lane only when it owns a partition in it with a fresh reading. The service's autoscaling tracks the `Maximum` of each lane beside CPU (`infra/stacks/search-processing-service/service.ts`), so a backlog vetoes scale-in.
 
 For the local broker, inspect group lag with:
@@ -253,16 +253,27 @@ During the dual-delivery window, rollback the consumer deployment while SQS cont
 
 Use `POST /internal/backfill/calls` after a rollback, a dropped upsert, or a suspected transition gap. An empty body re-enqueues every archived call through SQS; `{"call_ids": ["<uuid>"]}` targets known calls. This restores existing call documents but does not synthesize a delete event for a call that no longer exists, so investigate dropped delete logs by call ID.
 
+## Backfill gRPC API
+
+The internal gRPC listener on port 8446 serves scoped channel backfill submission
+(`StartChannelBackfill`) and job status (`GetBackfillJob`) through
+`search_processing_rpc`. Both methods require the `slack-import-worker` mTLS
+SPIFFE identity. A submission must include 1 to 50 non-sentinel channel UUIDs
+and returns a receipt for polling. `INTERNAL_RPC_CERTIFICATE`,
+`INTERNAL_RPC_PRIVATE_KEY`, and `INTERNAL_RPC_CA_BUNDLE` are required
+unconditionally at startup (supplied automatically by `just run_local` and in
+deployed environments via Doppler).
+
 ## Backfill HTTP Routes
 
-Every search-indexed entity has a POST endpoint on sps's internal surface. They return `202 Accepted` with `{"job_id": "..."}`, share internal-auth via the `x-internal-auth-key` header, and accept a per-entity JSON filter in the request body. Poll `GET /internal/backfill/{job_id}` for status and the `enqueued` progress count; a resumable backfill also reports its `cursor` and update counts. SQS can take a batch and refuse some of its entries; the backfill sends those again, twice at most (never an entry SQS blames on the request), and counts the ones it still refuses as `not_queued`, in messages, not source rows (one email message carries several threads). A job with any is `failed`, cancelled or not, so `completed` means every message reached the search event queue; the warning names up to 10 of the refused ids, so rerun them or the same scope.
+Operator-only backfill endpoints live on sps's internal HTTP surface (channel
+backfills moved to the mTLS gRPC API above). They return `202 Accepted` with `{"job_id": "..."}`, share internal-auth via the `x-internal-auth-key` header, and accept a per-entity JSON filter in the request body. Poll `GET /internal/backfill/{job_id}` for status and the `enqueued` progress count; a resumable backfill also reports its `cursor` and update counts. SQS can take a batch and refuse some of its entries; the backfill sends those again, twice at most (never an entry SQS blames on the request), and counts the ones it still refuses as `not_queued`, in messages, not source rows (one email message carries several threads). A job with any is `failed`, cancelled or not, so `completed` means every message reached the search event queue; the warning names up to 10 of the refused ids, so rerun them or the same scope.
 
 | Entity | Route | Body (fields optional unless marked) |
 |---|---|---|
 | Agent sessions | `POST /internal/backfill/agent-sessions` | `{"agent_session_ids": ["<uuid>"], "index_override": "agent_sessions_v2"}` — `{}` = all existing sessions, indexed directly |
 | Calls | `POST /internal/backfill/calls` | `{"call_ids": ["<uuid>"], "started_after": "...", "started_before": "..."}` — empty = all archived calls |
 | Chats | `POST /internal/backfill/chats` | `{"chat_ids": [...], "user_ids": [...], "updated_after": "...", "updated_before": "..."}` |
-| Channels | `POST /internal/backfill/channels` | `{"channel_ids": ["<uuid>"]}` — `{}` = all channels |
 | Projects | `POST /internal/backfill/projects` | `{"updated_after": "...", "updated_before": "..."}` |
 | Calendar events | `POST /internal/backfill/calendar-events` | `{"updated_after": "...", "updated_before": "..."}` |
 | Properties | `POST /internal/backfill/properties` | `{"entity_type": "...", "updated_after": "...", "updated_before": "..."}` — `entity_type` required, `updated_before` only with `updated_after`; without a window, every entity of the type with property rows, indexed directly; see below |
@@ -270,6 +281,8 @@ Every search-indexed entity has a POST endpoint on sps's internal surface. They 
 | Emails | `POST /internal/backfill/emails` | `{"thread_ids": ["<uuid>"], "since": "2026-03-16T00:00:00Z", "index_override": "emails_v2", "batch_size": 100}` |
 | Email attachment status | `POST /internal/backfill/email-attachment-status` | `{"after_document_id": "<cursor>", "page_size": 500, "docs_per_second": 100}` — `{}` = every document linked to an email attachment, updated directly; see below |
 | Deleted chat messages | `POST /internal/backfill/deleted-chat-messages` | `{"dry_run": false, "after_message_id": "<cursor>", "page_size": 500, "messages_per_second": 1000}` — `{}` = a dry run over every indexed chat message; see below |
+| Deleted calendar events | `POST /internal/backfill/deleted-calendar-events` | `{"dry_run": false, "after_event_id": "<cursor>", "page_size": 500, "events_per_second": 1000}` — `{}` = a dry run over every indexed calendar event; see below |
+| Missing documents | `POST /internal/backfill/missing-documents` | `{"dry_run": false, "after_document_id": "<cursor>", "page_size": 500, "documents_per_second": 1000, "queued_per_second": 20}` — `{}` = a dry run over every live document; see below |
 
 ### Properties
 
@@ -300,7 +313,7 @@ While a worker processes a message it hides it again every 30 seconds for anothe
 
 ### Backfill cap and pause
 
-Every backfill in a task shares one cap on the work it has in flight, `BACKFILL_MAX_IN_FLIGHT` (default 20). Each wait is for a single unit, so the semaphore serves the queue workers and the direct backfills in arrival order. An SQS worker waits for one unit, takes whatever else is free up to `QUEUE_MAX_MESSAGES`, receives at most that many messages with a 2-second wait, and gives back the units it got no message for; each message keeps one unit until it is processed. A worker that finds the queue empty holds nothing and asks again after the rest of the queue's long-poll wait, so after a quiet spell the first new message can wait up to about 18 seconds to be picked up. Direct backfills (agent sessions, properties, email attachment status, deleted chat messages) take one unit per write or page. The cap is per task, so the service-wide limit is the cap times the running task count. Everything on the search event queue passes the gate, including the user-profile removals an account deletion sends, the thread batches email-service sends when a Gmail label is renamed (`EmailThreadBatchMessage`, held back a minute so they read the new name) and the replays of live events whose attempts failed; the Kafka consumer itself does not. A pause therefore also holds those batches and replays, which stay on the queue until it lifts.
+Every backfill in a task shares one cap on the work it has in flight, `BACKFILL_MAX_IN_FLIGHT` (default 20). Each wait is for a single unit, so the semaphore serves the queue workers and the direct backfills in arrival order. An SQS worker waits for one unit, takes whatever else is free up to `QUEUE_MAX_MESSAGES`, receives at most that many messages with a 2-second wait, and gives back the units it got no message for; each message keeps one unit until it is processed. A worker that finds the queue empty holds nothing and asks again after the rest of the queue's long-poll wait, so after a quiet spell the first new message can wait up to about 18 seconds to be picked up. Direct backfills (agent sessions, properties, email attachment status, deleted chat messages, missing documents) take one unit per write or page. The cap is per task, so the service-wide limit is the cap times the running task count. Everything on the search event queue passes the gate, including the user-profile removals an account deletion sends, the thread batches email-service sends when a Gmail label is renamed (`EmailThreadBatchMessage`, held back a minute so they read the new name) and the replays of live events whose attempts failed; the Kafka consumer itself does not. A pause therefore also holds those batches and replays, which stay on the queue until it lifts.
 
 `PUT /internal/backfill/pause` with `{"paused": true}` pauses every backfill in every task, and `{"paused": false}` resumes them; `GET /internal/backfill/pause` reads the switch. It is one item (`control:backfills`) in the backfill jobs table. A task reads it before it starts its workers (giving up after 5 seconds and starting unpaused) and then 10 seconds after each read (a read that takes over 5 seconds is abandoned and keeps the last state), so a change takes effect within about 15 seconds. While paused, SQS workers take no messages, which wait on the queue (they still expire after its retention, 4 days by default); backfills that enqueue stop between pages; direct backfills wait before their next write; and a cancel or shutdown still ends a paused job. Work already admitted finishes. A paused backfill job still reports `running`. A task that cannot read the switch keeps the state it last read.
 
@@ -390,6 +403,93 @@ delete are not read again once the index has refreshed, so neither run's
 `missing` or `updated` counts them, and a resumed run's counters are not the
 total of both runs. A failed or cancelled job
 resumes the same way.
+
+### Deleted calendar events
+
+Bulk calendar disconnects, Google grant capability removals, and whole-inbox
+cascade deletions used to delete `calendar_events` rows in Postgres without
+removing their documents from the `calendar_events` OpenSearch index. This job
+walks the `calendar_events` index in `entity_id` order, checks batch existence
+against `calendar_events` on the backfill read replica first and confirms any
+misses on the primary before counting or deleting them, and removes confirmed
+orphans in `_bulk` delete batches under `BackfillGate`.
+
+Like `deleted-chat-messages`, the job defaults to `"dry_run": true` (entity
+`deleted-calendar-events-dry-run` vs `deleted-calendar-events`). Status reports
+`enqueued` (indexed events read), `missing` (orphans whose `calendar_events` row
+is gone), `updated` (documents deleted, `0` on a dry run), and `cursor` (last
+finished `entity_id`). Each page emits a `search.deleted_calendar_events.page`
+span and logs `gone_sample` (up to 10 orphan event UUIDs) at `info` when orphans
+are found. Resume a stopped or cancelled run from `{"dry_run": false,
+"after_event_id": "<cursor>"}`.
+
+### Missing documents
+
+A document reaches search when its upload is indexed, and when that index
+never lands no later event adds it: a PDF is indexed only from the version it
+is served from, so a new version's event changes nothing, and a rename or
+property edit only updates a parent the index already holds. Such a document
+cannot be found by its name.
+
+The live path now repairs a document it finds missing. A rename or a property
+edit of a document or task whose parent is missing queues a full index on the
+search event queue, the documents backfill's lane, behind the backfill cap,
+never on the Kafka lanes. A document created in the last 15 minutes is not
+queued: its first index may still be on its way. A PDF's new version, when the
+PDF has no parent, indexes the version the PDF is served from in its place.
+A full index that finds no text to write indexes the document by name only,
+like a canvas: an empty stored file (a task or note created through the API
+and never opened, whose sync service holds no copy) or content with no text.
+The repair then converges: the next edit finds the parent and queues nothing.
+An empty stored file leaves any chunks in place, since a document edited in
+the app keeps its body in the sync service, not in that file.
+A full index whose stored file is gone (S3 answers `NoSuchKey`: a Word document
+whose conversion never wrote `converted.pdf`, or an older file missing from
+the bucket) indexes the document by name the same way, keeps its chunks, and
+records `outcome` `file_missing` on its `update_search_with_raw_document`
+span, with a warning that names no key; any other storage error still fails
+the event. A rebuild that reads the stored file only because lexical failed
+fails with lexical's error instead, so the parse is retried. S3 answers
+`NoSuchKey` only to a reader that may list the bucket; the document buckets'
+policies grant the search role `s3:ListBucket` (outside Pulumi), and without
+it a missing file reads as `AccessDenied` and fails the event as before. A
+file written later
+(a Word document's conversion re-run) sends its own upload event, which
+indexes its content over the name-only parent. The key it reads is the
+one the app serves: a PDF's first version, a Word document's live copy or
+else its converted PDF, any other file's latest version. The documents
+backfill and this job queue a Word document as its conversion's upload does
+(file type `docx`, version `converted`), so the live copy is read first.
+Each repair is a `search.document_repair` span with `trigger` (`rename`,
+`property_edit`, `new_pdf_version`) and `outcome`. A repair that fails (a
+refused message, an index that cannot answer) logs a warning and records its
+outcome, and the event it rides on still succeeds: that event's own work is
+done, and this job finds what the repair left.
+
+This job finds the rest. It walks the live documents with content
+(`contentState` `ready`, a file type, unchanged for 15 minutes) in id order on
+the backfill replica, asks the `documents` index which of each page it holds a
+parent for (a read of every shard; a partial answer stops the job), and queues
+a full index of the others, as the documents backfill sends them. Like the
+other repairs it is a dry run unless the body says `"dry_run": false` (entity
+`missing-documents-dry-run` vs `missing-documents`); a dry run counts and
+queues nothing. The status poll reports `enqueued` (live documents read),
+`missing` (documents the index lacks), `updated` (full indexes queued, 0 in a
+dry run), `not_queued` and `cursor`, the last document id it finished. Each
+page's `search.missing_documents.page` span records `missing_by_type` (as
+`pdf:3,docx:1`), `missing_sample` (up to 10 ids), `queued`, `not_queued` and
+`skipped` (trashed or new since the page was read, or without a version to
+index), and a page with missing documents also logs one `info` event with the
+same counts, since traces keep few pages.
+
+It reads at most `documents_per_second` (default 1000) documents a second and
+queues at most `queued_per_second` (default 20) full indexes a second, in pages
+of `page_size` (default 500, at most 1000). Each queued full index costs a
+queue worker a download and a parse under the backfill cap, so keep the queue
+pace low while other backfills run. Resume a stopped, failed or cancelled job
+with `{"dry_run": false, "after_document_id": "<cursor>"}`. A document whose
+full index finds nothing to write (empty content) stays missing and is queued
+again by the next run.
 
 ### Against dev (deployed service)
 

@@ -18,11 +18,15 @@ mod cell_triggers;
 #[cfg(feature = "gateway")]
 mod changes;
 #[cfg(feature = "gateway")]
+mod crm_references;
+#[cfg(feature = "gateway")]
 mod deadlock_retry;
 #[cfg(feature = "gateway")]
 mod derived_cells;
 #[cfg(feature = "gateway")]
 mod duplicate;
+#[cfg(feature = "view_rows")]
+mod entity_property_columns;
 mod entity_split;
 mod folders;
 #[cfg(feature = "gateway")]
@@ -39,6 +43,8 @@ mod row_ids;
 mod saved_queries;
 #[cfg(feature = "gateway")]
 mod schema_ops;
+#[cfg(feature = "gateway")]
+mod search;
 mod sharing;
 #[cfg(feature = "gateway")]
 mod storage_reads;

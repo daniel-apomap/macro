@@ -1,3 +1,4 @@
+import { setEditorStateFromHtml } from '@core/component/LexicalMarkdown/utils/setEditorStateFromHtml';
 import { $getRoot } from 'lexical';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -319,6 +320,135 @@ describe('standalone compose controller', () => {
     }
   );
 
+  it('swaps the signature when From changes to an alias and keeps the typed message', async () => {
+    const context = createComposeContext();
+    context.accounts.inboxes = () => [
+      {
+        id: 'inbox',
+        email_address: 'me@example.com',
+        sendAs: [
+          { email_address: 'sales@example.com' },
+          { email_address: 'support@example.com' },
+        ],
+        settings: {
+          signature: '<p>Inbox signature</p>',
+          alias_signatures: [
+            {
+              email_address: 'sales@example.com',
+              signature: '<p>Sales signature</p>',
+            },
+          ],
+        },
+      },
+    ];
+    const root = mountEmailComposer(context);
+    const typed = () =>
+      root.editor.getEditorState().read(() => $getRoot().getTextContent());
+    try {
+      root.edit('Typed before switching');
+      root.state.setIncludeSignature(false);
+      expect(root.state.signature()).toBe('<p>Inbox signature</p>');
+
+      root.state.context.onSelectInbox?.('inbox', 'sales@example.com');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(root.state.signature()).toBe('<p>Sales signature</p>');
+      expect(typed()).toBe('Typed before switching');
+      expect(root.state.includeSignature()).toBe(false);
+
+      root.state.context.onSelectInbox?.('inbox', 'support@example.com');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(root.state.signature()).toBe('<p>Inbox signature</p>');
+      expect(typed()).toBe('Typed before switching');
+    } finally {
+      root.dispose();
+    }
+  });
+
+  // When this fails, every From pick within one inbox locks the composer
+  // until the draft save returns, which takes seconds against Gmail.
+  it('keeps the composer editable while another address of its inbox saves', async () => {
+    const context = createComposeContext();
+    context.accounts.inboxes = () => [
+      {
+        id: 'inbox',
+        email_address: 'me@example.com',
+        sendAs: [
+          { email_address: 'sales@example.com' },
+          { email_address: 'support@example.com' },
+        ],
+        settings: {},
+      },
+    ];
+    const saves: (() => void)[] = [];
+    vi.mocked(context.drafts.saveDraft).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          saves.push(() =>
+            resolve({ draftId: 'draft', threadId: 'thread', inboxId: 'inbox' })
+          );
+        })
+    );
+    const settle = async () => {
+      while (saves.length > 0) {
+        for (const resolve of saves.splice(0)) resolve();
+        await vi.advanceTimersByTimeAsync(600);
+      }
+    };
+    const root = mountEmailComposer(context);
+    try {
+      root.edit('Typed before switching');
+      root.state.context.onSelectInbox?.('inbox', 'sales@example.com');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(saves).toHaveLength(1);
+      expect(root.state.context.disabled()).toBe(false);
+
+      root.state.context.onSelectInbox?.('inbox', 'support@example.com');
+      expect(root.state.context.fromAddress?.()).toBe('support@example.com');
+      root.edit('Typed after switching');
+      await settle();
+      const draft = vi.mocked(context.drafts.saveDraft).mock.lastCall?.[0]
+        .draft;
+      expect(draft?.sender_email).toBe('support@example.com');
+      expect(decodeBase64Utf8(draft?.body_html ?? '')).toContain(
+        'Typed after switching'
+      );
+      expect(context.notices.feedback.failure).not.toHaveBeenCalled();
+    } finally {
+      await settle();
+      root.dispose();
+    }
+  });
+
+  // When this fails, a failed save of another address of the same inbox also
+  // offers "Retry inbox change", which puts back that older pick after a
+  // newer one or a send.
+  it('leaves a failed sender save within the inbox to the save notice', async () => {
+    const context = createComposeContext();
+    context.accounts.inboxes = () => [
+      {
+        id: 'inbox',
+        email_address: 'me@example.com',
+        sendAs: [{ email_address: 'sales@example.com' }],
+        settings: {},
+      },
+    ];
+    vi.mocked(context.drafts.saveDraft).mockRejectedValue(
+      new Error('Gmail is unavailable')
+    );
+    const root = mountEmailComposer(context);
+    try {
+      root.state.context.onSelectInbox?.('inbox', 'sales@example.com');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(context.notices.feedback.failure).toHaveBeenCalledOnce();
+      expect(
+        vi.mocked(context.notices.feedback.failure).mock.calls[0][1]?.actions
+      ).toBeUndefined();
+      expect(root.state.context.fromAddress?.()).toBe('sales@example.com');
+    } finally {
+      root.dispose();
+    }
+  });
+
   it('saves a composed draft after debounce and preserves the recipients and HTML', async () => {
     const context = createComposeContext();
     const root = mountEmailComposer(context);
@@ -412,6 +542,43 @@ describe('standalone compose controller', () => {
       expect(context.notices.confirm).toHaveBeenCalledWith(
         expect.objectContaining({ confirmLabel: 'Share link' })
       );
+    } finally {
+      root.dispose();
+    }
+  });
+
+  // Send Later saved the free plan's "Sent with Macro" line into the draft,
+  // where the editor cannot delete it; no plan sends it any more.
+  it('sends a draft saved with the old "Sent with Macro" line without it', async () => {
+    const context = createComposeContext();
+    const root = mountEmailComposer(context, undefined, {
+      draft: message('scheduled-draft', {
+        is_draft: true,
+        body_html_sanitized:
+          '<p>See you there</p><span data-watermark="true" data-content="-- Sent with Macro" class="macro-watermark-node">-- Sent with Macro</span>',
+      }),
+    });
+    try {
+      const html = root.state.context.initialHtml();
+      expect(html).toBeDefined();
+      setEditorStateFromHtml(root.editor, html ?? '');
+      root.state.context.onContentChange(
+        root.editor.getEditorState().read(() => $getRoot().getTextContent())
+      );
+      root.state.context.onSend();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(context.delivery.sendMessage).toHaveBeenCalledOnce();
+      const { message: sent } = vi.mocked(context.delivery.sendMessage).mock
+        .calls[0][0];
+      expect(decodeBase64Utf8(sent.body_html ?? '')).toContain('See you there');
+      for (const body of [
+        decodeBase64Utf8(sent.body_html ?? ''),
+        sent.body_text ?? '',
+        JSON.stringify(sent.body_macro ?? ''),
+      ]) {
+        expect(body).not.toContain('Sent with Macro');
+      }
     } finally {
       root.dispose();
     }
@@ -525,15 +692,9 @@ describe('standalone compose controller', () => {
       expect(context.notices.feedback.failure).toHaveBeenCalledWith(
         'Failed to schedule email'
       );
-      vi.mocked(context.delivery.archive).mockRejectedValueOnce(
-        new Error('archive offline')
-      );
       root.state.context.onSend();
       await vi.advanceTimersByTimeAsync(0);
       expect(root.state.context.schedule.confirmedTime()).toEqual(requested);
-      expect(context.notices.feedback.failure).toHaveBeenCalledWith(
-        'Email scheduled, but unable to mark thread done'
-      );
     } finally {
       root.dispose();
     }

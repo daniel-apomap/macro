@@ -35,10 +35,14 @@ pub mod message_receipt_repository;
 pub mod mobile;
 /// Postgres LISTEN adapter for notification database events.
 pub mod notification_events;
+/// PostgreSQL storage for users' account-wide notification opt-outs.
+pub mod opt_out;
 pub mod push_notification_checker;
 pub mod push_notification_event_queue;
 pub mod queue;
 pub mod rate_limit;
+/// Notifications about an entity deleted for good.
+pub mod removal;
 pub mod repository;
 pub mod retention;
 /// PostgreSQL storage for users' Chat section notification settings.

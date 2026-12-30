@@ -4,8 +4,8 @@
     "hash": "81cec9991f5f495d95d5a5bc40edafbc676e7bb53051d4109729205c6da7aee5"
   },
   "sign-up": {
-    "version": 5,
-    "hash": "72c8a7b22f0bd91b1c9f97c4c9280da6c257dafe87f8192f7e97e8afa1bd0be9"
+    "version": 6,
+    "hash": "70e6dbc3270a7a54889482fe18f0bc8cbda29b85ff47d224594fdecabc79359f"
   },
   "log-in": {
     "version": 3,
@@ -24,7 +24,7 @@
     "hash": "1a3829ae77d70e4414eedcb6989163a57f3e892944e19d2ad7ebb704a87565a5"
   },
   "develop-character": {
-    "version": 1,
-    "hash": "3c2dcbf4a3a20800ddaa24b93cb7ff001b1a52e9421a31cc59618450e643ffbc"
+    "version": 2,
+    "hash": "ec0f0c6f2e58da22cbd23e8b40ccbd76c13580b3bc107574ae21b041a0a4265f"
   }
 }

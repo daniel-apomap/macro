@@ -4,8 +4,9 @@ self-hosted-runner:
   labels:
     - db-migrator
     - linux-rust-ci-image-generation-small
-    - namespace-profile-linux-large-build;overrides.cache-tag=sccache-ci
+    - namespace-profile-linux-large-build;overrides.cache-tag=rust-ci
     - namespace-profile-linux-mid
+    - namespace-profile-linux-mid;overrides.cache-tag=android-release;job.priority=10
     - namespace-profile-linux-mid;overrides.cache-tag=desktop-linux;job.priority=10
     - namespace-profile-linux-mid;overrides.cache-tag=desktop-windows-frontend
     - namespace-profile-linux-mid;overrides.cache-tag=desktop-windows-frontend;job.priority=10
@@ -13,19 +14,21 @@ self-hosted-runner:
     - namespace-profile-linux-mid;overrides.cache-tag=nix-checks
     - namespace-profile-linux-mid;overrides.cache-tag=observability-image
     - namespace-profile-linux-mid;overrides.cache-tag=observability-image;job.priority=10
+    - namespace-profile-linux-mid;overrides.cache-tag=train-static-codegen
+    - namespace-profile-linux-mid;overrides.cache-tag=train-static-web
     - namespace-profile-linux-mid;overrides.cache-tag=web-ci
-    - namespace-profile-linux-mid;overrides.cache-tag=web-ci-vitest
     - namespace-profile-linux-mid;overrides.cache-tag=web-ci;job.priority=10
     - namespace-profile-linux-mid;overrides.cache-tag=web-codegen
     - namespace-profile-linux-rust-ci
     - namespace-profile-linux-rust-ci;job.priority=10
     - namespace-profile-linux-rust-ci;overrides.cache-tag=desktop-ci
-    - namespace-profile-linux-rust-ci;overrides.cache-tag=sccache-ci
+    - namespace-profile-linux-rust-ci;overrides.cache-tag=rust-ci
     - namespace-profile-linux-small
     - namespace-profile-linux-small;job.priority=10
     - namespace-profile-linux-small;job.priority=50
     - namespace-profile-linux-small;overrides.cache-tag=nix-checks
-    - namespace-profile-linux-small;overrides.cache-tag=sccache-ci
+    - namespace-profile-linux-small;overrides.cache-tag=rust-ci
+    - namespace-profile-linux-small;overrides.cache-tag=train-static-web
     - namespace-profile-linux-small;overrides.cache-tag=web-ci
     - namespace-profile-linux-tiny-no-cache
     - namespace-profile-linux-tiny-no-cache;job.priority=10

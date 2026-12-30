@@ -449,6 +449,9 @@ registerComponent('calendar-event-compose', (params) => {
   const composer = () => (
     <EventComposerSplit
       event={params?.event as CalendarEvent | undefined}
+      calendarBoundary={
+        params?.calendarBoundary as StandaloneComposerProps['calendarBoundary']
+      }
       initialValues={
         params?.initialValues as EventEditorInitialValues | undefined
       }

@@ -28,7 +28,6 @@ use {
 };
 
 use super::save::save_document;
-use documents_core::ports::DocxLiveFlag;
 
 #[derive(serde::Deserialize)]
 pub struct Params {
@@ -149,35 +148,26 @@ pub async fn save_document_handler(
           // a sha
     }
 
-    let document_metadata: DocumentResponseMetadata = match save_document(
-        &ctx.db,
-        &ctx.redis_client,
-        &ctx.s3_client,
-        &document_id,
-        file_type,
-        &document_context,
-        req,
-    )
-    .await
-    {
-        Ok(document_metadata) => document_metadata,
-        Err((status_code, message, cleanup)) => {
-            tracing::error!(error=%message, "unable to save document");
-            if let Some((document_id, document_version_id)) = cleanup {
-                utils::cleanup_document_version_on_error(
-                    &ctx.db,
-                    document_id.as_str(),
-                    document_version_id,
-                    file_type.as_str(),
-                )
-                .await;
+    let document_metadata: DocumentResponseMetadata =
+        match save_document(&ctx.db, &document_id, file_type, &document_context, req).await {
+            Ok(document_metadata) => document_metadata,
+            Err((status_code, message, cleanup)) => {
+                tracing::error!(error=%message, "unable to save document");
+                if let Some((document_id, document_version_id)) = cleanup {
+                    utils::cleanup_document_version_on_error(
+                        &ctx.db,
+                        document_id.as_str(),
+                        document_version_id,
+                        file_type.as_str(),
+                    )
+                    .await;
+                }
+                return GenericResponse::builder()
+                    .message(message.as_str())
+                    .is_error(true)
+                    .send(status_code);
             }
-            return GenericResponse::builder()
-                .message(message.as_str())
-                .is_error(true)
-                .send(status_code);
-        }
-    };
+        };
 
     GenericResponse::builder()
         .data(&SaveDocumentResponseData {
@@ -195,9 +185,7 @@ pub(in crate::api) async fn refuse_new_parts(
     document_id: &str,
     document: &DocumentBasic,
 ) -> Option<axum::response::Response> {
-    if document.file_type.as_deref() != Some(FileType::Docx.as_str())
-        || !ctx.docx_live.flag.enabled(&document.owner).await
-    {
+    if document.file_type.as_deref() != Some(FileType::Docx.as_str()) {
         return None;
     }
     match ctx.sync_service_client.exists(document_id).await {

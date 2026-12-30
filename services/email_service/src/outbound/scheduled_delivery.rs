@@ -1,5 +1,6 @@
 //! PostgreSQL and provider adapters for scheduled email delivery.
 use crate::outbound::email_api::GmailApi;
+use crate::outbound::inbox_source::inbox_source;
 use crate::util::gmail::send::{
     attachment_snapshot::prepare_delivery_attachments, cleanup_draft_attachments,
     generate_email_threading_headers, threading_headers,
@@ -8,11 +9,16 @@ use anyhow::Context;
 use chrono::Utc;
 use email_api_client_core::models::{EmailApiError, PreparedSendMessage, SendRequest, SentIds};
 use email_core::ports::EmailMessageEnqueuer as _;
+use email_links_core::ports::LinkReads;
 use email_types::service::{attachment::AttachmentDraft, link::Link, message::MessageToSend};
 use macro_user_id::cowlike::CowLike as _;
 use macro_user_id::user_id::MacroUserIdStr;
 use std::time::Instant;
 use uuid::Uuid;
+use {
+    contacts_core::models::messages::ContactConnection, contacts_core::ports::ContactListIngress,
+    contacts_core::ports::ContactsIngress,
+};
 use {
     email_core::events::EmailEventOrigin, email_core::events::EmailMacroEvent,
     email_core::events::MessageDeletedMetadata, email_core::events::MessageSentMetadata,
@@ -54,7 +60,7 @@ use email_core::scheduled_delivery::identity::process_sent_message;
 mod content;
 
 /// Concrete worker adapters, wired by the scheduled worker's composition root.
-pub struct ScheduledDeliveryAdapter {
+pub struct ScheduledDeliveryAdapter<C = crate::composition::ContactsProducer> {
     pub db: sqlx::PgPool,
     pub forwarded_attachments: email_core::forwarded_attachments::ForwardedAttachmentService<
         crate::outbound::forwarded_attachments::PgForwardedAttachmentRepo,
@@ -73,6 +79,7 @@ pub struct ScheduledDeliveryAdapter {
     >,
     /// Wakes a reply again once it has waited for the message it answers.
     pub scheduled_queue: sqs_client::SQS,
+    pub contacts_ingress: std::sync::Arc<C>,
 }
 
 /// Context obtained only by winning an atomic database claim.
@@ -87,13 +94,18 @@ pub struct SentDelivery {
     attachments: Option<Vec<AttachmentDraft>>,
 }
 
-impl ScheduledDeliveryRepo for ScheduledDeliveryAdapter {
+impl<C> ScheduledDeliveryRepo for ScheduledDeliveryAdapter<C>
+where
+    C: ContactsIngress + ContactListIngress + 'static,
+{
     type Claim = ScheduledClaim;
     type Sent = SentDelivery;
 
     #[tracing::instrument(skip(self), err)]
     async fn reconcile_deletion(&self, link_id: Uuid, message_id: Uuid) -> anyhow::Result<()> {
-        let Some(link) = email_db_client::links::get::fetch_link_by_id(&self.db, link_id).await?
+        let Some(link) = email_links_outbound::PgEmailLinks::new(self.db.clone())
+            .link_by_id(link_id)
+            .await?
         else {
             return Ok(());
         };
@@ -121,7 +133,9 @@ impl ScheduledDeliveryRepo for ScheduledDeliveryAdapter {
         link_id: Uuid,
         message_id: Uuid,
     ) -> anyhow::Result<Option<ClaimedDelivery<ScheduledClaim>>> {
-        let Some(link) = email_db_client::links::get::fetch_link_by_id(&self.db, link_id).await?
+        let Some(link) = email_links_outbound::PgEmailLinks::new(self.db.clone())
+            .link_by_id(link_id)
+            .await?
         else {
             return Ok(None);
         };
@@ -259,7 +273,7 @@ impl ScheduledDeliveryRepo for ScheduledDeliveryAdapter {
             .await
             .context("Failed to begin transaction")?;
 
-        email_db_client::threads::provider_identity::lock_provider_thread(
+        email_threads_outbound::provider_identity::lock_provider_thread(
             tx.as_mut(),
             link.id,
             message_to_send
@@ -352,6 +366,8 @@ impl ScheduledDeliveryRepo for ScheduledDeliveryAdapter {
                     .await;
                 }
 
+                record_sent_contacts(ctx.contacts_ingress.as_ref(), link, &message_to_send).await;
+
                 // Cleanup attachments in the background after successful send
                 if let (Some(draft_id), Some(attachments)) = (message_to_send.db_id, db_attachments)
                 {
@@ -399,7 +415,10 @@ struct ReplyThreading {
     provider_thread_id: Option<String>,
 }
 
-impl ScheduledMessageSender<ScheduledClaim, SentDelivery> for ScheduledDeliveryAdapter {
+impl<C> ScheduledMessageSender<ScheduledClaim, SentDelivery> for ScheduledDeliveryAdapter<C>
+where
+    C: ContactsIngress + ContactListIngress + 'static,
+{
     type Prepared = PreparedDelivery;
 
     async fn prepare(&self, claim: &ScheduledClaim) -> Result<PreparedDelivery, PreparationError> {
@@ -457,7 +476,7 @@ impl ScheduledMessageSender<ScheduledClaim, SentDelivery> for ScheduledDeliveryA
                 ids
             }
         };
-        let (mut message, _) = email_db_client::messages::get::get_message_to_send(
+        let (mut message, _) = email_messages_outbound::get::get_message_to_send(
             &self.db,
             claim.delivery.schedule.message_id,
             claim.link.id,
@@ -465,7 +484,7 @@ impl ScheduledMessageSender<ScheduledClaim, SentDelivery> for ScheduledDeliveryA
         .await?;
         apply_sent_ids(&mut message, ids);
         // Reconciliation loads cleanup metadata only, never attachment bytes.
-        let attachments = email_db_client::attachments::draft::fetch_draft_attachments_by_draft_id(
+        let attachments = email_attachments_outbound::draft::fetch_draft_attachments_by_draft_id(
             &self.db,
             claim.link.id,
             claim.delivery.schedule.message_id,
@@ -478,7 +497,7 @@ impl ScheduledMessageSender<ScheduledClaim, SentDelivery> for ScheduledDeliveryA
     }
 }
 
-impl ScheduledDeliveryAdapter {
+impl<C> ScheduledDeliveryAdapter<C> {
     #[tracing::instrument(skip_all, fields(
         link_id = %claim.link.id, message_id = %claim.delivery.schedule.message_id,
         claim_id = %claim.delivery.token.0, phase = "load_content",
@@ -591,7 +610,7 @@ impl ScheduledDeliveryAdapter {
                 provider_thread_id: message.provider_thread_id.clone(),
             }));
         };
-        let parent = email_db_client::messages::scheduled::delivery::reply_parent(
+        let parent = email_messages_outbound::scheduled::delivery::reply_parent(
             &self.db,
             claim.link.id,
             parent_id,
@@ -713,6 +732,56 @@ fn classify_submission_error(error: EmailApiError) -> SubmissionError {
 fn apply_sent_ids(message: &mut MessageToSend, sent_ids: SentIds) {
     message.provider_id = Some(sent_ids.provider_message_id);
     message.provider_thread_id = Some(sent_ids.provider_thread_id);
+}
+
+async fn record_sent_contacts<I: ContactsIngress + ContactListIngress>(
+    contacts_ingress: &I,
+    link: &Link,
+    message: &MessageToSend,
+) {
+    if cfg!(not(feature = "contacts_sync")) {
+        return;
+    }
+    let recipients = email_core::mailbox::inbox_sync::sent_recipient_contacts(
+        &link.macro_id,
+        link.id,
+        message
+            .to
+            .iter()
+            .flatten()
+            .chain(message.cc.iter().flatten())
+            .chain(message.bcc.iter().flatten())
+            .map(|contact| contact.email.as_str()),
+    );
+    if recipients.is_empty() {
+        return;
+    }
+    let connections = recipients
+        .iter()
+        .map(|contact| ContactConnection::new(link.macro_id.clone(), contact.clone()))
+        .collect();
+    let count = recipients.len();
+    let _ = contacts_ingress
+        .enqueue_contact_connections(connections)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(
+                error = ?error,
+                link_id = %link.id,
+                count,
+                "failed to enqueue sent-mail contact connections"
+            );
+        });
+    let _ = contacts_ingress
+        .record_inbox_contacts(inbox_source(link), recipients)
+        .await
+        .inspect_err(|error| {
+            tracing::warn!(
+                error = ?error,
+                link_id = %link.id,
+                "failed to record sent-mail inbox contacts"
+            );
+        });
 }
 
 #[cfg(test)]

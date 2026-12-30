@@ -322,9 +322,13 @@ before publishing that queue value. The existing contacts
 list-publication flag remains independent of IMAP enrollment and mailbox work.
 
 Passive enrollment suggestions recognize hosted custom domains through bounded,
-domain-only MX queries. This adapter has no HTTP/autoconfig client. Unknown,
-failed, over-limit or ambiguous primary MX answers retain the generic chooser;
-full address-bearing discovery remains an explicit setup action.
+domain-only MX queries. This adapter has no HTTP/autoconfig client. Known Gmail
+and Outlook domains steer to OAuth, known non-mailbox domains (Apple Private
+Relay, Proton Mail) return `none`, and any other enabled verified domain with a
+clean non-OAuth primary MX (or reserved test domain) offers `imap` so explicit
+setup can run full discovery without leaking the address passively. DNS errors,
+timeouts, busy slots, empty/Null MX, and ambiguous primary MX records fail
+closed to `none`.
 
 Admission reserves independent FIFO pools for user operations (16), live ingestion
 (4), older-mail import (2) and synchronization (default 2). Worker composition
@@ -864,11 +868,12 @@ persist in task-owned volumes; rerunning setup preserves them.
   unknown fallback at deployed boundaries; API links expose it without widening
   the database row. Recent-mail responses keep healthy messages and a typed
   `unreadable_mailboxes` list that older responses default to empty.
-- **email_db_client.** All three provider variants decode explicitly. Inbox
-  details carry the nullable `mailbox_issue` and the `unreadable_messages`
-  count, left-joined from `email_imap_link_state` (no row reads as no issue and
-  zero). Recipient reads order by message, `recipient_type` and `contact_id`,
-  matching the frozen draft aggregates that SMTP refusal positions rely on.
+- **Email stores (`email_links`, `email_contacts`, `email_messages`).** All
+  three provider variants decode explicitly. Inbox details carry the nullable
+  `mailbox_issue` and the `unreadable_messages` count, left-joined from
+  `email_imap_link_state` (no row reads as no issue and zero). Recipient reads
+  order by message, `recipient_type` and `contact_id`, matching the frozen
+  draft aggregates that SMTP refusal positions rely on.
 - **contacts and GraphQL.** Contact lists include `imap`; apply the additive
   IMAP inbox-list constraint migration and update every contacts reader
   (including document storage) before IMAP list-aware producers run.
@@ -929,7 +934,7 @@ session. `stack.imap_lab()` controls Dovecot through an independent Python IMAP
 client and reads Mailpit; it never uses the engine's index as its provider
 oracle. Each unique user has a separate real mailbox, and the existing
 `Provider` helpers stay specific to the Gmail and Outlook emulators. Run
-`cargo test -p email_e2e --test imap` with the lab running.
+`just rust-test -p email_e2e --test imap` with the lab running.
 
 ## Engine invariants
 
@@ -941,9 +946,9 @@ source.
 
 ### Checks and test fixtures
 - SMTP reconnect tests generate ephemeral TLS identities with OpenSSL from the dev shell/CI.
-- `cargo test -p 'imap_engine_*'` with SQLX_OFFLINE unset and a migrated local database.
-- `cargo check -p 'imap_engine_*'`.
-- Run `cargo test -p imap_engine_outbound real_tls_incremental_sync -- --ignored --nocapture`
+- `just rust-test -p 'imap_engine_*'` and a migrated local database.
+- `just rust-check -p 'imap_engine_*'`.
+- Run `just rust-test -p imap_engine_outbound real_tls_incremental_sync -- --ignored --nocapture`
   for scale evidence against the docker/imap-lab Dovecot server. Each test seeds a new
   unique 1,000/100,000/300,000-message mailbox with MULTIAPPEND, preserves it, and
   reports per-pass time, IMAP round trips and peak RSS for the initial, unchanged,

@@ -9,6 +9,7 @@ import { Match, Show, Switch } from 'solid-js';
 import type { DependencyMember } from '../core/task-dependencies';
 import { usePropertyEntityLink } from '../hooks/usePropertyEntityLink';
 import { SYSTEM_PROPERTY_IDS } from '../identifiers';
+import { getSelectedTaskStatus } from '../utils/typeGuards';
 
 /** Never acquire a hidden task's preview or render its identity. */
 export function TaskReference(
@@ -59,13 +60,11 @@ function ReadableTaskReference(
   };
   const metadata = () => item()?.documentMetadata;
   const statusId = () => {
-    if (props.statusId) return props.statusId;
+    if (props.status) return props.status;
     const status = metadata()?.properties.find(
       (property) => property.propertyDefinitionId === SYSTEM_PROPERTY_IDS.STATUS
     );
-    return status?.valueType === 'SELECT_STRING'
-      ? status.value?.[0]
-      : undefined;
+    return status ? getSelectedTaskStatus(status) : undefined;
   };
   const completed = () => {
     const subtype = item()?.subType;
@@ -73,7 +72,7 @@ function ReadableTaskReference(
   };
   const icon = () => (
     <TaskStatusIcon
-      statusId={statusId()}
+      status={statusId()}
       completed={completed()}
       blocked={props.blocked ?? metadata()?.isBlocked}
       size="xs"
@@ -86,13 +85,7 @@ function ReadableTaskReference(
     <>
       {icon()}
       <Show when={!props.iconOnly}>
-        <span
-          class={
-            props.link
-              ? 'min-w-0 whitespace-normal wrap-anywhere'
-              : 'min-w-0 truncate'
-          }
-        >
+        <span class="min-w-0 truncate">
           {item()?.name || t('entityActions.taskUntitled')}
         </span>
       </Show>

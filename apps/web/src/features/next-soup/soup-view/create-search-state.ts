@@ -9,6 +9,7 @@ import {
   intersectEntityPools,
   useSearchContext,
 } from '@app/features/soup/search';
+import { readChannelOutsideMembers } from '@app/features/soup/search/channel-members';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import { useUserId } from '@core/context/user';
 import { createLazyMemo } from '@solid-primitives/memo';
@@ -145,12 +146,15 @@ export const createSearchState = ({
     // next search's arrive.
     keepRowsWhileSearching: () => surface() === 'search',
     viewerId: userId,
+    unbrokenTermsOnly: () => surface() === 'search',
+    readChannelOutsideMembers,
   });
 
   return {
     searchText,
     setSearchText,
     localFuzzyResults: search.localFuzzyResults,
+    localChannelMatchIds: search.localChannelMatchIds,
     localSearchText: search.localSearchText,
     refresh: search.refresh,
     isSearching: search.isSearching,

@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.provider_calendar_id,c.access_role,c.is_primary,c.system_calendar,\n                          c.synced_at IS NULL AS \"unsynced!\",w.view_page_size\n                   FROM calendars c JOIN calendar_outlook_work w ON w.calendar_id=c.id\n                   WHERE c.id=$1 AND w.id=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "provider_calendar_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "access_role",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_primary",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "system_calendar",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "unsynced!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "view_page_size",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "c9a4fb72085dfde210778d6e8377b27348e1904d65ecfc4e178653dd50ba6590"
+}

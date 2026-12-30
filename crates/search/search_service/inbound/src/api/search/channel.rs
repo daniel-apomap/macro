@@ -17,8 +17,10 @@ use axum::{
     routing::post,
 };
 use channels_core::channel_names::ChannelNames;
+use channels_core::channel_search::ChannelSearchReads as _;
 use channels_core::models::ChannelHistoryInfo;
 use macro_user_id::user_id::{MacroUserId, MacroUserIdStr};
+use messages_core::channel_message_search::ChannelMessageSearch as _;
 use opensearch_client::search::channels::{ChannelSearchArgs, ChannelSortMode};
 use opensearch_client::search::model::SearchGotoContent;
 use search_cursor_types::{SearchCursorOption, SearchMethodCursor};
@@ -31,7 +33,6 @@ use search_types::channel::{
 };
 use sqlx::types::Uuid;
 use {
-    macro_authorization_inbound::InternalOnly,
     macro_authorization_inbound::MacroAuthorizationExtractor,
     macro_authorization_inbound::UserOrInternal,
 };
@@ -63,22 +64,22 @@ async fn fetch_channel_enrichment<Adapters: SearchAdapters>(
         })
         .collect();
 
+    let channels = ctx.adapters.channels();
+    let channel_messages = ctx.adapters.channel_messages();
     tokio::try_join!(
         async {
-            comms_db_client::activity::get_activity::get_channel_history_info(
-                &ctx.db,
-                user_id,
-                &channel_ids,
-            )
-            .await
-            .map_err(anyhow::Error::from)
+            channels
+                .channel_history_info(user_id, &channel_ids)
+                .await
+                .map_err(anyhow::Error::from)
         },
         async {
-            comms_db_client::messages::get_deleted_ats::get_message_deletion_states(
-                &ctx.db,
-                &message_ids,
-            )
-            .await
+            channel_messages
+                .message_deletion_states(&message_ids)
+                .await
+                .map_err(|e| {
+                    anyhow::Error::from(e).context("unable to fetch message deletion states")
+                })
         },
     )
     .map_err(SearchError::InternalError)
@@ -337,33 +338,23 @@ pub fn construct_search_result(
 }
 
 pub fn router<Adapters: SearchAdapters>() -> Router<SearchHandlerState<Adapters>> {
-    Router::new()
-        .route("/", post(handler))
-        .route("/name", post(name_handler))
+    Router::new().route("/", post(handler))
 }
 
-/// Internal viewer-aware channel name search used by AI NameSearch.
-pub async fn name_handler<Adapters: SearchAdapters>(
-    State(ctx): State<SearchHandlerState<Adapters>>,
-    authorization: MacroAuthorizationExtractor<Adapters::Authorization, InternalOnly>,
-    extract::Query(query_params): extract::Query<SearchPaginationParams>,
-    extract::Json(req): extract::Json<ChannelNameSearchRequest>,
-) -> Result<Json<ChannelNameSearchResponse>, SearchError> {
-    let user_context = authorization
-        .authorization
-        .acting_user
-        .as_ref()
-        .ok_or(SearchError::NoUserId)?
-        .user_context
-        .clone();
-
+/// Viewer-aware channel name search for internal gRPC and in-process callers.
+pub async fn execute_channel_name_search<Adapters: SearchAdapters>(
+    ctx: &SearchHandlerState<Adapters>,
+    acting_user: &MacroUserIdStr<'_>,
+    query_params: SearchPaginationParams,
+    req: ChannelNameSearchRequest,
+) -> Result<ChannelNameSearchResponse, SearchError> {
     let query = trimmed_query(&req.query)?;
     let page_size = query_params.page_size.unwrap_or(10);
     if !(0..=100).contains(&page_size) {
         return Err(SearchError::InvalidPageSize);
     }
 
-    let user_id = MacroUserId::parse_from_str(&user_context.user_id)
+    let user_id = MacroUserId::parse_from_str(acting_user.as_ref())
         .map_err(|_| SearchError::InvalidUserId)?
         .lowercase();
     let cursor = query_params
@@ -381,16 +372,16 @@ pub async fn name_handler<Adapters: SearchAdapters>(
         cursor,
     )
     .await?;
-    let results = enrich_channel_names(&ctx, user_id.as_ref(), hits).await?;
+    let results = enrich_channel_names(ctx, user_id.as_ref(), hits).await?;
     let next_cursor = match next_cursor {
         SearchCursorOption::NotDone(Some(cursor)) => cursor.encode(),
         _ => None,
     };
 
-    Ok(Json(ChannelNameSearchResponse {
+    Ok(ChannelNameSearchResponse {
         results,
         next_cursor,
-    }))
+    })
 }
 
 /// The channels `user_id` is in whose names hold the words of `query`,

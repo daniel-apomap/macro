@@ -32,7 +32,7 @@ use crate::api::context::{ApiContext, AuthorizationService};
 use crate::domain::backfill_gate::BackfillGate;
 use crate::domain::jobs::{BackfillJobs, JobId};
 use crate::domain::models::{
-    CalendarEventBackfillRequest, CallBackfillRequest, ChannelBackfillRequest, ChatBackfillRequest,
+    CalendarEventBackfillRequest, CallBackfillRequest, ChatBackfillRequest,
     DocumentBackfillRequest, EmailBackfillRequest, ProjectBackfillRequest,
     PropertiesBackfillRequest,
 };
@@ -46,10 +46,11 @@ pub fn router() -> Router<ApiContext> {
         .route("/calls", post(calls))
         .route("/chats", post(chats))
         .route("/deleted-chat-messages", post(deleted_chat_messages))
-        .route("/channels", post(channels))
+        .route("/deleted-calendar-events", post(deleted_calendar_events))
         .route("/documents", post(documents))
         .route("/email-attachment-status", post(email_attachment_status))
         .route("/emails", post(emails))
+        .route("/missing-documents", post(missing_documents))
         .route("/properties", post(properties))
         .route("/projects", post(projects))
         .route("/calendar-events", post(calendar_events))
@@ -114,24 +115,6 @@ async fn chats(
 }
 
 #[tracing::instrument(skip(service, jobs, _internal_authorization, req))]
-async fn channels(
-    State(service): State<Arc<BackfillServiceImpl>>,
-    State(jobs): State<BackfillJobs>,
-    _internal_authorization: MacroAuthorizationExtractor<AuthorizationService, InternalOnly>,
-    extract::Json(req): extract::Json<ChannelBackfillRequest>,
-) -> Response {
-    spawn_backfill(
-        service,
-        jobs,
-        "channels",
-        move |svc, progress, cancel| async move {
-            svc.backfill_channels(req, progress, cancel).await
-        },
-    )
-    .await
-}
-
-#[tracing::instrument(skip(service, jobs, _internal_authorization, req))]
 async fn documents(
     State(service): State<Arc<BackfillServiceImpl>>,
     State(jobs): State<BackfillJobs>,
@@ -182,6 +165,52 @@ async fn deleted_chat_messages(
         "deleted-chat-messages-dry-run"
     } else {
         "deleted-chat-messages"
+    };
+    spawn_backfill(
+        service,
+        jobs,
+        entity,
+        move |svc, progress, cancel| async move { svc.repair(req, progress, cancel).await },
+    )
+    .await
+}
+
+#[tracing::instrument(skip(service, jobs, _internal_authorization, req))]
+async fn missing_documents(
+    State(service): State<Arc<crate::MissingDocumentRepair>>,
+    State(jobs): State<BackfillJobs>,
+    _internal_authorization: MacroAuthorizationExtractor<AuthorizationService, InternalOnly>,
+    extract::Json(req): extract::Json<
+        crate::domain::missing_document_repair::MissingDocumentRepairRequest,
+    >,
+) -> Response {
+    let entity = if req.dry_run {
+        "missing-documents-dry-run"
+    } else {
+        "missing-documents"
+    };
+    spawn_backfill(
+        service,
+        jobs,
+        entity,
+        move |svc, progress, cancel| async move { svc.repair(req, progress, cancel).await },
+    )
+    .await
+}
+
+#[tracing::instrument(skip(service, jobs, _internal_authorization, req))]
+async fn deleted_calendar_events(
+    State(service): State<Arc<crate::DeletedCalendarEventRepair>>,
+    State(jobs): State<BackfillJobs>,
+    _internal_authorization: MacroAuthorizationExtractor<AuthorizationService, InternalOnly>,
+    extract::Json(req): extract::Json<
+        crate::domain::calendar_event_repair::DeletedCalendarEventRepairRequest,
+    >,
+) -> Response {
+    let entity = if req.dry_run {
+        "deleted-calendar-events-dry-run"
+    } else {
+        "deleted-calendar-events"
     };
     spawn_backfill(
         service,
@@ -336,10 +365,7 @@ async fn status(
     }
 }
 
-/// Allocate a job slot in the registry, hand the progress + cancel token
-/// to the worker future the caller built, spawn it, and return
-/// `202 Accepted` with the job id. The worker future captures the request
-/// body so the HTTP body reference doesn't outlive the handler.
+/// Adapt the shared job receipt and registry error for HTTP operators.
 async fn spawn_backfill<S, F, Fut>(
     service: Arc<S>,
     jobs: BackfillJobs,
@@ -362,46 +388,15 @@ where
             >,
         > + Send,
 {
-    let handle = match jobs.start(entity).await {
-        Ok(h) => h,
-        Err(e) => {
-            tracing::error!(error=?e, entity, "failed to allocate backfill job in registry");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable").into_response();
+    match jobs
+        .spawn(entity, move |progress, cancel| {
+            run(service, progress, cancel)
+        })
+        .await
+    {
+        Ok(job_id) => {
+            (StatusCode::ACCEPTED, axum::Json(AcceptedReceipt { job_id })).into_response()
         }
-    };
-    let id = handle.id.clone();
-    let id_for_task = handle.id.clone();
-    let jobs_for_task = jobs.clone();
-
-    tracing::info!(job_id = %id, entity, "spawning backfill");
-
-    tokio::spawn(async move {
-        let result = run(service, handle.progress, handle.cancel).await;
-        match &result {
-            Err(e) => {
-                tracing::error!(job_id = %id_for_task, entity, error = ?e, "backfill failed");
-            }
-            Ok(receipt) if receipt.not_queued > 0 => {
-                tracing::error!(
-                    job_id = %id_for_task,
-                    entity,
-                    enqueued = receipt.enqueued,
-                    not_queued = receipt.not_queued,
-                    "backfill left messages off the search event queue"
-                );
-            }
-            Ok(receipt) => {
-                tracing::info!(job_id = %id_for_task, entity, enqueued = receipt.enqueued, "backfill completed");
-            }
-        }
-        if let Err(e) = jobs_for_task.finish(&id_for_task, result).await {
-            tracing::error!(job_id = %id_for_task, error=?e, "failed to record backfill terminal status in registry");
-        }
-    });
-
-    (
-        StatusCode::ACCEPTED,
-        axum::Json(AcceptedReceipt { job_id: id }),
-    )
-        .into_response()
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "registry unavailable").into_response(),
+    }
 }

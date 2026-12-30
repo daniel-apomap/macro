@@ -5,7 +5,7 @@ import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import LockIcon from '@icon/system/regular/lock-simple.svg';
 import TableIcon from '@icon/system/regular/table.svg';
 import { Key } from '@solid-primitives/keyed';
-import { Button } from '@ui';
+import { Button, TruncatedCellText } from '@ui';
 import {
   type Accessor,
   createMemo,
@@ -14,7 +14,7 @@ import {
   Show,
 } from 'solid-js';
 import { createStore } from 'solid-js/store';
-import { PropertyIcon } from '../../database/components/property-icon';
+import { PropertyIcon } from '../../database-shared/property-icon';
 import type { PipelineEntry, PipelineEntryCell } from '../core/pipeline-entry';
 import {
   isEmptyCell,
@@ -203,14 +203,13 @@ function PipelineEntryCard(props: {
                     '@max-[520px]/card:h-[26px] @max-[520px]/card:items-end':
                       long(),
                   }}
-                  title={cell().column.name}
                 >
                   <PropertyIcon
                     type={cell().column.dataType}
                     entityType={cell().column.specificEntityType}
                     class="size-3 shrink-0"
                   />
-                  <span class="truncate">{cell().column.name}</span>
+                  <TruncatedCellText text={cell().column.name} />
                 </div>
                 {/* Pull the cell's padding out so values line up with the column. */}
                 <div

@@ -13,7 +13,7 @@ Each scenario owns its Postgres/Redis databases and SQS queues.
 - A new route, resolver, message type or provider method gets, in the same
   change, a scenario that reaches it or a reasoned `coverage/waivers.toml`
   entry; regenerate `coverage/entrypoints.tsv` with
-  `cargo x email-coverage list`. Add a `coverage/proofs.tsv` row only after
+  `just x email-coverage list`. Add a `coverage/proofs.tsv` row only after
   watching the scenario fail with the break in and pass with it out.
 - Not in PR CI, and the default nextest profile skips this package.
 - Search and Focus scenarios each share one consumer group: keep them in
@@ -27,13 +27,13 @@ Each scenario owns its Postgres/Redis databases and SQS queues.
   short `Retry-After`; other Gmail fault scenarios take about a minute.
 - `stack.provider_labels(&inbox)` and `stack.make_provider_label(&inbox, name)`
   read and make labels through the provider's API (`tests/journey_parity.rs`).
-  Gmail pushes read labels only for one Macro lacks, else once in a
-  five-minute window; `stack.end_label_catalog_window(&inbox)` ends it, so a
-  Gmail rename or deletion lands with the next push and unlisted ids are
-  forgotten. `stack.gmail().unlist_label(email, id)` unlists a label but
-  leaves its id on messages, as Gmail does for some long-deleted labels.
-- Only add to the harness's public surface. Link inboxes through
-  `in_progress_user_link` and `POST /email/init`, not OAuth.
+  Gmail emulator label changes push, as Gmail does, and read labels
+  (`lose_notifications` drops it). Mail pushes and looks read once a window
+  (or for a label Macro lacks); `stack.end_label_catalog_window` ends it.
+  `stack.gmail().unlist_label(email, id)` unlists a label but keeps its id on
+  messages, as Gmail does for some long-deleted labels.
+- Only add to the harness's public surface. Link inboxes with
+  `src/sign_in.rs` and `in_progress_user_link`, not OAuth.
 - Evidence keeps shapes, never content: a `KIND_KEYS` key only if every value
   is a kind name, covered in `src/evidence/test.rs`.
 - Bind with `host::local_listener` and `host::free_port`, releasing a

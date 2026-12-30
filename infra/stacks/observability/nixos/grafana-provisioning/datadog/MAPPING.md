@@ -33,7 +33,7 @@ runs every five or fifteen minutes is still replayed every minute, so live
 it can start up to its interval later. Live is the rule running in
 Grafana.
 
-Of 157 monitors, 116 are ported, 16 were Grafana rules already and 25 are not ported.
+Of 156 monitors, 115 are ported, 16 were Grafana rules already and 25 are not ported.
 
 | Monitor | Datadog | Route | Grafana |
 | --- | --- | --- | --- |
@@ -100,8 +100,7 @@ Of 157 monitors, 116 are ported, 16 were Grafana rules already and 25 are not po
 | `gateway-alb-rejected-connections` | not deployed | notify | ported, 1 rule |
 | `dss-cpu-at-capacity` | not deployed | notify | ported, 1 rule |
 | `graphql-soup-dss-memory` | [23404579](https://us5.datadoghq.com/monitors/23404579) | notify | ported, 2 rules |
-| `graphql-soup-db-cpu` | [23404585](https://us5.datadoghq.com/monitors/23404585) | notify | ported, 2 rules |
-| `graphql-soup-resolver-error-logs` | [23404573](https://us5.datadoghq.com/monitors/23404573) | notify | ported, 2 rules |
+| `graphql-soup-resolver-error-logs` | [23404573](https://us5.datadoghq.com/monitors/23404573) | notify | ported, 1 rule |
 | `graphql-soup-web-cache-logs` | [23404589](https://us5.datadoghq.com/monitors/23404589) | notify | ported, 2 rules |
 | `graphql-soup-latency-p50` | [23404569](https://us5.datadoghq.com/monitors/23404569) | notify | ported, 2 rules |
 | `graphql-soup-latency-p95` | [23404581](https://us5.datadoghq.com/monitors/23404581) | notify | ported, 2 rules |
@@ -319,25 +318,25 @@ Rule group `Datadog harness-presence` (every 1m).
 
 ### `harness-presence-disagreement-prod`
 
-[PROD] Harness presence: {{harness.name}} online but reported offline · Datadog not deployed · notifies in Datadog
+[PROD] Harness presence: machines online but reported offline · Datadog not deployed · notifies in Datadog
 
 Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring` but not deployed to Datadog.
 
-- Rules: `dd-0a4461b7c256-crit` (critical, > 5)
-- `events`: instant query. Loki: `sum by (harness) (count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} | telemetry_event="harness_presence_disagreement" [15m]))`
+- Rules: `dd-0a4461b7c256-crit` (critical, > 0)
+- `events`: instant query. Loki: `count(sum by (harness) (count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} | telemetry_event="harness_presence_disagreement" [15m])) > 5)`
 - Value: `$events`.
-- Translation: Datadog's log query in Loki, per `harness`. Datadog searches every service; this reads cloud-storage-service, the only one that logs the event (crates/ai/cloud_agents/harnesses' router, and in Datadog's last week). Prod logs reach Loki when cloud-storage-service's prod sending is turned on; until then this rule has no data.
+- Translation: Datadog's log query in Loki, per `harness`, and Datadog's `notify_by: *`: the value is how many harnesses are past Datadog's threshold (more than 5 events in 15 minutes), so the rule fires once for all of them rather than once per harness. Datadog searches every service; this reads cloud-storage-service, the only one that logs the event (crates/ai/cloud_agents/harnesses' router, and in Datadog's last week). Prod logs reach Loki when cloud-storage-service's prod sending is turned on; until then this rule has no data.
 
 ### `harness-presence-disagreement-dev`
 
-[DEV] Harness presence: {{harness.name}} online but reported offline · Datadog not deployed · sends nothing in Datadog
+[DEV] Harness presence: machines online but reported offline · Datadog not deployed · sends nothing in Datadog
 
 Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring` but not deployed to Datadog.
 
-- Rules: `dd-ef7f60973a36-crit` (critical, > 5)
-- `events`: instant query. Loki: `sum by (harness) (count_over_time({service_name="cloud-storage-service", deployment_environment="dev"} | telemetry_event="harness_presence_disagreement" [15m]))`
+- Rules: `dd-ef7f60973a36-crit` (critical, > 0)
+- `events`: instant query. Loki: `count(sum by (harness) (count_over_time({service_name="cloud-storage-service", deployment_environment="dev"} | telemetry_event="harness_presence_disagreement" [15m])) > 5)`
 - Value: `$events`.
-- Translation: Datadog's log query in Loki, per `harness`. Datadog searches every service; this reads cloud-storage-service, the only one that logs the event (crates/ai/cloud_agents/harnesses' router, and in Datadog's last week).
+- Translation: Datadog's log query in Loki, per `harness`, and Datadog's `notify_by: *`: the value is how many harnesses are past Datadog's threshold (more than 5 events in 15 minutes), so the rule fires once for all of them rather than once per harness. Datadog searches every service; this reads cloud-storage-service, the only one that logs the event (crates/ai/cloud_agents/harnesses' router, and in Datadog's last week).
 
 ## `monitors/whatsapp-session.ts`
 
@@ -662,9 +661,9 @@ Comparison: Replay on dev's logs, 2026-11-23 08:00 to 11-30 06:00 UTC: 29 of Dat
 
 Comparison: None yet: prod's cloud-storage-service logs aren't in Loki. Datadog triggered 53 times in its last 15 days (2026-11-15 to 11-30).
 
-- Rules: `dd-569e5bef48ad-crit` (critical, > 800)
-- `errors`: instant query. Loki: `sum(count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} | detected_level="error" | error!~"(?s).*(JwtExpired|jwt.is.expired|jwt.expired).*" [5m]))`
-- Value: `$errors`.
+- Rules: `dd-569e5bef48ad-crit` (critical, > 1500)
+- `errors`: instant query. Loki: `sum(count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} | detected_level="error" | error!~"(?s).*(JwtExpired|jwt.is.expired|jwt.expired).*" [15m]))`
+- Value: `$errors`; once firing, a rule resolves only when the value is no longer > 600, Datadog's recovery threshold.
 - Translation: Datadog's log query in Loki. Prod logs reach Loki when cloud-storage-service's prod sending is turned on; until then this rule has no data.
 
 ### `error-logs-overall`
@@ -776,19 +775,19 @@ Comparison: Live from 2026-11-30 08:03 UTC, the rule's first hour: macro-db-prod
 
 #### us-east-1
 
-- Rules: `dd-f5cc4d796d99-crit` (critical, > 10000), `dd-f5cc4d796d99-warn` (warning, > 9000)
+- Rules: `dd-f5cc4d796d99-crit` (critical, > 12000), `dd-f5cc4d796d99-warn` (warning, > 11000)
 - `write`: mean over 1h, 15m late. CloudWatch us-east-1: `AWS/RDS WriteIOPS {DBInstanceIdentifier=fusionauthdb-prod|macro-connect-prod-db|macro-db-prod|macro-db-prod-read-replica} Average` per minute
 - `read`: mean over 1h, 15m late. CloudWatch us-east-1: `AWS/RDS ReadIOPS {DBInstanceIdentifier=fusionauthdb-prod|macro-connect-prod-db|macro-db-prod|macro-db-prod-read-replica} Average` per minute
 - Value: `$write + $read`; no data keeps the last state, and a missing series keeps its state for a day.
-- Translation: Read and write IOPS per instance, each averaged over the hour, a rule per region. Datadog's `.as_rate()` changes nothing on a per-second gauge.
+- Translation: Read and write IOPS per instance, each averaged over the hour, a rule per region, critical at MacroDB's 12,000 provisioned IOPS. Datadog's `.as_rate()` changes nothing on a per-second gauge.
 
 #### us-east-2
 
-- Rules: `dd-404d3145a84c-crit` (critical, > 10000), `dd-404d3145a84c-warn` (warning, > 9000)
+- Rules: `dd-404d3145a84c-crit` (critical, > 12000), `dd-404d3145a84c-warn` (warning, > 11000)
 - `write`: mean over 1h, 15m late. CloudWatch us-east-2: `AWS/RDS WriteIOPS {DBInstanceIdentifier=observability-grafana} Average` per minute
 - `read`: mean over 1h, 15m late. CloudWatch us-east-2: `AWS/RDS ReadIOPS {DBInstanceIdentifier=observability-grafana} Average` per minute
 - Value: `$write + $read`; no data keeps the last state, and a missing series keeps its state for a day.
-- Translation: Read and write IOPS per instance, each averaged over the hour, a rule per region. Datadog's `.as_rate()` changes nothing on a per-second gauge.
+- Translation: Read and write IOPS per instance, each averaged over the hour, a rule per region, critical at MacroDB's 12,000 provisioned IOPS. Datadog's `.as_rate()` changes nothing on a per-second gauge.
 
 ### `rds-storage-utilization`
 
@@ -945,27 +944,16 @@ Comparison: Not compared yet.
 - Value: `$memory`; no data keeps the last state, and a missing series keeps its state for a day.
 - Translation: The ECS service's memory utilization averaged over 15 minutes, for cloud-storage-service-a05d5e6.
 
-### `graphql-soup-db-cpu`
-
-[PROD] GraphQL soup: macro-db-prod CPU high · Datadog [23404585](https://us5.datadoghq.com/monitors/23404585) · notifies in Datadog
-
-Comparison: Not compared yet.
-
-- Rules: `dd-b927fd7a67ca-crit` (critical, > 70), `dd-b927fd7a67ca-warn` (warning, > 50)
-- `cpu`: mean over 15m. CloudWatch us-east-1: `AWS/RDS CPUUtilization {DBInstanceIdentifier=macro-db-prod} Average` per minute
-- Value: `$cpu`; no data keeps the last state, and a missing series keeps its state for a day.
-- Translation: macro-db-prod's CPU utilization averaged over 15 minutes.
-
 ### `graphql-soup-resolver-error-logs`
 
-[PROD] GraphQL soup: {{[@graphql.resource].name}} resolver error logs high · Datadog [23404573](https://us5.datadoghq.com/monitors/23404573) · notifies in Datadog
+[PROD] GraphQL soup: resolver error logs high · Datadog [23404573](https://us5.datadoghq.com/monitors/23404573) · notifies in Datadog
 
 Comparison: None yet: prod's cloud-storage-service logs aren't in Loki. Datadog triggered 57 times and warned 172 times in its last 15 days (2026-11-15 to 11-30).
 
-- Rules: `dd-82fa3bf33c03-crit` (critical, > 50), `dd-82fa3bf33c03-warn` (warning, > 20)
-- `errors`: instant query. Loki: `sum by (graphql_resource) (count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} |~ "(?i)(?:(?:^|[^a-z0-9_.]|(?:^|[^a-z])\\.)graphql(?:[^a-z0-9_.]|[^a-z0-9_]{2,})resolver(?:[^a-z0-9_.]|[^a-z0-9_]{2,})error(?:$|[^a-z0-9_.]|\\.(?:$|[^a-z])))" | detected_level="error" [15m]))`
+- Rules: `dd-82fa3bf33c03-crit` (critical, > 100)
+- `errors`: instant query. Loki: `sum(count_over_time({service_name="cloud-storage-service", deployment_environment="prod"} |~ "(?i)(?:(?:^|[^a-z0-9_.]|(?:^|[^a-z])\\.)graphql(?:[^a-z0-9_.]|[^a-z0-9_]{2,})resolver(?:[^a-z0-9_.]|[^a-z0-9_]{2,})error(?:$|[^a-z0-9_.]|\\.(?:$|[^a-z])))" | detected_level="error" [15m]))`
 - Value: `$errors`.
-- Translation: Datadog's log query in Loki, per `graphql_resource` (Datadog's `@graphql.resource`). Validated on dev's logs, where the same query finds resolver errors by operation. Prod logs reach Loki when cloud-storage-service's prod sending is turned on; until then this rule has no data.
+- Translation: Datadog's log query in Loki, every operation together, as Datadog's is. Validated on dev's logs, where the same query grouped by `graphql_resource` finds resolver errors by operation. Prod logs reach Loki when cloud-storage-service's prod sending is turned on; until then this rule has no data.
 
 ### `graphql-soup-web-cache-logs`
 
@@ -1090,10 +1078,10 @@ Comparison: Replay, 2026-11-13 05:00 to 11-28 00:00 UTC: fired in neither, on an
 #### us-east-1
 
 - Rules: `dd-053394bce620-crit` (critical, > 90), `dd-053394bce620-warn` (warning, > 60)
-- `errors`: sum over 1h, 15m late. CloudWatch us-east-1: `AWS/ApplicationELB HTTPCode_ELB_5XX_Count {LoadBalancer=app/authentication-service-alb-prod/c238552e2c16f0e5|app/convert-service-alb-prod/48ced5a77f1728bc|app/document-processing-alb-prod/868781496a437fe3|app/fusionauth-alb-prod/a700e4b7eedde8bc|app/macro-compare-service-lb/1403c0c4572b1193|app/macro-connect-prod-alb-6b22a57/41074eb7b1361a9b|app/macro-convert-service-lb/6ea37176f7f205ca|app/macro-gql-service-lb-prod/56da482c282f5e77|app/prod-gateway-alb/8e99d35bdc70b1c9|app/pvgw-http-prod-c1f9698/a8ce0455a73fcc7b|app/static-file-service-alb-prod/1fb34755c33ec300} Sum` per minute
-- `requests`: sum over 1h, 15m late. CloudWatch us-east-1: `AWS/ApplicationELB RequestCount {LoadBalancer=app/authentication-service-alb-prod/c238552e2c16f0e5|app/convert-service-alb-prod/48ced5a77f1728bc|app/document-processing-alb-prod/868781496a437fe3|app/fusionauth-alb-prod/a700e4b7eedde8bc|app/macro-compare-service-lb/1403c0c4572b1193|app/macro-connect-prod-alb-6b22a57/41074eb7b1361a9b|app/macro-convert-service-lb/6ea37176f7f205ca|app/macro-gql-service-lb-prod/56da482c282f5e77|app/prod-gateway-alb/8e99d35bdc70b1c9|app/pvgw-http-prod-c1f9698/a8ce0455a73fcc7b|app/static-file-service-alb-prod/1fb34755c33ec300} Sum` per minute
+- `errors`: sum over 1h, 15m late. CloudWatch us-east-1: `AWS/ApplicationELB HTTPCode_ELB_5XX_Count {LoadBalancer=app/authentication-service-alb-prod/c238552e2c16f0e5|app/convert-service-alb-prod/48ced5a77f1728bc|app/document-processing-alb-prod/868781496a437fe3|app/fusionauth-alb-prod/a700e4b7eedde8bc|app/macro-compare-service-lb/1403c0c4572b1193|app/macro-connect-prod-alb-6b22a57/41074eb7b1361a9b|app/macro-convert-service-lb/6ea37176f7f205ca|app/prod-gateway-alb/8e99d35bdc70b1c9|app/pvgw-http-prod-c1f9698/a8ce0455a73fcc7b|app/static-file-service-alb-prod/1fb34755c33ec300} Sum` per minute
+- `requests`: sum over 1h, 15m late. CloudWatch us-east-1: `AWS/ApplicationELB RequestCount {LoadBalancer=app/authentication-service-alb-prod/c238552e2c16f0e5|app/convert-service-alb-prod/48ced5a77f1728bc|app/document-processing-alb-prod/868781496a437fe3|app/fusionauth-alb-prod/a700e4b7eedde8bc|app/macro-compare-service-lb/1403c0c4572b1193|app/macro-connect-prod-alb-6b22a57/41074eb7b1361a9b|app/macro-convert-service-lb/6ea37176f7f205ca|app/prod-gateway-alb/8e99d35bdc70b1c9|app/pvgw-http-prod-c1f9698/a8ce0455a73fcc7b|app/static-file-service-alb-prod/1fb34755c33ec300} Sum` per minute
 - Value: `$errors / $requests * 100`.
-- Translation: The load balancer's own 5xx (not its targets') as a share of its requests over the hour, per load balancer: Datadog's prod set when this was written, a rule per region. A load balancer with no 5xx has no datapoints, which is OK.
+- Translation: The load balancer's own 5xx (not its targets') as a share of its requests over the hour, per load balancer: Datadog's prod set when this was written less the scaled-to-zero legacy GraphQL load balancer, a rule per region. A load balancer with no 5xx has no datapoints, which is OK.
 
 #### us-east-2
 
@@ -1101,7 +1089,7 @@ Comparison: Replay, 2026-11-13 05:00 to 11-28 00:00 UTC: fired in neither, on an
 - `errors`: sum over 1h, 15m late. CloudWatch us-east-2: `AWS/ApplicationELB HTTPCode_ELB_5XX_Count {LoadBalancer=app/observability-a77ca6f/fbcdce04c386aea2} Sum` per minute
 - `requests`: sum over 1h, 15m late. CloudWatch us-east-2: `AWS/ApplicationELB RequestCount {LoadBalancer=app/observability-a77ca6f/fbcdce04c386aea2} Sum` per minute
 - Value: `$errors / $requests * 100`.
-- Translation: The load balancer's own 5xx (not its targets') as a share of its requests over the hour, per load balancer: Datadog's prod set when this was written, a rule per region. A load balancer with no 5xx has no datapoints, which is OK.
+- Translation: The load balancer's own 5xx (not its targets') as a share of its requests over the hour, per load balancer: Datadog's prod set when this was written less the scaled-to-zero legacy GraphQL load balancer, a rule per region. A load balancer with no 5xx has no datapoints, which is OK.
 
 ### `alb-high-response-time`
 
@@ -1357,9 +1345,9 @@ Rule group `Datadog harness-runtimes` (every 1m).
 Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring` but not deployed to Datadog, and Datadog has no series of the metric for dev or prod in the week to 2026-11-30. On dev the same query peaked at 3 that week.
 
 - Rules: `dd-98097ef090f6-crit` (critical, > 15)
-- `dials`: instant query. Mimir: `sum by (harness) (sum_over_time(macro_agent_harness_runtime_reattach{deployment_environment="prod"}[15m]))`
+- `dials`: instant query. Mimir: `sum by (harness) (sum_over_time(macro_agent_harness_runtime_reattach_with_sessions{deployment_environment="prod"}[15m]))`
 - Value: `$dials`.
-- Translation: Reattach spans per `harness` in 15 minutes, from the derived metric of the same spans. No data until agent-harness-service's prod spans and logs reach the cluster.
+- Translation: Reattach spans with sessions to reattach (`agent.runtime.reattach_sessions` above 0) per `harness` in 15 minutes, from the derived metric of the same spans.
 
 ### `agent-runtime-reattach-sessions`
 
@@ -1370,7 +1358,7 @@ Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring`
 - Rules: `dd-25f81cbdd7bb-crit` (critical, > 500)
 - `sessions`: instant query. Mimir: `histogram_sum(sum by (harness) (sum_over_time(macro_agent_harness_runtime_reattach_sessions{deployment_environment="prod"}[15m])))`
 - Value: `$sessions`.
-- Translation: Sessions the reattach spans of each `harness` carried, summed over 15 minutes (a distribution: its sum). No data until agent-harness-service's prod spans and logs reach the cluster.
+- Translation: Sessions the reattach spans of each `harness` carried, summed over 15 minutes (a distribution: its sum).
 
 ### `agent-harness-runtime-starvation`
 
@@ -1381,7 +1369,7 @@ Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring`
 - Rules: `dd-6b9a04e1b02a-crit` (critical, > 1000)
 - `warnings`: instant query. Mimir: `sum(sum_over_time(macro_agent_harness_runtime_starvation{deployment_environment="prod"}[15m]))`
 - Value: `$warnings`.
-- Translation: Starvation warnings logged in 15 minutes, from the derived metric of the same log lines. No data until agent-harness-service's prod spans and logs reach the cluster.
+- Translation: Starvation warnings logged in 15 minutes, from the derived metric of the same log lines.
 
 ### `agent-harness-task-memory`
 
@@ -1406,9 +1394,9 @@ Rule group `Datadog outlook-sync` (every 1m).
 Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring` but not deployed to Datadog. The same query on dev, 2026-11-26 to 11-30, and Datadog's on its dev metrics never rose above 0, for the same three mailboxes.
 
 - Rules: `dd-2aa928dcb46e-crit` (critical, >= 1)
-- `stalled`: instant query. Mimir: `min_over_time((clamp_max(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_oldest_waiting_seconds{deployment_environment="prod", sync_active="true", needs_reauth="false"}[1m]))) / 300, 1) - clamp_max(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_imported_5m{deployment_environment="prod", sync_active="true", needs_reauth="false"}[1m]))), 1))[10m:1m])`
+- `stalled`: instant query, 2m late. Mimir: `max(min_over_time((clamp_max(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_oldest_waiting_seconds{deployment_environment="prod", sync_active="true", needs_reauth="false"}[1m]))) / 300, 1) - clamp_max(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_imported_5m{deployment_environment="prod", sync_active="true", needs_reauth="false"}[1m]))), 1))[10m:1m]))`
 - Value: `$stalled`; no data keeps the last state, and a missing series keeps its state for a day.
-- Translation: Per syncing mailbox, each minute's oldest waiting message over 5 minutes old (capped at 1) less whether it imported any in the last 5 minutes (capped at 1), at its lowest over the minutes of the last 10 that have a reading: 1 means every reading had a message waiting over 5 minutes and nothing imported. No data until email-service's prod logs and spans reach the cluster.
+- Translation: Per syncing mailbox, each minute's oldest waiting message over 5 minutes old (capped at 1) less whether it imported any in the last 5 minutes (capped at 1), at its lowest over the minutes of the last 10 that have a reading, then maximized across all mailboxes to match Datadog's `notify_by: *`: 1 means at least one mailbox had a message waiting over 5 minutes and nothing imported in every reading, firing once for all affected mailboxes. No data until email-service's prod logs and spans reach the cluster.
 
 ### `outlook-message-parked-too-long`
 
@@ -1417,9 +1405,9 @@ Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring`
 Comparison: Nothing to compare with: the monitor is in `infra/stacks/monitoring` but not deployed to Datadog. The same query on dev, 2026-11-26 to 11-30, and Datadog's on its dev metrics never rose above 0, for the same three mailboxes.
 
 - Rules: `dd-b396de001562-crit` (critical, > 1800), `dd-b396de001562-warn` (warning, > 900)
-- `seconds`: instant query. Mimir: `max_over_time(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_parked_until_max_seconds{deployment_environment="prod"}[1m])))[5m:1m])`
+- `seconds`: instant query. Mimir: `max(max_over_time(histogram_avg(sum by (link_id) (sum_over_time(macro_outlook_mailbox_parked_until_max_seconds{deployment_environment="prod"}[1m])))[5m:1m]))`
 - Value: `$seconds`; no data keeps the last state, and a missing series keeps its state for a day.
-- Translation: Per mailbox, the longest a parked message still waits, at its highest of the last 5 minutes' readings. No data until email-service's prod logs and spans reach the cluster.
+- Translation: Across all mailboxes, the longest a parked message still waits at its highest of the last 5 minutes' readings, matching Datadog's `notify_by: *` so the rule fires once rather than per mailbox. No data until email-service's prod logs and spans reach the cluster.
 
 ### `outlook-graph-throttling`
 

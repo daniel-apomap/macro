@@ -1,4 +1,6 @@
 import { leaveDeletedAgentSession } from '@app/features/block-agent/leave-deleted-agent-session';
+import { crmPeopleSearch } from '@app/features/crm/crm-route';
+import { leaveDeletedRecords } from '@app/features/crm/leave-deleted-records';
 import { leaveDeletedTasks } from '@app/features/tasks-view/leave-deleted-tasks';
 import {
   createMemoryHistory,
@@ -15,6 +17,10 @@ import {
   agentsViewRoute,
   appRoute,
   codersRoute,
+  companiesRoute,
+  crmPipelineRecordRoute,
+  crmPipelineRoute,
+  crmRecordRoute,
   driveFolderDocumentRoute,
   driveFolderRoute,
   driveRootDocumentRoute,
@@ -47,6 +53,13 @@ const routes: SplitRoutes = {
         agentsRoute,
         agentsViewRoute,
         codersRoute,
+        {
+          ...companiesRoute,
+          children: [
+            crmRecordRoute,
+            { ...crmPipelineRoute, children: [crmPipelineRecordRoute] },
+          ],
+        },
         {
           ...driveSplitRoute,
           children: [
@@ -83,7 +96,11 @@ afterEach(() => {
 
 function describeEntry(entry: Entry) {
   const leaf = entry.location.route.matches.at(-1)!;
-  const id = leaf.params.documentId ?? leaf.params.taskId ?? leaf.params.id;
+  const id =
+    leaf.params.documentId ??
+    leaf.params.taskId ??
+    leaf.params.id ??
+    leaf.params.recordId;
   return typeof id === 'string' ? `${leaf.id}:${id}` : leaf.id;
 }
 
@@ -132,6 +149,102 @@ function openApp(url: string, list: string) {
     },
   };
 }
+
+describe('leaving deleted CRM records', () => {
+  const person = '01992d2f-8444-7000-8000-0000000000c1';
+
+  it('returns past the people a deleted company took, to the record before them', async () => {
+    const app = openApp('/companies', '/companies');
+    await app.open(`/companies/company/${other}`);
+    await app.open(`/companies/contact/${person}`);
+    await app.open(`/companies/company/${deleted}`);
+
+    await leaveDeletedRecords(app.router, {
+      companies: [deleted],
+      contacts: [person],
+    });
+
+    expect(app.history()).toEqual([
+      'view-companies',
+      `companies-record:${other}`,
+    ]);
+    expect(await app.traverse('forward')).toEqual([
+      `companies-record:${other}`,
+    ]);
+  });
+
+  it('drops a deleted person from the breadcrumbs of the record it returns to', async () => {
+    const app = openApp('/companies', '/companies');
+    const p = { type: 'contact' as const, id: person, name: 'P' };
+    const x = { type: 'company' as const, id: other, name: 'X' };
+    await app.router.navigatePane(app.pane, `/companies/contact/${person}`, {
+      state: [p],
+    });
+    await app.router.navigatePane(app.pane, `/companies/company/${other}`, {
+      state: [p, x],
+    });
+    // Its breadcrumb opens the person again.
+    await app.router.navigatePane(app.pane, `/companies/contact/${person}`, {
+      state: [p],
+    });
+
+    await leaveDeletedRecords(app.router, {
+      companies: [],
+      contacts: [person],
+    });
+
+    expect(app.history()).toEqual([
+      'view-companies',
+      `companies-record:${other}`,
+    ]);
+    expect(app.router.entry(app.pane)?.state).toEqual([x]);
+  });
+
+  it("returns a lone pipeline record to its pipeline, as the record's Back does", async () => {
+    const pipeline = '01992d2f-8444-7000-8000-0000000000e1';
+    const app = openApp(
+      `/companies/pipeline/${pipeline}/company/${deleted}`,
+      '/companies'
+    );
+
+    await leaveDeletedRecords(app.router, {
+      companies: [deleted],
+      contacts: [],
+    });
+
+    expect(app.history()).toEqual(['companies-pipeline']);
+    expect(
+      app.router.entry(app.pane)?.location.route.matches.at(-1)?.params
+    ).toEqual({ pipelineId: pipeline });
+  });
+
+  it('shows People in a lone split nothing came before', async () => {
+    const app = openApp(`/companies/contact/${person}`, '/companies');
+
+    await leaveDeletedRecords(app.router, {
+      companies: [],
+      contacts: [person],
+    });
+
+    expect(app.history()).toEqual(['view-companies']);
+    expect(app.router.entry(app.pane)?.location.search).toEqual(
+      crmPeopleSearch
+    );
+  });
+
+  it("closes a record's own page beside Customers, whatever the id's case", async () => {
+    const app = openApp(`/companies/company/${other}`, '/companies');
+    await app.openBeside(`/company/${deleted.toUpperCase()}`);
+
+    await leaveDeletedRecords(app.router, {
+      companies: [deleted],
+      contacts: [],
+    });
+
+    expect(app.shown()).toEqual([`companies-record:${other}`]);
+    expect(await app.traverse('back')).toEqual([`companies-record:${other}`]);
+  });
+});
 
 describe('leaving a deleted document', () => {
   it('closes the split of a document nothing came before, leaving My Files beside it', async () => {
@@ -506,6 +619,7 @@ describe('deleted entries in parked tabs', () => {
     ['project', `/tasks/projects/${deleted}/overview`],
     ['document', `/drive/md/${deleted}`],
     ['task', `/tasks/${deleted}`],
+    ['conversation', `/agents/${deleted}`],
   ])(
     'removes a %s from a parked pane before it resumes',
     async (kind, path) => {
@@ -522,6 +636,8 @@ describe('deleted entries in parked tabs', () => {
           pane: active,
           openProjects: openList,
         });
+      } else if (kind === 'conversation') {
+        await leaveDeletedAgentSession(app.router, deleted, active);
       } else {
         await leaveDeletedEntry(
           app.router,
@@ -666,4 +782,103 @@ it('lets a newer parked-pane navigation finish while another deleted page is lea
   await cleanup;
   expect(app.history(parked)).toEqual(['drive', 'view-home']);
   expect(describeEntry(app.router.entry(parked)!)).toBe('view-home');
+});
+
+describe('deleted conversations currently shown in parked tabs', () => {
+  it.each(['/agents', '/coders', '/agent'])(
+    'keeps a sole parked %s pane on Agents even when Agents is active elsewhere',
+    async (prefix) => {
+      const app = openApp(`${prefix}/${deleted}`, '/agents');
+      await app.router.openLayout(app.router.layoutFromHref('/agents'));
+      const active = app.router.panes()[0]!;
+
+      await leaveDeletedAgentSession(app.router, deleted, active);
+
+      expect(app.router.panes()).toEqual([active]);
+      expect(app.router.retainedPanes()).toContain(app.pane);
+      expect(app.history()).toEqual(['view-agents']);
+      await app.router.showLayout([app.pane]);
+      expect(app.shown()).toEqual(['view-agents']);
+      expect(app.router.canGo(app.pane, -1)).toBe(false);
+      expect(app.router.canGo(app.pane, 1)).toBe(false);
+      expect(
+        (await app.traverse('back')).some((entry) => entry.includes(deleted))
+      ).toBe(false);
+      expect(
+        (await app.traverse('forward')).some((entry) => entry.includes(deleted))
+      ).toBe(false);
+    }
+  );
+
+  it('closes an active split beside Agents while keeping a parked pane on Agents', async () => {
+    const app = openApp(`/agents/${deleted}`, '/agents');
+    await app.router.openLayout(app.router.layoutFromHref('/agents'));
+    const listPane = app.router.panes()[0]!;
+    await app.router.open(`/agents/${deleted}`, {
+      newPane: true,
+      source: listPane,
+    });
+    const active = app.router.panes()[1]!;
+
+    await leaveDeletedAgentSession(app.router, deleted, active);
+
+    expect(app.router.panes()).toEqual([listPane]);
+    expect(app.shown()).toEqual(['view-agents']);
+    expect(app.router.retainedPanes()).toContain(app.pane);
+    expect(app.history(app.pane)).toEqual(['view-agents']);
+    await app.router.showLayout([app.pane]);
+    expect(app.shown()).toEqual(['view-agents']);
+  });
+
+  it('leaves multiple parked tabs showing the deleted conversation', async () => {
+    const app = openApp(`/agents/${deleted}`, '/agents');
+    await app.router.openLayout(
+      app.router.layoutFromHref(`/coders/${deleted}`)
+    );
+    const secondParked = app.router.panes()[0]!;
+    await app.router.openLayout(app.router.layoutFromHref('/agents'));
+    const active = app.router.panes()[0]!;
+
+    await leaveDeletedAgentSession(app.router, deleted, active);
+
+    expect(app.router.panes()).toEqual([active]);
+    expect(app.history(app.pane)).toEqual(['view-agents']);
+    expect(app.history(secondParked)).toEqual(['view-agents']);
+    await app.router.showLayout([secondParked]);
+    expect(app.shown()).toEqual(['view-agents']);
+  });
+
+  it('leaves both the active pane and a parked pane showing the deleted conversation', async () => {
+    const app = openApp(`/agents/${deleted}`, '/agents');
+    await app.router.openLayout(
+      app.router.layoutFromHref(`/agents/${deleted}`)
+    );
+    const active = app.router.panes()[0]!;
+
+    await leaveDeletedAgentSession(app.router, deleted, active);
+
+    expect(app.router.panes()).toEqual([active]);
+    expect(app.shown()).toEqual(['view-agents']);
+    expect(app.router.retainedPanes()).toContain(app.pane);
+    expect(app.history(app.pane)).toEqual(['view-agents']);
+    await app.router.showLayout([app.pane]);
+    expect(app.shown()).toEqual(['view-agents']);
+    expect(app.router.canGo(app.pane, -1)).toBe(false);
+    expect(app.router.canGo(app.pane, 1)).toBe(false);
+  });
+
+  it('returns a parked conversation to the surviving conversation before it', async () => {
+    const app = openApp(`/agents/${other}`, '/agents');
+    await app.open(`/agents/${deleted}`);
+    await app.router.openLayout(app.router.layoutFromHref(`/agents/${other}`));
+    const active = app.router.panes()[0]!;
+
+    await leaveDeletedAgentSession(app.router, deleted, active);
+
+    expect(app.router.panes()).toEqual([active]);
+    expect(app.history()).toEqual([`agents:${other}`]);
+    await app.router.showLayout([app.pane]);
+    expect(app.shown()).toEqual([`agents:${other}`]);
+    expect(app.router.canGo(app.pane, 1)).toBe(false);
+  });
 });

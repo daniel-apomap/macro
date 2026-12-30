@@ -16,6 +16,8 @@ export function createWorkbookActions(options: {
   calculationReady: Accessor<boolean>;
   commit: () => void;
   onExport: (bytes: Uint8Array) => void;
+  /** Full-parity backend export for live `.xlsx`/`.xlsm` (`sheets_core`) workbooks. */
+  onExportOffice?: (signal: AbortSignal) => Promise<void>;
 }) {
   const [busy, setBusy] = createSpreadsheetMessage();
   const [notice, setNotice] = createSpreadsheetMessage();
@@ -172,12 +174,20 @@ export function createWorkbookActions(options: {
   }
   async function exportExcel() {
     options.commit();
-    if (!options.calculationReady() || busy()) return;
+    const useOfficeExport =
+      options.store.isOfficeWorkbook() && !!options.onExportOffice;
+    if ((!useOfficeExport && !options.calculationReady()) || busy()) return;
     const current = new AbortController();
     pending = current;
     setBusy(() => t('spreadsheetEditor.preparingDownload'));
     setNotice('');
     try {
+      if (useOfficeExport && options.onExportOffice) {
+        await options.onExportOffice(current.signal);
+        if (current.signal.aborted) return;
+        setNotice('Excel workbook downloaded');
+        return;
+      }
       const workbook = options.store.workbook();
       const keys = workbook.flatMap((sheet) =>
         (sheet.metadata?.drawings ?? []).flatMap((drawing) =>

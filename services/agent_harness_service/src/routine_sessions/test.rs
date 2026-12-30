@@ -1,4 +1,4 @@
-use {connectors_outbound::fake::FakeConnection, connectors_outbound::fake::FakeConnectors};
+use {integration_catalog::fake::FakeConnection, integration_catalog::fake::FakeConnectors};
 
 use super::*;
 
@@ -13,9 +13,7 @@ fn app(slug: &str) -> AgentMcpServer {
     }
 }
 
-fn apps(
-    fake: &FakeConnectors,
-) -> RoutineConnectedApps<connectors_outbound::composition::Connectors> {
+fn apps(fake: &FakeConnectors) -> RoutineConnectedApps<integrations_core::mcp_runtime::Connectors> {
     RoutineConnectedApps::new(Arc::new(fake.build()))
 }
 
@@ -24,7 +22,7 @@ fn held(slug: &str) -> FakeConnection {
 }
 
 async fn sorted_slugs(
-    apps: &RoutineConnectedApps<connectors_outbound::composition::Connectors>,
+    apps: &RoutineConnectedApps<integrations_core::mcp_runtime::Connectors>,
 ) -> Vec<String> {
     let mut slugs = apps.connected_app_slugs(&owner()).await.unwrap();
     slugs.sort();
@@ -197,6 +195,7 @@ async fn bounded_routine_sessions_enforce_deadlines_without_prompt_replay() {
     assert_eq!(
         bounded
             .prepare(PrepareRoutineSession {
+                reasoning_effort: None,
                 selection: sample_selection(),
                 session_id: action.session_id,
                 source: agent_session_core::model::SessionSource::Routine,
@@ -204,6 +203,7 @@ async fn bounded_routine_sessions_enforce_deadlines_without_prompt_replay() {
                 origin: trigger_context::TriggerOrigin::Unknown,
                 billing: Default::default(),
                 instructions: None,
+                parent_session_id: None,
             })
             .await,
         Err(RoutineSessionError::OperationFailed)
@@ -271,6 +271,7 @@ impl RoutineSessions for CountingRoutineSessions {
         command: PrepareRoutineSession,
     ) -> Result<PreparedRoutineSession, RoutineSessionError> {
         Ok(PreparedRoutineSession {
+            reasoning_effort_applied: false,
             session_id: command.session_id,
         })
     }

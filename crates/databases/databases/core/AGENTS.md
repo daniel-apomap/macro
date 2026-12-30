@@ -7,6 +7,7 @@ The domain: models, ports and services. No I/O. Family guide: [`databases`](../A
 - `activity`: What counts as activity in the databases domain: every event maps through `Activity::attributed` with a `Commo…
 - `catalog`: The viewer's catalog: every table they can see, with its columns bound to their definitions.
 - `derivation`: Derived columns' stored cells.
+- `entity_property_hydration`: Domain ports (`EntityPropertyRowHydrator`, `EntityPropertyCellHydrator`) for batched live projection of referenced-entity properties onto database rows and storage consumers.
 - `events`: The durable `macro.databases` events other domains consume; open grids' liveness pings are the separate `Table…
 - `journal`: The change journal: every committed batch, per table version it produced, with its ops, the inverse that undoe…
 - `models`: Domain models: entities, commands, the batched row writes, and domain errors.
@@ -22,6 +23,10 @@ The domain: models, ports and services. No I/O. Family guide: [`databases`](../A
 
 ## Scope
 
+`DatabaseRowWrites::apply_row_ops` takes an internal Edit receipt from a host that
+authorizes through its own entity. It rejects the whole batch unless every op is
+a row insert, update or delete.
+
 - Owns models, typed operation planning, journal/undo policy, and access ports.
 - Event contracts come from `macro_event_broker_core`.
 - `cell_has_value` is the shared pure required-column predicate.
@@ -33,7 +38,7 @@ The domain: models, ports and services. No I/O. Family guide: [`databases`](../A
 
 ## Checks
 
-- `cargo test -p databases_core --all-features`
+- `just rust-test -p databases_core --all-features`
 
 Activity models use `activity_core` with defaults disabled.
 

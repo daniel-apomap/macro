@@ -3,7 +3,7 @@
 Notifications' deployable service: composes the `notification` domain crate into a process
 with an HTTP API (listing, reading, muting, settings, pings) and the Kafka-driven egress
 worker that sends email, mobile push and websocket notifications. Digesting, egress rules
-and send decisions belong to `crates/notifications/notification` and `crates/notifications/notification_db_client`;
+and send decisions belong to `crates/notifications/notification`;
 the retention Lambda is `services/notification_retention_service`. Runbooks:
 [retention](../../docs/runbooks/notification-retention.md),
 [state migration](../../docs/runbooks/notification-state-migration.md).
@@ -15,8 +15,8 @@ the retention Lambda is `services/notification_retention_service`. Runbooks:
 
 ## Checks
 
-- `cargo test -p notification_service` (needs a local MacroDB: `just run_dbs -d`, then
-  `sqlx database setup` from `crates/notifications/notification_db_client`).
+- `just rust-test -p notification_service` (needs a local MacroDB: `just run_dbs -d`, then
+  `sqlx database setup` from `crates/macro_db/macro_db_client`).
 
 ## Gotchas
 
@@ -33,9 +33,9 @@ the retention Lambda is `services/notification_retention_service`. Runbooks:
   per-recipient cost.
 - A kind that becomes linkable needs entities in `fixtures/ping_links.sql` or
   `src/ping/test/delivered.rs` fails (`NOT_IN_FIXTURE` lists exceptions).
-- Pings are flag-gated per sender (`enable-agent-notifications`, read first): without
-  `POSTHOG_API_KEY` they are off (403), and an unreadable flag is 503, never a send. Local
-  stacks have them on.
+- Pings are flag-gated per sender (`enable-agent-notifications`, read first; the
+  service requires `POSTHOG_API_KEY`): off is 403, and an unreadable flag is 503, never a
+  send. Local stacks read it from flagPig.
 - Never put notification payloads on spans; record ids and types.
 - Set `SES_CONFIGURATION_SET` (prd Doppler: `notification-email-prod`) only once the
   notification-service stack that creates the set and its SES policy is deployed.

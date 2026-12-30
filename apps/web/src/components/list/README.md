@@ -75,6 +75,10 @@ focused rows stay mounted for navigation. The exposed scroll handle keeps deskto
 keyboard targets below the destination header; `stickyInset` reserves persistent
 chrome separately from `startMargin`. `ListViewport.start` scrolls above the rows
 (a block's tutorial row) and becomes their `startMargin`, so list focus skips it.
+`ListViewport.pinnedStart` stays at the top of the list's own scroller and
+scrolls sideways with the rows (the task list's column header in table mode):
+its height adds to both `startMargin` and `stickyInset`, so group headers pin
+under it. A list that owns its scroller marks it `data-list-viewport`.
 For a one-page host, pass `scrollContainer`, the measured `scrollStart` before
 rows, and `stickyInset` for its pinned heading. The list does not add a nested
 scroller; paging and focused-row navigation use the host viewport.
@@ -111,7 +115,8 @@ and its own keys, whether its text or one of its buttons has focus. Chat's rail
 focuses its tree in `onNavigate`, so there a key at either end still brings it
 back; only a move held while a page loads leaves it in the conversation.
 A list's own `activation.shouldHandleKeyEvent` takes
-precedence (Mail, Agents, Notifications); a list without either keeps Enter over
+precedence (Mail, Agents, Notifications); Mail passes `element` as well, so a
+move still brings the keyboard back. A list without either keeps Enter over
 every control in its scope.
 
 ## Applying the pattern

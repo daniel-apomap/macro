@@ -17,11 +17,11 @@ use calendar_events_core::{
         ActorInboxes, AttendeeResponseStatus, CalendarAttendee, CalendarAttendeeInput,
         CalendarEvent, CalendarEventDraft, CalendarEventOverride, CalendarEventPatch,
         CalendarEventSource, CalendarEventUpsert, CalendarOccurrence, ConferenceChange,
-        ConferenceProvider, EventReminderOverride, EventReminders, EventStart, EventStatus,
-        EventTime, EventTransparency, EventType, EventVisibility, GoogleEventSyncBatch,
-        GoogleSyncPlan, GoogleWatchChannel, GoogleWatchConfig, GuestPolicy, OccurrenceRange,
-        OutOfOfficeProperties, ProviderCalendar, ProviderCalendarTarget, ProviderEventSource,
-        ViewerCapabilities, is_system_calendar,
+        ConferenceProvider, DeferredGoogleSeries, EventReminderOverride, EventReminders,
+        EventStart, EventStatus, EventTime, EventTransparency, EventType, EventVisibility,
+        GoogleEventSyncBatch, GoogleSyncPlan, GoogleWatchChannel, GoogleWatchConfig, GuestPolicy,
+        OccurrenceRange, OutOfOfficeProperties, ProviderCalendar, ProviderCalendarTarget,
+        ProviderEventSource, ViewerCapabilities, is_system_calendar,
     },
     ports::{
         CalendarMutationProvider, CalendarProviderError, CalendarProviderErrorKind,
@@ -508,6 +508,9 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
         fields(
             calendar_id = %context.target.calendar_id,
             system_calendar = is_system_calendar(&context.target.provider_calendar_id),
+            changed_series = tracing::field::Empty,
+            series_to_expand = tracing::field::Empty,
+            resuming = matches!(&context.plan, GoogleSyncPlan::Resume(_)),
         ),
         err
     )]
@@ -517,6 +520,34 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
         context: GoogleEventSyncContext,
     ) -> Result<GoogleEventSyncBatch, CalendarProviderError> {
         let target = &context.target;
+        if let GoogleSyncPlan::Resume(checkpoint) = context.plan {
+            let applied = AppliedChangeFeed {
+                cancelled: checkpoint.cancelled.into_iter().collect(),
+                series: checkpoint
+                    .remaining
+                    .into_iter()
+                    .map(|(id, ical_uid)| {
+                        (
+                            id,
+                            SeriesLead {
+                                ical_uid,
+                                ..SeriesLead::default()
+                            },
+                        )
+                    })
+                    .collect(),
+                ..AppliedChangeFeed::default()
+            };
+            return self
+                .finish_series(
+                    access_token,
+                    target,
+                    applied,
+                    checkpoint.next_sync_token,
+                    checkpoint.materialized_range,
+                )
+                .await;
+        }
         let (changes, next_sync_token, token_was_reset) = match self
             .event_changes(
                 access_token,
@@ -575,6 +606,7 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
                 .map_err(sync_normalization_error)?;
 
             return Ok(GoogleEventSyncBatch {
+                deferred: None,
                 upserts: mapped.upserts,
                 observed_provider_event_ids: Some(mapped.observed_provider_event_ids),
                 next_sync_token,
@@ -583,9 +615,8 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
             });
         }
 
-        let mut applied = self
-            .apply_change_feed(access_token, target, changes)
-            .await?;
+        let mut applied = prepare_change_feed(target, changes)?;
+        tracing::Span::current().record("changed_series", applied.series.len());
         let materialized_range =
             if let GoogleSyncPlan::ExtendTail { from, from_date } = context.plan {
                 self.extend_tail(access_token, target, from, from_date, &mut applied)
@@ -595,13 +626,14 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
                 None
             };
 
-        Ok(GoogleEventSyncBatch {
-            upserts: applied.upserts,
-            observed_provider_event_ids: None,
+        self.finish_series(
+            access_token,
+            target,
+            applied,
             next_sync_token,
             materialized_range,
-            cancelled_provider_event_ids: applied.cancelled.into_iter().collect(),
-        })
+        )
+        .await
     }
 
     #[tracing::instrument(skip(self, access_token, provider_calendar_id, config))]
@@ -657,7 +689,7 @@ impl<G: GoogleRequestGate> GoogleCalendarProvider for GoogleCalendarClient<G> {
 struct AppliedChangeFeed {
     upserts: Vec<CalendarEventUpsert>,
     cancelled: BTreeSet<String>,
-    refreshed_series: BTreeSet<String>,
+    series: BTreeMap<String, SeriesLead>,
     upserted_singles: BTreeSet<String>,
 }
 
@@ -711,53 +743,98 @@ fn is_live(event: &GoogleEvent) -> bool {
     event.status.as_deref() != Some("cancelled")
 }
 
+fn prepare_change_feed(
+    target: &ProviderCalendarTarget,
+    changes: Vec<GoogleEvent>,
+) -> Result<AppliedChangeFeed, CalendarProviderError> {
+    let classified = classify_changes(changes);
+    let mut applied = AppliedChangeFeed {
+        cancelled: classified.tombstoned_provider_event_ids,
+        series: classified.refresh_masters,
+        ..AppliedChangeFeed::default()
+    };
+
+    for single in classified.single_upserts {
+        let provider_event_id = single.id.clone();
+        let upsert = map_upsert(target, single.clone(), Vec::new(), vec![single])
+            .map_err(sync_normalization_error)?;
+        applied.upserts.push(upsert);
+        applied.upserted_singles.insert(provider_event_id);
+    }
+
+    Ok(applied)
+}
+
 impl<G: GoogleRequestGate> GoogleCalendarClient<G> {
-    async fn apply_change_feed(
+    /// On a refusal, keep the refused master and all later ones. Resuming
+    /// reads their current masters by id, never a fresh change feed: changes
+    /// after enumeration belong to the next token.
+    async fn finish_series(
         &self,
         access_token: &str,
         target: &ProviderCalendarTarget,
-        changes: Vec<GoogleEvent>,
-    ) -> Result<AppliedChangeFeed, CalendarProviderError> {
-        let classified = classify_changes(changes);
-        let mut applied = AppliedChangeFeed {
-            cancelled: classified.tombstoned_provider_event_ids,
-            ..AppliedChangeFeed::default()
-        };
-
-        for single in classified.single_upserts {
-            let provider_event_id = single.id.clone();
-            let upsert = map_upsert(target, single.clone(), Vec::new(), vec![single])
-                .map_err(sync_normalization_error)?;
-            applied.upserts.push(upsert);
-            applied.upserted_singles.insert(provider_event_id);
-        }
-
-        // One bounded refresh per changed series keeps Google authoritative
-        // for recurrence expansion without re-sweeping the whole window.
-        for (master_id, lead) in classified.refresh_masters {
+        mut applied: AppliedChangeFeed,
+        next_sync_token: String,
+        materialized_range: Option<OccurrenceRange>,
+    ) -> Result<GoogleEventSyncBatch, CalendarProviderError> {
+        let mut deferred = None;
+        let total = applied.series.len();
+        tracing::Span::current().record("series_to_expand", total);
+        while let Some((master_id, lead)) = applied.series.pop_first() {
+            let uid = lead
+                .ical_uid
+                .clone()
+                .or_else(|| lead.master.as_ref().and_then(known_ical_uid));
             match self
                 .refresh_series(access_token, target, &master_id, lead)
-                .await?
+                .await
             {
-                SeriesOutcome::Refreshed(upsert) => {
-                    // A master tombstone in the same feed must not take the
-                    // occurrences this calendar still holds with it.
+                Ok(SeriesOutcome::Refreshed(upsert)) => {
+                    // A master tombstone must not take held occurrences with it.
                     applied.cancelled.remove(&master_id);
                     applied.upserts.push(*upsert);
-                    applied.refreshed_series.insert(master_id);
                 }
-                SeriesOutcome::Gone => {
+                Ok(SeriesOutcome::Gone) => {
                     applied.cancelled.insert(master_id);
                 }
-                SeriesOutcome::Malformed => {
+                Ok(SeriesOutcome::Malformed) => {
                     return Err(sync_normalization_error(rootcause::report!(
                         "Google Calendar returned a malformed changed series"
                     )));
                 }
+                Err(error) if error.kind() == CalendarProviderErrorKind::Deferred => {
+                    let mut remaining = BTreeMap::from([(master_id, uid)]);
+                    for (id, lead) in applied.series {
+                        remaining.insert(
+                            id,
+                            lead.ical_uid
+                                .or_else(|| lead.master.as_ref().and_then(known_ical_uid)),
+                        );
+                    }
+                    tracing::info!(
+                        series = total,
+                        remaining = remaining.len(),
+                        "Google series expansion reached the inbox limit"
+                    );
+                    deferred = Some(DeferredGoogleSeries {
+                        advanced: remaining.len() < total,
+                        remaining,
+                        retry_after: error.retry_after(),
+                    });
+                    break;
+                }
+                Err(error) => return Err(error),
             }
         }
 
-        Ok(applied)
+        Ok(GoogleEventSyncBatch {
+            deferred,
+            upserts: applied.upserts,
+            observed_provider_event_ids: None,
+            next_sync_token,
+            materialized_range,
+            cancelled_provider_event_ids: applied.cancelled.into_iter().collect(),
+        })
     }
 
     async fn refresh_series(
@@ -968,26 +1045,7 @@ impl<G: GoogleRequestGate> GoogleCalendarClient<G> {
             applied.upserted_singles.insert(provider_event_id);
         }
 
-        for (master_id, lead) in tail_series {
-            match self
-                .refresh_series(access_token, target, &master_id, lead)
-                .await?
-            {
-                SeriesOutcome::Refreshed(upsert) => {
-                    applied.upserts.push(*upsert);
-                    applied.refreshed_series.insert(master_id);
-                }
-                SeriesOutcome::Gone => {
-                    applied.cancelled.insert(master_id);
-                }
-                SeriesOutcome::Malformed => {
-                    return Err(sync_normalization_error(rootcause::report!(
-                        "Google Calendar returned a malformed series in the coverage tail"
-                    )));
-                }
-            }
-        }
-
+        applied.series.extend(tail_series);
         Ok(())
     }
 }
@@ -2543,7 +2601,7 @@ fn needs_full_rebuild(plan: &GoogleSyncPlan, has_sync_token: bool, token_was_res
 }
 
 /// Split a tail sweep into series needing a refresh and standalone events to
-/// upsert, skipping anything the change feed already handled this run.
+/// upsert, skipping anything already in the change feed.
 fn plan_tail_refreshes(
     tail_events: Vec<GoogleEvent>,
     applied: &AppliedChangeFeed,
@@ -2553,9 +2611,7 @@ fn plan_tail_refreshes(
     let mut seen_singles = BTreeSet::new();
     for event in tail_events {
         if let Some(master_id) = &event.recurring_event_id {
-            if !applied.refreshed_series.contains(master_id)
-                && !applied.cancelled.contains(master_id)
-            {
+            if !applied.series.contains_key(master_id) && !applied.cancelled.contains(master_id) {
                 series
                     .entry(master_id.clone())
                     .or_insert_with(|| SeriesLead::occurrence(&event));
@@ -2786,12 +2842,13 @@ fn map_upsert(
             .creator
             .as_ref()
             .and_then(|value| value.display_name.clone()),
+        color_id: master.color_id.clone(),
         conference_provider: conference_provider(
             master.conference_data.as_ref(),
             join_url.is_some(),
         ),
         conference_url: join_url,
-        sequence: master.sequence.unwrap_or_default(),
+        sequence: master.sequence.map(google_sequence).unwrap_or_default(),
         is_read_only: target.is_read_only,
         attendees: master
             .attendees
@@ -2829,7 +2886,7 @@ fn map_upsert(
         overrides.push(CalendarEventOverride {
             reminders: None,
             automatic_decline: None,
-            sequence: exception.sequence,
+            sequence: exception.sequence.map(google_sequence),
             source_updated_at: parse_datetime(exception.updated.as_deref()),
             recurrence_id: original.occurrence_key(),
             original_time: original,
@@ -2837,6 +2894,8 @@ fn map_upsert(
             title: exception.summary,
             description: exception.description,
             location: exception.location,
+            color_id: (exception.color_id != event.color_id)
+                .then(|| exception.color_id.unwrap_or_default()),
             status: Some(google_status(exception.status.as_deref())),
             visibility: exception
                 .visibility
@@ -3186,6 +3245,8 @@ struct GoogleEvent {
     visibility: Option<String>,
     transparency: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    color_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     event_type: Option<String>,
     start: Option<GoogleEventDateTime>,
     end: Option<GoogleEventDateTime>,
@@ -3202,7 +3263,10 @@ struct GoogleEvent {
     conference_data: Option<GoogleConferenceData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reminders: Option<GoogleEventReminders>,
-    sequence: Option<u32>,
+    /// Signed, as Google stores it: an event imported from another calendar
+    /// keeps that calendar's iCalendar SEQUENCE, which can be negative.
+    /// [`google_sequence`] maps it.
+    sequence: Option<i64>,
     created: Option<String>,
     updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3217,6 +3281,13 @@ struct GoogleEvent {
     /// event as it arrived.
     #[serde(flatten)]
     extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Macro's revision number for Google's `sequence`: a negative one, which
+/// only an imported event carries, reads as 0, and one past `u32` as the
+/// largest, so one event's odd value can't fail its calendar's whole sync.
+fn google_sequence(google: i64) -> u32 {
+    u32::try_from(google.max(0)).unwrap_or(u32::MAX)
 }
 
 /// Key-value pairs an app stores on an event. `private` ones belong to the

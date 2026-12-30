@@ -134,6 +134,7 @@ const ID_FIELDS = [
   'callSpeakerId',
   'foreignEntityRecordId',
   'crmCompanyId',
+  'crmContactId',
   'crmContactTeamId',
 ] as const satisfies readonly FieldName[];
 
@@ -486,6 +487,19 @@ describe('mapped field values', () => {
   const filtersOf = (include: Query['include']) =>
     compileGraphqlFilters(queryStateFrom(defineQueryFilters({ include })));
 
+  it('matches artifacts only through their named association', () => {
+    expect(filtersOf({ fileAssoc: ['assoc:artifact'] }).documentFilter).toEqual(
+      {
+        literal: { fileType: 'artifact' },
+      }
+    );
+    const other = JSON.stringify(
+      filtersOf({ fileAssoc: ['assoc:other'] }).documentFilter
+    );
+    expect(other).toContain('"fileType":"png"');
+    expect(other).not.toContain('"fileType":"artifact"');
+  });
+
   it.each([
     [{ subType: ['task'] }, 'documentFilter', { literal: { subType: 'TASK' } }],
     [
@@ -548,6 +562,21 @@ describe('mapped field values', () => {
       { crmCompanySearch: 'acme' },
       'crmCompanyFilter',
       { literal: { search: 'acme' } },
+    ],
+    [
+      { crmContactId: [uuid(1)] },
+      'crmContactFilter',
+      { literal: { id: uuid(1) } },
+    ],
+    [
+      { crmContactId: [uuid(1), uuid(2)] },
+      'crmContactFilter',
+      {
+        or: {
+          left: { literal: { id: uuid(1) } },
+          right: { literal: { id: uuid(2) } },
+        },
+      },
     ],
     [
       { crmCompanyHidden: false, crmCompanySearch: 'acme' },

@@ -14,6 +14,7 @@ spec:
           cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
         labels:
           app.kubernetes.io/name: forgejo-runner
+          macro.com/runner-backend: cluster
       spec:
         automountServiceAccountToken: false
         containers:
@@ -76,10 +77,57 @@ spec:
                 name: tmp
         enableServiceLinks: false
         initContainers:
-          - args:
-              - dockerd
-              - --host=tcp://127.0.0.1:2375
-              - --tls=false
+          - command:
+              - /bin/sh
+              - -c
+              - |
+                set -eu
+                root=/var/lib/docker
+                mkdir -p /ci/slots /ci/shared /tmp/no-slot/cache /tmp/no-slot/nix
+                used() { df -P /ci | awk 'NR == 2 { sub("%", "", $5); print $5 }'; }
+                slot=
+                n=0
+                while [ "$n" -lt 3 ]; do
+                  exec 9>"/ci/slots/$n.lock"
+                  if flock -n 9; then slot=$n; break; fi
+                  exec 9>&-
+                  n=$((n + 1))
+                done
+                if [ -n "$slot" ]; then
+                  dir=/ci/slots/$slot
+                  if [ -d "$dir/nix" ] && [ "$(du -sm "$dir/nix" | cut -f1)" -gt 20480 ]; then
+                    echo "slot $slot's Nix store over 20 GiB: wiping it"
+                    rm -rf "$dir/nix"
+                  fi
+                  if [ "$(used)" -ge 70 ]; then
+                    echo "node disk $(used)% full: wiping slot $slot"
+                    rm -rf "$dir"
+                  fi
+                  if [ "$(used)" -ge 70 ]; then
+                    echo "node disk $(used)% full: wiping shared"
+                    rm -rf /ci/shared && mkdir -p /ci/shared
+                  fi
+                  mkdir -p "$dir/docker" "$dir/cache" "$dir/nix"
+                  root=$dir/docker
+                  mkdir -p /ci-slot && mount --bind "$dir/cache" /ci-slot
+                  mkdir -p /ci-nix && mount --bind "$dir/nix" /ci-nix
+                  echo "slot $slot ($(du -sh "$dir" 2>/dev/null | cut -f1))"
+                else
+                  echo "no free slot: cold daemon and cache"
+                  mkdir -p /ci-slot && mount --bind /tmp/no-slot/cache /ci-slot
+                  mkdir -p /ci-nix && mount --bind /tmp/no-slot/nix /ci-nix
+                fi
+                (
+                  until docker --host=tcp://127.0.0.1:2375 version >/dev/null 2>&1; do sleep 1; done
+                  docker --host=tcp://127.0.0.1:2375 container prune -f >/dev/null
+                  docker --host=tcp://127.0.0.1:2375 volume prune -af >/dev/null
+                  docker --host=tcp://127.0.0.1:2375 network prune -f >/dev/null
+                  docker --host=tcp://127.0.0.1:2375 image prune -f >/dev/null
+                  docker --host=tcp://127.0.0.1:2375 builder prune -f --keep-storage 5GB >/dev/null
+                  echo "pruned"
+                  touch /tmp/dind-ready
+                ) &
+                exec dockerd-entrypoint.sh dockerd --host=tcp://127.0.0.1:2375 --tls=false --data-root="$root"
             image: docker.io/library/docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
             name: dind
             resources:
@@ -95,15 +143,48 @@ spec:
             startupProbe:
               exec:
                 command:
-                  - docker
-                  - --host=tcp://127.0.0.1:2375
-                  - version
-              failureThreshold: 60
+                  - test
+                  - -f
+                  - /tmp/dind-ready
+              failureThreshold: 150
               periodSeconds: 2
               timeoutSeconds: 2
             volumeMounts:
               - mountPath: /var/lib/docker
                 name: docker
+              - mountPath: /workspace
+                name: workspace
+              - mountPath: /ci
+                name: node-cache
+          - command:
+              - /bin/sh
+              - -c
+              - |
+                while :; do
+                  for c in $(docker ps -q 2>/dev/null); do
+                    docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Destination .Source}}{{end}}{{end}}' "$c" 2>/dev/null
+                  done | sort -u | while read -r dst src; do
+                    case "$dst" in /workspace/?*/?*) ;; *) continue ;; esac
+                    grep -qxF "$dst $src" /tmp/linked 2>/dev/null && continue
+                    mkdir -p "$(dirname "$dst")" && { [ -L "$dst" ] || rm -rf "$dst"; } && ln -sfn "$src" "$dst" && echo "$dst $src" >>/tmp/linked && echo "linked $dst"
+                  done
+                  sleep 0.5
+                done
+            env:
+              - name: DOCKER_HOST
+                value: tcp://127.0.0.1:2375
+            image: docker.io/library/docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+            name: workspace-links
+            resources:
+              limits:
+                memory: 128Mi
+              requests:
+                cpu: 10m
+                memory: 32Mi
+            restartPolicy: Always
+            volumeMounts:
+              - mountPath: /workspace
+                name: workspace
         nodeSelector:
           macro.com/pool: ci
         restartPolicy: Never
@@ -117,6 +198,12 @@ spec:
         volumes:
           - emptyDir: {}
             name: docker
+          - emptyDir: {}
+            name: workspace
+          - hostPath:
+              path: /var/lib/forgejo-ci
+              type: DirectoryOrCreate
+            name: node-cache
           - configMap:
               name: forgejo-runner
             name: config
@@ -130,8 +217,10 @@ spec:
             name: data
           - emptyDir: {}
             name: tmp
-  maxReplicaCount: 8
+  maxReplicaCount: 16
   pollingInterval: 15
+  rollout:
+    strategy: gradual
   scalingStrategy:
     strategy: default
   successfulJobsHistoryLimit: 5

@@ -1,8 +1,9 @@
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { Accessor } from 'solid-js';
-import { createEffect, createMemo, createSignal, on } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, on } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import type { EmailRecipient } from '../../email-compose/core/email-recipient';
+import type { LocalDraft } from '../../email-compose/core/local-draft';
 import type { ReplyType } from '../../email-compose/core/reply-type';
 import type { EmailMessage } from '../../email-message/core/email-message';
 import type {
@@ -52,8 +53,13 @@ export type EmailThreadState = {
 
   drafts: {
     getDraftForMessage: (messageDbId: string) => EmailMessage | undefined;
-    deleteDraftForMessage: (messageDbId: string) => void;
+    /** `draftId` names the draft discarded, when the caller knows it. */
+    deleteDraftForMessage: (messageDbId: string, draftId?: string) => void;
     restoreDraftForMessage: (draft: EmailMessage) => void;
+    /** The working-copy version a draft is shown at, when this device holds one. */
+    localVersion: (
+      draftId: string
+    ) => Pick<LocalDraft, 'generation' | 'revision'> | undefined;
     initialDraftsSettled: Accessor<boolean>;
   };
 
@@ -141,8 +147,14 @@ export type EmailThreadState = {
   archiveThread: (opts?: ArchiveThreadOptions) => boolean;
   /** Closes an embedded thread back to its list, when the host has one. */
   returnToList?: () => void;
-  /** Marks the thread done and opens the next one in the host's list. */
+  /** Marks the thread done and opens the next one in the host's list. Once a
+   *  reply sent here marked it done, only opens the next one. */
   archiveThreadAndAdvance: (opts?: ArchiveThreadOptions) => boolean;
+  /** Marks the thread done for a reply sent here, staying on the thread. */
+  archiveThreadAfterSend: (opts?: ArchiveThreadOptions) => boolean;
+  /** Mark done has something to do: the thread is not done, or a reply sent
+   *  here marked it done and the host has a list to move on in. */
+  canMarkDone: Accessor<boolean>;
   /** True when the thread is archived, i.e. currently marked done. */
   isThreadDone: Accessor<boolean>;
   /** True when the done state can actually be reversed — see
@@ -422,7 +434,12 @@ export function createEmailThreadState(
       : navigationTarget().messageId;
   const hasHandledTarget = () => handledTarget() === navigationTarget();
 
-  const threadDrafts = createThreadDrafts(selected, keptDrafts);
+  const threadDrafts = createThreadDrafts(
+    selected,
+    keptDrafts,
+    () => threadContext.source.refusedDiscards?.() ?? [],
+    () => threadContext.source.liveDrafts?.() ?? []
+  );
   // A reply to a sent message answers the server's id, even while the thread
   // still shows that message under the id it was sent under. It belongs to
   // the card that copy stands in for, as an open reply does.
@@ -434,15 +451,17 @@ export function createEmailThreadState(
         .filter((id) => id !== messageId && sameMessage(id, messageId))
         .map((id) => threadDrafts.getDraftForMessage(id))
         .find((draft) => !!draft),
-    deleteDraftForMessage: (messageId: string) => {
+    deleteDraftForMessage: (messageId: string, draftId?: string) => {
       for (const id of sendIds(messageId))
         if (
           id === messageId ||
           sameMessage(id, messageId) ||
           sameMessage(messageId, id)
         )
-          threadDrafts.deleteDraftForMessage(id);
+          threadDrafts.deleteDraftForMessage(id, draftId);
     },
+    localVersion: (draftId: string) =>
+      threadContext.source.localDraftVersion?.(draftId),
   };
 
   const recipients = createThreadRecipients(
@@ -517,10 +536,56 @@ export function createEmailThreadState(
     );
     if (!archived) archiveUnlessCancelled({ ...opts, navigate: false });
   };
+  // A plain send marks the thread done without leaving it, so Mark done would
+  // find nothing to do. On the thread a send marked done here, it moves on to
+  // the email it would have opened instead. The mark lasts while that thread
+  // stays open here and done: opening another thread, or the thread coming
+  // back to the inbox (Undo, Mark as not done, a failed send), spends it.
+  const [sentDone, setSentDone] = createSignal<{ threadId: string }>();
+  let spentMark: { threadId: string } | undefined;
+  let doneMark: { threadId: string } | undefined;
+  const liveSentDone = createMemo(() => {
+    const mark = sentDone();
+    if (!mark || mark === spentMark) return undefined;
+    const done = commands.isThreadDone();
+    if (
+      threadContext.source.id() !== mark.threadId ||
+      (!done && doneMark === mark)
+    ) {
+      spentMark = mark;
+      return undefined;
+    }
+    if (!done) return undefined;
+    doneMark = mark;
+    return mark;
+  });
+  const archiveThreadAfterSend = (opts?: ArchiveThreadOptions) => {
+    const threadId = threadContext.source.id();
+    const archived = commands.archiveThread(opts);
+    if (archived && threadId) setSentDone({ threadId });
+    return archived;
+  };
+  const movesOnFromSentDone = () => {
+    const navigation = host.listNavigation;
+    return (
+      !!navigation &&
+      !!liveSentDone() &&
+      (navigation.canNext() || navigation.canPrevious())
+    );
+  };
+  const canMarkDone = () => !commands.isThreadDone() || movesOnFromSentDone();
   const archiveThreadAndAdvance = (opts?: ArchiveThreadOptions) => {
     const navigation = host.listNavigation;
     const threadId = threadContext.source.id();
     if (!navigation || !threadId) return archiveUnlessCancelled(opts);
+    if (movesOnFromSentDone()) {
+      // The send already archived it: step on as Mark done does.
+      fireAndForget(
+        navigation.markDone(() => !opts?.cancelled?.(), threadId),
+        'email-thread'
+      );
+      return true;
+    }
     fireAndForget(advanceFrom(navigation, threadId, opts), 'email-thread');
     return true;
   };
@@ -534,6 +599,8 @@ export function createEmailThreadState(
     ...commands,
     returnToList: host.returnToList,
     archiveThreadAndAdvance,
+    archiveThreadAfterSend,
+    canMarkDone,
     messagesContainerRef,
     messagesListRef,
     query: {
@@ -608,10 +675,11 @@ export function createEmailThreadState(
         setMobileReplyComposerMessageId(id);
         setMobileReplyComposerOpen(true);
       },
-      close: () => {
-        setMobileReplyComposerOpen(false);
-        setMobileReplyComposerMessageId(undefined);
-      },
+      close: () =>
+        batch(() => {
+          setMobileReplyComposerOpen(false);
+          setMobileReplyComposerMessageId(undefined);
+        }),
     },
     replyRequest: {
       messageId: () => replyRequest()?.messageId,

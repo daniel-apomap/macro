@@ -20,8 +20,8 @@ alwaysApply: false
 - **FE-22** Pending or permission-gated actions render as a dimmed version of
   the real UI with inline accept/reject controls, not a placeholder icon.
 - **FE-23** Disclosure carets rotate 180° to point down when expanded.
-- **FE-24** Truncated or collapsed controls get a shared tooltip or popover,
-  never native `title`; one hint surface per target, none repeating visible text.
+- **FE-24** Collapsed or cut-off controls get one shared tooltip (never `title`) adding what they don't show,
+  clear of neighbors: `measureTarget`/`TruncatedText`; `TruncatedCellText` in repeated cells (`tooltip_similarity.py`).
 - **FE-25** Semantic color tokens only: the Tailwind palette is disabled
   (`--color-*: initial`), so `text-red-500` renders nothing (ast-grep
   `tsx-no-raw-tailwind-palette`). No component-local color mixes.
@@ -37,8 +37,8 @@ alwaysApply: false
   component or inline the literal (ast-grep `tsx-no-class-string-consts`).
 - **FE-32** Style on the markup; `@utility` in `index.css` is only for styles
   shared by many components.
-- Skeletons sit at the loaded content's position and size, menus and pickers
-  included (FE-68).
+- Menus and pickers: skeletons at the loaded position and size (FE-68); a list
+  that can scroll goes in `MenuScrollArea`; `scroll-fade-y` fades its edges.
 - Menu actions share one glyph across header/context/mobile menus
   ([canonical icons](../../../apps/web/src/components/icon/system/README.md#menu-action-icons))
   in normal icon color (accent only for active state). Follow

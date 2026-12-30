@@ -19,32 +19,23 @@ async fn previews_are_consent_free_count_only_and_match_committed_eligibility_fo
     pool: PgPool,
 ) -> anyhow::Result<()> {
     let (team, link, repo) = setup(&pool).await?;
-    let company = insert_company(&pool, team, true, &["sample.example.com"]).await?;
-    let contact =
-        insert_contact_with_source(&pool, company, "first@sample.example.com", link).await?;
+    let company = insert_company(&pool, team, true, &["sample.example"]).await?;
+    let contact = insert_contact_with_source(&pool, company, "first@sample.example", link).await?;
     sqlx::query!(
-        "INSERT INTO crm_contact_emails(contact_id,email) VALUES($1,'second@sample.example.com')",
+        "INSERT INTO crm_contact_emails(contact_id,email) VALUES($1,'second@sample.example')",
         contact
     )
     .execute(&pool)
     .await?;
     let direct = insert_interaction(&pool, link, "direct@example.org", Utc::now(), true).await?;
-    let first =
-        insert_interaction(&pool, link, "first@sample.example.com", Utc::now(), true).await?;
+    let first = insert_interaction(&pool, link, "first@sample.example", Utc::now(), true).await?;
     let second =
-        insert_interaction(&pool, link, "second@sample.example.com", Utc::now(), false).await?;
-    let subdomain = insert_interaction(
-        &pool,
-        link,
-        "person@sub.sample.example.com",
-        Utc::now(),
-        false,
-    )
-    .await?;
+        insert_interaction(&pool, link, "second@sample.example", Utc::now(), false).await?;
+    let subdomain =
+        insert_interaction(&pool, link, "person@sub.sample.example", Utc::now(), false).await?;
     let unrelated =
-        insert_interaction(&pool, link, "person@other.example.com", Utc::now(), true).await?;
-    let denied =
-        insert_interaction(&pool, link, "second@sample.example.com", Utc::now(), true).await?;
+        insert_interaction(&pool, link, "person@other.example", Utc::now(), true).await?;
+    let denied = insert_interaction(&pool, link, "second@sample.example", Utc::now(), true).await?;
     repo.change_email_privacy(
         team,
         OWNER,
@@ -61,9 +52,9 @@ async fn previews_are_consent_free_count_only_and_match_committed_eligibility_fo
     let mut previous: Option<Uuid> = None;
     for rules in [
         json!([{"kind":"thread","thread_id":direct}]),
-        json!([{"kind":"address","address":"second@sample.example.com"}]),
+        json!([{"kind":"address","address":"second@sample.example"}]),
         json!([{"kind":"contact","contact_id":contact}]),
-        json!([{"kind":"domain","domain":"sample.example.com"}]),
+        json!([{"kind":"domain","domain":"sample.example"}]),
         json!([{"kind":"company","company_id":company}]),
         json!([]),
     ] {
@@ -201,7 +192,7 @@ async fn preview_retries_replacement_cancellation_and_expiry_are_bounded(
 ) -> anyhow::Result<()> {
     let (team, _, repo) = setup(&pool).await?;
     let app = app(&pool, Arc::new(AtomicBool::new(true)));
-    let rules = json!([{"kind":"domain","domain":"example.com"}]);
+    let rules = json!([{"kind":"domain","domain":"example.net"}]);
     let (status, first) = start(&app, rules.clone(), None).await;
     assert_eq!(status, StatusCode::OK, "{first}");
     assert_eq!(
@@ -268,13 +259,10 @@ async fn all_mail_preview_matches_current_eligibility_and_live_target_edits_inva
     use crm_core::{companies_repo::CompaniesRepository, contact_update::ContactFieldUpdate};
     let (team, link, repo) = setup(&pool).await?;
     consent_to_mailbox(&pool, team, link).await?;
-    let company = insert_company(&pool, team, true, &["sample.example.com"]).await?;
-    let contact =
-        insert_contact_with_source(&pool, company, "first@sample.example.com", link).await?;
-    let first =
-        insert_interaction(&pool, link, "first@sample.example.com", Utc::now(), true).await?;
-    let second =
-        insert_interaction(&pool, link, "second@sample.example.com", Utc::now(), true).await?;
+    let company = insert_company(&pool, team, true, &["sample.example"]).await?;
+    let contact = insert_contact_with_source(&pool, company, "first@sample.example", link).await?;
+    let first = insert_interaction(&pool, link, "first@sample.example", Utc::now(), true).await?;
+    let second = insert_interaction(&pool, link, "second@sample.example", Utc::now(), true).await?;
     let unrelated = insert_interaction(&pool, link, "other@example.org", Utc::now(), true).await?;
     let app = app(&pool, Arc::new(AtomicBool::new(true)));
     let service = CrmServiceImpl::new(repo.clone(), NoOpCompanyMetadataResolver);
@@ -291,11 +279,13 @@ async fn all_mail_preview_matches_current_eligibility_and_live_target_edits_inva
             .len()
     );
     assert_eq!(complete["counts"]["proposed"], 1);
-    repo.update_contact(
+    repo.update_contact_for_viewer(
         &team,
         &contact,
-        &ContactFieldUpdate::AddEmail("second@sample.example.com".into()),
+        &ContactFieldUpdate::AddEmail("second@sample.example".into()),
         true,
+        None,
+        false,
     )
     .await?;
     assert_eq!(
@@ -319,10 +309,213 @@ async fn all_mail_preview_matches_current_eligibility_and_live_target_edits_inva
         request(&app, "owner", "/preview", None).await.1["counts"]["proposed"],
         2
     );
-    repo.set_company_hidden(&team, &company, true).await?;
+    repo.set_company_hidden_for_viewer(&team, &company, true, None)
+        .await?;
     assert_eq!(
         request(&app, "owner", "/preview", None).await.1["status"],
         "stale"
     );
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn preview_withholds_private_threads_without_leaking_teammate_private_ownership(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    let (team, link, repo) = setup(&pool).await?;
+    let teammate = "macro|teammate@example.com";
+    let teammate_account = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO macro_user (id, username, email, stripe_customer_id) VALUES ($1, $2, $2, $3)",
+    )
+    .bind(teammate_account)
+    .bind(teammate)
+    .bind(format!("fixture-{teammate_account}"))
+    .execute(&pool)
+    .await?;
+    sqlx::query(r#"INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, $1, $2)"#)
+        .bind(teammate)
+        .bind(teammate_account)
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, 'member')")
+        .bind(team)
+        .bind(teammate)
+        .execute(&pool)
+        .await?;
+
+    // Shared Team company + OWNER's private records + teammate's private records.
+    let _shared_co = insert_company(&pool, team, true, &["shared.example"]).await?;
+    let own_priv_co = insert_company(&pool, team, true, &["own-priv.example"]).await?;
+    sqlx::query("UPDATE crm_companies SET visibility = 'private', user_id = $2 WHERE id = $1")
+        .bind(own_priv_co)
+        .bind(OWNER)
+        .execute(&pool)
+        .await?;
+    let own_priv_ct = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO crm_contacts (id, team_id, email, visibility, user_id, first_interaction, last_interaction) VALUES ($1, $2, 'mine@own-personal.example', 'private', $3, now(), now())",
+    )
+    .bind(own_priv_ct)
+    .bind(team)
+    .bind(OWNER)
+    .execute(&pool)
+    .await?;
+
+    let teammate_priv_co = insert_company(&pool, team, true, &["teammate-priv.example"]).await?;
+    sqlx::query("UPDATE crm_companies SET visibility = 'private', user_id = $2 WHERE id = $1")
+        .bind(teammate_priv_co)
+        .bind(teammate)
+        .execute(&pool)
+        .await?;
+    let teammate_priv_ct = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO crm_contacts (id, team_id, email, visibility, user_id, first_interaction, last_interaction) VALUES ($1, $2, 'secret@teammate-personal.example', 'private', $3, now(), now())",
+    )
+    .bind(teammate_priv_ct)
+    .bind(team)
+    .bind(teammate)
+    .execute(&pool)
+    .await?;
+
+    // Enable `mode = 'all'` consent on OWNER's mailbox so `current` is evaluated too.
+    consent_to_mailbox(&pool, team, link).await?;
+    let app = app(&pool, Arc::new(AtomicBool::new(true)));
+
+    // Targeting another member's private company or private contact is rejected.
+    for bad_rule in [
+        json!([{"kind": "company", "company_id": teammate_priv_co}]),
+        json!([{"kind": "contact", "contact_id": teammate_priv_ct}]),
+    ] {
+        assert_eq!(start(&app, bad_rule, None).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    // Seed 5 threads in OWNER's mailbox: 1 shared, 2 vetoed by OWNER's own
+    // private records, and 2 vetoed by teammate's private records.
+    let t_shared =
+        insert_interaction(&pool, link, "person@shared.example", Utc::now(), true).await?;
+    let t_own_co =
+        insert_interaction(&pool, link, "person@own-priv.example", Utc::now(), true).await?;
+    let t_own_ct =
+        insert_interaction(&pool, link, "mine@own-personal.example", Utc::now(), true).await?;
+    let t_teammate_co = insert_interaction(
+        &pool,
+        link,
+        "person@teammate-priv.example",
+        Utc::now(),
+        true,
+    )
+    .await?;
+    let t_teammate_ct = insert_interaction(
+        &pool,
+        link,
+        "secret@teammate-personal.example",
+        Utc::now(),
+        true,
+    )
+    .await?;
+
+    assert_eq!(
+        allowed(
+            &pool,
+            team,
+            &[t_shared, t_own_co, t_own_ct, t_teammate_co, t_teammate_ct]
+        )
+        .await?,
+        vec![t_shared]
+    );
+
+    let (status, _) = start(
+        &app,
+        json!([
+            {"kind": "domain", "domain": "shared.example"},
+            {"kind": "company", "company_id": own_priv_co},
+            {"kind": "contact", "contact_id": own_priv_ct},
+            {"kind": "thread", "thread_id": t_teammate_co},
+            {"kind": "address", "address": "secret@teammate-personal.example"}
+        ]),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let service = CrmServiceImpl::new(repo.clone(), NoOpCompanyMetadataResolver);
+    assert!(service.process_email_preview().await?);
+    let counts = &request(&app, "owner", "/preview", None).await.1["counts"];
+    assert_eq!(counts["current"], 1);
+    assert_eq!(counts["proposed"], 1);
+    // Only the two threads vetoed by OWNER's own private records count as
+    // `denied`; teammate-private vetoes increment neither `proposed` nor `denied`.
+    assert_eq!(counts["denied"], 2);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn rehomed_mailbox_preview_succeeds_over_http_for_new_owner(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    let (team, link, repo) = setup(&pool).await?;
+    let rehomed_user = Uuid::now_v7();
+    sqlx::query!(
+        r#"INSERT INTO macro_user (id, username, email, stripe_customer_id)
+           VALUES ($1, 'rehomed@example.com', 'rehomed@example.com', 'cus-rehomed-http')"#,
+        rehomed_user
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        r#"INSERT INTO "User" (id, email, macro_user_id) VALUES ($1, 'rehomed@example.com', $2)"#,
+        REHOMED,
+        rehomed_user
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO team_user (team_id, user_id, team_role) VALUES ($1, $2, 'member'::team_role)",
+        team,
+        REHOMED
+    )
+    .execute(&pool)
+    .await?;
+
+    insert_interaction(&pool, link, "prospect@acme.example", Utc::now(), true).await?;
+    let app = app(&pool, Arc::new(AtomicBool::new(true)));
+    let service = CrmServiceImpl::new(repo, NoOpCompanyMetadataResolver);
+
+    let (status, first) = start(
+        &app,
+        json!([{"kind": "domain", "domain": "acme.example"}]),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+
+    // Move mailbox to REHOMED; REHOMED previews rules before saving any policy.
+    sqlx::query!(
+        "UPDATE email_links SET macro_id = $2, email_address = 'rehomed@example.com' WHERE id = $1",
+        link,
+        REHOMED
+    )
+    .execute(&pool)
+    .await?;
+
+    let token = request(&app, "rehomed", "/policy", None).await.1["token"].clone();
+    let (status, started) = request(
+        &app,
+        "rehomed",
+        "/preview",
+        Some(json!({
+            "if_policy": token,
+            "if_preview_id": null,
+            "rules": {"schema_version": 1, "include": [{"kind": "domain", "domain": "acme.example"}]}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert!(service.process_email_preview().await?);
+    let (status, completed) = request(&app, "rehomed", "/preview", None).await;
+    assert_eq!(status, StatusCode::OK, "{completed}");
+    assert_eq!(completed["status"], "complete");
+    assert_eq!(completed["counts"]["proposed"], 1);
     Ok(())
 }

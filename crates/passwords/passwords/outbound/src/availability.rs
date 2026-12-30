@@ -5,13 +5,10 @@ use passwords_core::{
     models::{Actor, Error},
     ports::Availability,
 };
-use {
-    feature_flags_core::FeatureFlags, feature_flags_core::FlagSnapshot,
-    feature_flags_core::FlagValue,
-};
+use {feature_flags_core::FeatureFlags, feature_flags_core::FlagSnapshot};
 
 /// Per-user rollout key shared with the web registry.
-pub const PASSWORDS_FLAG: &str = "enable-passwords-v1";
+pub const PASSWORDS_FLAG: feature_flags_core::Flag = feature_flags_core::flags::ENABLE_PASSWORDS_V1;
 /// The agent teammates product flag: agent routes require it with
 /// `PASSWORDS_FLAG`. There is no separate agent vault flag.
 pub use agent_credentials::AGENT_TEAMMATES_FLAG;
@@ -65,25 +62,18 @@ impl<F: FeatureFlags> AgentAvailability for PasswordAvailability<F> {
     }
 }
 
-/// Passwords rollout snapshots for deployments without a remote evaluator.
-pub enum StaticPasswordsFlags {
-    /// The local development stack exercises both vault flags.
-    Local,
-    /// A self-hosted deployment enables only the human vault.
-    SelfHosted,
-}
-impl FeatureFlags for StaticPasswordsFlags {
+/// Passwords rollout for a self-hosted vault: the human vault is on for
+/// everyone the deployment gives access, and the agent vault stays off.
+pub struct SelfHostedPasswordsFlags;
+impl FeatureFlags for SelfHostedPasswordsFlags {
     async fn load(
         &self,
         _: &macro_user_id::user_id::MacroUserIdStr<'_>,
     ) -> Result<FlagSnapshot, rootcause::Report> {
-        Ok(FlagSnapshot::new([
-            (PASSWORDS_FLAG.into(), FlagValue::Boolean(true)),
-            (
-                AGENT_TEAMMATES_FLAG.into(),
-                FlagValue::Boolean(matches!(self, Self::Local)),
-            ),
-        ]))
+        Ok(FlagSnapshot::new([(
+            PASSWORDS_FLAG.key().into(),
+            feature_flags_core::FlagValue::Boolean(true),
+        )]))
     }
 }
 #[cfg(test)]

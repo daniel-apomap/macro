@@ -25,19 +25,19 @@ use bot_id::BotId;
 use chrono::{DateTime, Utc};
 use databases_core::{
     models::{
-        AppliedOps, CardPosition, ColumnDetail, ColumnId, DatabaseId, OpBatch, RowId, TableDetail,
-        TableId, ViewId, Viewer,
+        AppliedOps, CardPosition, ColumnDetail, ColumnId, DatabaseError, DatabaseId, OpBatch,
+        RowId, TableDetail, TableId, TableVersion, ViewId, Viewer,
     },
     provisioning::{ProvisionedColumn, StorageBlueprint},
     storage::{
         DatabaseStorageService, DatabaseStorageTransactions, StorageRow, StorageRows,
-        StorageRowsQuery, StorageRowsRead,
+        StorageRowsQuery, StorageRowsRead, StorageTableRows,
     },
 };
 use entity_access_core::{
     models::{
-        AccessLevel, EditAccessLevel, EntityAccessAuth, EntityAccessReceipt, EntityType,
-        MemberTeamRole, OwnerAccessLevel, RequiredPermission, ViewAccessLevel,
+        AccessError, AccessLevel, EditAccessLevel, EntityAccessAuth, EntityAccessReceipt,
+        EntityType, MemberTeamRole, OwnerAccessLevel, RequiredPermission, ViewAccessLevel,
     },
     ports::{AccessiblePipelines, EntityAccessService},
     telemetry::span_count,
@@ -143,6 +143,9 @@ pub struct Pipeline {
     pub primary_column_id: ColumnId,
     /// Stable identities for Outcome and amount/currency fields.
     pub commercial_fields: super::pipeline_commercial::CommercialFields,
+    /// Currency code new monetary entries in this pipeline's team start with.
+    #[serde(default = "super::pipeline_commercial::default_currency")]
+    pub default_currency: String,
     /// Internal identity retained even after the optional activity field is deleted.
     #[serde(skip)]
     pub last_activity_column_id: Option<ColumnId>,
@@ -223,6 +226,9 @@ pub const MAX_REFERENCING_PIPELINE_ROWS: usize = 200;
 /// the [`MAX_REFERENCING_PIPELINE_ROWS`] it can.
 pub const MAX_REFERENCING_PIPELINE_CANDIDATES: u16 = 2_000;
 
+/// How many trashed pipelines the Trash lists, the most recently trashed.
+pub const MAX_TRASHED_PIPELINES: usize = 100;
+
 /// A row of a pipeline the viewer can see, for the company or contact it references.
 #[derive(Debug, Clone)]
 pub struct PipelineEntry {
@@ -265,13 +271,26 @@ pub struct PipelineBlueprint {
     pub import: Option<ImportMark>,
 }
 
+/// The records a row write names in its pipeline's record column, held
+/// against deletion until the write commits: a record deleted while the
+/// write runs would otherwise leave an entry naming a record that is gone.
+#[derive(Debug, Clone, Copy)]
+pub struct NamedRecords<'a> {
+    /// The pipeline's record type.
+    pub record_type: PipelineRecordType,
+    /// The records' ids.
+    pub ids: &'a [Uuid],
+}
+
 /// The write lock of an import's deal write.
 #[derive(Debug)]
 pub enum ImportWriteLock<Guard> {
-    /// The team and the pipeline, locked.
+    /// The team, the records and the pipeline, locked.
     Locked(Guard),
     /// The pipeline is gone or trashed.
     PipelineGone,
+    /// A record the write names is gone.
+    RecordGone,
     /// The team is gone.
     TeamGone,
     /// A lock wait ran past the timeout, or lost a deadlock.
@@ -285,6 +304,8 @@ pub enum PipelineLock<Guard> {
     Locked(Guard),
     /// The pipeline is gone or trashed.
     Gone,
+    /// A record the write names is gone.
+    RecordGone,
     /// A lock wait ran past the timeout, or lost a deadlock.
     Contended,
 }
@@ -294,6 +315,7 @@ impl<Guard> PipelineLock<Guard> {
         match self {
             Self::Locked(guard) => Ok(guard),
             Self::Gone => Err(PipelineError::NotFound),
+            Self::RecordGone => Err(AccessError::Unauthorized.into()),
             Self::Contended => Err(super::model::CrmError::Contended.into()),
         }
     }
@@ -386,7 +408,7 @@ pub enum PipelineError {
     NotFound,
     /// Access-layer refusal.
     #[error(transparent)]
-    Access(#[from] entity_access_core::models::AccessError),
+    Access(#[from] AccessError),
     /// CRM policy failure.
     #[error(transparent)]
     Crm(#[from] super::model::CrmError),
@@ -445,11 +467,27 @@ pub trait PipelineRepo: Send + Sync + 'static + super::auth::CrmMemberAccess {
         &self,
         id: Uuid,
         team: Uuid,
+        records: Option<NamedRecords<'_>>,
     ) -> impl Future<Output = Result<ImportWriteLock<Self::Guard>, Self::Error>> + Send;
-    /// Serialize policy changes and row writes for one live pipeline.
+    /// The table's version now, or `None` once the table is gone.
+    fn table_version(
+        &self,
+        table: TableId,
+    ) -> impl Future<Output = Result<Option<TableVersion>, Self::Error>> + Send;
+    /// The versions now of those of `tables` not gone.
+    fn table_versions(
+        &self,
+        tables: &[TableId],
+    ) -> impl Future<Output = Result<HashMap<TableId, TableVersion>, Self::Error>> + Send;
+    /// Serialize policy changes and row writes for one live pipeline. The
+    /// `records` a row write names are locked first (key share, in id order,
+    /// as a merge locks records before their pipelines), so a deletion of one
+    /// waits for the write and then finds the entry, or finishes first and the
+    /// write is refused.
     fn lock_write(
         &self,
         id: Uuid,
+        records: Option<NamedRecords<'_>>,
     ) -> impl Future<Output = Result<PipelineLock<Self::Guard>, Self::Error>> + Send;
     /// Record a newly provisioned activity column under the pipeline write guard.
     fn set_activity_column(
@@ -511,15 +549,56 @@ pub trait PipelineRepo: Send + Sync + 'static + super::auth::CrmMemberAccess {
         limit: u16,
     ) -> impl Future<Output = Result<Vec<PipelineRowMatch>, Self::Error>> + Send;
     /// The companies or contacts among `records` that `viewer` would see
-    /// as a current member of the record's team, whatever their CRM access:
+    /// as a current member of the record's team. Team records do not require
+    /// CRM access; private records and private parents require their owner
+    /// with effective CRM access. Team roles do not bypass private ownership:
     /// a member sees no hidden company, hidden contact or contact under a
-    /// hidden company. Each is named as `POST /crm/previews` names it.
+    /// hidden company, and private records remain owner-only. Each is named
+    /// as `POST /crm/previews` names it.
     fn record_names(
         &self,
         record_type: PipelineRecordType,
         viewer: &str,
         records: &[Uuid],
     ) -> impl Future<Output = Result<Vec<PipelineRecord>, Self::Error>> + Send;
+    /// Ascending 1-based display-name ranks for readable named records among
+    /// `records`, using [`Self::record_names`]'s visibility and the ICU
+    /// case-insensitive collation of the CRM lists. Unreadable, missing and
+    /// unnamed records are omitted so they sort last in both directions without
+    /// exposing their names or relative order.
+    fn record_sort_ranks(
+        &self,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> impl Future<Output = Result<HashMap<Uuid, u64>, Self::Error>> + Send;
+    /// [`Self::record_names`] paired with [`Self::record_sort_ranks`] from one
+    /// consistent read snapshot so callers sorting returned payloads never
+    /// rank a concurrent rename against stale names.
+    fn ranked_record_names(
+        &self,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> impl Future<Output = Result<records::RankedPipelineRecords, Self::Error>> + Send {
+        async move {
+            let named = self.record_names(record_type, viewer, records).await?;
+            let ids: Vec<Uuid> = named
+                .iter()
+                .filter(|record| record.name.is_some())
+                .map(|record| record.id)
+                .collect();
+            let ranks = if ids.len() <= 1 {
+                HashMap::new()
+            } else {
+                self.record_sort_ranks(record_type, viewer, &ids).await?
+            };
+            Ok(records::RankedPipelineRecords {
+                records: named,
+                ranks,
+            })
+        }
+    }
     /// The user's current team and whether they may use its CRM, in one
     /// read; `None` when they are in no team.
     fn current_member_access(
@@ -700,6 +779,12 @@ pub trait PipelineService: Send + Sync + 'static {
         &self,
         team: CrmTeamReceipt<MemberTeamRole>,
     ) -> impl Future<Output = Result<Vec<AccessiblePipeline>, PipelineError>> + Send;
+    /// The caller's own trashed pipelines in this CRM, which only their owner
+    /// restores, most recently trashed first, at most [`MAX_TRASHED_PIPELINES`].
+    fn trashed(
+        &self,
+        team: CrmTeamReceipt<MemberTeamRole>,
+    ) -> impl Future<Output = Result<Vec<AccessiblePipeline>, PipelineError>> + Send;
     /// Rows referencing these companies or contacts, from the live pipelines
     /// of that record type the viewer can see. Pipeline grants are the whole
     /// boundary: the rows are what those pipelines already show the viewer.
@@ -781,6 +866,22 @@ pub trait PipelineService: Send + Sync + 'static {
         receipt: EntityAccessReceipt<ViewAccessLevel>,
         rows: &[&StorageRow],
     ) -> impl Future<Output = Result<Vec<PipelineRecord>, PipelineError>> + Send;
+    /// [`Self::row_records`] paired with ascending 1-based display-name ranks
+    /// from the same read snapshot, so sorted workflow payloads always match
+    /// the names they return.
+    fn ranked_row_records(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+        rows: &[&StorageRow],
+    ) -> impl Future<Output = Result<records::RankedPipelineRecords, PipelineError>> + Send {
+        async move {
+            let named = self.row_records(receipt, rows).await?;
+            Ok(records::RankedPipelineRecords {
+                records: named,
+                ranks: HashMap::new(),
+            })
+        }
+    }
     /// The companies or contacts `entries` track, named as
     /// [`Self::record_previews`] names them. [`Self::entries`] already read
     /// the references and the viewer's grant on each pipeline holding them.
@@ -1214,8 +1315,10 @@ where
         };
         // A pipeline grant does not grant access to the records it references.
         // The editor may reference records from any team they can access.
+        let mut references = Vec::new();
         if let Some(record_type) = pipeline.record_type {
-            for id in primary_references(&pipeline, record_type, batch)? {
+            references.extend(primary_references(&pipeline, record_type, batch)?);
+            for id in &references {
                 self.access
                     .generate_entity_access_receipt::<ViewAccessLevel>(
                         &viewer.user_id,
@@ -1229,21 +1332,26 @@ where
                     .await?;
             }
         }
+        let records = pipeline.record_type.map(|record_type| NamedRecords {
+            record_type,
+            ids: &references,
+        });
         let guard = match import_team {
             None => self
                 .repo
-                .lock_write(pipeline.id)
+                .lock_write(pipeline.id, records)
                 .await
                 .map_err(storage)?
                 .into_guard()?,
             Some(team) => match self
                 .repo
-                .lock_import_write(pipeline.id, team)
+                .lock_import_write(pipeline.id, team, records)
                 .await
                 .map_err(storage)?
             {
                 ImportWriteLock::Locked(guard) => guard,
                 ImportWriteLock::PipelineGone => return Err(PipelineError::NotFound),
+                ImportWriteLock::RecordGone => return Err(AccessError::Unauthorized.into()),
                 ImportWriteLock::TeamGone => {
                     return Err(super::model::CrmError::ImportTeamChanged.into());
                 }
@@ -1275,12 +1383,198 @@ where
         let mut table = None;
         if pipeline.commercial_fields.has_system_fields() {
             let loaded = self.pipeline_table(pipeline).await?;
-            pipeline.commercial_fields.prepare(&loaded, &mut batch)?;
+            pipeline
+                .commercial_fields
+                .prepare(&loaded, &mut batch, &pipeline.default_currency)?;
             table = Some(loaded);
         }
         self.validate_stage_requirements(pipeline, table, &mut batch)
             .await?;
         Ok(batch)
+    }
+}
+
+/// Reads of a pipeline a moving table gets before the read fails.
+const PIPELINE_READS: usize = 3;
+
+/// The pipelines a read across several answers from, as last read, and the
+/// rows read from each one's table.
+struct ReadTables {
+    pipelines: HashMap<Uuid, Pipeline>,
+    tables: HashMap<TableId, StorageTableRows>,
+}
+
+/// Reads take the pipeline's lifecycle lock only to wait out a write in
+/// progress, never through the read: an edit would wait for every read
+/// holding it. A read keeps one version by reading again when a write moved
+/// the table under it, and fails as a conflict when writes keep moving it, as
+/// a read of any database does.
+impl<R, D, A, S> PipelineServiceImpl<R, D, A, S>
+where
+    R: PipelineRepo,
+    D: DatabaseStorageTransactions<Transaction = R::Guard>,
+{
+    /// Fail when the pipeline is gone or trashed, once a write in progress on
+    /// it has finished.
+    async fn wait_live(&self, pipeline: Uuid) -> Result<(), PipelineError> {
+        self.repo
+            .lock_live(pipeline)
+            .await
+            .map_err(storage)?
+            .ok_or(PipelineError::NotFound)?;
+        Ok(())
+    }
+
+    /// The live pipeline a read answers from, with its activity column.
+    async fn readable(
+        &self,
+        receipt: &EntityAccessReceipt<ViewAccessLevel>,
+    ) -> Result<Pipeline, PipelineError> {
+        let pipeline = self
+            .with_activity_column(self.pipeline(receipt).await?)
+            .await;
+        self.wait_live(pipeline.id).await?;
+        Ok(pipeline)
+    }
+
+    /// Runs `read` until no write moves the pipeline's table during it.
+    #[tracing::instrument(name = "crm.pipeline.read_at_one_version", skip_all, fields(pipeline_id = %pipeline.id, reads = tracing::field::Empty), err)]
+    async fn at_one_version<T, F>(
+        &self,
+        receipt: &EntityAccessReceipt<ViewAccessLevel>,
+        mut pipeline: Pipeline,
+        read: impl Fn(Pipeline) -> F,
+    ) -> Result<T, PipelineError>
+    where
+        F: Future<Output = Result<T, PipelineError>>,
+    {
+        let mut reads = 0;
+        let answer = loop {
+            reads += 1;
+            let before = self.table_version(&pipeline).await?;
+            // A concurrent first reader's upgrade can commit after ours
+            // failed; it moves the table, so reading after `before` sees it.
+            if pipeline.record_type == Some(PipelineRecordType::Company)
+                && pipeline.last_activity_column_id.is_none()
+            {
+                pipeline = self.pipeline(receipt).await?;
+            }
+            let answer = read(pipeline.clone()).await;
+            // A page whose `after` row has left the result fails as a conflict
+            // with no write behind it, and reading it again cannot help.
+            let moved = matches!(
+                answer,
+                Ok(_) | Err(PipelineError::Database(DatabaseError::VersionConflict))
+            ) && self.table_version(&pipeline).await? != before;
+            if !moved {
+                break answer;
+            }
+            if reads == PIPELINE_READS {
+                break Err(DatabaseError::VersionConflict.into());
+            }
+        };
+        tracing::Span::current().record("reads", reads);
+        answer
+    }
+
+    async fn table_version(&self, pipeline: &Pipeline) -> Result<TableVersion, PipelineError> {
+        self.repo
+            .table_version(pipeline.table_id)
+            .await
+            .map_err(storage)?
+            .ok_or(PipelineError::NotFound)
+    }
+
+    /// The pipelines of `ids` still live, once a write in progress on any of
+    /// them has finished.
+    async fn wait_live_many(&self, ids: &[Uuid]) -> Result<Vec<Pipeline>, PipelineError> {
+        let (_guard, pipelines) = self.repo.lock_live_many(ids).await.map_err(storage)?;
+        Ok(pipelines)
+    }
+
+    /// Reads `rows` of each pipeline, as [`Self::at_one_version`] reads one:
+    /// a pipeline whose table a write moved during the read is read again,
+    /// and has no rows once its table is gone. Returns the pipelines as last
+    /// read, and the rows read by table.
+    #[tracing::instrument(name = "crm.pipeline.rows_at_one_version", skip_all, fields(pipelines = span_count(pipelines.len()), reads = tracing::field::Empty, reread = tracing::field::Empty), err)]
+    async fn rows_at_one_version(
+        &self,
+        pipelines: Vec<Pipeline>,
+        rows: &HashMap<Uuid, Vec<RowId>>,
+        viewer: Option<&Viewer>,
+    ) -> Result<ReadTables, PipelineError> {
+        let mut pending: Vec<Uuid> = pipelines.iter().map(|pipeline| pipeline.id).collect();
+        let mut pipelines: HashMap<Uuid, Pipeline> = pipelines
+            .into_iter()
+            .map(|pipeline| (pipeline.id, pipeline))
+            .collect();
+        let mut tables = HashMap::with_capacity(pending.len());
+        let (mut reads, mut reread) = (0, 0);
+        let answer = loop {
+            reads += 1;
+            let ids: Vec<TableId> = pending.iter().map(|id| pipelines[id].table_id).collect();
+            let before = self.repo.table_versions(&ids).await.map_err(storage)?;
+            // A concurrent first reader's upgrade can commit after ours read
+            // the pipeline; it moves the table, so reading after `before`
+            // sees it.
+            let legacy: Vec<Uuid> = pending
+                .iter()
+                .copied()
+                .filter(|id| {
+                    let pipeline = &pipelines[id];
+                    pipeline.record_type == Some(PipelineRecordType::Company)
+                        && pipeline.last_activity_column_id.is_none()
+                })
+                .collect();
+            if !legacy.is_empty() {
+                for pipeline in self.repo.get_many(&legacy).await.map_err(storage)? {
+                    pipelines.insert(pipeline.id, pipeline);
+                }
+            }
+            let read: Vec<_> = pending
+                .iter()
+                .map(|id| {
+                    let pipeline = &pipelines[id];
+                    StorageRowsRead {
+                        database: pipeline.database_id,
+                        table: pipeline.table_id,
+                        rows: rows.get(id).cloned().unwrap_or_default(),
+                    }
+                })
+                .collect();
+            let mut answered: HashMap<_, _> = self
+                .databases
+                .storage_tables_rows(&read, viewer)
+                .await?
+                .into_iter()
+                .map(|table| (table.table, table))
+                .collect();
+            let after = self.repo.table_versions(&ids).await.map_err(storage)?;
+            pending.retain(|id| {
+                let table = pipelines[id].table_id;
+                let Some(version) = after.get(&table) else {
+                    return false;
+                };
+                if before.get(&table) != Some(version) {
+                    return true;
+                }
+                if let Some(read) = answered.remove(&table) {
+                    tables.insert(table, read);
+                }
+                false
+            });
+            if pending.is_empty() {
+                break Ok(ReadTables { pipelines, tables });
+            }
+            if reads == PIPELINE_READS {
+                break Err(DatabaseError::VersionConflict.into());
+            }
+            reread += pending.len();
+        };
+        let span = tracing::Span::current();
+        span.record("reads", reads);
+        span.record("reread", span_count(reread));
+        answer
     }
 }
 
@@ -1621,6 +1915,44 @@ where
             .collect())
     }
 
+    #[tracing::instrument(name = "crm.pipeline.trashed", skip_all, fields(team_id = %team.team_id(), owned = tracing::field::Empty, trashed = tracing::field::Empty), err)]
+    async fn trashed(
+        &self,
+        team: CrmTeamReceipt<MemberTeamRole>,
+    ) -> Result<Vec<AccessiblePipeline>, PipelineError> {
+        let user = actor(team.receipt())?;
+        let owned = self
+            .access
+            .accessible_pipelines(&user)
+            .await?
+            .into_iter()
+            .filter(|(_, grant)| *grant == AccessLevel::Owner)
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+        let span = tracing::Span::current();
+        span.record("owned", span_count(owned.len()));
+
+        let mut trashed = self
+            .repo
+            .get_many(&owned)
+            .await
+            .map_err(storage)?
+            .into_iter()
+            .filter(|p| p.team_id == team.team_id() && p.trashed_at.is_some())
+            .collect::<Vec<_>>();
+        trashed.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at));
+        trashed.truncate(MAX_TRASHED_PIPELINES);
+        span.record("trashed", span_count(trashed.len()));
+
+        Ok(trashed
+            .into_iter()
+            .map(|pipeline| AccessiblePipeline {
+                grant: AccessLevel::Owner,
+                pipeline,
+            })
+            .collect())
+    }
+
     #[tracing::instrument(name = "crm.pipeline.entries", skip_all, fields(record_type = record_type.as_str(), records = span_count(records.len()), pipelines = tracing::field::Empty, entries = tracing::field::Empty), err)]
     async fn entries(
         &self,
@@ -1631,11 +1963,25 @@ where
         if records.is_empty() {
             return Ok(Vec::new());
         }
+        // Filter requested record IDs to those `viewer` may actually read so
+        // callers cannot probe whether another member's private company or
+        // contact has rows in a shared pipeline.
+        let visible_records: Vec<Uuid> = self
+            .repo
+            .record_names(record_type, viewer.as_ref(), records)
+            .await
+            .map_err(storage)?
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        if visible_records.is_empty() {
+            return Ok(Vec::new());
+        }
         // Starts from the records, so a record in no pipeline costs one read
         // and the viewer's other pipelines are never read.
         let references = self
             .repo
-            .referencing_rows(record_type, records, None)
+            .referencing_rows(record_type, &visible_records, None)
             .await
             .map_err(storage)?;
         let mut holders: Vec<_> = references.iter().map(|r| r.pipeline_id).collect();
@@ -1650,13 +1996,29 @@ where
         if holders.is_empty() {
             return Ok(Vec::new());
         }
-        // One guard over every pipeline read, held until their cells are
-        // read: a pipeline trashed since the lookup has no entries, and none
-        // is written while its schema and cells are read.
+        // A pipeline trashed since the lookup has no entries. The pipelines
+        // are not held through the read, which an edit to any of them would
+        // wait for: each keeps its schema and cells at one version instead.
         // `referencing_rows` already kept pipelines of `record_type`, which is
         // set when a pipeline is created and never changes.
-        let (_guard, pipelines) = self.repo.lock_live_many(&holders).await.map_err(storage)?;
-        let pipelines: HashMap<_, _> = pipelines.into_iter().map(|p| (p.id, p)).collect();
+        let live = self.wait_live_many(&holders).await?;
+        let rows: HashMap<Uuid, Vec<RowId>> = references
+            .chunk_by(|a, b| a.pipeline_id == b.pipeline_id)
+            .filter_map(|group| {
+                let rows = group.iter().map(|r| r.row_id).collect();
+                Some((group.first()?.pipeline_id, rows))
+            })
+            .collect();
+        let db_viewer = Viewer {
+            user_id: viewer.clone(),
+            acting_bot: None,
+        };
+        let ReadTables {
+            pipelines,
+            mut tables,
+        } = self
+            .rows_at_one_version(live, &rows, Some(&db_viewer))
+            .await?;
         let groups: Vec<_> = references
             .chunk_by(|a, b| a.pipeline_id == b.pipeline_id)
             .filter_map(|group| {
@@ -1664,21 +2026,6 @@ where
                 let grant = *grants.get(&pipeline.id)?;
                 Some((pipeline, grant, group))
             })
-            .collect();
-        let reads: Vec<_> = groups
-            .iter()
-            .map(|(pipeline, _, group)| StorageRowsRead {
-                database: pipeline.database_id,
-                table: pipeline.table_id,
-                rows: group.iter().map(|r| r.row_id).collect(),
-            })
-            .collect();
-        let mut tables: HashMap<_, _> = self
-            .databases
-            .storage_tables_rows(&reads)
-            .await?
-            .into_iter()
-            .map(|table| (table.table, table))
             .collect();
         let mut entries = Vec::with_capacity(references.len());
         let activity_request = Arc::new(activity::CompanyActivityRequest::new(
@@ -1705,7 +2052,7 @@ where
             });
             let columns: Arc<[ColumnDetail]> = table.columns.into();
             entries.extend(group.iter().filter_map(|reference| {
-                // The reference was found before the guard. A row whose record
+                // The reference was found before the read. A row whose record
                 // changed since then no longer tracks this one, and naming
                 // the record through it would name one the pipeline dropped.
                 let row_cells = cells.get(&reference.row_id)?;
@@ -1824,13 +2171,10 @@ where
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
     ) -> Result<Vec<StageRequirement>, PipelineError> {
-        let pipeline = self.pipeline(&receipt).await?;
-        let _guard = self
-            .repo
-            .lock_live(pipeline.id)
-            .await
-            .map_err(storage)?
-            .ok_or(PipelineError::NotFound)?;
+        // A rule changes in one transaction, so one read sees whole rules
+        // without waiting out an edit, which can hold the pipeline past the
+        // lock timeout.
+        let pipeline = self.live_pipeline(&receipt).await?;
         self.repo
             .stage_requirements(pipeline.id)
             .await
@@ -1847,7 +2191,7 @@ where
         tracing::Span::current().record("pipeline_id", pipeline.id.to_string());
         let _guard = self
             .repo
-            .lock_write(pipeline.id)
+            .lock_write(pipeline.id, None)
             .await
             .map_err(storage)?
             .into_guard()?;
@@ -1945,12 +2289,7 @@ where
         view: ViewId,
     ) -> Result<Vec<CardPosition>, PipelineError> {
         let pipeline = self.pipeline(&receipt).await?;
-        let _guard = self
-            .repo
-            .lock_live(pipeline.id)
-            .await
-            .map_err(storage)?
-            .ok_or(PipelineError::NotFound)?;
+        self.wait_live(pipeline.id).await?;
         Ok(self
             .databases
             .storage_view_positions(pipeline.database_id, pipeline.table_id, view)
@@ -1961,30 +2300,27 @@ where
         &self,
         receipt: EntityAccessReceipt<ViewAccessLevel>,
     ) -> Result<TableDetail, PipelineError> {
-        let pipeline = self
-            .with_activity_column(self.pipeline(&receipt).await?)
-            .await;
-        let _guard = self
-            .repo
-            .lock_live(pipeline.id)
-            .await
-            .map_err(storage)?
-            .ok_or(PipelineError::NotFound)?;
-        // A concurrent first reader can commit while our failed upgrade waits for this guard.
-        let pipeline = if pipeline.record_type == Some(PipelineRecordType::Company)
-            && pipeline.last_activity_column_id.is_none()
-        {
-            self.pipeline(&receipt).await?
-        } else {
-            pipeline
+        let pipeline = self.readable(&receipt).await?;
+        let viewer = match receipt.auth() {
+            EntityAccessAuth::Authenticated(user) => Some(Viewer {
+                user_id: user.clone(),
+                acting_bot: None,
+            }),
+            _ => None,
         };
-        let mut table = self
-            .databases
-            .storage_tables(pipeline.database_id)
-            .await?
-            .into_iter()
-            .find(|table| table.table.id == pipeline.table_id)
-            .ok_or(PipelineError::NotFound)?;
+        let viewer = viewer.as_ref();
+        let (pipeline, mut table) = self
+            .at_one_version(&receipt, pipeline, |pipeline| async move {
+                let table = self
+                    .databases
+                    .storage_tables(pipeline.database_id, viewer)
+                    .await?
+                    .into_iter()
+                    .find(|table| table.table.id == pipeline.table_id)
+                    .ok_or(PipelineError::NotFound)?;
+                Ok((pipeline, table))
+            })
+            .await?;
         let editable = matches!(
             receipt.entity_permission(),
             entity_access_core::models::EntityPermission::AccessLevel {
@@ -2018,29 +2354,34 @@ where
         receipt: EntityAccessReceipt<ViewAccessLevel>,
         query: StorageRowsQuery,
     ) -> Result<StorageRows, PipelineError> {
-        let pipeline = self
-            .with_activity_column(self.pipeline(&receipt).await?)
-            .await;
-        let _guard = self
-            .repo
-            .lock_live(pipeline.id)
-            .await
-            .map_err(storage)?
-            .ok_or(PipelineError::NotFound)?;
-        // A concurrent first reader can commit while our failed upgrade waits for this guard.
-        let pipeline = if pipeline.record_type == Some(PipelineRecordType::Company)
-            && pipeline.last_activity_column_id.is_none()
-        {
-            self.pipeline(&receipt).await?
-        } else {
-            pipeline
-        };
+        let pipeline = self.readable(&receipt).await?;
         let viewer = actor(&receipt)?;
-        let projection = activity::CompanyActivity::new(&self.repo, &pipeline, viewer.as_ref());
-        Ok(self
-            .databases
-            .storage_rows_projected(pipeline.database_id, pipeline.table_id, query, &projection)
-            .await?)
+        let db_viewer = Viewer {
+            user_id: viewer.clone(),
+            acting_bot: None,
+        };
+        // One activity request, with its one budget, serves every read of
+        // the request; each projects for the pipeline it reads.
+        let request = Arc::new(activity::CompanyActivityRequest::new(
+            &self.repo,
+            viewer.as_ref(),
+            Some(pipeline.id),
+        ));
+        let (request, query, db_viewer) = (&request, &query, &db_viewer);
+        self.at_one_version(&receipt, pipeline, |pipeline| async move {
+            let projection = activity::CompanyActivity::for_pipeline(request.clone(), &pipeline);
+            Ok(self
+                .databases
+                .storage_rows_projected(
+                    pipeline.database_id,
+                    pipeline.table_id,
+                    Some(db_viewer),
+                    query.clone(),
+                    &projection,
+                )
+                .await?)
+        })
+        .await
     }
 
     async fn read_stored_rows(
@@ -2066,26 +2407,40 @@ where
         receipt: EntityAccessReceipt<ViewAccessLevel>,
         rows: &[RowId],
     ) -> Result<Vec<StorageRow>, PipelineError> {
-        let pipeline = self
-            .with_activity_column(self.pipeline(&receipt).await?)
-            .await;
-        let _guard = self
-            .repo
-            .lock_live(pipeline.id)
-            .await
-            .map_err(storage)?
-            .ok_or(PipelineError::NotFound)?;
-        // A concurrent first reader can commit while our failed upgrade waits for this guard.
-        let pipeline = if pipeline.record_type == Some(PipelineRecordType::Company)
-            && pipeline.last_activity_column_id.is_none()
-        {
-            self.pipeline(&receipt).await?
-        } else {
-            pipeline
-        };
+        let pipeline = self.readable(&receipt).await?;
         let viewer = actor(&receipt)?;
-        self.read_projected_rows(&pipeline, viewer.as_ref(), rows)
-            .await
+        let db_viewer = Viewer {
+            user_id: viewer.clone(),
+            acting_bot: None,
+        };
+        let db_viewer = &db_viewer;
+        let (pipeline, mut table) = self
+            .at_one_version(&receipt, pipeline, |pipeline| async move {
+                let table = self
+                    .databases
+                    .storage_tables_rows(
+                        &[StorageRowsRead {
+                            database: pipeline.database_id,
+                            table: pipeline.table_id,
+                            rows: rows.to_vec(),
+                        }],
+                        Some(db_viewer),
+                    )
+                    .await?
+                    .pop()
+                    .ok_or(PipelineError::NotFound)?;
+                Ok((pipeline, table))
+            })
+            .await?;
+        // Activity is not versioned with the table, so it is projected once.
+        table
+            .project(&activity::CompanyActivity::new(
+                &self.repo,
+                &pipeline,
+                viewer.as_ref(),
+            ))
+            .await?;
+        Ok(table.rows)
     }
 
     async fn record_rows(
@@ -2187,6 +2542,36 @@ where
         let named = self.named_records(&receipt, record_type, &records).await?;
         tracing::Span::current().record("named", span_count(named.len()));
         Ok(named)
+    }
+
+    #[tracing::instrument(name = "crm.pipeline.ranked_row_records", skip_all, fields(pipeline_id = %receipt.entity().entity_id, rows = span_count(rows.len()), named = tracing::field::Empty, ranked = tracing::field::Empty), err)]
+    async fn ranked_row_records(
+        &self,
+        receipt: EntityAccessReceipt<ViewAccessLevel>,
+        rows: &[&StorageRow],
+    ) -> Result<records::RankedPipelineRecords, PipelineError> {
+        let pipeline = self.live_pipeline(&receipt).await?;
+        let Some(record_type) = pipeline.record_type else {
+            return Ok(records::RankedPipelineRecords::default());
+        };
+        let mut records: Vec<Uuid> = rows
+            .iter()
+            .filter_map(|row| records::record_id(row.cells.get(&pipeline.primary_column_id)))
+            .collect();
+        records.sort_unstable();
+        records.dedup();
+        if records.is_empty() {
+            return Ok(records::RankedPipelineRecords::default());
+        }
+        let viewer = actor(&receipt)?;
+        let ranked = self
+            .repo
+            .ranked_record_names(record_type, viewer.as_ref(), &records)
+            .await
+            .map_err(storage)?;
+        tracing::Span::current().record("named", span_count(ranked.records.len()));
+        tracing::Span::current().record("ranked", span_count(ranked.ranks.len()));
+        Ok(ranked)
     }
 
     async fn apply_ops(

@@ -26,7 +26,7 @@ spec:
     metadata:
       annotations:
         checksum/config: 1a6898a961e0789abacb8110313db492de460f1776e9b919af580944c4039a63
-        checksum/provisioning: 74814ad8908b0e6d734c281bc39a785aa70f0418d8fd6b240388da0e36323aec
+        checksum/provisioning: b3707a7b4f7936baf5634fcf39e739f483589a4350bffd7203962b1de05cb633
         checksum/sc-dashboard-provider-config: e70bf6a851099d385178a76de9757bb0bef8299da6d8443602590e44f05fdf24
         kubectl.kubernetes.io/default-container: grafana
       labels:
@@ -153,6 +153,9 @@ spec:
             - mountPath: /etc/grafana/dashboards/macro-aws
               name: grafana-dashboards-macro-aws
               readOnly: true
+            - mountPath: /etc/grafana/dashboards/macro-builds
+              name: grafana-dashboards-macro-builds
+              readOnly: true
             - mountPath: /etc/grafana/dashboards/macro-ci
               name: grafana-dashboards-macro-ci
               readOnly: true
@@ -231,6 +234,9 @@ spec:
             - mountPath: /etc/grafana/dashboards/macro-slo
               name: grafana-dashboards-macro-slo
               readOnly: true
+            - mountPath: /etc/grafana/dashboards/macro-telemetry-limits
+              name: grafana-dashboards-macro-telemetry-limits
+              readOnly: true
             - mountPath: /etc/grafana/provisioning/datasources
               name: grafana-datasources
               readOnly: true
@@ -296,6 +302,9 @@ spec:
         - configMap:
             name: grafana-dashboards-macro-aws
           name: grafana-dashboards-macro-aws
+        - configMap:
+            name: grafana-dashboards-macro-builds
+          name: grafana-dashboards-macro-builds
         - configMap:
             name: grafana-dashboards-macro-ci
           name: grafana-dashboards-macro-ci
@@ -374,6 +383,9 @@ spec:
         - configMap:
             name: grafana-dashboards-macro-slo
           name: grafana-dashboards-macro-slo
+        - configMap:
+            name: grafana-dashboards-macro-telemetry-limits
+          name: grafana-dashboards-macro-telemetry-limits
         - configMap:
             name: grafana-datasources
           name: grafana-datasources

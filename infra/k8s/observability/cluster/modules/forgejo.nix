@@ -22,9 +22,13 @@
 #   and not as HTTP basic auth. The API and git over HTTPS take access tokens
 #   (and OAuth2 tokens of applications users register); the break-glass admin
 #   `forgejo-admin` uses the CLI in the pod (README "Forgejo").
-# - Git over SSH through its own Network Load Balancer (`ssh`): Forgejo's
-#   built-in SSH server on `ssh.port`, keys users add in their settings, host
-#   keys generated once on the volume.
+# - Git over SSH (`ssh`): Forgejo's built-in SSH server on `ssh.port`, keys
+#   users add in their settings, host keys generated once on the volume.
+#   Today through its own Network Load Balancer, open only to the agent
+#   host. After the tailnet cut-over (`ssh.tailnet.enable`), over a tailnet:
+#   the Tailscale operator (tailscale.nix) puts the SSH Service on it as the
+#   node `ssh.tailnet.hostname`, and `ssh.hostname` resolves to that node's
+#   tailnet address (../aws).
 #
 # Until `macro.forgejo.database` is set (after ../aws/ is applied) Forgejo
 # runs 0 replicas and nothing here needs AWS: no ExternalSecrets, no
@@ -90,7 +94,8 @@ let
   ];
 
   ini = {
-    APP_NAME = "Forgejo";
+    # The page title and a few texts; the Macro theme is the fork's default.
+    APP_NAME = "Macro Git";
     RUN_MODE = "prod";
     server = {
       DOMAIN = cfg.hostname;
@@ -197,6 +202,7 @@ let
       noDataState ? "OK",
       summary,
       description,
+      annotations ? { },
     }:
     {
       inherit uid title for;
@@ -250,8 +256,14 @@ let
         severity = "critical";
         pages = "false";
       };
-      annotations = { inherit summary description; };
+      annotations = {
+        inherit summary description;
+      }
+      // annotations;
     };
+  limits = import ../../../../stacks/observability/nixos/grafana-provisioning/telemetry-limits.nix {
+    inherit lib;
+  };
   value = "{{ with $values.B }}{{ printf \"%.0f\" .Value }}{{ end }}";
   pvc = ''namespace="${namespace}",persistentvolumeclaim="${claimName}"'';
   ruleGroup = {
@@ -283,19 +295,21 @@ let
       (rule {
         uid = "forgejo-runner-jobs-waiting";
         title = "Forgejo Actions jobs waiting for a runner";
-        # Forgejo exports no Actions metrics. KEDA's ScaledJob reads the
-        # organization's waiting and running jobs (modules/forgejo-runners/); each
-        # runner pod runs one job, so jobs minus runner containers running
+        # Forgejo exports no Actions metrics. KEDA's ScaledJobs (one per
+        # backend) read the organization's waiting and running jobs
+        # (modules/forgejo-runners/); each runner or Namespace launcher pod
+        # runs one job, so jobs minus those containers running
         # (cAdvisor, which sees a container only once it started: a Pending
-        # pod counts as waiting) is the jobs waiting. Above 0 for 10 minutes
-        # stands in for "a job has waited 10 minutes": a queue that keeps
-        # moving but never empties fires it too, which still means jobs wait
-        # for capacity.
-        expr = ''max(keda_scaler_metrics_value{job="${kedaJob}",namespace="forgejo-runners",scaledObject="forgejo-runner",type="scaledjob"}) - (count(container_start_time_seconds{job="cadvisor",namespace="forgejo-runners",container="runner"}) or vector(0))'';
+        # pod counts as waiting) is the jobs waiting, per backend
+        # (telemetry-limits.nix). Above 0 for 10 minutes stands in for "a
+        # job has waited 10 minutes": a queue that keeps moving but never
+        # empties fires it too, which still means jobs wait for capacity.
+        expr = limits.runnerJobsWaiting;
         condition = "$B > 0";
         for = "10m";
-        summary = "${value} Forgejo Actions jobs have been waiting for a runner for over 10 minutes.";
-        description = "KEDA has seen more waiting and running jobs than runner pods running for 10 minutes. The ci node group may be at its maximum or unable to add nodes (cluster-autoscaler logs in kube-system), runner pods may be Pending or failing (kubectl -n forgejo-runners get pods,events), or the runners can't reach Forgejo.";
+        summary = "${value} Forgejo Actions jobs have been waiting for a {{ $labels.scaledObject }} runner for over 10 minutes.";
+        description = "KEDA has seen more waiting and running jobs for this backend (ScaledJob {{ $labels.scaledObject }}: forgejo-runner for the cluster's labels, forgejo-runner-namespace for Namespace's) than its runner pods running, for 10 minutes. The linked panel (Telemetry limits, \"Jobs waiting for a runner, by backend\") shows each backend's queue, its pods and KEDA's errors. The ci node group may be at its maximum or unable to add nodes (cluster-autoscaler logs in kube-system), runner pods may be Pending or failing (kubectl -n forgejo-runners get pods,events), or the runners can't reach Forgejo.";
+        annotations = limits.panelAnnotations "runnersWaiting";
       })
       (rule {
         uid = "forgejo-keda-scaler-errors";
@@ -304,9 +318,22 @@ let
         condition = "$B > 0";
         for = "10m";
         summary = "KEDA's Forgejo scaler failed ${value} times in 10 minutes.";
+        annotations = limits.panelAnnotations "runnersErrors";
         description = "No runners start while KEDA can't read the queue. Usually the API token (forgejo/keda-token, the ClusterTriggerAuthentication `forgejo`) is missing, expired or revoked, or Forgejo is down. kubectl -n keda logs deploy/keda-operator.";
       })
-    ];
+    ]
+    # Only once SSH goes over the tailnet (`ssh.tailnet.enable`, README
+    # "Tailnet"): before that the proxy doesn't exist and this would always fire.
+    ++ lib.optional cfg.ssh.tailnet.enable (rule {
+      uid = "forgejo-ssh-proxy-down";
+      title = "Forgejo SSH tailnet proxy down";
+      # cAdvisor sees the proxy's container only while it runs.
+      expr = ''count(container_start_time_seconds{job="cadvisor",namespace="${config.macro.tailscale.namespace}",container="tailscale",pod=~"ts-${sshService}-.*"}) or vector(0)'';
+      condition = "$B < 1";
+      for = "5m";
+      summary = "The Tailscale proxy for Forgejo's SSH (${cfg.ssh.tailnet.hostname} in ${config.macro.tailscale.tailnet}) has not run for 5 minutes.";
+      description = "Git over SSH (${cfg.ssh.hostname}) resolves to this proxy's tailnet address: it is down. kubectl -n ${config.macro.tailscale.namespace} get pods,events; kubectl -n ${config.macro.tailscale.namespace} logs deploy/operator; the operator's OAuth client (observability/k8s/tailscale-operator) may be revoked or the tailnet policy may no longer let it own ${cfg.ssh.tailnet.tag}.";
+    });
   };
 
   # The node Alloy scrapes Forgejo's /metrics (bearer token) and the KEDA
@@ -425,6 +452,22 @@ in
         default = config.macro.edge.albSourceCidrs;
         description = "Where the SSH load balancer's traffic and health checks come from (`../aws/` output `forgejo_ssh_source_cidrs`).";
       };
+      tailnet = {
+        enable = mkEnableOption ''
+          Git over SSH through the tailnet proxy, and its "Forgejo SSH tailnet
+          proxy down" alert. Turn it on in the cut-over that syncs the
+          `tailscale` application and sets `tailnetAddress` in ../aws
+          (README "Tailnet")'';
+        hostname = mkOption {
+          type = types.str;
+          default = "forgejo-ssh";
+          description = "The SSH Service's node name in the tailnet (Tailscale operator, tailscale.nix).";
+        };
+        tag = mkOption {
+          type = types.str;
+          description = "The node's tag: the tailnet policy lets members reach it on port 22, and nothing else (README \"Tailnet\").";
+        };
+      };
     };
     bucket = mkOption {
       type = types.str;
@@ -457,16 +500,33 @@ in
       default = config.macro.grafana.database.cidrs;
       description = "The private subnets the database can be in, for the egress policy (Grafana's: the same DB subnet group).";
     };
+    # Macro's fork of Forgejo (github.com/macro-inc/forgejo, branch `macro`,
+    # its MACRO.md): the rootless image its CI pushes to ECR in this account,
+    # which the nodes pull with their own role. Rolling back to stock
+    # Forgejo: registry `code.forgejo.org`, repository `forgejo/forgejo`, tag
+    # `17.0.2`, digest
+    # sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+    # (README "Forgejo", "The image").
     image = {
+      registry = mkOption {
+        type = types.str;
+        default = "569036502058.dkr.ecr.us-east-2.amazonaws.com";
+        description = "Registry of the Forgejo image.";
+      };
+      repository = mkOption {
+        type = types.str;
+        default = "forgejo";
+        description = "Repository of the Forgejo image in `registry`.";
+      };
       tag = mkOption {
         type = types.str;
-        default = "17.0.2";
-        description = "Forgejo version (the rootless image).";
+        default = "17.0.2-macro.55.1-562413dbac23";
+        description = "Image tag without `-rootless` (the chart appends it).";
       };
       digest = mkOption {
         type = types.str;
-        default = "sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04";
-        description = "Digest of `code.forgejo.org/forgejo/forgejo:<tag>-rootless`.";
+        default = "sha256:aee5e985212d86d5554cc11c65cf90fe2e32677ee0673685d05a1c88de964b19";
+        description = "Digest of the multi-arch index `<registry>/<repository>:<tag>-rootless`.";
       };
     };
   };
@@ -478,6 +538,27 @@ in
     macro.reloader.namespaces = lib.optional enabled namespace;
 
     macro.grafana.ruleGroups = lib.optional enabled ruleGroup;
+    # Provisioned before the tailnet cut-over by mistake; delete it until then.
+    macro.grafana.deleteRuleUids = lib.optional (
+      enabled && !cfg.ssh.tailnet.enable
+    ) "forgejo-ssh-proxy-down";
+
+    # The SSH proxy reaches the Service's cluster IP, which the node turns
+    # into the pod's address and port.
+    macro.tailscale.egress = [
+      {
+        to = [
+          {
+            namespaceSelector.matchLabels."kubernetes.io/metadata.name" = namespace;
+            podSelector.matchLabels = selector;
+          }
+        ];
+        ports = workload.tcpPorts [
+          22
+          cfg.ssh.port
+        ];
+      }
+    ];
 
     macro.alloyNode = lib.mkIf enabled {
       extraConfig = alloyScrape;
@@ -523,7 +604,12 @@ in
         chart = charts.forgejo-helm.forgejo;
         values = {
           image = {
-            inherit (cfg.image) tag digest;
+            inherit (cfg.image)
+              registry
+              repository
+              tag
+              digest
+              ;
             rootless = true;
           };
 
@@ -548,7 +634,16 @@ in
 
           service = {
             http.port = port;
-            ssh.port = 22;
+            ssh = {
+              port = 22;
+              # The Tailscale operator's proxy for this Service: tailnet
+              # address port 22 -> the Service -> the pod's `ssh.port`.
+              annotations = {
+                "tailscale.com/expose" = "true";
+                "tailscale.com/hostname" = cfg.ssh.tailnet.hostname;
+                "tailscale.com/tags" = cfg.ssh.tailnet.tag;
+              };
+            };
           };
           persistence = {
             enabled = true;
@@ -703,9 +798,15 @@ in
                   ];
                 ports = workload.tcpPorts [ port ];
               }
-              # Git over SSH from its load balancer: traffic and health checks.
+              # Git over SSH: from the tailnet through the Tailscale
+              # operator's proxy (which masquerades: the pod sees the proxy's
+              # address), and from its load balancer (traffic and health
+              # checks).
               {
-                from = workload.cidrs cfg.ssh.sourceCidrs;
+                from = [
+                  (config.macro.tailscale.proxyPeer namespace sshService)
+                ]
+                ++ workload.cidrs cfg.ssh.sourceCidrs;
                 ports = workload.tcpPorts [ cfg.ssh.port ];
               }
             ];

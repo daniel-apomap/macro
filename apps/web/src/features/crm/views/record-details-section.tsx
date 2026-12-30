@@ -6,14 +6,13 @@ import type { CrmCompany } from '../core/company';
 import type { CrmContact } from '../core/contact';
 import { RECORD_PANEL_ORDER } from '../core/record';
 import { CompanyDomainField } from './company-domain-field';
-import { CompanyVisibilityButton } from './company-visibility-button';
 import {
   ContactCompanyField,
   ContactEmailField,
   ContactLinkedinField,
   ContactPhonesField,
+  ContactRoleField,
 } from './contact-properties';
-import { ContactVisibilityButton } from './contact-visibility-button';
 
 /** Factual details, laid out like the Properties rows below them. */
 export function RecordDetailsSection(props: {
@@ -72,6 +71,16 @@ export function RecordDetailsSection(props: {
                   onOpenCompany={props.onOpenCompany}
                 />
               </SidePanel.Row>
+              <Show when={contact().role !== undefined}>
+                {/* A refused change shows its message under the value, so the
+                    label sits on the value's line, as on the Email row. */}
+                <span class="self-start truncate pt-1.5 text-ink-muted touch:pt-3">
+                  {t('crm.role')}
+                </span>
+                <div class="min-w-0 self-start py-0.5">
+                  <ContactRoleField contact={contact()} />
+                </div>
+              </Show>
               <Show
                 when={phoneNumbers().enabled && contact().phones !== undefined}
               >
@@ -85,30 +94,19 @@ export function RecordDetailsSection(props: {
                 </div>
               </Show>
               <Show when={contact().linkedinUrl !== undefined}>
-                <SidePanel.Row label={t('crm.linkedin')}>
+                {/* A refused change shows its message under the value, so the
+                    label sits on the value's line, as on the Email row. */}
+                <span class="self-start truncate pt-1.5 text-ink-muted touch:pt-3">
+                  {t('crm.linkedin')}
+                </span>
+                <div class="min-w-0 self-start py-0.5">
                   <ContactLinkedinField contact={contact()} surface="details" />
-                </SidePanel.Row>
+                </div>
               </Show>
             </>
           )}
         </Show>
       </SidePanel.Grid>
-      {/* Archive and Restore sit with the record's facts, not in the top bar.
-          An archived record also offers Restore beside its name. */}
-      <div class="flex pt-2">
-        <Show when={props.company?.id} keyed>
-          {(id) => <CompanyVisibilityButton labelled companyId={id} />}
-        </Show>
-        <Show when={props.contact?.id} keyed>
-          {(id) => (
-            <ContactVisibilityButton
-              labelled
-              contactId={id}
-              onOpenCompany={props.onOpenCompany}
-            />
-          )}
-        </Show>
-      </div>
     </SidePanel.Section>
   );
 }

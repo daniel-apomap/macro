@@ -1,6 +1,5 @@
 import { TraceFlow, useFlow } from '@app/observability/flow';
 import { initializeUiOperationTelemetry } from '@app/observability/ui-operation';
-import { guardResponseBody } from '@core/util/response-observers';
 import { ThrownResultError } from '@core/util/result';
 import { StaleCacheAuthorityError } from '@graphql-cache/authority';
 import { cacheSessionGeneration } from '@graphql-cache/session-generation';
@@ -216,7 +215,7 @@ function mount(
       <FileDetailLoadGate
         documentId={documentId()}
         entityType="md"
-        label="document"
+        kind="document"
         load={load}
         recover={invalidateBundle}
         dispose={(data) => data.source?.cleanup()}
@@ -298,12 +297,9 @@ it('waits for local cleanup before retrying a stale body decode', async () => {
     const generation = cacheSessionGeneration.capture();
     if (load.mock.calls.length === 1) await body.promise;
     else recovered.resolve();
-    const response = guardResponseBody(new Response('%PDF-1.7'), () => {
+    try {
       if (!cacheSessionGeneration.isCurrent(generation))
         throw new StaleCacheAuthorityError();
-    });
-    try {
-      await response.arrayBuffer();
       return { userAccessLevel: 'view' as const };
     } finally {
       decoded.resolve();
@@ -648,7 +644,7 @@ function mountWithHeader(
         <FileDetailLoadGate
           documentId="private-document"
           entityType="pdf"
-          label="document"
+          kind="document"
           load={load}
           recover={invalidateBundle}
         >
@@ -693,7 +689,7 @@ it('keeps its host’s header from a file view nested in the loaded file', async
       <FileDetailLoadGate
         documentId="nested-document"
         entityType="pdf"
-        label="document"
+        kind="document"
         load={() =>
           Promise.reject(
             new ThrownResultError([
@@ -733,7 +729,7 @@ it('records a render error on telemetry instead of showing it', async () => {
       <FileDetailLoadGate
         documentId="image-document"
         entityType="image"
-        label="image"
+        kind="image"
         recover={invalidateBundle}
         load={async () => ({ userAccessLevel: 'view' })}
       >
@@ -788,7 +784,7 @@ it('holds the view flow while the shared document resource loads', async () => {
           recover={invalidateBundle}
           documentId="document"
           entityType="md"
-          label="document"
+          kind="document"
           load={() => pending.promise}
         >
           {() => {

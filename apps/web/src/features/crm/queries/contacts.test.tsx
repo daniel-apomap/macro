@@ -9,6 +9,7 @@ import {
   useCrmContactByEmailQuery,
   useSetContactLinkedinMutation,
   useSetContactNameMutation,
+  useSetContactRoleMutation,
 } from './contacts';
 import type { CrmRecordDependencies } from './dependencies';
 import { crmKeys } from './keys';
@@ -93,6 +94,17 @@ it('drops the summary of a company the contact left', async () => {
   mountByEmail();
 
   await vi.waitFor(() => expect(client.getQueryData(key)).toEqual(moved));
+});
+
+it("reads a reopened card's address lookup again, though its answer is fresh", async () => {
+  // A teammate's archive while no card or CRM view was open reached no reader.
+  const key = crmKeys.contactByEmail('team-1', contact.email).queryKey;
+  client.setQueryData(key, contact);
+  storage.getContactByEmail.mockResolvedValue(ok({ contact: null }));
+
+  mountByEmail();
+
+  await vi.waitFor(() => expect(client.getQueryData(key)).toBeNull());
 });
 
 it('reads a contact detail with an abortable request', async () => {
@@ -231,6 +243,58 @@ it("shows a saved LinkedIn link on the contact's page and hover card, and nothin
     ...contact,
     linkedinUrl: null,
   });
+  dispose();
+});
+
+it("shows a saved role on the contact's page and hover card, and keeps it through a refusal", async () => {
+  const detail = crmKeys.contact(contact.id).queryKey;
+  const byEmail = crmKeys.contactByEmail('team-1', contact.email).queryKey;
+  const other = crmKeys.contactByEmail('team-1', 'other@example.com').queryKey;
+  client.setQueryData(detail, { ...contact, company, role: null });
+  client.setQueryData(byEmail, { ...contact, role: null });
+  client.setQueryData(other, { ...contact, id: 'contact-2' });
+  type Storage = CrmRecordDependencies['storage'];
+  const setContactRole: Storage['setContactRole'] = async ({ role }) =>
+    role.length > 100
+      ? err([{ code: 'BAD_REQUEST', message: 'refused' }])
+      : ok({ ...contact, role: role.trim() });
+  const removeContactRole = vi.fn<Storage['removeContactRole']>(async () =>
+    ok({ ...contact, role: null })
+  );
+  const storage: Partial<Storage> = { setContactRole, removeContactRole };
+  const deps: CrmRecordDependencies = { client, storage: storage as Storage };
+  const { save, dispose } = createRoot((dispose) => ({
+    save: useSetContactRoleMutation(deps),
+    dispose,
+  }));
+
+  // The server answers with the role as it stored it.
+  await save.mutateAsync({ contactId: contact.id, role: ' Owner ' });
+  expect(client.getQueryData(detail)).toEqual({
+    ...contact,
+    company,
+    role: 'Owner',
+  });
+  expect(client.getQueryData(byEmail)).toEqual({ ...contact, role: 'Owner' });
+  expect(client.getQueryData(other)).toEqual({ ...contact, id: 'contact-2' });
+
+  await expect(
+    save.mutateAsync({ contactId: contact.id, role: 'x'.repeat(101) })
+  ).rejects.toThrow();
+  expect(client.getQueryData(detail)).toEqual({
+    ...contact,
+    company,
+    role: 'Owner',
+  });
+
+  await save.mutateAsync({ contactId: contact.id, role: null });
+  expect(removeContactRole).toHaveBeenCalledWith({ contactId: contact.id });
+  expect(client.getQueryData(detail)).toEqual({
+    ...contact,
+    company,
+    role: null,
+  });
+  expect(client.getQueryData(byEmail)).toEqual({ ...contact, role: null });
   dispose();
 });
 

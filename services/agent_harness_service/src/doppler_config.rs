@@ -67,6 +67,7 @@ async fn validate_config(loader: &doppler_config::DopplerConfig) -> anyhow::Resu
         .load::<config::HostedBrainKeys>()
         .await?
         .validate_captcha_keys()?;
+    config.code_execution_runner()?;
     match config.computers_fleet {
         Some(config::ComputerFleetKind::Firecracker) => {
             loader

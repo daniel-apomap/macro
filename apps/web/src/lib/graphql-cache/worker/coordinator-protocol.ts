@@ -15,6 +15,7 @@ import {
   type CacheRequest,
   type CacheResponse,
   CHANNEL_LIST_ROW_NAME,
+  discardInvalidViewProofs,
   isCachePush,
   isCacheResponse,
   isCacheRevision,
@@ -25,6 +26,7 @@ import {
   isValidCacheSearchNowMs,
   isValidCacheSearchProfile,
   isValidCacheSearchQuery,
+  isValidCacheSearchTokenMatch,
   isValidCalendarCommitArgs,
   isValidCalendarRangeArgs,
   isValidNormalizedRecordKey,
@@ -531,6 +533,7 @@ const isSearchRequest = (value: unknown): boolean => {
       'profile',
       'buckets',
       'query',
+      'tokenMatch',
       'cursor',
       'limit',
       'nowMs',
@@ -541,6 +544,8 @@ const isSearchRequest = (value: unknown): boolean => {
     isValidCacheSearchQuery(value.query) &&
     isValidCacheSearchLimit(value.limit) &&
     isValidCacheSearchNowMs(value.nowMs) &&
+    (value.tokenMatch === undefined ||
+      isValidCacheSearchTokenMatch(value.tokenMatch)) &&
     (value.cursor === undefined || isValidCacheSearchCursor(value.cursor))
   );
 };
@@ -575,13 +580,19 @@ export function isCacheRequest(value: unknown): value is CacheRequest {
           'identity',
           'expected',
           'policy',
+          'visibilityRevision',
           'traceparent',
         ]) &&
         isPeopleTraceparent(value.traceparent) &&
         isNonEmptyString(value.identity) &&
         isNonEmptyString(value.policy) &&
         typeof value.expected === 'string' &&
-        /^[0-9a-f-]{36}$/.test(value.expected)
+        /^[0-9a-f-]{36}$/.test(value.expected) &&
+        (value.visibilityRevision === undefined ||
+          value.visibilityRevision === null ||
+          (typeof value.visibilityRevision === 'number' &&
+            Number.isSafeInteger(value.visibilityRevision) &&
+            value.visibilityRevision >= 0))
       );
     case 'init':
       return (
@@ -1231,14 +1242,20 @@ export function validateCoordinatorToTabEnvelope(
         return pass(value as CoordinatorToTabEnvelope);
       }
       break;
-    case 'cache-message':
+    case 'cache-message': {
+      const message = discardInvalidViewProofs(value.message);
       if (
         hasOnlyKeys(value, ['coordinatorVersion', 'kind', 'message']) &&
-        isWorkerMessage(value.message)
+        isWorkerMessage(message)
       ) {
-        return pass(value as CoordinatorToTabEnvelope);
+        return pass<CoordinatorToTabEnvelope>({
+          coordinatorVersion: CACHE_COORDINATOR_PROTOCOL_VERSION,
+          kind: 'cache-message',
+          message,
+        });
       }
       break;
+    }
     case 'terminate-engine':
       if (
         hasOnlyKeys(value, [
@@ -1536,7 +1553,8 @@ export function validateEngineToCoordinatorEnvelope(
         return pass(value as EngineToCoordinatorEnvelope);
       }
       break;
-    case 'engine-push':
+    case 'engine-push': {
+      const push = discardInvalidViewProofs(value.push);
       if (
         hasOnlyKeys(value, [
           'coordinatorVersion',
@@ -1545,11 +1563,17 @@ export function validateEngineToCoordinatorEnvelope(
           'push',
         ]) &&
         isPositiveInteger(value.ownerEpoch) &&
-        isCachePush(value.push)
+        isCachePush(push)
       ) {
-        return pass(value as EngineToCoordinatorEnvelope);
+        return pass<EngineToCoordinatorEnvelope>({
+          coordinatorVersion: CACHE_COORDINATOR_PROTOCOL_VERSION,
+          kind: 'engine-push',
+          ownerEpoch: value.ownerEpoch,
+          push,
+        });
       }
       break;
+    }
     case 'engine-assets-ready':
     case 'owner-lock-acquired':
     case 'owner-lock-busy':

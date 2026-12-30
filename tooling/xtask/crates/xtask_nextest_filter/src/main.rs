@@ -264,13 +264,39 @@ fn with_family_roots_expanded(graph: &PackageGraph, changed_files: &[PathBuf]) -
     expanded
 }
 
+/// Non-workspace path packages (e.g. `[patch.crates-io]` crates under
+/// `vendor/`) whose directory contains any of `changed_files`. `determinator`
+/// matches workspace-member paths only, so path-only edits inside a vendored
+/// patch crate would otherwise map to nothing.
+fn changed_non_workspace_path_packages<'g>(
+    graph: &'g PackageGraph,
+    changed_files: &[PathBuf],
+) -> BTreeSet<&'g PackageId> {
+    let root = graph.workspace().root();
+    let mut matched = BTreeSet::new();
+    for package in graph.packages().filter(|package| !package.in_workspace()) {
+        let Some(dir) = package
+            .manifest_path()
+            .parent()
+            .and_then(|parent| parent.strip_prefix(root).ok())
+        else {
+            continue;
+        };
+        let dir = Path::new(dir.as_str());
+        if changed_files.iter().any(|path| path.starts_with(dir)) {
+            matched.insert(package.id());
+        }
+    }
+    matched
+}
+
 /// Selection for a change that leaves the package graph untouched: packages
 /// owning a changed path (or named by a determinator path rule) plus every
 /// workspace package whose own build compiles one of them. That is the set
 /// [`compute_packages`] returns when old and new graphs are identical, but
 /// determinator gets there by simulating none/default/all-feature builds of
-/// every member on both sides (~600 simulations, several seconds). Here only
-/// the reverse dependencies of the changed packages are simulated, once.
+/// every member on both sides. Here we only simulate reverse dependencies
+/// whose inclusion depends on the build configuration.
 fn select_by_paths(
     graph: &PackageGraph,
     changed_files: &[PathBuf],
@@ -293,21 +319,26 @@ fn select_by_paths(
             return Ok(PackageSelection::All);
         }
     }
+    changed.extend(changed_non_workspace_path_packages(graph, changed_files));
 
-    // Every package that could build a changed one, following all edges. Cheap,
-    // and a superset of the answer.
-    let candidates = graph
+    // An unbroken chain of mandatory normal dependencies compiles on every
+    // platform with any feature set. A path through a dev, build, optional or
+    // target-specific dependency still needs Cargo's feature resolution.
+    let reverse = graph
         .query_reverse(changed.iter().copied())
-        .context("querying reverse dependencies")?
-        .resolve();
+        .context("querying reverse dependencies")?;
+    let required = reverse
+        .clone()
+        .resolve_with_fn(|_, link| link.normal().status().required_status().is_always());
+    let possible = reverse.resolve();
     let cargo_options = Determinator::default_cargo_options();
     let features_only = graph.feature_graph().resolve_none();
     let mut selected = BTreeSet::new();
-    for package in candidates
+    for package in possible
         .packages(DependencyDirection::Forward)
         .filter(|package| package.in_workspace())
     {
-        if changed.contains(package.id())
+        if required.contains(package.id())?
             || builds_any(package, &changed, &cargo_options, &features_only)?
         {
             selected.insert(package.name().to_owned());
@@ -384,14 +415,25 @@ fn compute_packages(
     }
 
     let affected = determinator.compute().affected_set;
-    workspace_selection(
-        new_graph,
-        affected
-            .packages(DependencyDirection::Forward)
-            .filter(|package| package.in_workspace())
-            .map(|package| package.name().to_owned())
-            .collect(),
-    )
+    let mut selected: BTreeSet<String> = affected
+        .packages(DependencyDirection::Forward)
+        .filter(|package| package.in_workspace())
+        .map(|package| package.name().to_owned())
+        .collect();
+    let patched = changed_non_workspace_path_packages(new_graph, &changed_files);
+    if !patched.is_empty() {
+        let rdeps = new_graph
+            .query_reverse(patched.iter().copied())
+            .context("querying reverse dependencies of patched path packages")?
+            .resolve();
+        selected.extend(
+            rdeps
+                .packages(DependencyDirection::Forward)
+                .filter(|package| package.in_workspace())
+                .map(|package| package.name().to_owned()),
+        );
+    }
+    workspace_selection(new_graph, selected)
 }
 
 struct BaseWorktree {
@@ -409,6 +451,9 @@ impl BaseWorktree {
         let path = temp_dir.path().join("base");
         let output = Command::new("git")
             .current_dir(repo_root)
+            // The base checkout is read only for Cargo manifests; fetching LFS
+            // objects needs credentials the CI checkout doesn't hand to git.
+            .env("GIT_LFS_SKIP_SMUDGE", "1")
             .args(["worktree", "add", "--detach"])
             .arg(&path)
             .arg(revision)

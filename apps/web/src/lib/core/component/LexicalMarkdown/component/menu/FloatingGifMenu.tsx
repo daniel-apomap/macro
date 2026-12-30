@@ -1,5 +1,6 @@
 import { t } from '@app/lib/i18n';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
+import { MenuScrollArea } from '@core/component/ScrollArea';
 import clickOutside from '@core/directive/clickOutside';
 import { useCanEdit } from '@core/signal/permissions';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -332,8 +333,8 @@ export function FloatingGifMenu(
               </InputGroup.Addon>
             </InputGroup>
 
-            <div
-              class="overflow-y-auto overscroll-contain scrollbar-hidden scroll-p-1"
+            <MenuScrollArea
+              class="overscroll-contain scroll-p-1"
               style={{ height: `${gridMaxHeight()}px` }}
             >
               <Switch>
@@ -398,7 +399,7 @@ export function FloatingGifMenu(
                   </div>
                 </Match>
               </Switch>
-            </div>
+            </MenuScrollArea>
 
             <div class="flex items-center justify-between gap-2 px-1">
               <div class="text-xs text-ink-muted" aria-live="polite">

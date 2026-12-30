@@ -43,9 +43,30 @@ async fn seed(pool: &PgPool) -> anyhow::Result<(Uuid, Uuid, Uuid)> {
     Ok((team, a, b))
 }
 
+/// The facts the Rust writers store with a Status value selecting `status`.
+/// The completion guard reads them, so raw writes in these tests set them too.
+async fn facts(
+    pool: &PgPool,
+    status: StatusOption,
+) -> Result<crate::status_facts::StatusFacts, sqlx::Error> {
+    let value = serde_json::json!({"type":"SelectOption", "value":[status.uuid()]});
+    crate::status_facts::status_facts_of(pool, SystemPropertyKey::STATUS_UUID, Some(&value)).await
+}
+
+/// Writes a task's Status the way the Rust writers do: with its stored facts.
 async fn set_status(pool: &PgPool, task: Uuid, status: StatusOption) -> Result<(), sqlx::Error> {
     let value = serde_json::json!({"type":"SelectOption", "value":[status.uuid()]});
-    sqlx::query!("UPDATE entity_properties SET values = $1 WHERE entity_id = $2 AND entity_type = 'TASK' AND property_definition_id = $3", value, task.to_string(), SystemPropertyKey::STATUS_UUID).execute(pool).await?;
+    let facts = facts(pool, status).await?;
+    sqlx::query!(
+        "UPDATE entity_properties SET values = $1, status_option_group = $4, status_source_option_id = $5 WHERE entity_id = $2 AND entity_type = 'TASK' AND property_definition_id = $3",
+        value,
+        task.to_string(),
+        SystemPropertyKey::STATUS_UUID,
+        facts.group,
+        facts.source_option_id,
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -112,7 +133,8 @@ async fn storage_guard_covers_direct_and_bulk_status_writes_and_defaults_off(
     );
     let value =
         serde_json::json!({"type":"SelectOption", "value":[StatusOption::Completed.uuid()]});
-    let error = sqlx::query!("UPDATE entity_properties SET values = $1 WHERE entity_id = ANY($2) AND property_definition_id = $3", value, &[a.to_string()], SystemPropertyKey::STATUS_UUID)
+    let completed = facts(&pool, StatusOption::Completed).await?;
+    let error = sqlx::query!("UPDATE entity_properties SET values = $1, status_option_group = $4, status_source_option_id = $5 WHERE entity_id = ANY($2) AND property_definition_id = $3", value, &[a.to_string()], SystemPropertyKey::STATUS_UUID, completed.group, completed.source_option_id)
         .execute(&pool).await.unwrap_err();
     assert_eq!(
         error.as_database_error().unwrap().constraint(),
@@ -142,12 +164,16 @@ async fn completion_admission_serializes_with_blocker_reopen_in_both_orders(
         let mut complete = pool.begin().await?;
         let value =
             serde_json::json!({"type":"SelectOption", "value":[StatusOption::Completed.uuid()]});
+        let stored = facts(&pool, StatusOption::Completed).await?;
         sqlx::query!(
-            "UPDATE entity_properties SET values = $1 WHERE entity_id = $2
+            "UPDATE entity_properties SET values = $1, status_option_group = $4,
+            status_source_option_id = $5 WHERE entity_id = $2
             AND entity_type = 'TASK' AND property_definition_id = $3",
             value,
             a.to_string(),
-            SystemPropertyKey::STATUS_UUID
+            SystemPropertyKey::STATUS_UUID,
+            stored.group,
+            stored.source_option_id,
         )
         .execute(&mut *complete)
         .await?;
@@ -166,12 +192,16 @@ async fn completion_admission_serializes_with_blocker_reopen_in_both_orders(
         let mut reopen = pool.begin().await?;
         let value =
             serde_json::json!({"type":"SelectOption", "value":[StatusOption::InProgress.uuid()]});
+        let stored = facts(&pool, StatusOption::InProgress).await?;
         sqlx::query!(
-            "UPDATE entity_properties SET values = $1 WHERE entity_id = $2
+            "UPDATE entity_properties SET values = $1, status_option_group = $4,
+            status_source_option_id = $5 WHERE entity_id = $2
             AND entity_type = 'TASK' AND property_definition_id = $3",
             value,
             b.to_string(),
-            SystemPropertyKey::STATUS_UUID
+            SystemPropertyKey::STATUS_UUID,
+            stored.group,
+            stored.source_option_id,
         )
         .execute(&mut *reopen)
         .await?;
@@ -226,8 +256,9 @@ async fn policy_toggle_and_completion_lock_in_both_orders(pool: PgPool) -> anyho
     let mut completion = pool.begin().await?;
     let value =
         serde_json::json!({"type":"SelectOption", "value":[StatusOption::Completed.uuid()]});
-    sqlx::query!("UPDATE entity_properties SET values = $1 WHERE entity_id = $2 AND property_definition_id = $3",
-        value, a.to_string(), SystemPropertyKey::STATUS_UUID)
+    let stored = facts(&pool, StatusOption::Completed).await?;
+    sqlx::query!("UPDATE entity_properties SET values = $1, status_option_group = $4, status_source_option_id = $5 WHERE entity_id = $2 AND property_definition_id = $3",
+        value, a.to_string(), SystemPropertyKey::STATUS_UUID, stored.group, stored.source_option_id)
         .execute(&mut *completion).await?;
     let mut concurrent_toggle = pool.begin().await?;
     sqlx::query!("SET LOCAL lock_timeout = '100ms'")
@@ -330,8 +361,9 @@ async fn missing_binding_refuses_blocked_completion_without_binding_unblocked_cr
     sqlx::query!("INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id) VALUES ($1, $2, 'TASK', $3)", dependent_property, task.to_string(), SystemPropertyKey::DEPENDS_ON_UUID).execute(&pool).await?;
     let completed =
         serde_json::json!({"type":"SelectOption", "value":[StatusOption::Completed.uuid()]});
-    sqlx::query!("INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id, values) VALUES ($1, $2, 'TASK', $3, $4)",
-        Uuid::now_v7(), task.to_string(), SystemPropertyKey::STATUS_UUID, completed).execute(&pool).await?;
+    let stored = facts(&pool, StatusOption::Completed).await?;
+    sqlx::query!("INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id, values, status_option_group, status_source_option_id) VALUES ($1, $2, 'TASK', $3, $4, $5, $6)",
+        Uuid::now_v7(), task.to_string(), SystemPropertyKey::STATUS_UUID, completed, stored.group, stored.source_option_id).execute(&pool).await?;
     assert_eq!(
         sqlx::query_scalar!(
             "SELECT count(*) FROM task_catalog_bindings WHERE document_id = $1",
@@ -436,7 +468,8 @@ async fn missing_personal_controller_does_not_switch_to_team_policy(
     sqlx::query!("INSERT INTO task_dependency_edges (dependent_task_id, blocker_task_id, dependent_property_id, blocking_property_id) VALUES ($1, $2, $3, $4)", task, blocker, dependent_property, inverse).execute(&pool).await?;
     let completed =
         serde_json::json!({"type":"SelectOption", "value":[StatusOption::Completed.uuid()]});
-    sqlx::query!("INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id, values) VALUES ($1, $2, 'TASK', $3, $4)", Uuid::now_v7(), task.to_string(), SystemPropertyKey::STATUS_UUID, completed).execute(&pool).await?;
+    let stored = facts(&pool, StatusOption::Completed).await?;
+    sqlx::query!("INSERT INTO entity_properties (id, entity_id, entity_type, property_definition_id, values, status_option_group, status_source_option_id) VALUES ($1, $2, 'TASK', $3, $4, $5, $6)", Uuid::now_v7(), task.to_string(), SystemPropertyKey::STATUS_UUID, completed, stored.group, stored.source_option_id).execute(&pool).await?;
     Ok(())
 }
 
@@ -900,9 +933,7 @@ async fn task_settings_borrowed_transaction_rolls_back_and_commits(
 }
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
-async fn completion_category_predicate_extends_the_locked_guard(
-    pool: PgPool,
-) -> anyhow::Result<()> {
+async fn completed_group_extends_the_locked_guard(pool: PgPool) -> anyhow::Result<()> {
     let (team, task, blocker) = seed(&pool).await?;
     sqlx::query!(
         "UPDATE team SET prevent_completing_blocked_tasks = TRUE WHERE id = $1",
@@ -913,15 +944,11 @@ async fn completion_category_predicate_extends_the_locked_guard(
     set_status(&pool, task, StatusOption::Canceled).await?;
     set_status(&pool, task, StatusOption::InProgress).await?;
 
-    // Simulate category metadata recognizing another terminal option without
-    // replacing the policy resolver or its admission/serialization protocol.
+    // Another option in the completed group is a completion too: the guard
+    // reads the stored group, not a fixed list of options.
     sqlx::query!(
-        r#"CREATE OR REPLACE FUNCTION task_status_is_completed(status_value JSONB)
-        RETURNS BOOLEAN LANGUAGE SQL IMMUTABLE PARALLEL SAFE AS $$
-            SELECT COALESCE(status_value->'value' ?| ARRAY[
-                '00000001-0000-0000-0002-000000000004',
-                '00000001-0000-0000-0002-000000000005'], FALSE)
-        $$"#
+        "UPDATE property_options SET option_group = 'completed' WHERE id = $1",
+        StatusOption::CANCELED_UUID
     )
     .execute(&pool)
     .await?;

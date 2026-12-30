@@ -81,6 +81,12 @@ export function useEmailLinksStatus() {
   });
 }
 
+type InitEmailLinkArgs = {
+  linkId?: string;
+  completionToken?: string;
+  forceShare?: boolean;
+};
+
 type EmailInitError =
   | { tag: 'PaymentRequired' }
   /** The email link has already been initialized*/
@@ -122,17 +128,24 @@ function parseSharedInboxConflict(message: string): {
  * read the `in_progress_user_link` row and provision a second `email_links` scoped to
  * that linked email. Omit for the first-time signup path.
  *
+ * `completionToken` is the `token` the provider callback returned to the
+ * browser that consented. Init refuses a `linkId` without it, so a consent
+ * link sent to someone else connects their mailbox to no one.
+ *
  * Pass `forceShare` to confirm promoting a mailbox another user already connected into
  * a shared inbox, after the user accepts the `SharedInboxConflict` prompt.
  *
  * @returns ok with the id of the inbox now accessible, err if syncing failed
  */
-function initEmailLink(args?: {
-  linkId?: string;
-  forceShare?: boolean;
-}): ResultAsync<string, EmailInitError> {
+function initEmailLink(
+  args?: InitEmailLinkArgs
+): ResultAsync<string, EmailInitError> {
   return ResultAsync.fromSafePromise(
-    emailClient.init({ linkId: args?.linkId, forceShare: args?.forceShare })
+    emailClient.init({
+      linkId: args?.linkId,
+      completionToken: args?.completionToken,
+      forceShare: args?.forceShare,
+    })
   ).andThen((initResult) => {
     if (initResult.isErr()) {
       if (isPaymentRequired(initResult.error))
@@ -285,6 +298,8 @@ type AddInboxOptions = {
   provider?: UserProvider;
   reconnectLinkId?: string;
   emailAddress?: string;
+  /** Run IMAP discovery immediately for `emailAddress` on open. */
+  autoDiscover?: boolean;
   /** Calendar entry points pass `calendar` so the account chooser says so. */
   purpose?: ConnectPurpose;
 };
@@ -325,10 +340,11 @@ export function useAddInboxFlow() {
 
   const completeNativeLink = async (
     linkId: string,
+    completionToken: string | undefined,
     forceShare: boolean,
     addition: InboxAddition | undefined
   ) => {
-    await initEmailLink({ linkId, forceShare }).match(
+    await initEmailLink({ linkId, completionToken, forceShare }).match(
       async (connectedLinkId) => {
         await query.refetch();
         announceLinkedInbox(connectedLinkId, addition);
@@ -349,7 +365,7 @@ export function useAddInboxFlow() {
             ownerEmail: error.ownerEmail,
             onShare: () =>
               fireAndForget(
-                completeNativeLink(linkId, true, addition),
+                completeNativeLink(linkId, completionToken, true, addition),
                 'add-inbox'
               ),
           });
@@ -419,7 +435,9 @@ export function useAddInboxFlow() {
       return;
     }
 
-    await completeNativeLink(result.value.link_id, false, addition);
+    // The sheet hands back the callback's `token`: what proves this device
+    // consented.
+    await completeNativeLink(result.value.link_id, auth.token, false, addition);
   };
 
   // Reconnects, account hints, and calendar consent may target an existing
@@ -470,7 +488,8 @@ export function useAddInboxFlow() {
           owner,
           options?.emailAddress,
           linkId,
-          viewer ? profileSenderName(viewer.userId) : undefined
+          viewer ? profileSenderName(viewer.userId) : undefined,
+          options?.autoDiscover
         );
         chooser?.close();
         return pending;
@@ -610,7 +629,7 @@ export function useEmailLinks() {
   return {
     query: query,
     isConnected: () => hasEmailLinks(query),
-    initEmailLink: (args?: { linkId?: string; forceShare?: boolean }) =>
+    initEmailLink: (args?: InitEmailLinkArgs) =>
       initEmailLink(args).map(async (linkId) => {
         startEmailPolling();
         await invalidations();

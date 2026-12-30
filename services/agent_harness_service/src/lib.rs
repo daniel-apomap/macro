@@ -1,4 +1,4 @@
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 //! The agent harness service: its HTTP features and its composition root.
 //!
 //!
@@ -42,6 +42,8 @@ mod external_session_requests;
 mod fireworks_gateway;
 mod harness_bindings;
 mod internal_mcp;
+mod internal_rpc;
+mod mcp_response_errors;
 mod model_providers;
 mod operational_telemetry;
 mod permission_policy;
@@ -56,6 +58,7 @@ mod runtime_operations;
 mod scheduling;
 mod solver_runs;
 mod speech_gateway;
+mod subagent_key_models;
 mod teammate_tasks;
 mod teammates;
 mod trigger;
@@ -68,6 +71,7 @@ mod test;
 #[cfg(test)]
 mod test_spans;
 
+pub use mcp_response_errors::DROPPED_RMCP_CALLSITES;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use agent_changes_core::pull_request::PullRequestChanges;
@@ -119,6 +123,7 @@ use agent_inmem_outbound::log_frames::LogFrameSource;
 use agent_inmem_outbound::manager::InMemAgentManager;
 use agent_inmem_outbound::tool_catalog::McpToolCatalog;
 use agent_runtime_directory::PgAgentRuntimeDirectory;
+use agent_session_core::async_realtime::OrderedAsyncRealtime;
 use agent_session_core::session_list_realtime::SessionListRealtime;
 use agent_session_outbound::broker_lifecycle_publisher::BrokerLifecyclePublisher;
 use agent_session_outbound::connection_gateway_realtime::ConnectionGatewayAgentSessionRealtime;
@@ -252,14 +257,11 @@ const FANOUT_SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_sec
 /// Routine code programs the harness runs at once. Steps beyond it wait for a
 /// slot before their credential is minted, so they never queue in the executor.
 const ROUTINE_CODE_SLOTS: usize = 4;
-/// Type checks the harness runs at once. A check takes about a second of one
-/// core and 250 MB; every attended program is checked before it runs, and
-/// routines are checked when saved.
-const CODE_CHECK_SLOTS: usize = 4;
-/// Checks waiting for a slot, beyond which one fails as busy: every program
-/// the session (8 running + 16 queued) and public (4 + 8) executors admit at
-/// once, plus routine saves.
-const CODE_CHECK_QUEUE: usize = 48;
+/// V8 heap of an in-process program, in MiB.
+const CODE_HEAP_MB: u32 = 128;
+/// HTTP/2 channels to the code-execution service; runs are spread across
+/// them so one connection's stream limit never queues another run.
+const CODE_EXECUTION_RPC_CHANNELS: usize = 4;
 /// Calls of one SDK operation a routine code step may make; sessions get 200.
 const ROUTINE_CALLS_PER_OPERATION: u32 = 1000;
 
@@ -295,7 +297,67 @@ struct PendingHarnessWork {
     description: &'static str,
 }
 
-const DEFAULT_POSTHOG_HOST: &str = "https://us.i.posthog.com";
+/// Compose the single per-session experiment resolver for this deployment.
+///
+/// Every experiment defaults OFF (`ExperimentDefaults::prod()`) and is read
+/// from the deployment's flag source: PostHog in dev and prod, the local
+/// stack's flagPig locally (flip `subagent-orchestrator` there).
+fn build_experiment_resolver(
+    feature_flags: Option<feature_flags_outbound::FeatureFlagsClient>,
+) -> (
+    Arc<dyn agent_inmem_core::experiments::ExperimentResolver>,
+    agent_inmem_core::experiments::AgentExperiments,
+) {
+    use agent_inmem_core::experiments::{
+        ExperimentDefaults, FlaggedExperimentResolver, StaticExperiments,
+    };
+
+    let defaults = ExperimentDefaults::prod();
+    let deployment_experiments = defaults.apply(Default::default());
+    let resolver: Arc<dyn agent_inmem_core::experiments::ExperimentResolver> = match feature_flags {
+        Some(flags) => Arc::new(FlaggedExperimentResolver::new(flags, defaults)),
+        None => Arc::new(StaticExperiments(deployment_experiments)),
+    };
+    (resolver, deployment_experiments)
+}
+
+/// Bridges [`code_mode::SessionScopes`] into [`agent_inmem_core::experiments::SessionScopeGuard`],
+/// failing closed (`true`) when scope lookup fails so delegation stays disabled.
+struct HarnessSessionScopeGuard(Arc<dyn code_mode::SessionScopes>);
+
+impl agent_inmem_core::experiments::SessionScopeGuard for HarnessSessionScopeGuard {
+    fn is_scoped(
+        &self,
+        session: agent_session_core::model::AgentSessionId,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
+        Box::pin(async move {
+            match self.0.scope(session.as_uuid()).await {
+                Ok(scope) => scope.is_some(),
+                Err(error) => {
+                    tracing::error!(
+                        ?error,
+                        %session,
+                        "could not read session scope; disabling delegation"
+                    );
+                    true
+                }
+            }
+        })
+    }
+}
+
+/// Gates `/agent-sessions/{session_id}/subagents*` HTTP endpoints through the
+/// deployment's single [`agent_inmem_core::experiments::ExperimentResolver`].
+struct ExperimentSubagentGate(Arc<dyn agent_inmem_core::experiments::ExperimentResolver>);
+
+impl agent_session_inbound::axum_router::subagents::SubagentFeatureGate for ExperimentSubagentGate {
+    fn is_enabled<'a>(
+        &'a self,
+        owner: &'a macro_user_id::user_id::MacroUserIdStr<'_>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move { self.0.resolve(owner).await.subagent_orchestrator })
+    }
+}
 
 /// TypeSafe's Jev at [`service_urls::TypesafeApiUrl`], so a local stack
 /// can point it at a stand-in with `OVERRIDE_TYPESAFE_API_URL`.
@@ -356,6 +418,12 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to resolve agent harness service secrets")?;
     let hosted_brain_keys = workspace::brain_keys()?;
+    let flag_settings = feature_flags_outbound::FlagSettings::new(
+        config.feature_flags_source,
+        config.feature_flags_refresh_secs,
+        config.environment,
+    )
+    .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?;
     let computer_fleet = config.computer_fleet()?;
     let non_user_owners = config.non_user_owners()?;
     let bot_id = BotId::new_from_uuid(config.harness_bot_id);
@@ -435,6 +503,29 @@ pub async fn run() -> anyhow::Result<()> {
         )),
     );
     let session_list_tasks = tokio_util::task::TaskTracker::new();
+    // An approved CRM deletion's patches to the deleted records' viewers.
+    let crm_change_tasks = tokio_util::task::TaskTracker::new();
+    let crm_record_changes: Arc<dyn crm_core::record_changes::RecordChanges> = Arc::new(
+        soup_realtime_outbound::crm_records::SoupCrmRecordChanges::new(
+            Arc::new(soup_realtime_core::service::SoupRealtimeServiceImpl::new(
+                soup_realtime_outbound::entity_access::EntityAccessExpander::new(
+                    (*entity_access).clone(),
+                ),
+                soup_realtime_outbound::kafka_publisher::KafkaSoupRealtimePublisher::new(
+                    broker.clone(),
+                ),
+            )),
+            Arc::new(
+                soup_realtime_outbound::entity_access::EntityAccessExpander::new(
+                    (*entity_access).clone(),
+                ),
+            ),
+            crm_change_tasks.clone(),
+        ),
+    );
+    let session_realtime_tasks = tokio_util::task::TaskTracker::new();
+    let session_realtime_shutdown = tokio_util::sync::CancellationToken::new();
+    let service_shutdown = tokio_util::sync::CancellationToken::new();
     let notifications = Arc::new(notification_core::service::SqsNotificationIngress {
         queue: notification_outbound::queue::SqsQueue::new(
             aws_sdk_sqs::Client::new(&aws_config),
@@ -443,6 +534,69 @@ pub async fn run() -> anyhow::Result<()> {
     });
     let session_notifier =
         workspace::session_notifier(&notifications, &pool, &connection_gateway, broker.clone());
+    let internal_rpc_credentials = macro_rpc::tls::InternalRpcCredentials::load()
+        .context("failed to load internal RPC credentials (INTERNAL_RPC_CERTIFICATE, INTERNAL_RPC_PRIVATE_KEY, INTERNAL_RPC_CA_BUNDLE)")?;
+    // Report our own certificate's expiry for as long as this process runs.
+    let _internal_rpc_certificate_expiry =
+        macro_rpc::tls::report_certificate_expiry(&internal_rpc_credentials.certificate_pem)
+            .context("INTERNAL_RPC_CERTIFICATE is not a readable certificate")?;
+    let auth_rpc_client = authentication_service_rpc::client::AuthRpcClient::connect(
+        &service_urls::AuthServiceRpcUrl::new()?,
+        &service_urls::AuthServiceRpcIdentity::new()?,
+        &internal_rpc_credentials,
+    )
+    .context("failed to build the authentication service client")?;
+    let dss_rpc_client: Arc<dyn document_storage_rpc::DynSearch> = Arc::new(
+        document_storage_rpc::client::DocumentStorageRpcClient::connect(
+            &service_urls::DocumentStorageServiceRpcUrl::new()?,
+            &service_urls::DocumentStorageServiceRpcIdentity::new()?,
+            &internal_rpc_credentials,
+        )
+        .context("failed to build the document storage service client")?,
+    );
+    let email_rpc_client = email_service_rpc::client::EmailRpcClient::connect(
+        &service_urls::EmailServiceRpcUrl::new()?,
+        &service_urls::EmailServiceRpcIdentity::new()?,
+        &internal_rpc_credentials,
+    )
+    .context("failed to build the email service client")?;
+    let (internal_rpc_listener, internal_rpc_local_addr) =
+        internal_rpc::InternalRpcServer::bind(config.agent_harness_internal_rpc_port).await?;
+    let peer_address_policy = if matches!(config.environment, Environment::Local) {
+        agent_harness_outbound::forward::PeerAddressPolicy::local(internal_rpc_local_addr.port())
+    } else {
+        agent_harness_outbound::forward::PeerAddressPolicy::deployed(internal_rpc_local_addr.port())
+    };
+    let internal_rpc_address = match config
+        .agent_harness_internal_rpc_advertise_addr
+        .as_deref()
+        .map(str::trim)
+        .filter(|addr| !addr.is_empty())
+    {
+        Some(explicit) => {
+            agent_harness_outbound::forward::validate_advertised_address_for_listener(
+                explicit,
+                internal_rpc_local_addr,
+                peer_address_policy,
+            )
+            .context("invalid AGENT_HARNESS_INTERNAL_RPC_ADVERTISE_ADDR")?
+        }
+        None => agent_harness_outbound::forward::discover_replica_address(
+            config.database_url.as_ref(),
+            internal_rpc_local_addr,
+            peer_address_policy,
+        )
+        .await
+        .map_err(|error| {
+            anyhow::anyhow!("failed to discover internal RPC peer address: {error}")
+        })?,
+    };
+    let peer_spiffe_identity = agent_harness_rpc::peer_identity(match config.environment {
+        Environment::Local => macro_rpc::server::SpiffeEnvironment::Local,
+        Environment::Develop => macro_rpc::server::SpiffeEnvironment::Dev,
+        Environment::Production => macro_rpc::server::SpiffeEnvironment::Prd,
+    });
+
     let admission = ai_billing_outbound::composition::pg_admission_service(
         pool.clone(),
         teams_outbound::team_repo::TeamRepositoryImpl::new(pool.clone()),
@@ -460,7 +614,7 @@ pub async fn run() -> anyhow::Result<()> {
         teams_outbound::team_repo::TeamRepositoryImpl::new(pool.clone()),
         config.enable_ai_usage_enforcement,
         config.ai_pricing(),
-        config.settlement_route()?,
+        config.settlement_route(auth_rpc_client.clone()),
     );
     let input_service = Arc::new(universal_input_core::UniversalInputService::new(
         config
@@ -517,17 +671,22 @@ pub async fn run() -> anyhow::Result<()> {
         FoldedMessageService::new(session_repo.clone()),
         // Frames reach this process's viewers through the gateway and every
         // other process's through the Redis log stream (the GraphQL log
-        // subscription).
-        SessionListRealtime::new(
-            RedisLogStreamRealtime::new(
-                ConnectionGatewayAgentSessionRealtime::new(
-                    connection_gateway.clone(),
-                    session_audience.clone(),
+        // subscription). Decoupled per session onto a bounded FIFO worker so
+        // gateway/Redis latency never stalls the ACP actor loop.
+        OrderedAsyncRealtime::new(
+            SessionListRealtime::new(
+                RedisLogStreamRealtime::new(
+                    ConnectionGatewayAgentSessionRealtime::new(
+                        connection_gateway.clone(),
+                        session_audience.clone(),
+                    ),
+                    redis.clone(),
                 ),
-                redis.clone(),
+                session_list_signal.clone(),
+                session_list_tasks.clone(),
             ),
-            session_list_signal.clone(),
-            session_list_tasks.clone(),
+            session_realtime_tasks.clone(),
+            session_realtime_shutdown.clone(),
         ),
         // After each finished turn Jev decides whether a generated name has
         // stopped fitting; only then does Haiku propose a new one. Without a
@@ -616,36 +775,28 @@ pub async fn run() -> anyhow::Result<()> {
     // agent app pins, the connector tools and the `/connectors` routes all
     // read users' connections through it. Native OAuth state shares the
     // Redis cognition's other state lives in.
-    let connectors = connectors_outbound::composition::compose(
-        cognition_config.connectors_config().await?,
+    let connectors = integration_catalog::composition::compose(
+        cognition_config.catalog_config().await?,
         pool.clone(),
         Arc::new(
             redis::Client::open(cognition_config.redis_host.as_ref())
                 .context("failed to create the connectors Redis client")?,
         ),
-        config.auth_service_client()?,
+        auth_rpc_client.clone(),
     )
     .map_err(|report| anyhow::anyhow!("failed to compose connectors: {report:?}"))?;
 
     // One real signed login to the connector, so a key or JWKS mistake
     // shows at deploy (an error naming the key), not on a user's first
     // connect. Never fails startup and turns nothing on.
-    if let Some(check) = connectors.connector_login_check.clone() {
-        tokio::spawn(
-            async move {
-                check.run().await;
-            }
-            .in_current_span(),
-        );
-    }
+    connectors.start();
 
     // The connection services every consumer below binds on.
     let connectors_service = Arc::new(connectors.connectors.clone());
 
     // Session egress reaches only public addresses, except on a local stack
     // whose MCP and preview services sit on the compose network.
-    let mcp_address_policy =
-        connectors_outbound::guarded_http::AddressPolicy::for_environment(config.environment);
+    let mcp_address_policy = public_address::AddressPolicy::for_environment(config.environment);
 
     // Macro's own MCP server: the MCP service over https, or this process's
     // own listener over loopback (a self-hosted installation). The egress
@@ -707,6 +858,7 @@ pub async fn run() -> anyhow::Result<()> {
             sessions.clone(),
             session_notifier.clone(),
             held_tool_calls.clone(),
+            session_list_signal.clone(),
         ),
     ));
     let egress = EgressServiceImpl::new(
@@ -739,7 +891,10 @@ pub async fn run() -> anyhow::Result<()> {
     let egress = Arc::new(
         egress
             .with_owner_approvals(Arc::clone(&tool_approvals))
-            // Each account's MCP exchanges are paced per upstream, after
+            // Each exchange through an owner's connection is recorded with who
+        // served it, in the same sink as the connectors' own calls.
+        .with_audit(Arc::clone(&connectors.audit))
+        // Each account's MCP exchanges are paced per upstream, after
             // approvals, and a 429 is retried after its Retry-After.
             .with_actor_mcp(Arc::new(
                 agent_egress_outbound::budgeted_mcp::BudgetedMcpTransport::new(
@@ -757,117 +912,137 @@ pub async fn run() -> anyhow::Result<()> {
     // Notion imports started from sessions, public MCP, and the cognition
     // routes share these jobs and hand their runs over on shutdown.
     let import_jobs = agent_tools::ImportJobs::new();
-    let tool_context = agent_tools::build_tool_service_context_from_env(
+    let mut tool_context = agent_tools::build_tool_service_context_from_env(
         pool.clone(),
         event_broker_tracker.clone(),
         import_jobs.clone(),
         config.enable_ai_usage_enforcement,
         config.ai_pricing(),
         recorder.clone(),
-        Some(&connectors),
+        Some(&connectors.connectors),
         // Lets agent sessions' `SendEmail` name a verified send-as alias in `from`.
         email_outbound::GmailSenderProvider::new(
             gmail_client::GmailClient::without_watch(),
             email_outbound::GmailTokenProviderImpl::lazy(
                 redis.clone(),
-                Arc::new(config.auth_service_client()?),
+                Arc::new(auth_rpc_client.clone()),
             ),
         ),
+        &flag_settings,
+        Arc::clone(&dss_rpc_client),
+        Some(crm_record_changes.clone()),
     )
     .await
     .context("failed to build the in-memory agent tool context")?;
+    // Both tool contexts inside this process call the harness's own coding
+    // agent and session action services in-process instead of looping back
+    // through HTTP. Bound immediately after `harness` is constructed and
+    // before any listener or consumer serves work.
+    let late_bound_coding_agents = coding_agents::LateBoundCodingAgentToolContext::new();
+    tool_context.coding_agent_tool_context = late_bound_coding_agents.tool_context();
+    // Harness tools, public MCP, and cognition routes call this process's
+    // scheduled-action service in-process instead of looping back through HTTP.
+    let late_bound_routines = scheduling::in_process::LateBoundRoutineToolContext::new();
+    tool_context.schedule_tool_context = late_bound_routines.tool_context();
     let cognition_runtime = agent_harness_service::cognition::build(
         cognition_config,
-        pool.clone(),
-        event_broker_tracker.clone(),
-        import_jobs.clone(),
-        &connectors,
+        agent_harness_service::cognition::CognitionDeps {
+            db: pool.clone(),
+            event_broker_tracker: event_broker_tracker.clone(),
+            import_jobs: import_jobs.clone(),
+            composed: &connectors,
+            coding_agent_tool_context: late_bound_coding_agents.tool_context(),
+            schedule_tool_context: late_bound_routines.tool_context(),
+            auth_rpc_client: auth_rpc_client.clone(),
+            search_service_client: Arc::clone(&dss_rpc_client),
+            crm_record_changes: crm_record_changes.clone(),
+        },
     )
     .await
     .context("failed to compose cognition APIs")?;
-    let cognition_router = cognition_runtime.router.clone();
-    let code_scratch = tempfile::tempdir()?;
-    let code_runner = match &config.deno_binary {
-        Some(binary) => {
-            let runner = code_execution_outbound::deno::DenoRunner::new(
-                binary.into(),
-                code_scratch.path().to_owned(),
-                128,
-            )
-            .await
-            .map_err(|error| anyhow::anyhow!("invalid Deno runtime: {error}"))?;
-            let runner: Arc<dyn code_execution_core::CodeRunner> = Arc::new(runner);
-            // One checker for every executor: each attended program is
-            // type-checked before it runs.
-            let checker: Arc<dyn code_execution_core::ProgramChecker> = Arc::new(
-                code_execution_outbound::deno::check::DenoChecker::new(
-                    binary.into(),
-                    code_scratch.path().join("checks"),
-                    CODE_CHECK_SLOTS,
-                    CODE_CHECK_QUEUE,
-                    code_execution_core::Limits::default().max_source_bytes,
-                )
-                .await
-                .map_err(|error| anyhow::anyhow!("invalid Deno type checker: {error}"))?,
-            );
-            // Public MCP runs get their own admission budget so external
-            // clients cannot exhaust the slots agent sessions rely on.
-            let public = code_execution_core::ExecutionService::new(
-                Arc::clone(&runner),
-                Arc::clone(&checker),
-                code_execution_core::Limits {
-                    max_running: 4,
-                    max_queued: 8,
-                    ..Default::default()
-                },
-            )?;
-            // Routines get their own budget too, below the host's priority and
-            // with a CPU limit, so unattended code can't crowd out sessions.
-            let routines = code_execution_core::ExecutionService::new(
-                Arc::clone(&runner),
-                Arc::clone(&checker),
-                code_execution_core::Limits {
-                    max_running: ROUTINE_CODE_SLOTS,
-                    max_queued: 16,
-                    max_cpu: Some(std::time::Duration::from_secs(10)),
-                    background: true,
-                    // A routine step is reviewed code that may update every
-                    // row it was given, one call each; only a runaway loop
-                    // gets this far.
-                    max_calls_per_operation: ROUTINE_CALLS_PER_OPERATION,
-                    ..Default::default()
-                },
-            )?;
-            Some((
-                code_execution_core::ExecutionService::new(
-                    runner,
-                    Arc::clone(&checker),
-                    code_execution_core::Limits::default(),
-                )?,
-                public,
-                routines,
-                checker,
-            ))
-        }
-        None => None,
+    // Harness tools, code-mode routing, and routine steps call this process's
+    // cognition services in-process instead of looping back through HTTP.
+    tool_context.cognition_tool_context = agent_tools::ToolCognitionToolContext {
+        service: Some(Arc::clone(&cognition_runtime.cognition)),
     };
-    // One flag client for every per-user agent rollout.
-    let feature_flags = config
-        .posthog_api_key
-        .value()
-        .map(|key| {
-            feature_flags_outbound::posthog::PostHogFeatureFlags::new(
-                config.posthog_host.value().unwrap_or(DEFAULT_POSTHOG_HOST),
-                key.to_owned(),
-                std::time::Duration::from_secs(3),
-                config.environment,
-            )
-            .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))
-        })
+    let cognition_router = cognition_runtime.router.clone();
+    let code_runner = config.code_execution_runner()?;
+    // Runs' files, only for programs run in this process; kept for its life.
+    let code_scratch = matches!(code_runner, config::Runner::InProcess { .. })
+        .then(tempfile::tempdir)
         .transpose()?;
-    // Code runs reach the SDK hosts through the host's forwarder where the
-    // egress flag is on for the user they act as.
-    let code_egress = code_mode::EgressRollout::new(feature_flags.clone());
+    // The SDK hosts programs reach, as the code-execution service computes
+    // them too.
+    let code_endpoints = code_mode::sdk_endpoints()
+        .map_err(|error| anyhow::anyhow!("could not read the SDK hosts: {error}"))?;
+    // Where code-mode programs run and are type-checked. Every executor and
+    // the routine checker share it.
+    let code_environment = code_execution_environment_outbound::connect(match code_runner {
+        // The code-execution service, over internal mTLS. When it is
+        // unreachable runs fail; there is never a fallback to running
+        // programs in this process.
+        config::Runner::Remote => code_execution_environment_outbound::Placement::Remote(
+            code_execution_environment_outbound::RemoteSettings {
+                credentials: internal_rpc_credentials.clone(),
+                channels: CODE_EXECUTION_RPC_CHANNELS,
+            },
+        ),
+        // Local stacks only (the config refuses it elsewhere): Deno in this
+        // process, confined by its permission flags alone.
+        config::Runner::InProcess { deno } => {
+            code_execution_environment_outbound::Placement::InProcess(
+                code_execution_environment_outbound::InProcessSettings {
+                    deno,
+                    scratch: code_scratch
+                        .as_ref()
+                        .map(|scratch| scratch.path().to_owned())
+                        .context("the in-process runner has no scratch directory")?,
+                    heap_mb: CODE_HEAP_MB,
+                },
+            )
+        }
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!("could not set up code execution: {error}"))?;
+    // Public MCP runs get their own admission budget so external clients
+    // cannot exhaust the slots agent sessions rely on.
+    let public_code_runner = code_execution_core::ExecutionService::new(
+        Arc::clone(&code_environment),
+        code_execution_core::Limits {
+            max_running: 4,
+            max_queued: 8,
+            ..Default::default()
+        },
+    )?;
+    // Routines get their own budget too, below the host's priority and with a
+    // CPU limit, so unattended code can't crowd out sessions.
+    let routine_code_runner = code_execution_core::ExecutionService::new(
+        Arc::clone(&code_environment),
+        code_execution_core::Limits {
+            max_running: ROUTINE_CODE_SLOTS,
+            max_queued: 16,
+            max_cpu: Some(std::time::Duration::from_secs(10)),
+            background: true,
+            // A routine step is reviewed code that may update every row it
+            // was given, one call each; only a runaway loop gets this far.
+            max_calls_per_operation: ROUTINE_CALLS_PER_OPERATION,
+            ..Default::default()
+        },
+    )?;
+    let session_code_runner = code_execution_core::ExecutionService::new(
+        Arc::clone(&code_environment),
+        code_execution_core::Limits::default(),
+    )?;
+    // One flag client for every per-user agent rollout.
+    let feature_flags = Some(
+        feature_flags_outbound::FeatureFlagsClient::new(
+            &flag_settings,
+            config.posthog_api_key.as_ref(),
+            std::time::Duration::from_secs(3),
+        )
+        .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?,
+    );
+    let flag_refresh = flag_settings.refresh();
     // Routine code steps run as their owner on the routines' executor.
     // Owners' zones from their primary calendars: routine code steps' run
     // time and the 9:00 a whole-day task date fires at.
@@ -875,27 +1050,20 @@ pub async fn run() -> anyhow::Result<()> {
         Arc::new(routine_code::CalendarTimeZones(Arc::clone(
             &tool_context.calendar_tool_context.occurrences,
         )));
-    let routine_code = match &code_runner {
-        Some((_, _, routines, checker)) => Some(
-            routine_code::SdkRoutineCode::new(
-                Arc::new(routines.clone()),
-                Arc::clone(checker),
-                MacroApiTokenSigner::new(
-                    pool.clone(),
-                    config.macro_api_token_issuer.as_ref(),
-                    config.macro_api_token_private_secret_key.as_ref(),
-                ),
-                code_mode::sdk_endpoints()?,
-                Arc::clone(&recorder),
-                tool_context.cognition_tool_context.service.clone(),
-                Arc::clone(&owner_zones),
-            )
-            .with_egress(code_egress.clone())
-            .with_slots(ROUTINE_CODE_SLOTS),
+    let routine_code = routine_code::SdkRoutineCode::new(
+        Arc::new(routine_code_runner.clone()),
+        Arc::clone(&code_environment),
+        MacroApiTokenSigner::new(
+            pool.clone(),
+            config.macro_api_token_issuer.as_ref(),
+            config.macro_api_token_private_secret_key.as_ref(),
         ),
-        None => None,
-    };
-    let service_shutdown = tokio_util::sync::CancellationToken::new();
+        code_endpoints.clone(),
+        Arc::clone(&recorder),
+        tool_context.cognition_tool_context.service.clone(),
+        Arc::clone(&owner_zones),
+    )
+    .with_slots(ROUTINE_CODE_SLOTS);
     let preview_router = preview::build(
         macro_config::ConfigLoader::load::<preview::config::Config>()?,
         config.database_url.as_ref(),
@@ -916,25 +1084,45 @@ pub async fn run() -> anyhow::Result<()> {
             suggestions_outbound::pg_suggestion_repo::PgSuggestionRepo::new(pool.clone()),
         ),
     });
-    let public_code_mode = match &code_runner {
-        Some((_, public, _, _)) => Some(public_mcp::PublicCodeMode {
-            service: Arc::new(agent_code_mode_core::UserCodeModeService::new(
-                Arc::new(public.clone()),
+    // Agent permissions over the SDK kind table, the policy store and the
+    // owner holds; each code runner gets its own gate.
+    let permission_parts = code_mode::permissions::permission_parts(
+        pool.clone(),
+        session_repo.clone(),
+        tool_approvals.clone(),
+    );
+    // Each turn's code-mode kind is kept by the session code mode, built
+    // below; public-MCP runs attributed to a managed session read it too.
+    let code_mode_kinds = Arc::new(code_mode::permissions::LateCodeModeKinds::default());
+    let public_code_mode = public_mcp::PublicCodeMode {
+        service: Arc::new(
+            agent_code_mode_core::UserCodeModeService::new(
+                Arc::new(public_code_runner.clone()),
                 Arc::new(code_mode::UserRunCredentials {
-                    egress: code_egress.clone(),
                     correlations: agent_correlation_outbound::PgCorrelationRepository(pool.clone()),
                     signer: MacroApiTokenSigner::new(
                         pool.clone(),
                         config.macro_api_token_issuer.as_ref(),
                         config.macro_api_token_private_secret_key.as_ref(),
                     ),
-                    endpoints: code_mode::sdk_endpoints()?,
+                    endpoints: code_endpoints.clone(),
                     scopes: Arc::clone(&session_scopes),
                 }),
                 Arc::new(code_mode::user_programs::RedisUserPrograms(redis.clone())),
-            )),
-        }),
-        None => None,
+            )
+            // A run attributed to a managed session (macrod's) follows that
+            // session's turn: flag on, it is gated and held there.
+            .with_permissions(agent_code_mode_core::UserPermissions {
+                sessions: Arc::new(code_mode::permissions::StoredSessions(session_repo.clone())),
+                turns: Arc::new(agent_code_mode_outbound::turns::SessionTurns(
+                    session_repo.clone(),
+                )),
+                kinds: code_mode_kinds.clone(),
+                gate: permission_parts
+                    .as_ref()
+                    .map(|parts| parts.gate(Arc::new(public_code_runner.clone()))),
+            }),
+        ),
     };
     // `PUBLIC_MCP=off` leaves public MCP and its OAuth broker unmounted: the
     // broker resolves its identity provider in FusionAuth at startup, which a
@@ -952,10 +1140,27 @@ pub async fn run() -> anyhow::Result<()> {
             tool_context.clone(),
             pool.clone(),
             JwtValidationArgs::new_with_secret_manager(config.environment, &secrets).await?,
-            public_code_mode,
+            Some(public_code_mode),
         )
         .context("failed to compose API-key public MCP")?
     } else {
+        let mcp_microsoft_sign_in = mcp_auth_proxy::domain::models::MicrosoftSignIn::default();
+        if let Some(flags) = feature_flags.clone() {
+            event_broker_tracker.spawn(feature_flags_core::polling::run(
+                flags,
+                feature_flags_core::polling::DefaultOffFlag {
+                    key: feature_flags_core::flags::ENABLE_MCP_MICROSOFT_SIGN_IN,
+                    name: "MCP Microsoft sign-in",
+                    context: feature_flags_core::ServiceContext::new("mcp-microsoft-sign-in"),
+                    set: {
+                        let switch = mcp_microsoft_sign_in.clone();
+                        move |enabled| switch.set(enabled)
+                    },
+                },
+                flag_refresh,
+                service_shutdown.clone().cancelled_owned(),
+            ));
+        }
         public_mcp::router(
             &config,
             &secrets,
@@ -969,7 +1174,10 @@ pub async fn run() -> anyhow::Result<()> {
             .await?,
             event_broker_tracker.clone(),
             service_shutdown.clone(),
-            public_code_mode,
+            // Code mode is always offered here; the parameter is optional for
+            // compositions (tests) without it.
+            Some(public_code_mode),
+            mcp_microsoft_sign_in,
             feature_flags
                 .clone()
                 .map(|flags| {
@@ -979,6 +1187,13 @@ pub async fn run() -> anyhow::Result<()> {
                     )
                 })
                 .unwrap_or_default(),
+            public_mcp::EventFilterModels {
+                admission: admission.clone(),
+                recorder: recorder.clone(),
+            },
+            redis.clone(),
+            feature_flags.clone(),
+            flag_refresh,
         )
         .await
         .context("failed to compose public MCP")?
@@ -999,10 +1214,11 @@ pub async fn run() -> anyhow::Result<()> {
             )),
             scopes: Arc::clone(&session_scopes),
         });
-    let code_executor = code_runner.as_ref().map(|(runner, _, _, _)| {
-        Arc::new(runner.clone()) as Arc<dyn code_execution_core::ProgramExecutor>
-    });
-    let code_mode_enabled = code_executor.is_some();
+    // Always present: the harness always offers code mode (with the service
+    // down, runs fail rather than disappear). The consumers below take an
+    // `Option` for compositions without code mode, such as tests.
+    let code_executor: Arc<dyn code_execution_core::ProgramExecutor> =
+        Arc::new(session_code_runner.clone());
     let execution_store: Arc<dyn agent_code_mode_core::ExecutionStore> = Arc::new(
         agent_code_mode_outbound::postgres::PgExecutionStore::new(pool.clone()),
     );
@@ -1057,11 +1273,10 @@ pub async fn run() -> anyhow::Result<()> {
         agent_code_mode_core::ui_commands::NavigableRoutes::generated()
             .context("the generated agent route table does not parse")?,
     );
-    let code_mode: Arc<dyn agent_code_mode_core::SessionCodeMode> =
-        Arc::new(agent_code_mode_core::CodeModeService::new(
-            code_executor,
+    let code_mode: Arc<dyn agent_code_mode_core::SessionCodeMode> = Arc::new(
+        agent_code_mode_core::CodeModeService::new(
+            Some(Arc::clone(&code_executor)),
             Arc::new(code_mode::RunCredentials {
-                egress: code_egress.clone(),
                 correlations: agent_correlation_outbound::PgCorrelationRepository(pool.clone()),
                 signer: MacroApiTokenSigner::new(
                     pool.clone(),
@@ -1069,7 +1284,7 @@ pub async fn run() -> anyhow::Result<()> {
                     config.macro_api_token_private_secret_key.as_ref(),
                 ),
                 gate: owner_tool_gate.clone(),
-                endpoints: code_mode::sdk_endpoints()?,
+                endpoints: code_endpoints.clone(),
                 scopes: Arc::clone(&session_scopes),
             }),
             execution_store,
@@ -1081,7 +1296,29 @@ pub async fn run() -> anyhow::Result<()> {
                     std::time::Duration::from_secs(10),
                 ),
             )),
-        ));
+        )
+        // Agent permissions (`enable-agent-permissions`): each turn's
+        // code-mode kind follows the owner's flag, and a flag-on turn's
+        // programs go through the gate.
+        .with_permissions(
+            Arc::new(code_mode::permissions::PermissionsFlag::new(
+                feature_flags.clone(),
+            )),
+            permission_parts
+                .as_ref()
+                .map(|parts| parts.gate(Arc::clone(&code_executor))),
+        )
+        // A suggestions generation's sessions keep TypeScript: their brief
+        // is TypeScript, and nobody watches them.
+        .with_typescript_sessions(Arc::new(
+            code_mode::permissions::GenerationSessionsKeepTypeScript(Arc::new(
+                suggestion_generation_outbound::pg_generation_repo::PgGenerationRepo::new(
+                    pool.clone(),
+                ),
+            )),
+        )),
+    );
+    code_mode_kinds.bind(code_mode.clone());
     let session_metadata_realtime = SessionListRealtime::new(
         ConnectionGatewayAgentSessionRealtime::new(
             connection_gateway.clone(),
@@ -1148,11 +1385,12 @@ pub async fn run() -> anyhow::Result<()> {
         internal_mcp::InternalTools {
             service: session_pull_requests.clone(),
             tasks: session_tasks.clone(),
-            code_mode: code_mode_enabled.then(|| code_mode.clone()),
+            code_mode: Some(code_mode.clone()),
             cognition: tool_context.cognition_tool_context.service.clone(),
             reviews: reviews_cell.clone(),
             gate: owner_tool_gate.clone(),
             app_url: service_urls::AppServiceUrl::new()?.as_str().into(),
+            permissions: permission_parts.as_ref().map(|parts| parts.settings()),
         },
     );
     // One connector for the agent and the telemetry catalog. It pools each
@@ -1170,26 +1408,29 @@ pub async fn run() -> anyhow::Result<()> {
 
     let memory_service =
         agent_tools::memory::build_memory_service(pool.clone(), tool_context.clone());
-    let mut inmem_engine =
-        RigTurnEngine::new(memory_service, tool_context.clone()).with_gate(owner_tool_gate);
+    // A delegating session's runs open through the harness, which is built
+    // from this engine, so the engine gets them late-bound.
+    let (experiment_resolver, deployment_experiments) =
+        build_experiment_resolver(feature_flags.clone());
+    let subagent_runs =
+        Arc::new(agent_session_core::subagent_runs::LateBoundSubagentRuns::default());
+    let subagent_turns = Arc::new(agent_session_core::subagent_runs::SubagentTurnWatch::default());
+    let mut inmem_engine = RigTurnEngine::new(memory_service, tool_context.clone())
+        .with_gate(owner_tool_gate)
+        .with_experiments(Arc::clone(&experiment_resolver))
+        .with_session_scope_guard(Arc::new(HarnessSessionScopeGuard(Arc::clone(
+            &session_scopes,
+        ))))
+        .with_subagents(subagent_runs.clone());
+    if deployment_experiments.first_delegate_sdk_guidance {
+        inmem_engine = inmem_engine.with_subagent_turn_watch(Arc::clone(&subagent_turns));
+    }
     let gemini_4_key = config.gemini_4_api_key();
     if let Some(key) = gemini_4_key {
         let carbon_enabled =
             Config::gemini_4_carbon_standard_rate_started(chrono::Utc::now().date_naive());
         inmem_engine =
             inmem_engine.with_gemini_4_client(agent_loop::Gemini4Client::new(key, carbon_enabled)?);
-    }
-    // `auto-skills` decides, per user, whether a turn loads the user's skills
-    // its request needs, and whether code-mode turns load the SDK areas a
-    // request needs instead of carrying every area's guidance.
-    if let Some(flags) = &feature_flags {
-        inmem_engine = inmem_engine
-            .with_skill_routing(Arc::new(
-                agent_inmem_core::skill_routing::FlaggedSkillRouting::new(flags.clone()),
-            ))
-            .with_entity_routing(Arc::new(
-                agent_inmem_core::entity_routing::FlaggedEntityRouting::new(flags.clone()),
-            ));
     }
     let inmem_model_engine: Arc<dyn TurnEngine> = Arc::new(inmem_engine);
     // Normalize uploaded images before any provider sees them. In addition to
@@ -1260,6 +1501,7 @@ pub async fn run() -> anyhow::Result<()> {
         Arc::clone(&inmem_model_access),
     )
     .with_session_funding(session_funding.clone())
+    .with_code_mode_kinds(code_mode.clone())
     .with_dev_commands(enable_dev_commands);
     // Every Gemini model replays its thought signatures through this store.
     inmem_manager = inmem_manager.with_gemini_replays(Arc::new(
@@ -1476,8 +1718,8 @@ pub async fn run() -> anyhow::Result<()> {
             ),
         },
         writes: contacts_core::list_writes::ContactListWrites::new(
-            config.environment,
             feature_flags.clone(),
+            flag_refresh,
         ),
     });
     // The same message service the storage API composes, so an announcement
@@ -2113,7 +2355,15 @@ pub async fn run() -> anyhow::Result<()> {
             prompt_composer,
             EgressProvisioner::new(Arc::clone(&connectors_service), egress_base_url)
                 .with_external_base_url(config.external_egress_base_url.clone()),
-            RedisCommandForwarder::new(redis.clone()),
+            agent_harness_outbound::forward::RpcCommandForwarder::new(
+                replica,
+                Some(internal_rpc_address.socket_addr()),
+                agent_harness_outbound::forward::PgPeerResolver::new(pool.clone()),
+                internal_rpc_credentials.clone(),
+                peer_spiffe_identity,
+                peer_address_policy,
+            )
+            .with_legacy_fallback(RedisCommandForwarder::new(redis.clone())),
             PgPermissionPolicySource::new(PgBotsRepo::new(pool.clone())),
             PgCodingAgentSource::new(PgBotsRepo::new(pool.clone())),
             defaults,
@@ -2132,6 +2382,11 @@ pub async fn run() -> anyhow::Result<()> {
         .with_notifications(Arc::new(
             agent_session_outbound::notifications::PgNotificationStore(pool.clone()),
         ))
+        // Activates sibling completion batching (10s SiblingWakeHold)
+        // automatically whenever a session delegates subagents under
+        // `subagent-orchestrator`; Flag-OFF sessions delegate zero children
+        // and hit the lock-free `None` fast-path with zero behavior change.
+        .with_sibling_wakes(Some(Arc::clone(&subagent_turns)))
         .with_review_origins(Arc::new(code_mode::review_origins::StoredReviewOrigins(
             Arc::new(agent_code_mode_outbound::reviews::PgReviewStore(
                 pool.clone(),
@@ -2144,7 +2399,7 @@ pub async fn run() -> anyhow::Result<()> {
         .with_worker_idle_timeout(config.agent_session_idle_timeout()?)
         // Kill switch for retrying idle releases that kept their session.
         .with_idle_release_flags(feature_flags.clone())
-        .with_session_funding(session_funding)
+        .with_session_funding(session_funding.clone())
         .with_fanout(Arc::new(
             agent_harness_outbound::fanout_slots::PgFanoutSlots::new(
                 pool.clone(),
@@ -2154,6 +2409,30 @@ pub async fn run() -> anyhow::Result<()> {
         .with_repositories(open_repositories)
         .with_warm_sessions(Arc::new(session_repo.clone()), tool_catalog),
     );
+    let internal_rpc_draining = tokio_util::sync::CancellationToken::new();
+    let internal_rpc_server = internal_rpc::InternalRpcServer::start(
+        internal_rpc_listener,
+        &internal_rpc_credentials,
+        Arc::new(internal_rpc::CommandForwardingServer::new(
+            replica,
+            draining_sessions.clone(),
+            {
+                let runtimes = Arc::clone(&runtimes);
+                Arc::new(move |harness| runtimes.is_connected(harness))
+            },
+            Arc::clone(&harness),
+            internal_rpc_draining.clone(),
+        )),
+        internal_rpc_draining,
+    )
+    .await?;
+    // Publish this replica's mTLS gRPC address immediately after starting the
+    // listener, before any claim, HTTP traffic, or readiness probe can run.
+    let replica_rpc_address = internal_rpc_address.to_replica_address();
+    session_repo
+        .heartbeat(replica, Some(&replica_rpc_address))
+        .await
+        .context("failed to publish initial harness replica heartbeat")?;
     let reviews = agent_code_mode_core::reviews::ReviewService::new(
         Arc::new(agent_code_mode_outbound::reviews::PgReviewStore(
             pool.clone(),
@@ -2170,11 +2449,72 @@ pub async fn run() -> anyhow::Result<()> {
             harness: harness.clone(),
             context: tool_context.clone(),
             tools: agent_tools::code_mode_tools(),
+            crm_deletions: Arc::new(code_mode::reviews::crm_deletion::CrmDeletions {
+                removals: crm_core::mailbox_removal::service::MailboxRemovalService::new(
+                    crm_outbound::companies_repo::CompaniesRepositoryImpl::new(pool.clone()),
+                )
+                .with_record_changes(crm_record_changes.clone()),
+                access: (*entity_access).clone(),
+                flags: feature_flags.clone().ok_or_else(|| {
+                    anyhow::anyhow!("CRM deletion reviews need the feature flag client")
+                })?,
+            }),
         }),
     );
     reviews_cell
         .set(reviews.clone())
         .map_err(|_| anyhow::anyhow!("Review service was initialized twice"))?;
+    let bots_directory = Arc::new(PgBotDirectory::new(
+        PgBotsRepo::new(pool.clone()),
+        computers::harness_service(&pool),
+        PgHarnessRepo::new(pool.clone()),
+        bots_core::service::BotServiceImpl::new(
+            PgBotsRepo::new(pool.clone()),
+            broker.clone(),
+            computers::harness_service(&pool),
+        ),
+        redis.clone(),
+    ));
+    let routine_sessions = Arc::new(agent_session_core::routines::RoutineSessionsService::new(
+        (*bots_directory).clone(),
+        (*harness).clone(),
+        external_session_requests::BrokerExternalSessionRequests::new(
+            broker.clone(),
+            session_repo.clone(),
+            PgHarnessRepo::new(pool.clone()),
+        ),
+        draining_sessions.clone(),
+        (*harness).clone(),
+        routine_sessions::RoutineConnectedApps::new(Arc::clone(&connectors_service)),
+    ));
+    let coding_agent_service = Arc::new(
+        agent_session_core::coding_agents::CodingAgentServiceImpl::new(
+            coding_agents::AvailableCodingAgents::new(
+                bots_core::service::BotServiceImpl::new(
+                    PgBotsRepo::new(pool.clone()),
+                    broker.clone(),
+                    computers::harness_service(&pool),
+                ),
+                PgHarnessRepo::new(pool.clone()),
+                pool.clone(),
+                codex_connections,
+            ),
+            Arc::clone(&routine_sessions),
+            session_repo.clone(),
+        ),
+    );
+    late_bound_coding_agents
+        .bind(
+            Arc::new(coding_agents::BoundedCodingAgentService::new(Arc::clone(
+                &coding_agent_service,
+            ))),
+            Arc::new(coding_agents::InProcessSessionActions::new(
+                Arc::clone(&entity_access),
+                draining_sessions.clone(),
+                Arc::clone(&harness),
+            )),
+        )
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let reattaching = Arc::clone(&harness);
     tokio::spawn(async move {
         while let Some(live) = live_session_reports.recv().await {
@@ -2259,13 +2599,16 @@ pub async fn run() -> anyhow::Result<()> {
     turn_observer.bind((
         harness.clone(),
         (
-            CaptureOnTurnEnd::new(changes.clone()),
+            Arc::clone(&subagent_turns),
             (
-                agent_harness_core::runtime_closed::ArchiveOnRuntimeClosed::new(
-                    runtime_close_archive,
-                    auto_archive_tasks.clone(),
+                CaptureOnTurnEnd::new(changes.clone()),
+                (
+                    agent_harness_core::runtime_closed::ArchiveOnRuntimeClosed::new(
+                        runtime_close_archive,
+                        auto_archive_tasks.clone(),
+                    ),
+                    activity_summaries,
                 ),
-                activity_summaries,
             ),
         ),
     ));
@@ -2285,11 +2628,9 @@ pub async fn run() -> anyhow::Result<()> {
     let runtime_command_agents: Option<
         Arc<dyn hosted_runtimes_core::agent::AgentEnrollmentSource>,
     > = match &computer_operator {
-        Some(_) => Some(Arc::new(
-            computers::agent_enrollment::AuthAgentEnrollment::new(
-                config.authentication_service_secret_key.as_ref(),
-            )?,
-        )),
+        Some(_) => Some(Arc::new(computers::agent_enrollment::AuthAgentEnrollment(
+            auth_rpc_client.clone(),
+        ))),
         None => None,
     };
     let (runtime_commands_ready, mut runtime_commands_readiness) =
@@ -2489,13 +2830,63 @@ pub async fn run() -> anyhow::Result<()> {
         entity_access.clone(),
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
     );
-    let bots_directory = Arc::new(PgBotDirectory::new(
-        PgBotsRepo::new(pool.clone()),
-        computers::harness_service(&pool),
+    let notification_service = Arc::new(agent_session_core::notifications::NotificationService(
+        Arc::new(agent_session_outbound::notifications::PgNotificationStore(
+            pool.clone(),
+        )),
     ));
+    // Delegating sessions' subagent runs: hidden child sessions acting as the
+    // delegating session's agent, opened and prompted like any unattended run.
+    subagent_runs.bind(Arc::new(
+        agent_session_core::subagent_runs::SubagentRunService::new(
+            agent_session_core::routines::RoutineSessionsService::new(
+                (*bots_directory).clone(),
+                (*harness).clone(),
+                external_session_requests::BrokerExternalSessionRequests::new(
+                    broker.clone(),
+                    session_repo.clone(),
+                    PgHarnessRepo::new(pool.clone()),
+                ),
+                draining_sessions.clone(),
+                (*harness).clone(),
+                routine_sessions::RoutineConnectedApps::new(Arc::clone(&connectors_service)),
+            ),
+            session_repo.clone(),
+            subagent_turns,
+            agent_session_core::subagent_runs::SubagentModels {
+                flash: agent_inmem_core::models::resolve(agent_inmem_core::models::AUTO_MODEL)
+                    .to_owned(),
+                hydrogen: agent_inmem_core::models::resolve(agent_inmem_core::models::AUTO_MODEL)
+                    .to_owned(),
+                neon: if config.gemini_4_api_key().is_some() {
+                    agent_loop::GEMINI_4_NEON.to_owned()
+                } else {
+                    agent_inmem_core::models::resolve(agent_inmem_core::models::AUTO_MODEL)
+                        .to_owned()
+                },
+                smart: agent_inmem_core::auto_model::HIGH_MODEL.to_owned(),
+            },
+        )
+        .with_agent_key_models(Arc::new(subagent_key_models::FundingKeyModels(
+            session_funding,
+        )))
+        .with_notifications(Arc::clone(&notification_service))
+        .with_durable_wakes(true)
+        .with_wake_trigger(harness.clone()),
+    ));
+    let subagents_router = agent_session_inbound::axum_router::subagents::router(
+        agent_session_inbound::axum_router::subagents::SubagentRunsRouterState::new(
+            subagent_runs,
+            entity_access.clone(),
+            MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
+        )
+        .with_feature_gate(Arc::new(ExperimentSubagentGate(Arc::clone(
+            &experiment_resolver,
+        )))),
+    );
     let create_state = CreateSessionState::new(
         harness.clone(),
-        bots_directory.clone(),
+        bots_directory,
         Arc::new(
             external_session_requests::BrokerExternalSessionRequests::new(
                 broker.clone(),
@@ -2507,51 +2898,27 @@ pub async fn run() -> anyhow::Result<()> {
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
         non_user_owners,
     );
-    let routine_sessions = Arc::new(agent_session_core::routines::RoutineSessionsService::new(
-        (*bots_directory).clone(),
-        (*harness).clone(),
-        external_session_requests::BrokerExternalSessionRequests::new(
-            broker.clone(),
-            session_repo.clone(),
-            PgHarnessRepo::new(pool.clone()),
-        ),
-        draining_sessions.clone(),
-        (*harness).clone(),
-        routine_sessions::RoutineConnectedApps::new(Arc::clone(&connectors_service)),
-    ));
     let (http_listening, http_ready) = tokio::sync::watch::channel(false);
     let scheduling_runtime = scheduling::build(
-        scheduling::config::Config::from_env()?
-            .resolve_remote_secrets(Environment::new_or_prod(), &secrets)
-            .await
-            .context("failed to resolve scheduling secrets")?,
+        scheduling::config::Config::from_env()?,
         pool.clone(),
-        routine_code,
+        Some(routine_code),
         http_ready,
         Arc::clone(&notifications),
-        search_service_client::SearchServiceClient::new(
-            config.document_storage_service_auth_key.clone(),
-            service_urls::DocumentStorageServiceUrl::new()?.to_string(),
-        ),
+        Arc::clone(&dss_rpc_client),
         Arc::clone(&connectors_service),
         owner_zones,
-        Arc::clone(&routine_sessions),
+        routine_sessions,
+        auth_rpc_client.clone(),
+        email_rpc_client.clone(),
     )
     .await?;
+    late_bound_routines
+        .bind(Arc::clone(&scheduling_runtime.routine_service))
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
     let scheduling_router = scheduling_runtime.router.clone();
     let coding_agents = coding_agents::router(
-        coding_agents::AvailableCodingAgents::new(
-            bots_core::service::BotServiceImpl::new(
-                PgBotsRepo::new(pool.clone()),
-                broker.clone(),
-                computers::harness_service(&pool),
-            ),
-            PgHarnessRepo::new(pool.clone()),
-            pool.clone(),
-            codex_connections,
-        ),
-        routine_sessions,
-        session_repo.clone(),
+        coding_agent_service,
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
     );
     let computer_claude = computers::claude::router(
@@ -2568,10 +2935,10 @@ pub async fn run() -> anyhow::Result<()> {
         ),
         &computer_tasks,
     );
-    let voices = if let Some(speech) = speech {
+    let voices = if let Some(speech) = &speech {
         voice_gateway::router(voice_gateway::VoiceState {
             voices: Arc::new(team_agents_core::voice::Voices::new(
-                speech_gateway::VoiceCatalog(speech),
+                speech_gateway::VoiceCatalog(Arc::clone(speech)),
                 feature_flags.clone(),
                 agent_credentials::rollout::PgAgentCreators::new(pool.clone()),
             )),
@@ -2596,6 +2963,10 @@ pub async fn run() -> anyhow::Result<()> {
                 entity_access.clone(),
                 MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
                 keys.teammates_operator_key.as_ref(),
+                runtime_operations::RpcClients {
+                    auth: auth_rpc_client,
+                    email: email_rpc_client,
+                },
             )
             .await?,
         ),
@@ -2619,19 +2990,14 @@ pub async fn run() -> anyhow::Result<()> {
         _ => None,
     };
     // Auto mode is limited to users with `enable-composer-auto-mode`.
-    let mode_flags = config
-        .posthog_api_key
-        .value()
-        .map(|key| {
-            feature_flags_outbound::posthog::PostHogFeatureFlags::new(
-                config.posthog_host.value().unwrap_or(DEFAULT_POSTHOG_HOST),
-                key.to_owned(),
-                std::time::Duration::from_secs(3),
-                config.environment,
-            )
-        })
-        .transpose()
-        .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?;
+    let mode_flags = Some(
+        feature_flags_outbound::FeatureFlagsClient::new(
+            &flag_settings,
+            config.posthog_api_key.as_ref(),
+            std::time::Duration::from_secs(3),
+        )
+        .map_err(|error| anyhow::anyhow!("invalid feature flag configuration: {error}"))?,
+    );
     let mode_choice = agent_harness_inbound::mode_choice::agent_mode_choice_router(
         agent_harness_inbound::mode_choice::AgentModeChoiceRouterState::new(
             Arc::new(agent_harness_core::mode_choice::ModeChoiceServiceImpl::new(
@@ -2718,11 +3084,6 @@ pub async fn run() -> anyhow::Result<()> {
         entity_access.clone(),
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
     ));
-    let notification_service = Arc::new(agent_session_core::notifications::NotificationService(
-        Arc::new(agent_session_outbound::notifications::PgNotificationStore(
-            pool.clone(),
-        )),
-    ));
     let app_connections = agent_harness_inbound::app_connections::app_connections_router(
         agent_harness_inbound::app_connections::AppConnectionsRouterState::new(
             Arc::new(
@@ -2769,6 +3130,7 @@ pub async fn run() -> anyhow::Result<()> {
         MacroAuthorizationState::new(Arc::new(authorization_service.clone())),
         agent_git_tasks.clone(),
         feature_flags.clone(),
+        speech_gateway::VoiceCatalog(speech),
     )
     .await?;
     let screen_router = computer_operator.as_ref().map(|operator| {
@@ -2887,6 +3249,7 @@ pub async fn run() -> anyhow::Result<()> {
             .with_app_connections(app_connections)
             .with_code_executions(code_executions)
             .with_teammates(teammates)
+            .with_subagents(subagents_router)
             .with_notifications(notification_ingress)
             .with_operational_telemetry(operational_telemetry)
             .with_cognition(cognition_router)
@@ -2935,6 +3298,7 @@ pub async fn run() -> anyhow::Result<()> {
     // what covers the ungraceful ones.
     let heartbeat_repo = session_repo.clone();
     let heartbeat_readiness = runtime_commands_readiness.clone();
+    let heartbeat_rpc_address = replica_rpc_address.clone();
     let heartbeat = tokio::spawn(async move {
         let mut ticker =
             tokio::time::interval(agent_session_core::ports::REPLICA_HEARTBEAT_INTERVAL);
@@ -2943,7 +3307,10 @@ pub async fn run() -> anyhow::Result<()> {
             if !*heartbeat_readiness.borrow() {
                 continue;
             }
-            if let Err(error) = heartbeat_repo.heartbeat(replica, None).await {
+            if let Err(error) = heartbeat_repo
+                .heartbeat(replica, Some(&heartbeat_rpc_address))
+                .await
+            {
                 tracing::warn!(error = ?error, %replica, "failed to heartbeat harness replica");
             }
         }
@@ -3227,6 +3594,7 @@ pub async fn run() -> anyhow::Result<()> {
                 // 200, and is never seen again. Said here, before any
                 // teardown, so the work that follows goes to a replica that
                 // is staying.
+                internal_rpc_server.begin_draining();
                 match draining_sessions.begin_draining().await {
                     Ok(()) => tracing::info!(%replica, "harness replica is draining"),
                     Err(error) => tracing::error!(
@@ -3344,6 +3712,7 @@ pub async fn run() -> anyhow::Result<()> {
                                 | HarnessCommand::SessionStopped { .. }
                                 | HarnessCommand::RuntimeCredential { .. }
                                 | HarnessCommand::Reattach
+                                | HarnessCommand::AttachAdopted
                                 | HarnessCommand::DrainNotifications
                                 | HarnessCommand::DispatchWaiting => "agent_trigger.unexpected",
                             };
@@ -3427,6 +3796,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
 
     service_shutdown.cancel();
+    internal_rpc_server.stop().await;
     computer_tasks.close();
     computer_tasks.wait().await;
     // Solves under way get a while to finish and be recorded; past that
@@ -3461,8 +3831,6 @@ pub async fn run() -> anyhow::Result<()> {
     auto_archive_tasks.wait().await;
     activity_summary_tasks.close();
     activity_summary_tasks.wait().await;
-    session_list_tasks.close();
-    session_list_tasks.wait().await;
     http.abort();
     if let Err(error) = agent_git::drain(&agent_git_tasks).await {
         tracing::warn!(error = ?error, "agent git processes outlived shutdown");
@@ -3475,9 +3843,11 @@ pub async fn run() -> anyhow::Result<()> {
     typing_heartbeat.abort();
     recovery.abort();
     runtime_commands.abort();
-    if let Some((sessions, public, routines, _)) = &code_runner {
-        tokio::join!(sessions.shutdown(), public.shutdown(), routines.shutdown());
-    }
+    tokio::join!(
+        session_code_runner.shutdown(),
+        public_code_runner.shutdown(),
+        routine_code_runner.shutdown()
+    );
     let stop_failures = container_shutdown.shutdown_all().await;
     if stop_failures > 0 {
         tracing::error!(stop_failures, "some sandboxes failed to stop");
@@ -3488,6 +3858,24 @@ pub async fn run() -> anyhow::Result<()> {
             tracing::error!(error = ?error, "agent harness task failed during shutdown");
         }
     }
+
+    // Drain per-session realtime workers and list publishers only after HTTP,
+    // sandboxes, and harness tasks have stopped producing session frames.
+    session_realtime_shutdown.cancel();
+    session_realtime_tasks.close();
+    if tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        session_realtime_tasks.wait(),
+    )
+    .await
+    .is_err()
+    {
+        tracing::warn!("timed out draining async agent session realtime publishes");
+    }
+    session_list_tasks.close();
+    session_list_tasks.wait().await;
+    crm_change_tasks.close();
+    crm_change_tasks.wait().await;
 
     // Running imports stop at their next checkpoint and hand their runs over.
     import_jobs.hand_over().await;

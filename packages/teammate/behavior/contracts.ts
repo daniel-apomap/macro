@@ -27,6 +27,8 @@ export type WorkRequest = {
   readonly priority?: Priority;
   /** Whether it needs the computer (the browser, a CAPTCHA, the desktop). One such task runs at a time. */
   readonly computer?: boolean;
+  /** Runtime-owned follow-up (e.g. an unanswered-reply rescue): still reports back where asked, without creating a Macro task. */
+  readonly internal?: boolean;
 };
 
 /** Whether the acknowledgement reached the conversation. */
@@ -124,3 +126,26 @@ export type StoreSecret = (input: {
   readonly field: SecretFieldName;
   readonly item: SecretTarget;
 }) => Promise<{ readonly item: StoredSecret; readonly version: number }>;
+
+/** A vault item to read a secret from inside the agent's own process. */
+export type SecretLookupItem = {
+  readonly teamId: string;
+  readonly itemId: string;
+  readonly name: string;
+  readonly kind: ItemKind;
+  /** The version it was found at: the vault refuses if the item changed since. */
+  readonly version?: number;
+};
+
+/** What to disclose from the vault inside the agent's process: one field, or a one-time (TOTP) code. */
+export type SecretLookup =
+  | { readonly item: SecretLookupItem; readonly field: SecretFieldName }
+  | { readonly item: SecretLookupItem; readonly code: true };
+
+/**
+ * Provided by the secrets area as `readSecret`, to the agent's own process:
+ * discloses a secret field or TOTP code for direct injection into a browser
+ * field (`fillSecret`). The value stays inside the agent's process and never
+ * reaches scripts or the model.
+ */
+export type ReadSecret = (input: SecretLookup) => Promise<string>;

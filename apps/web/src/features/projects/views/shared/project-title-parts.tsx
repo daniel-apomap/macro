@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import type { BlockTool } from '@components/app/block-tool';
 import { SplitFileMenu } from '@components/app/split-layout/components/SplitFileMenu';
 import {
@@ -21,11 +22,14 @@ export function ProjectTitleLabel(props: { project: ProjectDetail }) {
   return (
     <>
       <EntityIcon
+        class="shrink-0"
         targetType="initiative"
         appearance={props.project.appearance}
         size="xs"
       />
-      <span class="truncate text-sm font-semibold">{props.project.name}</span>
+      <span class="min-w-0 truncate text-sm font-semibold">
+        {props.project.name}
+      </span>
       <div class="flex shrink-0 items-center" ref={titleFileMenuMount(panel)} />
     </>
   );
@@ -50,7 +54,7 @@ export function ProjectTitleActions(props: {
           ownerId: props.project.ownerId,
           appearance: props.project.appearance,
         }}
-        triggerLabel="Project actions"
+        triggerLabel={t('entityActions.projectActions')}
         ops={[]}
         tools={props.tools}
       />

@@ -89,12 +89,6 @@ export const compose = {
       viewports: BOTH_VIEWPORTS,
     },
     {
-      id: 'SC-20',
-      name: 'Macro watermark button (free plan) -> paywall',
-      opened: 'composer body for users without paid access',
-      viewports: BOTH_VIEWPORTS,
-    },
-    {
       id: 'SC-21',
       name: 'Email permissions banner inside composer',
       opened: 'composer when the sending inbox has an access error',
@@ -798,18 +792,6 @@ export const compose = {
       source: ['src/features/email-compose/components/signature-preview.tsx'],
     },
     {
-      id: 'AC-070',
-      surface: 'SC-20',
-      fn: ['F-186'],
-      action: 'open paywall from the Macro watermark',
-      trigger: 'click the watermark (tooltip Subscribe to remove watermark)',
-      source: [
-        'src/features/email-compose/components/macro-signature-button.tsx',
-        'src/features/email-compose/views/compose-body.tsx',
-      ],
-      note: 'shown only without paid access',
-    },
-    {
       id: 'AC-071',
       surface: 'SC-14',
       fn: ['F-125'],
@@ -882,8 +864,8 @@ export const compose = {
       id: 'AC-076',
       surface: 'SC-04',
       fn: ['F-099'],
-      action: 'show / hide the Cc: and Bcc: rows',
-      trigger: 'caret button Show Cc/Bcc / Hide Cc/Bcc',
+      action: 'show / hide the Cc: and Bcc: rows, focusing the row it shows',
+      trigger: 'caret button aria "Cc/Bcc"',
       source: ['src/features/email-compose/views/reply-envelope.tsx'],
     },
     {
@@ -1541,19 +1523,6 @@ export const compose = {
       source: ['src/features/email-compose/components/signature-preview.tsx'],
     },
     {
-      id: 'STC-093',
-      surface: 'SC-20',
-      fn: ['F-186'],
-      state:
-        'Macro watermark under the body, tooltip Subscribe to remove watermark',
-      trigger: 'user without paid access',
-      source: [
-        'src/features/email-compose/components/macro-signature-button.tsx',
-        'src/features/email-compose/views/compose-body.tsx',
-        'src/features/email-compose/views/reply-input.tsx',
-      ],
-    },
-    {
       id: 'STC-094',
       surface: 'SC-03',
       fn: ['F-108', 'F-109', 'F-110'],
@@ -1775,6 +1744,40 @@ export const compose = {
       source: ['src/features/email-compose/views/compose-recipients.tsx'],
     },
     {
+      id: 'STC-988',
+      surface: 'SC-07',
+      fn: ['F-100'],
+      state:
+        'the keyboard is back on From after a pick, including one that moved the draft to another inbox, once the composer can be edited again',
+      trigger: 'Enter on a row of the From menu',
+      source: ['src/features/email-compose/components/from-inbox-selector.tsx'],
+      viewports: ['desktop'],
+    },
+    {
+      id: 'STC-989',
+      surface: 'SC-07',
+      fn: ['F-100', 'F-138'],
+      state:
+        'another address of the same inbox is taken at once: the body, the fields and Send stay usable while the draft saves it',
+      trigger: 'From menu, pick an alias of the inbox the draft is in',
+      source: [
+        'src/features/email-compose/primitives/email-composer.ts',
+        'src/features/email-compose/primitives/reply-composer.ts',
+      ],
+      providers: ['gmail'],
+    },
+    {
+      id: 'STC-990',
+      surface: 'SC-07',
+      fn: ['F-100'],
+      state:
+        'a long From fits the screen: From cuts it short with an ellipsis, and the menu wraps each row so its whole address shows',
+      trigger: 'a phone, an inbox with a long send-as address',
+      source: ['src/features/email-compose/components/from-inbox-selector.tsx'],
+      providers: ['gmail'],
+      viewports: ['phone'],
+    },
+    {
       id: 'STC-970',
       surface: 'SC-01',
       fn: ['F-102'],
@@ -1840,18 +1843,6 @@ export const compose = {
       source: [
         'src/features/email-compose/views/reply-input.tsx',
         'src/features/email-compose/primitives/reply-composer.ts',
-      ],
-    },
-    {
-      id: 'STC-981',
-      surface: 'SC-20',
-      fn: ['F-186'],
-      state:
-        'result: the upgrade prompt is open and says it removes the Macro signature',
-      trigger: 'after clicking the watermark',
-      source: [
-        'src/features/email-compose/components/macro-signature-button.tsx',
-        'src/features/email-compose/compose-adapter.ts',
       ],
     },
   ],

@@ -4,10 +4,10 @@ use model_user::UserContext;
 use rootcause::Report;
 
 use super::models::{
-    AuthorizedUserApiKey, BotActingUserClaims, BotAuthentication, BotScope, BotTokenAuthorization,
-    HarnessAuthentication, HarnessTokenAuthorization, InternalIdentityClaims,
-    MacroAuthorizationError, ResolvedApiKeyUser, ResolvedBotActingUser, ValidatedCredential,
-    ValidatedIdentity,
+    AccountManagerRequest, AuthorizedUserApiKey, BotActingUserClaims, BotAuthentication, BotScope,
+    BotTokenAuthorization, HarnessAuthentication, HarnessTokenAuthorization,
+    InternalIdentityClaims, MacroAuthorizationError, ResolvedApiKeyUser, ResolvedBotActingUser,
+    ValidatedCredential, ValidatedIdentity,
 };
 use harness_id::HarnessId;
 use uuid::Uuid;
@@ -81,11 +81,27 @@ pub trait UserApiKeyAuthorizationRepo: Clone + Send + Sync + 'static {
         api_key: &str,
     ) -> impl Future<Output = Result<Option<ResolvedApiKeyUser>, Self::Err>> + Send;
 
+    /// Resolve the account a delegated request acts for: `api_key` is a key
+    /// of the grant's manager (`"UserApiKey"`, any of its keys), and the grant
+    /// is active. `None` for anything else, so a request never falls back to
+    /// the key's own account.
+    fn find_delegated_owner(
+        &self,
+        api_key: &str,
+        grant_id: Uuid,
+    ) -> impl Future<Output = Result<Option<ResolvedApiKeyUser>, Self::Err>> + Send;
+
     /// Record that an account manager credential was just used.
     fn mark_account_manager_grant_used(
         &self,
         grant_id: Uuid,
     ) -> impl Future<Output = Result<(), Self::Err>> + Send;
+
+    /// Queue one manager request for its grant's activity record. Called on
+    /// the request's task, so it never waits on storage: implementations hand
+    /// it to a writer and drop it when that writer is behind. Nothing is kept
+    /// by default.
+    fn record_account_manager_request(&self, _request: AccountManagerRequest) {}
 }
 
 /// Validates user API key credentials and resolves the owner's identity.
@@ -95,6 +111,24 @@ pub trait UserApiKeyAuthorizer: Clone + Send + Sync + 'static {
         &self,
         api_key: &str,
     ) -> impl Future<Output = Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>>> + Send;
+
+    /// Authorize an agent's user API key acting through an account manager
+    /// grant, and return the managed account it acts as, with its
+    /// [`AuthorizedUserApiKey::account_manager`] set. Refused unless the
+    /// authorizer supports delegation.
+    fn authorize_delegated_user_api_key(
+        &self,
+        _api_key: &str,
+        _grant_id: Uuid,
+    ) -> impl Future<Output = Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>>> + Send
+    {
+        async { Err(Report::new(MacroAuthorizationError::InvalidCredentials)) }
+    }
+
+    /// Queue one manager request for its grant's activity record, without
+    /// waiting ([`UserApiKeyAuthorizationRepo::record_account_manager_request`]).
+    /// Nothing is kept by default.
+    fn record_account_manager_request(&self, _request: AccountManagerRequest) {}
 }
 
 /// User API key authorizer used by services that do not support this credential.
@@ -105,6 +139,14 @@ impl UserApiKeyAuthorizer for NoUserApiKeyAuthorizer {
     async fn authorize_user_api_key(
         &self,
         _api_key: &str,
+    ) -> Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>> {
+        Err(Report::new(MacroAuthorizationError::InvalidCredentials))
+    }
+
+    async fn authorize_delegated_user_api_key(
+        &self,
+        _api_key: &str,
+        _grant_id: Uuid,
     ) -> Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>> {
         Err(Report::new(MacroAuthorizationError::InvalidCredentials))
     }
@@ -188,6 +230,13 @@ pub trait JwtValidator: Clone + Send + Sync + 'static {
         self.validate_credential(jwt)
             .map(|credential| credential.identity)
     }
+
+    /// Whether `jwt` is valid and signs `permission_gated`: a code-mode run
+    /// whose program passed the agent permissions gate. Validators that
+    /// don't read the claim say no.
+    fn permission_gated(&self, _jwt: &str) -> bool {
+        false
+    }
 }
 
 /// Authorizes credentials and constructs application user contexts.
@@ -208,6 +257,12 @@ pub trait MacroAuthorizationService: Clone + Send + Sync + 'static {
         &self,
         jwt: &str,
     ) -> impl Future<Output = Result<ValidatedCredential, Report<MacroAuthorizationError>>> + Send;
+
+    /// Whether `jwt` is a valid credential signed for a permission-gated
+    /// code-mode run ([`JwtValidator::permission_gated`]); no by default.
+    fn is_permission_gated(&self, _jwt: &str) -> impl Future<Output = bool> + Send {
+        async { false }
+    }
 
     /// Authorize a bot token, verifying any acting-user claims.
     ///
@@ -257,4 +312,23 @@ pub trait MacroAuthorizationService: Clone + Send + Sync + 'static {
     {
         async { Err(Report::new(MacroAuthorizationError::InvalidCredentials)) }
     }
+
+    /// Authorize an agent's user API key acting for a managed account through
+    /// an account manager grant (`x-macro-account-manager-grant`).
+    ///
+    /// Services reject delegation unless they explicitly provide a user API
+    /// key authorizer.
+    fn authorize_delegated_user_api_key(
+        &self,
+        _api_key: &str,
+        _grant_id: Uuid,
+    ) -> impl Future<Output = Result<AuthorizedUserApiKey, Report<MacroAuthorizationError>>> + Send
+    {
+        async { Err(Report::new(MacroAuthorizationError::InvalidCredentials)) }
+    }
+
+    /// Queue one request an account manager credential made, for its grant's
+    /// activity record. Called once per request with its response status, on
+    /// the request's task: never waits on storage. Nothing is kept by default.
+    fn record_account_manager_request(&self, _request: AccountManagerRequest) {}
 }

@@ -1,3 +1,4 @@
+import { fireAndForget } from '@core/util/fireAndForget';
 import { throwOnErr } from '@core/util/result';
 import { Telemetry } from '@macro-inc/observability';
 import { refreshActiveGraphqlSoupQueries } from '@queries/soup/graphql/active-queries';
@@ -18,10 +19,16 @@ import {
 import type { CrmRecordDependencies } from './dependencies';
 import { crmKeys } from './keys';
 import { inputCanIncludeCrmContacts } from './list-refresh';
+import { invalidatePipelineRecordQueries } from './pipeline-record-previews';
 import { visibilityQueryFilter } from './visibility-refresh';
 
+export type ContactEditDependencies = {
+  client: CrmRecordDependencies['client'];
+  storage: Pick<CrmRecordDependencies['storage'], 'getCompany' | 'getContact'>;
+};
+
 export async function editContact(
-  deps: CrmRecordDependencies,
+  deps: ContactEditDependencies,
   before: CrmContact,
   field: 'email' | 'company',
   save: () => ReturnType<CrmRecordDependencies['storage']['setContactEmail']>
@@ -71,7 +78,7 @@ export async function editContact(
           id: contact.id,
           hidden: contact.hidden,
         });
-        await span.span('crm.contact_edit.refresh', () =>
+        await span.span('crm.contact_edit.refresh', (trace) =>
           Promise.all([
             refreshActiveGraphqlSoupQueries({
               where: inputCanIncludeCrmContacts,
@@ -79,6 +86,7 @@ export async function editContact(
               // company edit can hand a contact's place to another with its
               // email, which the cache cannot vouch for.
               unmaintainedOnly: false,
+              trace,
             }),
             deps.client.invalidateQueries({ predicate: lists }),
             deps.client.invalidateQueries({
@@ -88,6 +96,12 @@ export async function editContact(
               refetchType: 'active',
               predicate: details,
             }),
+            field === 'email' &&
+              invalidatePipelineRecordQueries(
+                deps.client,
+                [contact.id],
+                cache.isCurrent
+              ),
           ])
         );
         if (!authoritative || !cache.isCurrent()) return;
@@ -148,7 +162,9 @@ export async function editContact(
         cache.commit(contact, companyName)
       );
       if (!cache.isCurrent()) return contact;
-      await refresh(false);
+      // The record already shows the committed edit, so the person can make
+      // the next one while the lists that hold the contact read again.
+      fireAndForget(refresh(false), 'crm.contact_edit.refresh');
     } catch (error) {
       // The write has committed. A cache/network refresh failure is not a failed save.
       span.run(() => Telemetry.error(error));
@@ -201,6 +217,12 @@ export function useSetContactCompanyMutation(deps: CrmRecordDependencies) {
               })
             : deps.storage.unlinkContactCompany({ contactId: contact.id })
         ),
+      // Moving under or out of a private company changes who sees the
+      // person, which the edit's response doesn't say.
+      onSuccess: (_moved, { contact }) =>
+        deps.client.invalidateQueries({
+          queryKey: crmKeys.contact(contact.id).queryKey,
+        }),
     }),
     () => deps.client
   );

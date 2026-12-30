@@ -19,11 +19,13 @@ import { unexpectedCostlySelectors } from './scripts/costly-selectors';
 import { devCompression } from './scripts/dev-compression';
 import { devHttps } from './scripts/dev-https';
 import { devExternalSourcemaps } from './scripts/dev-sourcemaps';
+import { featureFlagDevValues } from './scripts/feature-flag-dev-values';
 import { hostedDevProxy } from './scripts/hosted-dev-proxy';
 import { keepImportMetaDev } from './scripts/keep-import-meta-dev';
-import { localDevServer } from './scripts/local-dev-server';
+import { featureFlagsLine, localDevServer } from './scripts/local-dev-server';
 import { sandboxedFrameBundle } from './scripts/sandboxed-frame-bundle';
 import { selfhostBackgroundAssets } from './scripts/selfhost-background-assets';
+import { standaloneFlagPig } from './scripts/standalone-flagpig';
 
 function readShortSha(): string {
   try {
@@ -82,6 +84,21 @@ function gitBranchHmrPlugin(): Plugin {
       watchFile(headPath, { interval: 100 }, emit);
       server.ws.on('connection', emit);
       server.httpServer?.once('close', () => unwatchFile(headPath));
+    },
+  };
+}
+
+/** Prints where flags come from under the dev server's URLs, on every start. */
+function featureFlagsBanner(): Plugin {
+  return {
+    name: 'feature-flags-banner',
+    apply: 'serve',
+    configureServer(server) {
+      const printUrls = server.printUrls.bind(server);
+      server.printUrls = () => {
+        printUrls();
+        server.config.logger.info(`  ${featureFlagsLine(process.env)}`);
+      };
     },
   };
 }
@@ -163,6 +180,66 @@ function cloudFrontCompressionLimit(): Plugin {
   };
 }
 
+/** The largest source map PostHog symbolicates. */
+export const POSTHOG_SOURCE_MAP_LIMIT_BYTES = 25_000_000;
+
+/**
+ * A source map carries the text of every module it maps. Generated code is
+ * mostly types: the generated GraphQL client alone put 19.5 MB of text in its
+ * chunk's map, past PostHog's limit, and one module cannot be cut into parts.
+ * Its frames still resolve to file and line, and the commit has the text, so
+ * maps leave it out. The hook runs after Vite rewrites a chunk's map for its
+ * preloads (`order: 'post'`), which brings the text back.
+ */
+function generatedSourcesOutOfMaps(): Plugin {
+  return {
+    name: 'generated-sources-out-of-maps',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        for (const file of Object.values(bundle)) {
+          if (file.type !== 'asset' || !file.fileName.endsWith('.map')) {
+            continue;
+          }
+          const map =
+            typeof file.source === 'string'
+              ? file.source
+              : new TextDecoder().decode(file.source);
+          const slimmed = withoutGeneratedSources(map);
+          if (slimmed !== map) file.source = slimmed;
+        }
+      },
+    },
+  };
+}
+
+/** A source map's JSON with the text of its generated sources left out. */
+export function withoutGeneratedSources(map: string): string {
+  if (!map.includes('/generated/')) return map;
+  const parsed: unknown = JSON.parse(map);
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('sources' in parsed) ||
+    !('sourcesContent' in parsed) ||
+    !Array.isArray(parsed.sources) ||
+    !Array.isArray(parsed.sourcesContent)
+  ) {
+    return map;
+  }
+  const sources: unknown[] = parsed.sources;
+  const sourcesContent = parsed.sourcesContent.map(
+    (content: unknown, index) => {
+      const source = sources[index];
+      return typeof source === 'string' && isGeneratedSource(source)
+        ? null
+        : content;
+    }
+  );
+  return JSON.stringify({ ...parsed, sourcesContent });
+}
+
 /**
  * PostHog symbolicates every platform's stack frames by fetching the public
  * `.map` next to each chunk, and gives up on maps over 25,000,000 bytes. The
@@ -173,9 +250,10 @@ function cloudFrontCompressionLimit(): Plugin {
  * renders no source code: a facade that only re-exports another chunk, or its
  * own runtime and Vite's preload polyfill (virtual `\0` modules). Those have
  * no frames to symbolicate, so only a chunk with source code needs a map.
+ * The check runs last (`order: 'post'`, after generatedSourcesOutOfMaps()),
+ * on the maps as shipped.
  */
 function posthogSourceMapLimit(): Plugin {
-  const limitBytes = 25_000_000;
   const rendersSource = (chunk: Rolldown.OutputChunk) =>
     Object.entries(chunk.modules).some(
       ([id, module]) => !id.startsWith('\0') && module.renderedLength > 0
@@ -183,25 +261,30 @@ function posthogSourceMapLimit(): Plugin {
   return {
     name: 'posthog-source-map-limit',
     apply: 'build',
-    generateBundle(_options, bundle) {
-      const problems = Object.values(bundle).flatMap((file) => {
-        if (file.type === 'chunk') {
-          const mapped =
-            bundle[`${file.fileName}.map`] !== undefined ||
-            !rendersSource(file);
-          return mapped ? [] : [`${file.fileName} has no source map`];
-        }
-        if (!file.fileName.endsWith('.map')) return [];
-        const bytes =
-          typeof file.source === 'string'
-            ? Buffer.byteLength(file.source)
-            : file.source.byteLength;
-        return bytes > limitBytes ? [`${file.fileName} is ${bytes} bytes`] : [];
-      });
-      if (problems.length === 0) return;
-      this.error(
-        `PostHog cannot symbolicate these chunks (source maps are required and must be at most ${limitBytes} bytes): ${problems.join(', ')}. Split the chunk behind lazy() boundaries or in startupChunks().`
-      );
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const problems = Object.values(bundle).flatMap((file) => {
+          if (file.type === 'chunk') {
+            const mapped =
+              bundle[`${file.fileName}.map`] !== undefined ||
+              !rendersSource(file);
+            return mapped ? [] : [`${file.fileName} has no source map`];
+          }
+          if (!file.fileName.endsWith('.map')) return [];
+          const bytes =
+            typeof file.source === 'string'
+              ? Buffer.byteLength(file.source)
+              : file.source.byteLength;
+          return bytes > POSTHOG_SOURCE_MAP_LIMIT_BYTES
+            ? [`${file.fileName} is ${bytes} bytes`]
+            : [];
+        });
+        if (problems.length === 0) return;
+        this.error(
+          `PostHog cannot symbolicate these chunks (source maps are required and must be at most ${POSTHOG_SOURCE_MAP_LIMIT_BYTES} bytes): ${problems.join(', ')}. Split the chunk behind lazy() boundaries or in startupChunks().`
+        );
+      },
     },
   };
 }
@@ -679,6 +762,7 @@ const HTML_ENTRIES = {
   pipedreamConnect: resolve(__dirname, 'pipedream-connect.html'),
   inboxLinkReturn: resolve(__dirname, 'inbox-link-return.html'),
   canvasRender: resolve(__dirname, 'canvas-render.html'),
+  devtools: resolve(__dirname, 'devtools.html'),
 };
 
 /** Avoid a redundant gateway preconnect in same-origin bundles. */
@@ -770,7 +854,11 @@ export const createAppViteConfig = (): UserConfigFn => {
           root: './',
         }),
         gitBranchHmrPlugin(),
+        featureFlagsBanner(),
+        featureFlagDevValues(ENV_MODE),
+        standaloneFlagPig(),
         cloudFrontCompressionLimit(),
+        generatedSourcesOutOfMaps(),
         posthogSourceMapLimit(),
         costlySelectorBudget(),
         acyclicStartupChunks(),
@@ -784,6 +872,7 @@ export const createAppViteConfig = (): UserConfigFn => {
           tsconfigpaths({
             root: './',
           }),
+          featureFlagDevValues(ENV_MODE),
           posthogSourceMapLimit(),
         ],
         rolldownOptions: {
@@ -844,8 +933,6 @@ export const createAppViteConfig = (): UserConfigFn => {
       },
       optimizeDeps: {
         include: [
-          'vscode-textmate',
-          'vscode-oniguruma',
           // 'solid-devtools/setup',
           'libheif-js/wasm-bundle',
           // Prebundle lazy spreadsheet worker dependencies before the first
@@ -880,8 +967,6 @@ export const createAppViteConfig = (): UserConfigFn => {
           // app and workspace packages across separate WASM instances.
           'loro-crdt',
           'solid-js',
-          '@codingame/monaco-vscode-api',
-          '@codingame/monaco-vscode-*-common',
         ],
       },
       server: {

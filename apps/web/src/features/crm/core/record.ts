@@ -4,16 +4,22 @@ export type CrmRecordTarget = { type: 'company' | 'contact'; id: string };
 export type CrmTaskRecord =
   | { type: 'company'; id: string }
   | { type: 'contact'; id: string; companyId?: string | null };
-/** A CRM record whose associated files, tasks and calls a record tab lists. */
-export type CrmRecordScope =
-  | { type: 'company'; id: string; domains: string[] }
-  | {
-      type: 'contact';
-      id: string;
-      /** Every address of the contact, primary first. */
-      emails: string[];
-      companyId?: string | null;
-    };
+/** A company record whose associated items and mail a record tab lists. */
+export type CompanyRecordScope = {
+  type: 'company';
+  id: string;
+  domains: string[];
+};
+/** A contact record whose associated items and mail a record tab lists. */
+export type ContactRecordScope = {
+  type: 'contact';
+  id: string;
+  /** Every address of the contact, primary first. */
+  emails: string[];
+  companyId?: string | null;
+};
+/** A CRM record whose associated emails, files, tasks and calls a record tab lists. */
+export type CrmRecordScope = CompanyRecordScope | ContactRecordScope;
 
 /**
  * Whether two scopes describe the same record. Record views keep their
@@ -46,6 +52,19 @@ export type CrmRecordRef = {
 
 /** The record a merged company or contact went into. */
 export type CrmMergeSurvivor = Pick<CrmRecordRef, 'type' | 'id'>;
+
+/**
+ * A record's name in its breadcrumb: its read's name, else the name it was
+ * opened with. A failed read with no name to show may mean the record was
+ * made private or removed, so the opened-with name goes with it.
+ */
+export function recordTrailName(
+  record: CrmRecordRef,
+  read: { name: string | null | undefined; isError: boolean }
+): string {
+  const generic = record.type === 'company' ? 'Company' : 'Contact';
+  return read.name ?? (read.isError ? generic : record.name || generic);
+}
 
 /** Tabs of a CRM record, in display order per record type. */
 export const COMPANY_SECTIONS = [

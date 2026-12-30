@@ -213,6 +213,7 @@ impl Api {
             },
             options: Vec::new(),
             formula: None,
+            read_only: false,
         }];
         for definition in definitions
             .into_iter()
@@ -254,6 +255,7 @@ impl Api {
                 },
                 options,
                 formula: None,
+                read_only: false,
             });
         }
         let schema = Schema {
@@ -288,6 +290,9 @@ fn property_filter_input(expr: &Expr<PropertiesLiteral>) -> Json {
                 PropertyMatchValue::EntityRef(id) => json!({ "entityRef": id.to_string() }),
                 PropertyMatchValue::DateRange(range) => {
                     json!({ "dateRange": { "start": range.start, "end": range.end } })
+                }
+                PropertyMatchValue::OptionGroup(_) => {
+                    unreachable!("SQL pushdown never produces option-group literals")
                 }
             };
             json!({ "literal": { "propertyDefinitionId": literal.property_definition_id, "value": value } })

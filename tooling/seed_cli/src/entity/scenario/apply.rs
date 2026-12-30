@@ -10,10 +10,8 @@ use std::str::FromStr;
 
 use anyhow::Context;
 use channels_core::models::ChannelType;
+use channels_outbound::seed::SeedChannelOptions;
 use chrono::{DateTime, Duration, Utc};
-use comms_db_client::channels::seed_channel::SeedChannelOptions;
-use comms_db_client::messages::seed_message::SeedMessageOptions;
-use comms_db_client::model::SimpleMention;
 use email_types::email::service::address::ContactInfo;
 use email_types::email::service::label::{
     Label, LabelListVisibility, LabelType, MessageListVisibility,
@@ -25,6 +23,8 @@ use entity_access_db_utils::{AccessLevel, EntityAccessSourceType, EntityType};
 use lexical_client::parse_markdown::MarkdownSnapshotOptions;
 use macro_db_client::document::v2::create::CreateDocumentArgs;
 use macro_user_id::user_id::MacroUserIdStr;
+use messages_core::models::SimpleMention;
+use messages_outbound::seed::SeedMessageOptions;
 use permissions_types::share_permission::{LinkShare, SharePermissionV2};
 use properties_types::service::property_value::PropertyValue;
 use shared_types::document::FileType;
@@ -191,15 +191,12 @@ pub async fn apply(
     seed_messages(ctx, spec).await?;
 
     println!("\nScenario `{}` applied.", spec.scenario);
-    print_login_links(spec);
+    print_login_links(spec, ctx.proxy_port);
     Ok(())
 }
 
 /// Print one login link per persona.
-pub(super) fn print_login_links(spec: &ScenarioSpec) {
-    let proxy_port = crate::config::ProxyPort::new()
-        .map(|port| port.to_string())
-        .unwrap_or_else(|| "8090".to_string());
+pub(super) fn print_login_links(spec: &ScenarioSpec, proxy_port: u16) {
     for (key, user) in &spec.users {
         // Per-persona hostnames get separate cookie jars, so each of these
         // can hold its own live session in ordinary tabs of one browser.
@@ -358,7 +355,7 @@ async fn seed_channels(ctx: &SeedCliContext, spec: &ScenarioSpec) -> anyhow::Res
         let team_id = channel.team.as_deref().map(|team| spec.team_id(team));
 
         let options = SeedChannelOptions {
-            channel_id: spec.channel_id(key),
+            channel_id: Some(spec.channel_id(key)),
             name,
             owner_id: spec.user_id(&owner),
             org_id: None,
@@ -662,7 +659,7 @@ async fn seed_documents(
             );
             let path = files_dir.join(file);
             ctx.s3
-                .upload_file(&s3_key, &path.to_string_lossy())
+                .upload_file(&s3_key, &path)
                 .await
                 .with_context(|| format!("uploading {}", path.display()))?;
             ctx.db
@@ -1123,7 +1120,7 @@ async fn seed_messages(ctx: &SeedCliContext, spec: &ScenarioSpec) -> anyhow::Res
         let message_id = ctx
             .db
             .seed_message(SeedMessageOptions {
-                message_id: spec.message_id(index),
+                message_id: Some(spec.message_id(index)),
                 channel_id,
                 sender_id: spec.user_id(&message.from),
                 content: message.text.clone(),

@@ -2,7 +2,7 @@ use super::*;
 use email_api_client_core::models::FolderRole;
 use email_core::mailbox::claim::StreamClaim;
 use email_core::mailbox::projection::ProjectionClaim;
-use email_core::mailbox::schedule::POLL_INTERVALS;
+use email_core::mailbox::schedule::POLL_SCHEDULE;
 use macro_db_migrator::MACRO_DB_MIGRATIONS;
 
 mod claim_order;
@@ -18,8 +18,10 @@ mod live_pass;
 mod lock_timeouts;
 mod no_mailbox;
 mod notified_reads;
+mod organization_rereads;
 mod outlook_import;
 mod outlook_subscriptions;
+mod outside_catalog;
 mod poll_schedule;
 mod projection_concurrency;
 mod projection_order;
@@ -86,7 +88,7 @@ async fn a_round_records_the_reader_revision_it_started_at(db: PgPool) {
             position: StreamPosition::Continue(StreamToken::new("page-2".into())),
             reader_revision: 1,
         },
-        POLL_INTERVALS,
+        POLL_SCHEDULE,
     )
     .await
     .unwrap();
@@ -104,7 +106,7 @@ async fn a_round_records_the_reader_revision_it_started_at(db: PgPool) {
             position: StreamPosition::Checkpoint(StreamToken::new("delta".into())),
             reader_revision: 2,
         },
-        POLL_INTERVALS,
+        POLL_SCHEDULE,
     )
     .await
     .unwrap();
@@ -132,7 +134,7 @@ async fn checkpoint_commits_with_deduplicated_changes_and_folder_removals(db: Pg
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&lease, &page(), POLL_INTERVALS)
+    repo.commit_page(&lease, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let row = sqlx::query!(
@@ -179,7 +181,7 @@ async fn stale_worker_cannot_advance_cursor_or_enqueue_work(db: PgPool) {
         .unwrap();
     assert!(current.fence > stale.fence);
     assert!(matches!(
-        repo.commit_page(&stale, &page(), POLL_INTERVALS).await,
+        repo.commit_page(&stale, &page(), POLL_SCHEDULE).await,
         Err(MailboxError::Stale)
     ));
     let count = sqlx::query_scalar!(
@@ -190,7 +192,7 @@ async fn stale_worker_cannot_advance_cursor_or_enqueue_work(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(count, Some(0));
-    repo.commit_page(&current, &page(), POLL_INTERVALS)
+    repo.commit_page(&current, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
 }
@@ -204,7 +206,7 @@ async fn wakeup_arriving_during_reconciliation_survives_old_acknowledgement(db: 
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = repo
@@ -226,7 +228,7 @@ async fn wakeup_arriving_during_reconciliation_survives_old_acknowledgement(db: 
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     repo.complete_message(&work).await.unwrap();
@@ -245,7 +247,7 @@ async fn expired_stream_reset_preserves_other_streams_and_pending_work(db: PgPoo
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let known = repo
@@ -320,6 +322,7 @@ async fn complete_catalog_resolves_roles_and_creates_folder_streams(db: PgPool) 
             has_children: false,
             total_items: Some(250),
         }],
+        None,
     )
     .await
     .unwrap();
@@ -330,7 +333,7 @@ async fn complete_catalog_resolves_roles_and_creates_folder_streams(db: PgPool) 
     let count = sqlx::query_scalar!("SELECT count(*) FROM email_sync_streams WHERE link_id = $1 AND kind = 'mail_folder' AND scope_id = 'inbox-id'",link).fetch_one(&db).await.unwrap();
     assert_eq!(count, Some(1));
     assert!(matches!(
-        repo.commit_catalog(&lease, &[]).await,
+        repo.commit_catalog(&lease, &[], None).await,
         Err(MailboxError::Stale)
     ));
     assert_eq!(repo.folders(lease.mailbox).await.unwrap().len(), 1);
@@ -353,6 +356,7 @@ async fn complete_catalog_resolves_roles_and_creates_folder_streams(db: PgPool) 
             has_children: false,
             total_items: Some(251),
         }],
+        None,
     )
     .await
     .unwrap();
@@ -383,7 +387,7 @@ async fn rediscovery_rewrites_only_changed_folders_and_retires_unlisted_ones(db:
                 .unwrap()
                 .into_lease()
                 .unwrap();
-            repo.commit_catalog(&lease, &folders).await.unwrap();
+            repo.commit_catalog(&lease, &folders, None).await.unwrap();
         }
     };
     let row_version = |provider_id: &'static str| {
@@ -466,6 +470,19 @@ pub(super) fn snapshot(
     }
 }
 
+/// Drops the announcements that the inbox's label catalog changed, and says
+/// how many there were, so the next claim is a message's own event.
+pub(super) async fn drop_catalog_announcements(db: &PgPool, link: Uuid) -> usize {
+    sqlx::query_scalar!(
+        "DELETE FROM email_projection_outbox WHERE link_id = $1 AND payload->>'kind' = 'label_catalog_changed' RETURNING id",
+        link
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+    .len()
+}
+
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn ingestion_commits_content_state_and_outbox_without_treating_categories_as_folders(
     db: PgPool,
@@ -478,7 +495,7 @@ async fn ingestion_commits_content_state_and_outbox_without_treating_categories_
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = repo
@@ -508,6 +525,7 @@ async fn ingestion_commits_content_state_and_outbox_without_treating_categories_
     assert_eq!(row.body_text.as_deref(), Some("retained content"));
     assert!(row.inbox_visible);
     assert!(row.is_signal);
+    assert_eq!(drop_catalog_announcements(&db, link).await, 1);
     assert_eq!(
         sqlx::query_scalar!(
             "SELECT count(*) FROM email_projection_outbox WHERE link_id = $1",
@@ -533,7 +551,7 @@ async fn stale_ingestion_cannot_overwrite_a_reconnected_mailbox(db: PgPool) {
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = repo
@@ -579,7 +597,7 @@ async fn projection_ack_keeps_version_watermark_and_exposes_normalized_state(db:
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_page(&stream, &page(), POLL_INTERVALS)
+    repo.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = repo
@@ -598,6 +616,7 @@ async fn projection_ack_keeps_version_watermark_and_exposes_normalized_state(db:
     )
     .await
     .unwrap();
+    drop_catalog_announcements(&db, link).await;
     let ProjectionClaim::Acquired(event) = repo
         .claim_projection(macro_uuid::generate_uuid_v7())
         .await
@@ -691,7 +710,7 @@ async fn mailbox_previews_distinguish_categories_trash_and_imported_drafts(db: P
         .unwrap()
         .into_lease()
         .unwrap();
-    sync.commit_page(&stream, &page(), POLL_INTERVALS)
+    sync.commit_page(&stream, &page(), POLL_SCHEDULE)
         .await
         .unwrap();
     let work = sync
@@ -827,7 +846,7 @@ async fn folder_delete_and_restore_reprojects_unchanged_message_etags(db: PgPool
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_catalog(&catalog, &folders).await.unwrap();
+    repo.commit_catalog(&catalog, &folders, None).await.unwrap();
     sqlx::query!("INSERT INTO email_message_reconciliation(link_id,generation,provider_id,is_import) VALUES($1,1,'same-message',true)",link).execute(&db).await.unwrap();
     let initial = repo
         .claim_message(Uuid::new_v4())
@@ -856,7 +875,7 @@ async fn folder_delete_and_restore_reprojects_unchanged_message_etags(db: PgPool
             .unwrap()
             .into_lease()
             .unwrap();
-        repo.commit_catalog(&catalog, &folders).await.unwrap();
+        repo.commit_catalog(&catalog, &folders, None).await.unwrap();
         let work = repo
             .claim_message(Uuid::new_v4())
             .await
@@ -915,7 +934,7 @@ async fn a_folder_moved_to_trash_turns_a_queued_import_recheck_into_live_work(db
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_catalog(&catalog, &folders).await.unwrap();
+    repo.commit_catalog(&catalog, &folders, None).await.unwrap();
     sqlx::query!("INSERT INTO email_message_reconciliation(link_id,generation,provider_id,is_import) VALUES($1,1,'stored',true)",link).execute(&db).await.unwrap();
     let initial = repo
         .claim_message(Uuid::new_v4())
@@ -941,7 +960,7 @@ async fn a_folder_moved_to_trash_turns_a_queued_import_recheck_into_live_work(db
         .unwrap()
         .into_lease()
         .unwrap();
-    repo.commit_catalog(&catalog, &folders).await.unwrap();
+    repo.commit_catalog(&catalog, &folders, None).await.unwrap();
 
     // The move is a live change: a read Graph answers 404 right after it is
     // read again rather than settling the message as gone.
@@ -1013,7 +1032,7 @@ async fn completed_import_rechecks_attachments_after_later_sent_correspondence(d
             position: StreamPosition::Checkpoint(StreamToken::new("finished".into())),
             reader_revision: 1,
         },
-        POLL_INTERVALS,
+        POLL_SCHEDULE,
     )
     .await
     .unwrap();
@@ -1035,7 +1054,7 @@ async fn completed_import_rechecks_attachments_after_later_sent_correspondence(d
     repo.ingest(&incoming, received).await.unwrap();
     repo.complete_message(&incoming).await.unwrap();
     assert!(
-        email_db_client::attachments::provider::upload::new_email_document_atts(
+        email_attachments_outbound::provider::upload::new_email_document_atts(
             &db,
             link,
             "a-incoming"
@@ -1069,7 +1088,7 @@ async fn completed_import_rechecks_attachments_after_later_sent_correspondence(d
     let queued=sqlx::query!("SELECT generation,payload FROM email_projection_outbox WHERE link_id=$1 AND payload->>'kind'='attachment_recheck'",link).fetch_all(&db).await.unwrap();
     assert_eq!(queued.len(), 1);
     assert_eq!(queued[0].generation, 1);
-    let eligible = email_db_client::attachments::provider::upload::new_email_document_atts(
+    let eligible = email_attachments_outbound::provider::upload::new_email_document_atts(
         &db,
         link,
         "a-incoming",

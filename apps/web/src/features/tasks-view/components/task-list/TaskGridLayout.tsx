@@ -4,12 +4,11 @@ import {
   PriorityCollapseOverflowSensor,
 } from '@app/components/priority-collapse/PriorityCollapseOverflowSensor';
 import { TaskTimerCount } from '@app/features/time-tracking/task-timer-count';
-import { t } from '@app/lib/i18n';
+import type { TreeRowRails } from '@app/util/tree';
 import {
   Entity,
   isProjectContainedEntity,
   MultiSelectCheckbox,
-  OwnerLabel,
   ProjectBreadCrumb,
   type TaskEntityWithProperties,
   UnreadIndicator,
@@ -17,78 +16,46 @@ import {
 import { SharedBadgeSmall } from '@entity/components/Badges';
 import { NarrowLayout } from '@entity/composed/list-entity/narrow-layout';
 import type { LayoutProps } from '@entity/composed/list-entity/shared';
-import {
-  buildStartDateDefaultProperty,
-  soupPropertyToProperty,
-} from '@entity/extractors-property';
+import { soupPropertyToProperty } from '@entity/extractors-property';
 import { EntityReferenceProperties } from '@entity/extractors-property/entity-reference-properties';
 import { TaskPropertyControl } from '@entity/extractors-property/task-property-control';
-import { getTaskDueDate, isTaskClosed } from '@entity/utils/task-properties';
-import CaretRightIcon from '@icon/system/regular/caret-right.svg';
-import { ListPropertyValue } from '@property/component/ListPropertyValue';
 import { Modals } from '@property/component/modal';
 import {
   PropertiesProvider,
   type PropertySaveHandler,
 } from '@property/context/PropertiesContext';
 import type { TaskDependencyLoad } from '@property/context/task-dependency-load';
-import { startDueEditorFor } from '@property/editors/popover/start-due-editor-for';
 import { useStartDateEnabled } from '@property/hooks/useStartDateEnabled';
 import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
 import { EntityRowTags } from '@property/tags';
 import type { Property, PropertyApiValues } from '@property/types';
-import { isDateProperty } from '@property/utils';
-import { formatStartDueCompact, startDueOf } from '@property/utils/start-due';
 import { useBulkSaveEntityPropertiesMutation } from '@queries/properties/entity';
 import { EntityType } from '@service-properties/generated/schemas/entityType';
-import type { SoupProperty } from '@service-storage/generated/schemas/soupProperty';
+import { Key } from '@solid-primitives/keyed';
+import type { TreeRailGeometry } from '@ui';
 import { cn } from '@ui/utils/classname';
 import {
   type Accessor,
   createMemo,
-  For,
   Match,
   Show,
   Suspense,
   Switch,
 } from 'solid-js';
+import type { TaskListColumn } from '../../core/task-columns';
+import type { DateBucketBoundaries } from '../../core/task-due-date';
+import type { TaskDropLine } from '../../core/task-reparent';
 import {
-  type DateBucketBoundaries,
-  taskDueDateUrgency,
-} from '../../core/task-due-date';
+  type TaskCellRow,
+  TaskColumnCell,
+  TaskDueDateValue,
+} from './task-column-cells';
 import {
-  TASK_DUE_DATE_COLUMN,
-  TASK_GRID_COLUMNS,
-  TASK_LIST_COLUMNS,
-  TASK_PROJECT_COLUMN,
-  type TaskGridColumn,
-  taskGridTemplate,
+  taskContentFlipKey,
+  taskDropLineFlipKey,
+  taskListGridTemplate,
 } from './task-grid-template';
-
-const EPOCH = new Date(0).toISOString();
-
-/**
- * Build a placeholder Property for a column when the entity doesn't yet have
- * the property attached. Lets the editor open and create the property on save.
- */
-function buildStubProperty(col: TaskGridColumn): Property {
-  const stubSoup: SoupProperty = {
-    id: `pending:${col.defId}`,
-    definition: {
-      id: col.defId,
-      display_name: col.label,
-      data_type: col.dataType,
-      is_metadata: false,
-      is_multi_select: col.isMultiSelect,
-      is_system: true,
-      owner: { scope: 'system' },
-      specific_entity_type: col.specificEntityType,
-      created_at: EPOCH,
-      updated_at: EPOCH,
-    },
-  };
-  return soupPropertyToProperty(stubSoup);
-}
+import { TaskTreeLineRails } from './task-tree-lines';
 
 type TaskGridLayoutProps = Omit<LayoutProps, 'entity'> & {
   entity: TaskEntityWithProperties;
@@ -99,60 +66,135 @@ type TaskGridLayoutProps = Omit<LayoutProps, 'entity'> & {
   calendar: Accessor<DateBucketBoundaries>;
   referencePropertyIds?: readonly string[];
   dependencyLoad?: TaskDependencyLoad;
-  showAssignees?: boolean;
-  /** The row's depth in the tree layout, 0 at the top; none in other layouts. */
-  treeDepth?: number;
+  /** The list's columns after the title, in order. */
+  columns: readonly TaskListColumn[];
+  /** A person chose the columns: each takes its width from the list root. */
+  tableMode: boolean;
+  /**
+   * The indent steps before the row's Priority in the tree layout, one per
+   * level; none in other layouts.
+   */
+  treeIndent?: number;
   /** Whether the row's subtasks show; none for a row without subtasks. */
   treeExpanded?: boolean;
-  onTreeToggle?: () => void;
+  /** The thread lines the row draws in the tree layout. */
+  treeRails?: TreeRowRails;
+  /** The task ids the row is nested under in the tree, outermost first. */
+  treeAncestorIds?: readonly string[];
+  /** The part of a drop line the row draws while a task is dragged in the tree. */
+  treeDropLine?: TaskDropLine;
+  /**
+   * The key of the row that holds this layout in the tree layout's FLIP
+   * motion. With it the content and the drop line glide sideways when the
+   * row's depth changes.
+   */
+  treeFlipKey?: string;
 };
 
 /**
- * The tree layout's start of a row: the indent for its depth, then the caret
- * that shows or hides its subtasks. A row without subtasks keeps the caret's
- * width, so titles at one depth line up.
+ * Where a tree row's thread lines sit, from the start of a top-level
+ * parent's Priority icon and the top of the row. A rail runs down from the
+ * centre of a Priority icon. The icon is a 1.5rem round button, centred in
+ * the row's 2.5rem first line, 0.125rem below the row's top. Lines stop
+ * 0.125rem short of the button they point at, so they stay clear of its
+ * hover circle.
  */
-function TaskTreeLead(props: {
-  depth: number;
-  expanded?: boolean;
-  taskName: string;
-  onToggle?: () => void;
+const TASK_TREE_RAIL_GEOMETRY: TreeRailGeometry = {
+  left: 'calc(0.75rem - var(--channel-rail-width) / 2)',
+  step: 'var(--task-tree-step)',
+  elbowWidth: 'calc(var(--task-tree-step) - 0.875rem)',
+  elbowHeight: '1.375rem',
+  startTop: '2.25rem',
+};
+
+/**
+ * The tree layout's thread lines for one row, from its parents' Priority
+ * icons to its own. The box starts at the tree's first indent column, where
+ * a top-level task's Priority is. It spans the whole row's height, so the
+ * lines of rows that touch join, and it sits outside the content's overflow
+ * clip. Its lines open and close branches (`TaskTreeLineRails`).
+ */
+function TaskTreeRails(props: {
+  rails: TreeRowRails;
+  ancestorIds?: readonly string[];
+  taskId: string;
+  collapsed: boolean;
 }) {
   return (
-    <span
-      class="task-tree-lead box-content flex w-4 shrink-0 items-center"
-      style={{ '--task-tree-depth': props.depth }}
+    <div
+      class="task-tree-rails pointer-events-none absolute inset-y-0 isolate w-0"
+      aria-hidden="true"
     >
-      <Show when={props.expanded !== undefined}>
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-expanded={props.expanded}
-          aria-label={t('viewMenus.subtasksOf', {
-            name: props.taskName || t('entityActions.taskUntitled'),
-          })}
-          class="relative flex size-4 items-center justify-center rounded-xs text-ink-muted after:absolute after:-inset-1 hover:bg-ink/5 hover:text-ink"
-          onMouseDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            // The row's own click opens the task.
-            event.stopPropagation();
-            props.onToggle?.();
-          }}
-        >
-          <CaretRightIcon
+      <TaskTreeLineRails
+        rails={props.rails}
+        geometry={TASK_TREE_RAIL_GEOMETRY}
+        ancestorIds={props.ancestorIds}
+        taskId={props.taskId}
+        collapsed={props.collapsed}
+      />
+    </div>
+  );
+}
+
+/**
+ * The tree layout's first indent column: a top-level task's Priority is in
+ * it, and each level's is one column further. A drag reads from it where
+ * the columns start and how wide one is. It also holds the row's part of a
+ * drop line: a vertical line before the dragged task's Priority, gray while
+ * a drop changes nothing and the accent color when it moves the task. The
+ * line runs down the task's row and the rows under it. The box starts and
+ * spans as the thread lines' box does, so the parts on rows that touch join.
+ */
+function TaskTreeDropColumn(props: { line?: TaskDropLine; flipKey?: string }) {
+  return (
+    <div
+      class="task-tree-drop-column pointer-events-none absolute inset-y-0 w-(--task-tree-step)"
+      aria-hidden="true"
+      data-task-tree-column
+    >
+      <Show when={props.line}>
+        {(line) => (
+          <div
             class={cn(
-              'size-4 transition-transform',
-              props.expanded && 'rotate-90'
+              'absolute inset-y-0 w-0.5',
+              line().kind === 'moves' ? 'bg-accent' : 'bg-ink-placeholder',
+              line().starts && 'top-1 rounded-t-full',
+              line().ends && 'bottom-1 rounded-b-full'
             )}
+            style={{
+              left: `calc(${line().depth} * var(--task-tree-step) - 0.25rem)`,
+            }}
+            data-task-drop-line={line().kind}
+            data-flip-key={
+              props.flipKey === undefined
+                ? undefined
+                : taskDropLineFlipKey(props.flipKey)
+            }
           />
-        </button>
+        )}
       </Show>
-    </span>
+    </div>
   );
 }
 
 export function TaskGridLayout(props: TaskGridLayoutProps) {
+  // The Tags column shows the task's tags, so the title's own give way.
+  const tagsInColumn = () => props.columns.some(({ id }) => id === 'tags');
+  // The Parent task column names the parent, so the title's own pill (and the
+  // detached-parent one in the tree) shows only while the column is hidden.
+  const parentInColumn = () =>
+    props.columns.some(({ id }) => id === 'parentTask');
+  const titleReferenceIds = () =>
+    parentInColumn()
+      ? props.referencePropertyIds?.filter(
+          (id) => id !== SYSTEM_PROPERTY_IDS.PARENT_TASK
+        )
+      : props.referencePropertyIds;
   const entity = () => props.entity;
+  const contentFlipKey = () =>
+    props.treeFlipKey === undefined
+      ? undefined
+      : taskContentFlipKey(props.treeFlipKey);
 
   const propertyMap = createMemo(() => {
     const map = new Map<string, Property>();
@@ -169,25 +211,6 @@ export function TaskGridLayout(props: TaskGridLayoutProps) {
 
   const properties = createMemo(() => Array.from(propertyMap().values()));
   const collapseController = createPriorityCollapseController();
-  const columns = () =>
-    TASK_LIST_COLUMNS.filter(
-      (column) =>
-        (column !== 'indicator' || !props.hideCheckbox) &&
-        (column !== 'initiative' || props.showProject === true) &&
-        (column !== 'assignees' || props.showAssignees !== false)
-    );
-  const propertyColumns = () =>
-    columns().flatMap((id) =>
-      [TASK_PROJECT_COLUMN, ...TASK_GRID_COLUMNS].filter(
-        (column) => column.id === id
-      )
-    );
-
-  const propertyFilter = (id: TaskGridColumn['id']) => {
-    if (id === 'assignees') return props.onFilterByAssignee;
-    if (id === 'initiative') return props.onFilterByProject;
-  };
-
   const saveMutation = useBulkSaveEntityPropertiesMutation();
 
   const saveOne = (property: Property, apiValues: PropertyApiValues) =>
@@ -208,44 +231,33 @@ export function TaskGridLayout(props: TaskGridLayoutProps) {
       saveOne(property, { valueType: 'DATE', value: date }),
   };
 
-  // With start dates the due date cell reads as the range and opens the Due
-  // date's own picker.
   const startDateEnabled = useStartDateEnabled();
-  const startProperty = () => {
-    const property =
-      propertyMap().get(SYSTEM_PROPERTY_IDS.START_DATE) ??
-      buildStartDateDefaultProperty();
-    return isDateProperty(property) ? property : undefined;
-  };
-  const dueDatesText = () => {
-    if (!startDateEnabled()) return undefined;
-    return formatStartDueCompact(
-      startDueOf(startProperty(), propertyMap().get(TASK_DUE_DATE_COLUMN.defId))
-    );
-  };
-  const dueDatesEditor = startDueEditorFor({
-    field: 'due',
-    enabled: startDateEnabled,
-    other: startProperty,
-    saveOther: (property, value) => saveOne(property, value),
-  });
-
-  const dueDateClass = () => {
-    const due = propertyMap().get(TASK_DUE_DATE_COLUMN.defId);
-    const urgency = taskDueDateUrgency(
-      getTaskDueDate(props.entity),
-      isTaskClosed(props.entity),
-      props.calendar(),
-      startDateEnabled() && due && isDateProperty(due) && due.hasTime
-        ? { now: Date.now() }
-        : undefined
-    );
-    return cn({
-      'text-failure': urgency === 'danger',
-      'text-warning light-mode:text-[color-mix(in_srgb,var(--color-warning)_60%,var(--color-ink))]':
-        urgency === 'warning',
-      'text-ink-muted': !urgency,
-    });
+  // Getters, so a cell reads the row's current values.
+  const row: TaskCellRow = {
+    get entity() {
+      return props.entity;
+    },
+    get properties() {
+      return propertyMap();
+    },
+    get calendar() {
+      return props.calendar();
+    },
+    get startDateEnabled() {
+      return startDateEnabled();
+    },
+    get hasNotifications() {
+      return props.hasNotifications;
+    },
+    get onFilterByAssignee() {
+      return props.onFilterByAssignee;
+    },
+    get onFilterByProject() {
+      return props.onFilterByProject;
+    },
+    get onFilterByTag() {
+      return props.onFilterByTag;
+    },
   };
 
   return (
@@ -264,16 +276,7 @@ export function TaskGridLayout(props: TaskGridLayoutProps) {
           <NarrowLayout {...props}>
             <TaskTimerCount taskId={props.entity.id} compact />
             <div class="w-8 min-w-0">
-              <ListPropertyValue
-                entityId={props.entity.id}
-                property={
-                  propertyMap().get(TASK_DUE_DATE_COLUMN.defId) ??
-                  buildStubProperty(TASK_DUE_DATE_COLUMN)
-                }
-                class={dueDateClass()}
-                valueText={dueDatesText()}
-                editor={dueDatesEditor}
-              />
+              <TaskDueDateValue row={row} />
             </div>
           </NarrowLayout>
         </Match>
@@ -284,158 +287,159 @@ export function TaskGridLayout(props: TaskGridLayoutProps) {
               startDateEnabled() && 'task-grid-dates',
               'gap-2 grid grid-rows-[1fr]'
             )}
-            style={taskGridTemplate(columns())}
+            style={taskListGridTemplate(props.columns, {
+              checkbox: !props.hideCheckbox,
+              table: props.tableMode,
+            })}
           >
-            <Show when={!props.hideCheckbox}>
+            {/* One box for the cells a sideways-scrolling list pins, so a
+                row pins one element. It has no box of its own otherwise. */}
+            <div class="task-pinned-cells contents">
+              <Show when={!props.hideCheckbox}>
+                <Entity.Slot
+                  placement="indicator"
+                  data-column="indicator"
+                  class="relative size-full group"
+                >
+                  <div class="absolute inset-0 grid place-items-center group-hover:opacity-0">
+                    <UnreadIndicator active={props.unread} />
+                  </div>
+                  <div
+                    class={cn(
+                      'absolute inset-0 grid place-items-center opacity-0 group-hover:opacity-100',
+                      {
+                        'opacity-100': props.checked,
+                      }
+                    )}
+                  >
+                    <MultiSelectCheckbox
+                      checked={props.checked}
+                      onChecked={props.onChecked}
+                    />
+                  </div>
+                </Entity.Slot>
+              </Show>
+
               <Entity.Slot
-                placement="indicator"
-                class="relative size-full group"
+                placement="content"
+                data-column="content"
+                ref={collapseController.setRow}
+                class={cn(
+                  'task-tree-content ph-no-capture min-w-0 font-medium',
+                  !props.hideCheckbox && 'ms-2'
+                )}
               >
-                <div class="absolute inset-0 grid place-items-center group-hover:opacity-0">
-                  <UnreadIndicator active={props.unread} />
-                </div>
-                <div
-                  class={cn(
-                    'absolute inset-0 grid place-items-center opacity-0 group-hover:opacity-100',
-                    {
-                      'opacity-100': props.checked,
-                    }
-                  )}
-                >
-                  <MultiSelectCheckbox
-                    checked={props.checked}
-                    onChecked={props.onChecked}
-                  />
-                </div>
-              </Entity.Slot>
-            </Show>
-
-            <Entity.Slot
-              placement="content"
-              ref={collapseController.setRow}
-              class={cn(
-                'ph-no-capture min-w-0 font-medium',
-                !props.hideCheckbox && 'ms-2'
-              )}
-            >
-              <PriorityCollapseOverflowSensor
-                controller={collapseController}
-                truncateAsLastResort
-                class="w-full min-w-0 overflow-hidden"
-                contentClass="flex min-w-full items-center gap-2"
-              >
-                <Show when={props.treeDepth !== undefined}>
-                  <TaskTreeLead
-                    depth={props.treeDepth ?? 0}
-                    expanded={props.treeExpanded}
-                    taskName={props.entity.name}
-                    onToggle={props.onTreeToggle}
-                  />
-                </Show>
-                <TaskPropertyControl
-                  entity={props.entity}
-                  property="priority"
-                />
-                <div class="-mr-1 flex shrink-0 items-center touch:-mr-2">
-                  <TaskPropertyControl
-                    entity={props.entity}
-                    property="status"
-                  />
-                </div>
-                <span class="flex min-w-0 flex-1 items-center gap-1">
-                  <span class="min-w-0 truncate">
-                    <Entity.Title entity={props.entity} />
-                  </span>
-                  <TaskTimerCount taskId={props.entity.id} />
-                  <Show when={props.isShared}>
-                    <span class="task-shared-badge hidden shrink-0">
-                      <SharedBadgeSmall ownerId={props.entity.ownerId} />
-                    </span>
-                  </Show>
-                </span>
-                <Show
-                  when={isProjectContainedEntity(props.entity) && props.entity}
-                >
-                  {(entity) => {
-                    const collapsed = useRegisterPriorityCollapseItem(
-                      collapseController.collapser,
-                      { id: 'folder', priority: Number.MIN_SAFE_INTEGER }
-                    );
-                    return (
-                      <span class="ph-no-capture text-ink text-xs shrink-0">
-                        <ProjectBreadCrumb
-                          entity={entity()}
-                          onClick={props.onProjectClick}
-                          collapsed={collapsed()}
-                        />
-                      </span>
-                    );
-                  }}
-                </Show>
-
-                <Show when={props.referencePropertyIds}>
-                  {(ids) => (
-                    <EntityReferenceProperties
-                      entity={props.entity}
-                      propertyIds={ids()}
-                      dependencyLoad={props.dependencyLoad}
-                      compact={false}
+                <Show when={props.treeRails}>
+                  {(rails) => (
+                    <TaskTreeRails
+                      rails={rails()}
+                      ancestorIds={props.treeAncestorIds}
+                      taskId={props.entity.id}
+                      collapsed={props.treeExpanded === false}
                     />
                   )}
                 </Show>
-                <EntityRowTags
-                  entityId={props.entity.id}
-                  entityType={EntityType.TASK}
-                  properties={entity().properties}
-                  collapse={collapseController.collapser}
-                  onFilterByTag={props.onFilterByTag}
-                  class="ml-auto"
-                />
-              </PriorityCollapseOverflowSensor>
-            </Entity.Slot>
-
-            <For each={propertyColumns()}>
-              {(col) => (
-                <Entity.Slot
-                  placement={col.id}
-                  class="ms-2 flex items-center min-w-0 text-xs ph-no-capture @container/slot @max-[840px]/u-list:justify-center"
-                >
-                  <ListPropertyValue
-                    entityId={props.entity.id}
-                    class={col.id === 'dueDate' ? dueDateClass() : undefined}
-                    valueText={
-                      col.id === 'dueDate' ? dueDatesText() : undefined
-                    }
-                    editor={col.id === 'dueDate' ? dueDatesEditor : undefined}
-                    property={
-                      propertyMap().get(col.defId) ?? buildStubProperty(col)
-                    }
-                    onFilterByEntity={propertyFilter(col.id)}
+                <Show when={props.treeIndent !== undefined}>
+                  <TaskTreeDropColumn
+                    line={props.treeDropLine}
+                    flipKey={props.treeFlipKey}
                   />
-                </Entity.Slot>
-              )}
-            </For>
+                </Show>
+                <PriorityCollapseOverflowSensor
+                  controller={collapseController}
+                  truncateAsLastResort
+                  class="w-full min-w-0 overflow-hidden"
+                  contentClass="flex min-w-full items-center gap-2"
+                >
+                  {/* The tree layout indents the row's content from Priority
+                    on, and its FLIP motion slides the content sideways when
+                    the indent changes. */}
+                  <div
+                    class="task-tree-indented flex min-w-0 flex-1 items-center gap-2"
+                    style={{ '--task-tree-indent': props.treeIndent }}
+                    data-flip-key={contentFlipKey()}
+                  >
+                    <div class="flex shrink-0 items-start gap-1">
+                      <TaskPropertyControl
+                        entity={props.entity}
+                        property="priority"
+                      />
+                    </div>
+                    <div class="-mr-1 flex shrink-0 items-center touch:-mr-2">
+                      <TaskPropertyControl
+                        entity={props.entity}
+                        property="status"
+                      />
+                    </div>
+                    <span class="flex min-w-0 flex-1 items-center gap-1">
+                      <span class="min-w-0 truncate">
+                        <Entity.Title entity={props.entity} />
+                      </span>
+                      <TaskTimerCount taskId={props.entity.id} />
+                      <Show when={props.isShared}>
+                        <span class="task-shared-badge hidden shrink-0">
+                          <SharedBadgeSmall ownerId={props.entity.ownerId} />
+                        </span>
+                      </Show>
+                    </span>
+                    <Show
+                      when={
+                        isProjectContainedEntity(props.entity) && props.entity
+                      }
+                    >
+                      {(entity) => {
+                        const collapsed = useRegisterPriorityCollapseItem(
+                          collapseController.collapser,
+                          { id: 'folder', priority: Number.MIN_SAFE_INTEGER }
+                        );
+                        return (
+                          <span class="ph-no-capture text-ink text-xs shrink-0">
+                            <ProjectBreadCrumb
+                              entity={entity()}
+                              onClick={props.onProjectClick}
+                              collapsed={collapsed()}
+                            />
+                          </span>
+                        );
+                      }}
+                    </Show>
 
-            <Entity.Slot
-              placement="timestamp"
-              class="task-updated-cell ms-2 whitespace-nowrap text-xs text-right text-ink-extra-muted font-light"
-            >
-              <Show when={!props.hasNotifications}>
-                <Entity.Timestamp entity={props.entity} />
-              </Show>
-            </Entity.Slot>
+                    <Show
+                      when={
+                        titleReferenceIds()?.length
+                          ? titleReferenceIds()
+                          : undefined
+                      }
+                    >
+                      {(ids) => (
+                        <EntityReferenceProperties
+                          entity={props.entity}
+                          propertyIds={ids()}
+                          dependencyLoad={props.dependencyLoad}
+                          compact={false}
+                        />
+                      )}
+                    </Show>
+                    <EntityRowTags
+                      entityId={props.entity.id}
+                      entityType={EntityType.TASK}
+                      properties={entity().properties}
+                      collapse={collapseController.collapser}
+                      onFilterByTag={props.onFilterByTag}
+                      class={cn(
+                        'ml-auto',
+                        tagsInColumn() && 'task-tags-in-column'
+                      )}
+                    />
+                  </div>
+                </PriorityCollapseOverflowSensor>
+              </Entity.Slot>
+            </div>
 
-            <Entity.Slot
-              placement="createdBy"
-              class="task-creator-cell ms-2 flex items-center justify-end min-w-0 text-xs text-ink-muted ph-no-capture"
-            >
-              <OwnerLabel
-                ownerId={props.entity.ownerId}
-                viewerLabel="Me"
-                iconOnly
-                iconClass="@max-[840px]/u-list:size-5"
-              />
-            </Entity.Slot>
+            {/* Keyed by id: a column that moves keeps its cells, so they glide. */}
+            <Key each={props.columns} by={(column) => column.id}>
+              {(column) => <TaskColumnCell column={column()} row={row} />}
+            </Key>
           </Entity.Layout>
         </Match>
       </Switch>

@@ -21,7 +21,7 @@ use {
 /// The contacts ingress whose list-aware messages wait for `contacts-list-writes`.
 pub(crate) type GatedContactsIngress = ListWritesGate<
     SqsContactsIngress<SqsContactsQueue>,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
 >;
 use entity_access_core::service::EntityAccessServiceImpl;
 use entity_access_outbound::PgAccessRepository;
@@ -42,6 +42,7 @@ use notification_outbound::rate_limit::RedisRateLimitAdapter;
 use rate_limit_core::service::RateLimitServiceImpl;
 use remote_env_var::LocalOrRemoteSecret;
 use sqlx::PgPool;
+use tokio_util::task::TaskTracker;
 use {
     github_pull_requests_core::service::GithubPullRequestServiceImpl,
     github_pull_requests_outbound::pg_github_pull_request_repo::PgGithubPullRequestRepo,
@@ -144,7 +145,7 @@ pub(crate) type DomainNoticeServiceType = teams_core::domain_notice::DomainNotic
                 Option<contacts_outbound::gateway::ConnectionGatewayNotifier>,
             >,
             contacts_outbound::repository::DbContactsRepository,
-            feature_flags_outbound::posthog::PostHogFeatureFlags,
+            feature_flags_outbound::FeatureFlagsClient,
         >,
     >,
     teams_core::join_announcement::JoinAnnouncementServiceImpl<
@@ -248,7 +249,7 @@ pub(crate) type TeamAgentsServiceType = team_agents_core::service::TeamAgentServ
         hosted_runtimes_outbound::pg::PgComputerRepo,
     >,
     agent_credentials::rollout::PgAgentCreators,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
     team_agents_outbound::setup_notices::IngressSetupNotices<
         NotificationIngressType,
         team_agents_outbound::pg_team_agents_repo::PgTeamAgentsRepo,
@@ -260,7 +261,7 @@ pub(crate) type TeamAgentsServiceType = team_agents_core::service::TeamAgentServ
 /// What team admins see of an agent teammate: its mail and costs.
 pub(crate) type TeamAgentOversightType = team_agents_core::oversight::AgentOversight<
     team_agents_outbound::pg_team_agents_repo::PgTeamAgentsRepo,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
     team_agents_outbound::email_service_mail::EmailServiceMailReader,
     team_agents_outbound::billing_model_costs::BillingAgentModelCosts<
         ai_billing_outbound::PgUsageReader,
@@ -271,7 +272,7 @@ pub(crate) type TeamAgentOversightType = team_agents_core::oversight::AgentOvers
 pub(crate) type TeamAgentOwnCostsType = team_agents_core::own_costs::AgentOwnCosts<
     team_agents_outbound::pg_team_agents_repo::PgTeamAgentsRepo,
     agent_credentials::rollout::PgAgentCreators,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
     team_agents_outbound::billing_model_costs::BillingAgentModelCosts<
         ai_billing_outbound::PgUsageReader,
     >,
@@ -282,7 +283,7 @@ pub(crate) type TeamAgentOwnerTimeZoneType = team_agents_core::owner_time_zone::
     team_agents_outbound::pg_team_agents_repo::PgTeamAgentsRepo,
     team_agents_outbound::team_membership::TeamsMembership<TeamsServiceType>,
     agent_credentials::rollout::PgAgentCreators,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
     team_agents_outbound::calendar_time_zones::CalendarTimeZones<
         calendar_events_core::service::CalendarService<
             calendar_events_outbound::pg::PgCalendarRepository,
@@ -333,6 +334,9 @@ pub(crate) struct ApiContext {
     /// Owner-bound Codex OAuth lifecycle and cloud target settings.
     pub codex_connection: Option<Arc<dyn codex_connection_core::ConnectionService>>,
     pub macro_cache_client: Arc<MacroCache>,
+    /// Sign-in codes emailed after their request is answered; shutdown waits
+    /// for them once the listener stops.
+    pub sign_in_code_tasks: TaskTracker,
     pub stripe_client: Arc<stripe::Client>,
     pub subscription_status: Arc<SubscriptionStatusServiceType>,
     pub subscription_plan:
@@ -342,8 +346,7 @@ pub(crate) struct ApiContext {
             crate::outbound::subscription_checkout::StripeCheckoutGateway<GtmInviteServiceType>,
         >,
     >,
-    pub document_storage_service_client:
-        Arc<document_storage_service_client::DocumentStorageServiceClient>,
+    pub document_storage_rpc_client: Arc<document_storage_rpc::client::DocumentStorageRpcClient>,
     pub static_file_service_client: Arc<static_file_service_client::StaticFileServiceClient>,
     /// Browser-facing base URL of static files, which profile pictures use.
     pub static_file_public_url: String,
@@ -354,7 +357,13 @@ pub(crate) struct ApiContext {
             GatedContactsIngress,
         >,
     >,
+    /// Holds each mobile lead's address while its "continue on desktop"
+    /// email is sent, so the address is mailed once.
+    pub mobile_welcome_email_claims:
+        onboarding_outbound::pg_mobile_welcome_email_claims::PgMobileWelcomeEmailClaims,
     pub email_service_client: Arc<email_outbound::EmailServiceHttpClient>,
+    /// Reads connected inboxes (`email_links`).
+    pub email_links: email_links_outbound::PgEmailLinks,
     pub ses_client: Arc<ses_client::Ses>,
     pub notification_ingress_service: Arc<NotificationIngressType>,
     pub sqs_client: Arc<sqs_client::SQS>,
@@ -407,9 +416,8 @@ pub(crate) struct ApiContext {
     >,
     /// AI allowances, credits, and overage
     pub ai_billing_service: Arc<AiBillingServiceType>,
-    pub ai_payment_gateway: Arc<ai_billing_outbound::StripePaymentGateway>,
     /// User-specific availability for the IMAP provider in the inbox chooser.
-    pub email_connection_flags: Option<feature_flags_outbound::posthog::PostHogFeatureFlags>,
+    pub email_connection_flags: Option<feature_flags_outbound::FeatureFlagsClient>,
     /// Whether Gmail link consent requests the Google Calendar scope.
     pub calendar_scope_enabled: bool,
     /// Google's OAuth authorization endpoint, where a Gmail link sends the browser.

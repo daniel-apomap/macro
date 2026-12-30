@@ -42,14 +42,14 @@ fn missing_uploaded_bytes_require_review_but_transient_storage_errors_remain_ret
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../../../crates/email/email_attachments/fixtures",
         scripts("forwarded_attachments")
     )
 )]
 async fn source_deletion_before_preparation_rejects_incomplete_payload(
     pool: PgPool,
 ) -> anyhow::Result<()> {
-    email_db_client::messages::delete::delete_db_message(&pool, original()).await?;
+    email_messages_outbound::delete::delete_db_message(&pool, original()).await?;
     let result = AttachmentMetadata::load(&pool, link(), draft(), Some(&approved())).await;
     let Err(error) = result else {
         panic!("missing approved attachments must reject preparation");
@@ -61,7 +61,7 @@ async fn source_deletion_before_preparation_rejects_incomplete_payload(
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../../../crates/email/email_attachments/fixtures",
         scripts("forwarded_attachments")
     )
 )]
@@ -69,8 +69,8 @@ async fn source_deletion_after_snapshot_cannot_shrink_the_payload(
     pool: PgPool,
 ) -> anyhow::Result<()> {
     let snapshot = AttachmentMetadata::load(&pool, link(), draft(), Some(&approved())).await?;
-    email_db_client::messages::delete::delete_db_message(&pool, original()).await?;
-    let current = email_db_client::attachments::forwarded::fetch_forwarded_attachments_by_draft_id(
+    email_messages_outbound::delete::delete_db_message(&pool, original()).await?;
+    let current = email_attachments_outbound::forwarded::fetch_forwarded_attachments_by_draft_id(
         &pool,
         link(),
         draft(),
@@ -85,7 +85,7 @@ async fn source_deletion_after_snapshot_cannot_shrink_the_payload(
 #[sqlx::test(
     migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
-        path = "../../../../../../../crates/email/email_db_client/fixtures",
+        path = "../../../../../../../crates/email/email_attachments/fixtures",
         scripts("forwarded_attachments")
     )
 )]

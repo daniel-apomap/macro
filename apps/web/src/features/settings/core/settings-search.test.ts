@@ -4,6 +4,15 @@ import { searchSettings } from './settings-search';
 
 const search = (query: string) => searchSettings(SETTINGS_TAB_GROUPS, query);
 describe('individual settings search', () => {
+  it('finds and targets CRM default currency without knowing its page', () => {
+    for (const query of ['currency', 'default currency', 'deal money', 'cad']) {
+      expect(search(query)[0]).toMatchObject({
+        tab: 'CRM',
+        title: 'Default currency',
+        target: 'default-currency',
+      });
+    }
+  });
   it('finds agent tools on the unified Integrations page', () => {
     expect(
       search('agent apps').find(
@@ -131,6 +140,14 @@ describe('individual settings search', () => {
     expect(rowStyle()).toBe(true);
     expect(rowStyle({ emailRowStyle: false })).toBe(false);
   });
+  it('finds the email thread order on phones too', () => {
+    const threadOrder = (options?: { emailRowStyle: boolean }) =>
+      searchSettings(SETTINGS_TAB_GROUPS, 'newest first', options).some(
+        (result) => result.title === 'Email thread order'
+      );
+    expect(threadOrder()).toBe(true);
+    expect(threadOrder({ emailRowStyle: false })).toBe(true);
+  });
   it('finds the desktop download only where Downloads offers it', () => {
     const desktopDownload = (options?: { desktopDownload: boolean }) =>
       searchSettings(SETTINGS_TAB_GROUPS, 'download mac', options).some(
@@ -186,6 +203,13 @@ describe('individual settings search', () => {
   it('finds team connections on Integrations', () => {
     expect(search('slack import')[0].tab).toBe('Connected');
     expect(search('team github')[0].tab).toBe('Connected');
+  });
+  it('finds the GitHub pull request click preference under Integrations', () => {
+    expect(
+      search('github pull request').find(
+        (result) => result.title === 'When clicking a GitHub pull request'
+      )
+    ).toMatchObject({ tab: 'Connected', target: 'github' });
   });
   it('finds and targets each integration row by name', () => {
     expect(search('granola')[0]).toMatchObject({

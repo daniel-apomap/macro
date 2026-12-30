@@ -24,8 +24,6 @@ export interface ComposeContextValue extends ComposeState {
   isMobile: Accessor<boolean>;
   scheduleEnabled: boolean;
   calendarEvents?: EmailCalendarEvents;
-  onUpgrade?: () => void;
-  viewerLoading?: Accessor<boolean>;
 }
 
 export interface ComposeState {
@@ -95,8 +93,9 @@ export interface ComposeState {
   fromInboxes?: Accessor<FromInboxOption[]>;
   inboxesLoading?: Accessor<boolean>;
   selectedInboxId?: Accessor<string | undefined>;
+  /** Only the selected inbox's addresses can be picked: the draft can't move. */
+  inboxSwitchBlocked?: Accessor<boolean>;
   onSelectInbox?: (inboxId: string, senderEmail?: string) => void;
-  hasPaidAccess: Accessor<boolean>;
 
   // Signature preview slot — rendered below the body. Provided by the new-email
   // composer and the AI chat composer (ChatCompose); the reply/forward input

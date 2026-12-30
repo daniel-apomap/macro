@@ -28,6 +28,7 @@ fn request(buckets: &[&str]) -> SearchRequest {
         limit: 20,
         cursor: None,
         now_ms: 1_000,
+        token_match: Default::default(),
     }
 }
 async fn patch(
@@ -121,6 +122,40 @@ fn every_search_visits_only_requested_buckets_and_skips_unknown_buckets() {
             6 + SearchProfile::QuickAccessV1.buckets().len()
         );
         assert_eq!(diagnostics.search_rows_visited(), 1_006);
+    });
+}
+
+/// A page says how many stored rows its search read, matches or not, so the
+/// host can report what a keystroke's search grew with.
+#[test]
+fn a_page_counts_every_row_its_search_read() {
+    pollster::block_on(async {
+        let mut storage = InMemoryStorage::new();
+        let entries: Vec<_> = (0..300)
+            .map(|i| {
+                (
+                    EntityKey::entity("GraphqlSoupEmailThread", &[&i.to_string()]),
+                    record("GraphqlSoupEmailThread", "needle mail", false),
+                )
+            })
+            .chain([(
+                EntityKey::entity("GraphqlSoupDocument", &["doc"]),
+                record("GraphqlSoupDocument", "plain doc", false),
+            )])
+            .collect();
+        storage.put_batch(entries).await.unwrap();
+        let mut engine = Engine::new(storage);
+
+        let page = engine.search(&request(&["document"])).await.unwrap();
+        assert!(page.documents.is_empty());
+        assert_eq!(page.scanned_rows, 1);
+
+        let page = engine
+            .search(&request(&["email", "document"]))
+            .await
+            .unwrap();
+        assert_eq!(page.documents.len(), 20);
+        assert_eq!(page.scanned_rows, 301);
     });
 }
 

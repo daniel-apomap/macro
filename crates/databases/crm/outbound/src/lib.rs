@@ -16,6 +16,8 @@ pub mod email_policy;
 #[cfg(feature = "lookup")]
 pub mod lookup;
 mod member_access;
+/// Remote rollout gate for secondary and promoted shared-inbox opt-in.
+pub mod multi_inbox;
 /// Resolver stub for binaries that don't populate the CRM
 pub mod no_op_resolver;
 /// Global rollout gate for manual and imported contact phone writes.
@@ -29,7 +31,12 @@ pub mod thread_exclusions;
 pub mod unfurl_resolver;
 
 /// The CRM Trash's expiry.
+#[cfg(feature = "trash_purge")]
 pub mod crm_trash;
+
+/// Locks on Macro database tables a CRM write changes.
+#[cfg(any(feature = "merge", feature = "trash_purge"))]
+mod database_locks;
 
 /// Merges across every owner of rows that name the merged records.
 #[cfg(feature = "merge")]

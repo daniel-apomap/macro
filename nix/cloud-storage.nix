@@ -58,6 +58,10 @@
         ]
         ++ pkgs.lib.optionals isDarwin [
           libiconv
+        ]
+        # code_execution_sandbox compiles its seccomp filter with libseccomp.
+        ++ pkgs.lib.optionals isLinux [
+          libseccomp
         ];
 
       # Do not add glibc.dev directly to buildInputs/libraries on Linux. The
@@ -90,6 +94,16 @@
       # the Rust source hash.
       routineCatalogFilter =
         path: _type: builtins.match ".*/crates/ai/routines/routine_program/src/catalog/[^/]*\\.ts$" (toString path) != null;
+      # `services/code_execution_service` embeds its startup self-test's escape
+      # probe with `include_str!`. Only that directory, for the same reason.
+      selfTestProbeFilter =
+        path: _type:
+        builtins.match ".*/services/code_execution_service/src/self_test/[^/]*\\.ts$" (toString path) != null;
+      # `crates/documents/artifacts/core` embeds its versioned static page scripts
+      # with `include_str!`. Only that assets dir: matching every `.js` would pull
+      # the web app into the Rust source hash.
+      artifactsAssetsFilter =
+        path: _type: builtins.match ".*/crates/documents/artifacts/core/src/assets/[^/]*\\.js$" (toString path) != null;
       # Rust templates (askama, minijinja) include their stylesheets, such as
       # `services/mcp_auth_proxy_service/templates/broker_page.css`. Only `templates/`
       # stylesheets under Rust crates and services: matching every `.css` would
@@ -119,6 +133,8 @@
         || (pdfiumFilter path type)
         || (assetFilter path type)
         || (routineCatalogFilter path type)
+        || (selfTestProbeFilter path type)
+        || (artifactsAssetsFilter path type)
         || (templateCssFilter path type)
         || (binFilter path type)
         || (starterAgentFilter path type)
@@ -217,9 +233,9 @@
       # .sqlx offline cache (sqlx macros resolve it from the workspace root),
       # shared assets under static_assets/ (include_bytes!-ed from workspace
       # crates), and the [patch.crates-io] crates under vendor/, which
-      # mkDummySrc would otherwise stub out. Included in every pruned source, so a
-      # sqlx prepare still invalidates all leaves — coarser than ideal, but
-      # the query-to-crate mapping is not recoverable from the file names.
+      # mkDummySrc would otherwise stub out. Each pruned deploy source includes
+      # these files, so sqlx prepare still invalidates every deploy leaf.
+      # The query file names do not tell us which crates use them.
       rootDepsSrc = pkgs.lib.cleanSourceWith {
         src = ../.;
         name = "cloud-storage-root-deps";
@@ -316,6 +332,7 @@
               "packages/code-mode-sdk"
               "packages/sdk"
               "packages/sdk-docs"
+              "packages/sdk-mcp"
             ]
           );
       };
@@ -556,6 +573,15 @@
           binaries = [ "calendar_service" ];
         }
         {
+          serviceName = "code-execution-service";
+          packageName = "code_execution_service";
+          binaries = [
+            "code_execution_service"
+            "code_sandbox_init"
+            "code_sandbox_spawner"
+          ];
+        }
+        {
           serviceName = "connection-gateway";
           packageName = "connection_gateway";
           binaries = [ "connection_gateway_service" ];
@@ -732,7 +758,7 @@
       guestBinaryDefinitions = [
         {
           pname = "macrod";
-          packageName = "macrod";
+          packageName = "macrod_cli";
         }
         {
           pname = "harnessd";
@@ -740,13 +766,23 @@
         }
       ];
 
+      # None of the three guest binaries expands SQLx query macros. Keep
+      # unrelated query metadata out of their sources. SQLX_OFFLINE makes
+      # the build fail if a future query needs the metadata back.
+      guestRootDepsSrc = pkgs.lib.cleanSourceWith {
+        src = rootDepsSrc;
+        name = "macro-box-root-deps";
+        filter = path: _: toString path != toString ../.sqlx;
+      };
+
       guestWorkspace = import ../nix-support/pruned-cargo-workspace.nix { inherit pkgs craneLib; } {
         name = "macro-box-guest";
         root = ../.;
         memberDirs = builtins.concatMap (
           def: workspaceDepClosures.${def.packageName}
         ) guestBinaryDefinitions;
-        inherit crateDirSrc familyRootSrc rootDepsSrc;
+        inherit crateDirSrc familyRootSrc;
+        rootDepsSrc = guestRootDepsSrc;
         outputHashes = import ../nix-support/root-cargo-output-hashes.nix;
       };
 
@@ -807,7 +843,8 @@
         name = "macro-box-teammate-guest";
         root = ../.;
         memberDirs = workspaceDepClosures.teammates_admin;
-        inherit crateDirSrc familyRootSrc rootDepsSrc;
+        inherit crateDirSrc familyRootSrc;
+        rootDepsSrc = guestRootDepsSrc;
         outputHashes = import ../nix-support/root-cargo-output-hashes.nix;
       };
 
@@ -899,6 +936,7 @@
       localStackDeployServiceNames = [
         "agent-harness-service"
         "calendar-service"
+        "code-execution-service"
         "connection-gateway"
         "contacts-service"
         "document-storage-service"
@@ -1021,15 +1059,13 @@
         # symbols while zig links against the pinned Lambda glibc, and the
         # /nix/store rpath doesn't exist in the Lambda runtime anyway. Flip
         # the override off so openssl-src compiles OpenSSL with zig cc
-        # against the pinned glibc and links it statically — same idea as
-        # AWS_LC_SYS_CMAKE_BUILDER above.
+        # against the pinned glibc and links it statically.
         OPENSSL_NO_VENDOR = "0";
         # Lambdas don't need max opt; matches the cargo-lambda CI setting.
         CARGO_PROFILE_RELEASE_OPT_LEVEL = "2";
-        # aws-lc-sys (aws-lc-rs / rustls default crypto, pulled via aws-sdk &
-        # sqlx) has a cc-builder guard that rejects the zig C compiler. Force
-        # its cmake builder instead, which has no such guard and still compiles
-        # the C against the zig-pinned glibc. cmake + nasm are its build deps.
+        # Keep the Lambda release build on the CMake path used since older
+        # aws-lc-sys versions rejected Zig in the cc builder. CMake still
+        # targets Zig's pinned glibc and needs nasm.
         AWS_LC_SYS_CMAKE_BUILDER = "1";
         nativeBuildInputs = (commonArgs.nativeBuildInputs or [ ]) ++ [
           pkgs.cargo-zigbuild
@@ -1275,6 +1311,7 @@
 
       # Local dev shells build Rust through kache (see the shellHook); CI keeps
       # sccache.
+      ciSccache = pkgs.callPackage ./_sccache.nix { };
       kache = pkgs.callPackage ./_kache.nix { };
       kacheRustcWrapper = pkgs.writeShellScript "kache-rustc-wrapper" (
         builtins.replaceStrings [ "@kache@" ] [ (pkgs.lib.getExe kache) ] (
@@ -1284,10 +1321,65 @@
 
       qualifier = pkgs.callPackage ./_qualifier.nix { };
 
+      # mj wraps the heavy command of every heavy `just` recipe and records
+      # its time and resource use (tooling/mj/AGENTS.md). It has its own
+      # lockfile, so the dev shell builds it without the root workspace. It
+      # shares the local telemetry settings crate, so the source is both.
+      #
+      # Give the settings crate just the dependencies it inherits. Including
+      # the entire root manifest rebuilds mj and its dependencies on unrelated
+      # workspace changes, blocking entry into both local and CI dev shells.
+      mjWorkspace =
+        let
+          settings = builtins.fromTOML (builtins.readFile ../tooling/local_telemetry_config/Cargo.toml);
+          tables = pkgs.lib.concatMap (target: [
+            (target.dependencies or { })
+            (target.dev-dependencies or { })
+            (target.build-dependencies or { })
+          ]) ([ settings ] ++ builtins.attrValues (settings.target or { }));
+        in
+        craneLib.writeTOML "Cargo.toml" {
+          workspace = {
+            inherit (cloudStorageCargoToml.workspace) resolver;
+            members = [ "tooling/local_telemetry_config" ];
+            dependencies = pkgs.lib.filterAttrs (
+              name: _: builtins.any (deps: deps.${name}.workspace or false) tables
+            ) cloudStorageCargoToml.workspace.dependencies;
+          };
+        };
+      mjArgs = {
+        src = pkgs.lib.fileset.toSource {
+          root = ../.;
+          fileset = pkgs.lib.fileset.unions [
+            (craneLib.fileset.commonCargoSources ../tooling/mj)
+            (craneLib.fileset.commonCargoSources ../tooling/local_telemetry_config)
+          ];
+        };
+        cargoToml = ../tooling/mj/Cargo.toml;
+        cargoLock = ../tooling/mj/Cargo.lock;
+        postUnpack = ''
+          cp ${mjWorkspace} "$sourceRoot/Cargo.toml"
+          cd $sourceRoot/tooling/mj
+          sourceRoot="."
+        '';
+        strictDeps = true;
+      };
+      mjCargoArtifacts = craneLib.buildDepsOnly mjArgs;
+      mj = craneLib.buildPackage (
+        mjArgs
+        // {
+          cargoArtifacts = mjCargoArtifacts;
+          # The tests run as `checks.mj`, so a test cannot block the dev shell.
+          doCheck = false;
+          meta.mainProgram = "mj";
+        }
+      );
+
       shellTools =
         with pkgs;
         [
           kache
+          mj
           daytona
           goalert-mcp
           goalert-mcp-macro
@@ -1345,6 +1437,7 @@
           just
           just-lsp
           taplo
+          buf
           bun
           brotli
           pnpm
@@ -1365,7 +1458,7 @@
           # TEMP: nixpkgs stripe-cli 1.43.2 checkPhase fails in the sandbox
           # (TestResolvePluginForInstallSucceedsForGAPluginWhenNotLoggedIn).
           # stripe-cli
-          sccache
+          ciSccache
           rustToolchain
           python3
         ]
@@ -1379,6 +1472,7 @@
     {
       checks = {
         code-mode-assets = codeModeAssets;
+        mj = craneLib.cargoTest (mjArgs // { cargoArtifacts = mjCargoArtifacts; });
         # Deploy builds compile [patch.crates-io] crates from the pruned
         # source, and deps-only builds from their dummy source, so their real
         # code (not mkDummySrc's stubs) must be in both. Each vendored crate
@@ -1533,6 +1627,7 @@
           nextestArchive
           goalert-mcp
           goalert-mcp-macro
+          mj
           ;
         default = cargoArtifacts;
         code-mode-assets = codeModeAssets;
@@ -1570,7 +1665,7 @@
               # cmake-build feature, so no system librdkafka.pc is needed here.
               PKG_CONFIG_PATH_FOR_TARGET = pkgConfigPath;
               LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
-              RUSTC_WRAPPER = "${pkgs.sccache}/bin/sccache";
+              RUSTC_WRAPPER = pkgs.lib.getExe ciSccache;
               # CI needs sccache to cache every crate. It loads this shell through
               # setup-nix-dev-shell, so these attributes reach its build steps.
               # The shellHook switches local shells to incremental builds.
@@ -1593,7 +1688,12 @@
                 # time), and the wrapper keeps incremental state for crates
                 # rebuilt in place, so the edit loop stays fast. kache's
                 # scheduler is off: it slowed parallel builds by pacing their
-                # compilers. To use another cache, set RUSTC_WRAPPER after
+                # compilers. Seeding is off too: before a new target dir's first
+                # build, it made the build wait while the daemon copied another
+                # worktree's 400-1,000 registry units into it, most of them
+                # unused (a new worktree's item_filters build: 5.5s with it,
+                # 3.1s without); the build restores what it needs from the
+                # cache instead. To use another cache, set RUSTC_WRAPPER after
                 # entering the shell.
                 # Line tables keep backtrace locations while shrinking test
                 # binaries; set CARGO_PROFILE_DEV_DEBUG=full to use a debugger.
@@ -1602,6 +1702,7 @@
                   export RUSTC_WRAPPER=${kacheRustcWrapper}
                   export KACHE_SCHEDULER="''${KACHE_SCHEDULER:-false}"
                   export KACHE_LOCAL_ONLY="''${KACHE_LOCAL_ONLY:-true}"
+                  export KACHE_SEED_NEW_TARGETS="''${KACHE_SEED_NEW_TARGETS:-false}"
                   export CARGO_PROFILE_DEV_DEBUG="''${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
                   ${pkgs.lib.optionalString isLinux ''
                     # Link host binaries with mold. Scoped to the host target, so
@@ -1611,8 +1712,8 @@
                     export CARGO_TARGET_${pkgs.stdenv.hostPlatform.rust.cargoEnvVarTarget}_RUSTFLAGS="''${CARGO_TARGET_${pkgs.stdenv.hostPlatform.rust.cargoEnvVarTarget}_RUSTFLAGS:--C link-arg=-fuse-ld=mold}"
                   ''}
                 fi
+                repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
                 if command -v prek >/dev/null 2>&1; then
-                  repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
                   if [ -n "$repo_root" ] && [ -f "$repo_root/.pre-commit-config.yaml" ]; then
                     # Install into .git/hooks. If Cursor Cloud owns core.hooksPath,
                     # unset it only for this install so we do not overwrite the
@@ -1634,6 +1735,12 @@
               ''
               + pkgs.lib.optionalString isLinux ''
                 target_dir="''${CARGO_TARGET_DIR:-target}"
+                # Keep native debug paths relative without putting the checkout
+                # in CFLAGS, which Cargo and the local dependency cache track.
+                # The Nix compiler wrapper splits these flags on whitespace.
+                if [[ "$repo_root" =~ ^/[a-zA-Z0-9_./+-]+$ ]]; then
+                  export NIX_CFLAGS_COMPILE+=" -fdebug-prefix-map=$repo_root=."
+                fi
                 current_cc="$(type -P "''${CC:-cc}" || true)"
                 if [ -n "$current_cc" ] && [ -d "$target_dir" ]; then
                   while IFS= read -r -d "" cache; do
@@ -1656,10 +1763,6 @@
               # the Nix openssl instead of vendoring, which would need perl
               # on PATH and a from-source OpenSSL compile.
               OPENSSL_NO_VENDOR = "1";
-              # Keep local cargo-lambda builds on the same aws-lc-sys path as
-              # the Nix lambda derivations. The default cc builder rejects
-              # cargo-lambda/cargo-zigbuild's Zig cc wrapper.
-              AWS_LC_SYS_CMAKE_BUILDER = "1";
               # Android builds compile with the NDK's clang, which the cc
               # builder accepts. The CMake builder needs CMake to locate the
               # NDK itself, which fails in the tauri-android shell ("Neither
@@ -1686,6 +1789,10 @@
               DATABASE_URL = "postgres://user:password@localhost:5432/macrodb";
             }
             // pkgs.lib.optionalAttrs isDarwin {
+              # Keep the Zig workaround on macOS. On Linux, the pinned
+              # aws-lc-sys supports Zig through its default cc builder and
+              # avoids caching a checkout-specific CMake build tree.
+              AWS_LC_SYS_CMAKE_BUILDER = "1";
               # The bundled librdkafka C++ build is a native macOS build.
               # cmake-rs supplies an `arm64-apple-macosx` target flag, while
               # the Nix clang wrapper is configured for `arm64-apple-darwin`.
@@ -1697,6 +1804,14 @@
               CXX = "/usr/bin/clang++";
             }
             // pkgs.lib.optionalAttrs isLinux {
+              # A dev shell installs no libraries in its own output. Its
+              # checkout-specific $out/lib would end up in every RUNPATH.
+              NIX_NO_SELF_RPATH = "1";
+              # stdenv normally seeds GCC with the dev shell output hash.
+              # An unrelated hook edit would change the bytes of native
+              # archives and force every consumer to relink. Keep the seed
+              # stable for the same compiler wrapper.
+              NIX_OUTPATH_USED_AS_RANDOM_SEED = "${pkgs.stdenv.cc}";
               LD_LIBRARY_PATH = "${pkgs.lib.makeLibraryPath libraries}";
               BINDGEN_EXTRA_CLANG_ARGS = "-I${pkgs.glibc.dev}/include -I${pkgs.gcc.cc}/lib/gcc/${pkgs.stdenv.hostPlatform.config}/${pkgs.gcc.version}/include";
             }
@@ -1713,10 +1828,10 @@
             pkgs.cmake
             pkgs.perl
             pkgs.pkg-config
-            pkgs.sccache
+            ciSccache
             nsc
           ];
-          RUSTC_WRAPPER = "${pkgs.sccache}/bin/sccache";
+          RUSTC_WRAPPER = pkgs.lib.getExe ciSccache;
           CARGO_INCREMENTAL = "0";
           AWS_LC_SYS_CMAKE_BUILDER = "1";
         };

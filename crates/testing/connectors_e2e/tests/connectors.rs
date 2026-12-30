@@ -215,7 +215,7 @@ async fn removing_a_hosted_connection_disconnects_it() -> Result<(), Report> {
         let again = account.remove_raw(&key).await?;
         assert_eq!(again.status, 404, "removing {key} twice: {}", again.body);
         eprintln!(
-            "{:?}: removed {key}; reconnect it in Settings → Connections",
+            "{:?}: removed {key}; reconnect it in Settings → Integrations",
             account.kind()
         );
     }
@@ -367,7 +367,8 @@ async fn disable_then_enable(account: &Account, key: &str) -> Result<(), Report>
 fn expect_a_step(step: ConnectStep) -> Result<(), Report> {
     let page = match &step {
         ConnectStep::OpenUrl { url } => url,
-        ConnectStep::EmbeddedDialog { token, link, .. } => {
+        ConnectStep::EmbeddedDialog { token, link, .. }
+        | ConnectStep::NangoConnect { token, link, .. } => {
             if token.is_empty() {
                 bail!("the connect dialog has no token: {step:?}");
             }

@@ -6,9 +6,9 @@ use crate::models::{
     BotSenderProfile, ChannelAttachment, ChannelAttachmentType, ChannelInfo,
     ChannelJoinCodeResponse, ChannelMetadata, ChannelParticipant, ChannelPreview,
     ChannelPreviewRow, CreateChannelRequest, CreateChannelResponse, CreateEntityMentionOptions,
-    CreatedChannel, EntityMention, GetOrCreateChannelResponse, GetOrCreateDmRequest,
-    GetOrCreatePrivateRequest, PatchChannelRequest, ReferenceShareResult, ReferencedShareItem,
-    RemoveParticipantsRequest, Sender,
+    CreatedChannel, EntityMention, EntityMentionInsert, GetOrCreateChannelResponse,
+    GetOrCreateDmRequest, GetOrCreatePrivateRequest, PatchChannelRequest, ReferenceShareResult,
+    ReferencedShareItem, RemoveParticipantsRequest, Sender,
 };
 #[cfg(feature = "list")]
 use crate::models::{
@@ -91,6 +91,12 @@ pub trait ChannelListUserRepo: Send + Sync + 'static {
         &self,
         names: HashSet<MacroUserIdStr<'_>>,
     ) -> impl Future<Output = Result<Vec<UserName>, rootcause::Report>> + Send;
+
+    /// Everyone on a team `user` belongs to, `user` included.
+    fn get_teammate_ids(
+        &self,
+        user: MacroUserIdStr<'_>,
+    ) -> impl Future<Output = Result<HashSet<MacroUserIdStr<'static>>, rootcause::Report>> + Send;
 }
 
 /// Service for legacy channel list APIs.
@@ -255,7 +261,9 @@ pub trait ChannelRepo: Send + Sync + 'static {
     ) -> impl Future<Output = Result<ChannelMetadata, Self::Err>> + Send;
 
     /// Batch fetch channel preview rows for the requested ids, computing
-    /// per-channel access for the given viewer.
+    /// per-channel access for the given viewer as entity access's channel
+    /// role does: public channels, active participants, and members of a
+    /// team channel's team.
     fn batch_get_channel_previews(
         &self,
         channel_ids: &[String],
@@ -402,11 +410,12 @@ pub trait ChannelRepo: Send + Sync + 'static {
         user: MacroUserIdStr<'static>,
     ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
 
-    /// Create a single entity mention.
+    /// Create a single entity mention. When `options.id` already names a
+    /// mention, writes nothing and returns the stored one.
     fn create_entity_mention(
         &self,
         options: CreateEntityMentionOptions,
-    ) -> impl Future<Output = Result<EntityMention, Self::Err>> + Send;
+    ) -> impl Future<Output = Result<EntityMentionInsert, Self::Err>> + Send;
 
     /// Fetch an entity mention by id.
     fn get_entity_mention_by_id(
@@ -506,7 +515,9 @@ pub trait ChannelService: Send + Sync + 'static {
         }
     }
 
-    /// Batch fetch channel previews for the requested ids.
+    /// Batch fetch channel previews for the requested ids. A channel the
+    /// viewer may not view comes back as [`ChannelPreview::NoAccess`] with
+    /// only its id.
     fn batch_get_channel_previews(
         &self,
         _viewer_user_id: MacroUserIdStr<'static>,

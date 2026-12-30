@@ -16,6 +16,7 @@ export {
   createFolderDropTargets,
   FolderDropZone,
 } from './folder-drop-zone';
+export { makeAddSubtaskAction } from './make-add-subtask-action';
 export { makeAddTagAction } from './make-add-tag-action';
 export { makeArchiveSessionAction } from './make-archive-session-action';
 export { makeBlockSenderAction } from './make-block-sender-action';
@@ -30,7 +31,6 @@ export { makeDiscardDraftAction } from './make-discard-draft-action';
 export { makeDownloadAction } from './make-download-action';
 export { makeFavoriteAction } from './make-favorite-action';
 export { makeGithubLinkAction } from './make-github-link-action';
-export { makeHideCompanyAction } from './make-hide-company-action';
 export { makeMarkDoneAction } from './make-mark-done-action';
 export { makeMarkNotDoneAction } from './make-mark-not-done-action';
 export { makeMarkNotificationsReadAction } from './make-mark-notifications-read-action';

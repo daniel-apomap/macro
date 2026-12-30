@@ -17,21 +17,21 @@ Run from `apps/web` unless noted (`bun` is the package manager and runner):
   only.
 - **Local backend:** `nix develop --command just run_local --instance <name>`
   from repo root ([running locally](../../docs/development/running-locally.md)).
-- **Checks & lint:** `bun run check` (catalogs, cache contracts, tsc, Biome),
+- **Checks & lint:** `just check` (catalogs, cache contracts, tsc, Biome),
   `bun run lint`, `bun run format`, `bun run knip`, `bun run check-entity-icons`.
   From repo root: `just check` (runs type-aware `oxlint` for FE-13
   `no-floating-promises` via `fireAndForget`, ast-grep, and `checks/`).
-- **Unit tests:** `bun run test [path]` (15 s project timeout; `vmForks` makes
+- **Unit tests:** `just test [path]` (15 s project timeout; `vmForks` makes
   `window`/`location` non-configurable — only incompatible tests go in
   `APP_DEFAULT_POOL` in `vitest.config.ts`). Delete `.cache/vitest-modules` on
   stale `Cannot find module` after renames; `await import(...)` heavy lazy
   modules at file top so collection pays cold-cache load.
 - **Browser suites:** `just test-functional`, `just test-pptx-browser`,
-  `just test-signup-browser`, `just test-i18n-browser` (runs `just test-sales-browser` too),
-  `just test-database-browser`.
-  From the repo root, use `just email-e2e-browser` or
-  `just test-channels-e2e <instance>`. Add specs to CI-wired suites under
-  `tests/` (FE-81). Use `just run_local` or `local-preview` to verify the app.
+  `just test-{signup,i18n,database,devtools,comments}-browser` (i18n runs
+  `just test-sales-browser` too). Repo root:
+  `just email-e2e-browser`, `just test-channels-e2e <instance>`. Add specs to
+  CI-wired suites under `tests/` (FE-81). Verify with `just run_local` or
+  `local-preview`.
 - **Nix hashes:** Refresh `nix-support/node_modules-hashes.json` (Linux and
   Darwin) when manifests, `bun.lock`, or patches change.
 

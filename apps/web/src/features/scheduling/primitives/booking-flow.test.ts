@@ -1,8 +1,17 @@
 import { createRoot } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingRejectedError, TimeTakenError } from '../core/booking-error';
-import type { BookingReceipt } from '../core/types';
+import {
+  BookingRejectedError,
+  BookingSettingsError,
+  TimeTakenError,
+} from '../core/booking-error';
+import {
+  type BookingReceipt,
+  type EventType,
+  newEventType,
+} from '../core/types';
 import { type BookingSource, createBookingFlow } from './booking-flow';
+import { createEventEditor } from './create-event-editor';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -16,6 +25,7 @@ describe('booking flow', () => {
     const first = deferred<{ startsAt: string; endsAt: string }[]>();
     const second = deferred<{ startsAt: string; endsAt: string }[]>();
     const source: BookingSource = {
+      days: vi.fn(),
       slots: vi
         .fn()
         .mockReturnValueOnce(first.promise)
@@ -40,7 +50,7 @@ describe('booking flow', () => {
     const pending = deferred<BookingReceipt>();
     const book = vi.fn().mockReturnValue(pending.promise);
     const flow = createRoot(() =>
-      createBookingFlow({ slots: vi.fn(), book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots: vi.fn(), book }, 'profile')
     );
     flow.select('2026-10-02T09:00:00Z');
     const details = {
@@ -78,7 +88,7 @@ describe('a booking without an answer', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce({ token: 't' } as BookingReceipt);
     const flow = createRoot(() =>
-      createBookingFlow({ slots: vi.fn(), book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots: vi.fn(), book }, 'profile')
     );
     const start = '2026-10-02T09:00:00Z';
     flow.select(start);
@@ -109,7 +119,7 @@ describe('a booking without an answer', () => {
     for (let i = 0; i < 5; i++)
       book.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const flow = createRoot(() =>
-      createBookingFlow({ slots: vi.fn(), book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots: vi.fn(), book }, 'profile')
     );
     flow.select('2026-10-02T09:00:00Z');
     const submitted = flow.submit('event', DETAILS);
@@ -129,7 +139,7 @@ describe('a booking without an answer', () => {
   it('stops resending after six unanswered resends until the visitor tries again', async () => {
     const book = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const flow = createRoot(() =>
-      createBookingFlow({ slots: vi.fn(), book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots: vi.fn(), book }, 'profile')
     );
     const start = '2026-10-02T09:00:00Z';
     flow.select(start);
@@ -160,7 +170,7 @@ describe('a booking without an answer', () => {
       .mockRejectedValueOnce(new BookingRejectedError())
       .mockRejectedValueOnce(new BookingRejectedError());
     const flow = createRoot(() =>
-      createBookingFlow({ slots: vi.fn(), book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots: vi.fn(), book }, 'profile')
     );
     const start = '2026-10-02T09:00:00Z';
     flow.select(start);
@@ -191,7 +201,7 @@ describe('a booking without an answer', () => {
       .mockRejectedValueOnce(new TimeTakenError());
     const slots = vi.fn<BookingSource['slots']>().mockResolvedValue([]);
     const flow = createRoot(() =>
-      createBookingFlow({ slots, book }, 'profile')
+      createBookingFlow({ days: vi.fn(), slots, book }, 'profile')
     );
     await flow.chooseDate('event', '2026-10-02', 'UTC');
     flow.select('2026-10-02T09:00:00Z');
@@ -213,7 +223,11 @@ describe('a booking without an answer', () => {
     const answer = deferred<BookingReceipt>();
     const { flow, dispose } = createRoot((dispose) => ({
       flow: createBookingFlow(
-        { slots: vi.fn(), book: vi.fn().mockReturnValue(answer.promise) },
+        {
+          days: vi.fn(),
+          slots: vi.fn(),
+          book: vi.fn().mockReturnValue(answer.promise),
+        },
         'profile'
       ),
       dispose,
@@ -229,7 +243,10 @@ describe('a booking without an answer', () => {
   it('stops resending once the page closes', async () => {
     const book = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const { flow, dispose } = createRoot((dispose) => ({
-      flow: createBookingFlow({ slots: vi.fn(), book }, 'profile'),
+      flow: createBookingFlow(
+        { days: vi.fn(), slots: vi.fn(), book },
+        'profile'
+      ),
       dispose,
     }));
     flow.select('2026-10-02T09:00:00Z');
@@ -246,6 +263,7 @@ it('allows a different time after a definite rejection', async () => {
   const flow = createRoot(() =>
     createBookingFlow(
       {
+        days: vi.fn(),
         slots: vi.fn(),
         book: vi.fn().mockRejectedValue(new BookingRejectedError()),
       },
@@ -281,7 +299,11 @@ it('takes the visitor back to the day’s times, read again, when the time was t
     .mockResolvedValueOnce([second]);
   const flow = createRoot(() =>
     createBookingFlow(
-      { slots, book: vi.fn().mockRejectedValue(new TimeTakenError()) },
+      {
+        days: vi.fn(),
+        slots,
+        book: vi.fn().mockRejectedValue(new TimeTakenError()),
+      },
       'profile'
     )
   );
@@ -319,7 +341,11 @@ it('keeps a newer day over the reread of a taken time', async () => {
     .mockResolvedValueOnce(newer);
   const flow = createRoot(() =>
     createBookingFlow(
-      { slots, book: vi.fn().mockRejectedValue(new TimeTakenError()) },
+      {
+        days: vi.fn(),
+        slots,
+        book: vi.fn().mockRejectedValue(new TimeTakenError()),
+      },
       'profile'
     )
   );
@@ -343,7 +369,7 @@ it('reads no times for a time taken after the page closed', async () => {
   const slots = vi.fn<BookingSource['slots']>().mockResolvedValue([]);
   const { flow, dispose } = createRoot((dispose) => ({
     flow: createBookingFlow(
-      { slots, book: vi.fn().mockReturnValue(answer) },
+      { days: vi.fn(), slots, book: vi.fn().mockReturnValue(answer) },
       'profile'
     ),
     dispose,
@@ -355,4 +381,150 @@ it('reads no times for a time taken after the page closed', async () => {
   refuse(new TimeTakenError());
   await submitted;
   expect(slots).toHaveBeenCalledTimes(1);
+});
+
+describe('a booking page’s months', () => {
+  it('opens on the first later month with times, reading no month past the horizon', async () => {
+    const days = vi
+      .fn<BookingSource['days']>()
+      .mockImplementation(async (_profile, _event, from) => ({
+        days: from === '2026-11-01' ? ['2026-11-12', '2026-11-13'] : [],
+        bookableThrough: '2026-12-15',
+      }));
+    const flow = createRoot(() =>
+      createBookingFlow({ days, slots: vi.fn(), book: vi.fn() }, 'profile')
+    );
+
+    expect(await flow.open('event', '2026-10', 'Asia/Tokyo')).toBe(
+      '2026-11-12'
+    );
+    expect(flow.month()).toBe('2026-11');
+    expect(flow.monthDays()).toEqual({
+      status: 'ready',
+      days: ['2026-11-12', '2026-11-13'],
+      later: { status: 'none' },
+    });
+    expect(days).toHaveBeenCalledWith(
+      'profile',
+      'event',
+      '2026-10-01',
+      '2026-10-31',
+      'Asia/Tokyo'
+    );
+    expect(days).toHaveBeenCalledWith(
+      'profile',
+      'event',
+      '2026-11-01',
+      '2026-11-30',
+      'Asia/Tokyo'
+    );
+  });
+
+  it('stops looking for a later month with times at the horizon', async () => {
+    const days = vi
+      .fn<BookingSource['days']>()
+      .mockResolvedValue({ days: [], bookableThrough: '2026-11-15' });
+    const flow = createRoot(() =>
+      createBookingFlow({ days, slots: vi.fn(), book: vi.fn() }, 'profile')
+    );
+
+    expect(await flow.open('event', '2026-10', 'UTC')).toBeUndefined();
+    expect(flow.month()).toBe('2026-10');
+    expect(flow.monthDays()).toEqual({
+      status: 'ready',
+      days: [],
+      later: { status: 'none' },
+    });
+    expect(days.mock.calls.map(([, , from]) => from)).toEqual([
+      '2026-10-01',
+      '2026-11-01',
+    ]);
+  });
+
+  it('keeps the month the visitor moved to while the page was still opening', async () => {
+    const october = deferred<{ days: string[]; bookableThrough: string }>();
+    const days = vi
+      .fn<BookingSource['days']>()
+      .mockReturnValueOnce(october.promise)
+      .mockResolvedValue({
+        days: ['2026-12-01'],
+        bookableThrough: '2027-10-01',
+      });
+    const flow = createRoot(() =>
+      createBookingFlow({ days, slots: vi.fn(), book: vi.fn() }, 'profile')
+    );
+
+    const opening = flow.open('event', '2026-10', 'UTC');
+    await flow.showMonth('event', '2026-12', 'UTC');
+    october.resolve({ days: ['2026-10-20'], bookableThrough: '2027-10-01' });
+
+    expect(await opening).toBeUndefined();
+    expect(flow.month()).toBe('2026-12');
+    expect(flow.monthDays()).toEqual({
+      status: 'ready',
+      days: ['2026-12-01'],
+      later: { status: 'none' },
+    });
+  });
+
+  it('leaves a month whose days can’t be read unknown, without reading it again', async () => {
+    const days = vi
+      .fn<BookingSource['days']>()
+      .mockRejectedValue(new Error('A host’s calendar is unavailable'));
+    const flow = createRoot(() =>
+      createBookingFlow({ days, slots: vi.fn(), book: vi.fn() }, 'profile')
+    );
+
+    expect(await flow.open('event', '2026-10', 'UTC')).toBeUndefined();
+    expect(flow.monthDays()).toEqual({ status: 'unknown' });
+    expect(days).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('returns from review to the rejected calendar account and preserves the draft for retry', async () => {
+  const event = { ...newEventType('hours', ['host'], false), title: 'Intro' };
+  const message = 'Choose a connected calendar';
+  const saved: EventType[] = [];
+  const editor = createEventEditor({
+    event,
+    events: () => [],
+    missingHosts: () => [],
+    accountIssue: () => undefined,
+    hasSchedule: () => true,
+    createActive: () => true,
+    onSave: async (draft) => {
+      if (!draft.emailLinkId) {
+        throw new BookingSettingsError('bookingCalendar', message);
+      }
+      saved.push(draft);
+    },
+  });
+  editor.goToStep('review');
+  expect(editor.step()).toBe('review');
+  await editor.save();
+  expect(editor.step()).toBe('location');
+  expect(editor.issues()).toEqual([{ field: 'emailLinkId', message }]);
+  expect(editor.submitError()).toBe('');
+  editor.update('emailLinkId', 'connected');
+  expect(editor.issues()).toEqual([]);
+  await editor.save();
+  expect(saved).toMatchObject([{ title: 'Intro', emailLinkId: 'connected' }]);
+});
+
+it('keeps a refusal without a recognized field visible at submission', async () => {
+  const editor = createEventEditor({
+    event: { ...newEventType('hours', ['host'], false), title: 'Intro' },
+    events: () => [],
+    missingHosts: () => [],
+    accountIssue: () => undefined,
+    hasSchedule: () => true,
+    createActive: () => true,
+    onSave: async () => {
+      throw new BookingSettingsError('futureRule', 'Rejected');
+    },
+  });
+  editor.goToStep('review');
+  await editor.save();
+  expect(editor.step()).toBe('review');
+  expect(editor.submitError()).toBe('Rejected');
 });

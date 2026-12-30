@@ -140,6 +140,9 @@ pub enum SearchError {
     /// PostgreSQL did not finish within the channel Find statement deadline.
     #[error("channel Find did not complete in time")]
     ChannelFindTimedOut,
+    /// Correspondent autocomplete exceeded its server timeout
+    #[error("correspondent suggestion lookup timed out")]
+    CorrespondentLookupTimedOut,
     /// Opensearch error occurred
     #[error("unable to search")]
     Search(#[from] OpensearchClientError),
@@ -215,6 +218,8 @@ impl IntoResponse for SearchError {
             | SearchError::ChannelFindTimedOut => StatusCode::SERVICE_UNAVAILABLE,
             SearchError::NameSearch(NameSearchError::IncompatibleCursor) => StatusCode::BAD_REQUEST,
             SearchError::Busy | SearchError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
+            SearchError::CorrespondentLookupTimedOut
+            | SearchError::NameSearch(NameSearchError::TimedOut) => StatusCode::GATEWAY_TIMEOUT,
             SearchError::Search(_) | SearchError::NameSearch(_) | SearchError::InternalError(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }

@@ -3,14 +3,26 @@
 This package owns rendering an individual HTML or plaintext email body. It has no
 Solid, application, thread, block, query, authentication, or transport dependency.
 
-There are two entry points:
+There are three entry points:
 
 - `@macro-inc/email-renderer`: deterministic HTML/CSS preparation, quote and
   signature selection, and serializable output. It runs in Node without DOM APIs.
 - `@macro-inc/email-renderer/browser`: Shadow DOM mounting, computed color
-  adaptation, font normalization, wide-content scrolling, image visibility, and
+  adaptation, font normalization, wide-content scrolling or reflow, image visibility, and
   cleanup.
   It requires a browser, but no framework.
+- `@macro-inc/email-renderer/signature`: only the signature and quote
+  detection rules below, without the CSS parser. Bundled services such as
+  `lexical-service` import this one.
+
+The core and `signature` entry points export `HtmlTree`, `isSignature`, `isHidden`,
+`isQuoteContainer`, `signatureDelimiterIndex`, and `outlookHistoryIndex` so
+display-only features and services can reuse the renderer's exclusions without
+duplicating provider markers.
+Pass `false` as `isQuoteContainer`'s third argument to keep ordinary unmarked blockquotes.
+The two `…Index` rules cover a run of siblings: each scans a parent's children
+and returns the index of the first `--` delimiter or Outlook reply header, or -1.
+That child and every later sibling are signature or quoted history.
 
 ```ts
 import { prepareEmailBody } from '@macro-inc/email-renderer';
@@ -61,7 +73,16 @@ does not accumulate transformations. `setExpanded(false)` hides images and appli
 a three-line CSS text clamp inside its containment boundary. Tables and other
 atomic layouts may remain taller; this is not a fixed-height preview. Expansion
 removes the text clamp, keeps designed email at its native size, and gives any
-remaining wide canvas horizontal overflow. These toggles preserve content and
+remaining wide canvas horizontal overflow. With `reflowWideContent` (the app's
+touch devices), a body wider than its host at native size is reflowed to the
+host instead: fixed table widths and minimum widths are dropped, every box is
+capped at its container, no-wrap text wraps, and words break at the box edge
+(links anywhere), at the sender's type size. Percentage-width tables are kept
+and a sender's pixel or percentage `max-width` still applies, capped at its
+container (images, quotes and code keep their usual cap). A body that fits
+keeps its native layout, and a host widened enough for the native layout gets
+it back.
+Nothing is scaled down. These toggles preserve content and
 resource identity. `dispose` is idempotent, aborts work, disconnects observers,
 removes listeners, and empties the shadow tree. Updating a disposed
 renderer does nothing. Mount a new instance into a new host.
@@ -179,7 +200,8 @@ exports as production. It requires no backend or account. Fixtures live under
 `tests/fixtures`; use synthetic or redacted messages. Remote resources are blocked
 by preparation, and screenshot tests assert that no external requests occurred.
 Fixtures can set `adaptColors` and `normalizeFonts` to exercise personal-message
-policy, including calendar invitations that contain tables. Without an override,
+policy, including calendar invitations that contain tables, and
+`reflowWideContent` for the phone fixtures. Without an override,
 the viewer preserves table email on white and adapts table-less email.
 Inter is loaded locally. The browser suite covers actual CSS/layout, resource
 replacement, late cleanup, error handling, theme round trips, and image visibility.

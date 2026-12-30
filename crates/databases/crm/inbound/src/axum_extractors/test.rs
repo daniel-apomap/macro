@@ -52,6 +52,10 @@ use crm_core::{
 pub(crate) const USER_ID: &str = "macro|user@example.com";
 const INTERNAL_USER_ID: &str = "macro|acting@example.com";
 pub(crate) const VALID_TOKEN: &str = "valid";
+/// A Macro API token an agent's session signs.
+pub(crate) const AGENT_TOKEN: &str = "agent";
+/// A Macro API token with no agent, as the SDK or an MCP client holds.
+pub(crate) const API_TOKEN: &str = "api";
 pub(crate) const INTERNAL_KEY: &str = "valid-internal-key";
 const COMPANY_ID: &str = "11111111-1111-4111-8111-111111111111";
 const CONTACT_ID: &str = "22222222-2222-4222-8222-222222222222";
@@ -73,6 +77,19 @@ impl JwtValidator for FakeJwtValidator {
                 origin: macro_authorization_core::models::CredentialOrigin::Session,
                 identity: ValidatedIdentity {
                     agent_id: None,
+                    agent_via: None,
+                    routine_id: None,
+                    artifact_id: None,
+                    user_id: USER_ID.to_string(),
+                    fusion_user_id: "test-fusion-user".to_string(),
+                    organization_id: None,
+                    permissions: None,
+                },
+            }),
+            AGENT_TOKEN | API_TOKEN => Ok(macro_authorization_core::models::ValidatedCredential {
+                origin: macro_authorization_core::models::CredentialOrigin::MacroApiJwt,
+                identity: ValidatedIdentity {
+                    agent_id: (jwt == AGENT_TOKEN).then_some(bot_id::MACRO_NEW_BOT_ID),
                     agent_via: None,
                     routine_id: None,
                     artifact_id: None,
@@ -110,6 +127,8 @@ pub(crate) struct FakeEntityAccessService {
     merged: Option<(Uuid, Uuid)>,
     /// A contact merged away, and the contact it was merged into.
     merged_contact: Option<(Uuid, Uuid)>,
+    /// The caller's team, for routes that check the team role.
+    team: Option<UserTeamInfo>,
 }
 
 impl FakeEntityAccessService {
@@ -119,7 +138,16 @@ impl FakeEntityAccessService {
             calls: Arc::new(Mutex::new(Vec::new())),
             merged: None,
             merged_contact: None,
+            team: None,
         }
+    }
+
+    pub(crate) fn in_team(mut self, role: TeamRole) -> Self {
+        self.team = Some(UserTeamInfo {
+            team_id: uuid(TEAM_ID),
+            role,
+        });
+        self
     }
 
     pub(crate) fn with_merged_company(mut self, retired_id: Uuid, survivor_id: Uuid) -> Self {
@@ -267,7 +295,10 @@ impl EntityAccessService for FakeEntityAccessService {
         &self,
         _user_id: &MacroUserId<Lowercase<'_>>,
     ) -> Result<Option<UserTeamInfo>, AccessError> {
-        panic!("unexpected get_user_team call")
+        match &self.team {
+            Some(team) => Ok(Some(*team)),
+            None => panic!("unexpected get_user_team call"),
+        }
     }
 }
 
@@ -278,6 +309,7 @@ impl crm_core::email_privacy::EmailPrivacyService for FakeCrmService {
     async fn email_consent(
         &self,
         _: &CrmTeamReceipt<MemberTeamRole>,
+        _: Option<Uuid>,
     ) -> Result<crm_core::email_privacy::EmailContributionConsent, CrmError> {
         panic!("unexpected email_consent call")
     }
@@ -317,8 +349,8 @@ impl crm_core::email_privacy::EmailPrivacyService for FakeCrmService {
 }
 
 impl CrmService for FakeCrmService {
-    async fn phone_numbers_enabled(&self) -> bool {
-        false
+    async fn phone_numbers_enabled(&self) -> Result<bool, CrmError> {
+        Ok(false)
     }
 
     async fn set_contact_phones(
@@ -343,7 +375,10 @@ impl CrmService for FakeCrmService {
         Err(crm_core::model::CrmError::CrmDisabledForTeam)
     }
 
-    async fn current_member_access(&self, _: &str) -> Result<Option<(uuid::Uuid, bool)>, CrmError> {
+    async fn current_member_authority(
+        &self,
+        _: &str,
+    ) -> Result<Option<crm_core::companies_repo::CrmMemberAuthority>, CrmError> {
         Ok(None)
     }
 
@@ -429,8 +464,7 @@ impl CrmService for FakeCrmService {
     async fn create_company_with_request_id(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
-        _name: &str,
-        _domain: Option<&str>,
+        _company: crm_core::service::NewCompany<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmCompanyWithContacts, CrmError> {
         panic!("unexpected create_company call")
@@ -439,8 +473,7 @@ impl CrmService for FakeCrmService {
     async fn create_contact_with_request_id(
         &self,
         _access: &CrmCompanyReceipt<ViewAccessLevel>,
-        _name: &str,
-        _email: Option<&str>,
+        _contact: crm_core::service::NewContact<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         panic!("unexpected create_contact call")
@@ -549,6 +582,14 @@ impl CrmService for FakeCrmService {
         panic!("unexpected set_contact_linkedin call")
     }
 
+    async fn set_contact_role(
+        &self,
+        _access: &CrmContactReceipt<ViewAccessLevel>,
+        _role: Option<&str>,
+    ) -> Result<CrmContact, CrmError> {
+        panic!("unexpected set_contact_role call")
+    }
+
     async fn set_contact_hidden(
         &self,
         _access: &CrmContactReceipt<EditAccessLevel>,
@@ -611,6 +652,13 @@ impl CrmService for FakeCrmService {
         panic!("unexpected search_contacts call")
     }
 
+    async fn list_contacts_sharing_addresses(
+        &self,
+        _access: &CrmContactReceipt<ViewAccessLevel>,
+    ) -> Result<Vec<crm_core::model::SharedAddressContact>, CrmError> {
+        panic!("unexpected list_contacts_sharing_addresses call")
+    }
+
     async fn get_contact_by_email(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
@@ -625,6 +673,14 @@ impl CrmService for FakeCrmService {
         _domain: &str,
     ) -> Result<Option<CrmCompanyWithContacts>, CrmError> {
         panic!("unexpected get_company_by_domain call")
+    }
+
+    async fn resolve_visible_company_domains(
+        &self,
+        _access: &CrmTeamReceipt<MemberTeamRole>,
+        _domains: &[String],
+    ) -> Result<std::collections::HashMap<String, uuid::Uuid>, CrmError> {
+        panic!("unexpected resolve_visible_company_domains call")
     }
 
     async fn get_company_for_team(
@@ -662,11 +718,19 @@ impl CrmService for FakeCrmService {
     async fn create_team_contact_with_request_id(
         &self,
         _access: &CrmTeamReceipt<MemberTeamRole>,
-        _name: &str,
-        _email: Option<&str>,
+        _contact: crm_core::service::NewContact<'_>,
         _id: Option<uuid::Uuid>,
     ) -> Result<CrmContact, CrmError> {
         panic!("unexpected create_team_contact call")
+    }
+
+    async fn create_contact_with_domain_company(
+        &self,
+        _access: &CrmTeamReceipt<MemberTeamRole>,
+        _name: &str,
+        _email: &str,
+    ) -> Result<CrmContact, CrmError> {
+        panic!("unexpected create_contact_with_domain_company call")
     }
 
     async fn list_blocked_domains(
@@ -1179,7 +1243,7 @@ async fn contact_mutation_http_contract_covers_addresses_and_company_links(
         );
     }
     let persisted = repo
-        .get_contact_for_team(&team, &contact.id, true)
+        .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
         .await?
         .unwrap();
     assert_eq!(persisted.email.as_deref(), Some("contact@example.com"));
@@ -1288,7 +1352,7 @@ async fn contact_detail_http_contract_carries_the_company_summary(
             true,
         )
         .await?;
-    repo.set_company_hidden(&team, &company.company.id, true)
+    repo.set_company_hidden_for_viewer(&team, &company.company.id, true, None)
         .await?;
     // Hiding cascades to the contact; clear its own flag so only the
     // company's keeps it from a member.
@@ -1351,8 +1415,11 @@ async fn contact_detail_http_contract_carries_the_company_summary(
             "name": "Example company",
             "domain": "example.com",
             "hidden": true,
+            "private": false,
         })
     );
+    assert_eq!(filed_body["private"], false);
+    assert_eq!(filed_body["ownPrivate"], false);
 
     assert_eq!(
         get(AccessLevel::View, filed.id).await?.status(),

@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { integrationId } from './integration-id';
 
 /**
  * An app somebody asked to connect from outside the Connections page (an
@@ -8,6 +9,8 @@ import { createSignal } from 'solid-js';
  */
 export type PendingConnectRequest = {
   appSlug: string;
+  /** What users know the app as (its catalog name), for messages. */
+  name?: string;
   intent?: 'import-slack-channels';
 };
 
@@ -17,9 +20,9 @@ const [pendingConnectApp, setPendingConnectApp] =
 /** Ask the Connections page to start connecting `appSlug` once it shows. */
 export function requestConnectApp(
   appSlug: string,
-  intent?: PendingConnectRequest['intent']
+  options?: Pick<PendingConnectRequest, 'name' | 'intent'>
 ) {
-  setPendingConnectApp({ appSlug, intent });
+  setPendingConnectApp({ appSlug: integrationId(appSlug), ...options });
 }
 
 /** The app slug waiting to be connected, if any. */

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use databases_types::position::{Position, key_between};
 use databases_types::views::{
-    CardPosition, DatabaseView, NewView, RequestedLayout, ViewColumn, ViewId, ViewLayout, ViewQuery,
+    CardPosition, DatabaseView, NewView, RequestedLayout, ViewColumn, ViewDisplay, ViewId,
+    ViewLayout, ViewQuery,
 };
 use databases_types::{
     CellValue, CellWrite, ColumnChange, ColumnId, ColumnKind, DatabaseId, DatabaseOp, NewColumn,
@@ -70,10 +71,12 @@ fn views() -> [DatabaseView; 2] {
                 columns: vec![ViewColumn {
                     column: PLUS_ONES,
                     width: Some(80),
+                    wrap: None,
                 }],
             },
             created_at: written(),
             updated_at: written(),
+            display: None,
         },
         DatabaseView {
             id: BOARD,
@@ -91,6 +94,7 @@ fn views() -> [DatabaseView; 2] {
             },
             created_at: written(),
             updated_at: written(),
+            display: None,
         },
     ]
 }
@@ -123,6 +127,7 @@ fn schema() -> SchemaImage {
                 kind: Some(ColumnKind::Text),
                 options: Vec::new(),
                 formula: None,
+                entity_property: None,
             },
             ColumnImage {
                 nullable: true,
@@ -151,6 +156,7 @@ fn schema() -> SchemaImage {
                     },
                 ],
                 formula: None,
+                entity_property: None,
             },
             ColumnImage {
                 nullable: true,
@@ -163,6 +169,7 @@ fn schema() -> SchemaImage {
                 kind: Some(ColumnKind::Number),
                 options: Vec::new(),
                 formula: None,
+                entity_property: None,
             },
         ],
         views: views().to_vec(),
@@ -525,9 +532,11 @@ fn a_column_delete_is_undone_by_binding_its_definition_back_with_its_name_cells_
                     layout: Some(RequestedLayout::Table {
                         columns: vec![ViewColumn {
                             column: PLUS_ONES,
-                            width: Some(80)
+                            width: Some(80),
+                            wrap: None,
                         }],
                     }),
+                    display: Some(ViewDisplay::default()),
                 },
             },
             DatabaseOp::Rows {
@@ -907,6 +916,7 @@ fn a_view_create_is_undone_by_deleting_the_view() {
                 layout: RequestedLayout::Table {
                     columns: Vec::new(),
                 },
+                display: None,
             },
         },
     };
@@ -947,6 +957,7 @@ fn a_view_update_is_undone_by_its_old_name_query_and_layout() {
             name: Some("All guests".into()),
             query: None,
             layout: None,
+            display: None,
         },
     };
     let [grid, _] = views();
@@ -983,8 +994,10 @@ fn a_view_update_is_undone_by_its_old_name_query_and_layout() {
                     columns: vec![ViewColumn {
                         column: PLUS_ONES,
                         width: Some(80),
+                        wrap: None,
                     }],
                 }),
+                display: Some(ViewDisplay::default()),
             },
         }]
     );
@@ -1032,6 +1045,7 @@ fn a_view_delete_is_undone_by_creating_it_again_under_its_id_in_its_place() {
                             card_fields: Vec::new(),
                             hide_empty_lanes: false,
                         },
+                        display: None,
                     },
                 },
             },

@@ -7,6 +7,7 @@ import {
   openThread,
   PHONE,
   sentCopy,
+  textOf,
   YARA,
 } from './harness/ways-compose2';
 import { did } from './ledger/record';
@@ -66,29 +67,29 @@ for (const provider of ['GMAIL', 'OUTLOOK'] as const) {
     });
 
     // When this fails, the caret beside To: on a phone no longer shows (or
-    // hides) the Cc: and Bcc: rows, or an address typed in the row it showed
-    // is not copied on the reply the provider sends.
+    // hides) the Cc: and Bcc: rows or puts the cursor in the row it shows,
+    // can't show Bcc: once Cc: holds someone, or an address typed in the row
+    // it showed is not copied on the reply the provider sends.
     test('the caret shows and hides Cc and Bcc, and an address in the shown Cc is copied', async ({
       page,
       mailbox,
     }) => {
       const subject = 'Phone copy';
       const { composer, editor } = await phoneReply(page, mailbox, subject);
-      // The caret has a tooltip but no name: it is the To: row's button that
-      // expands.
-      const caret = composer
-        .getByText('To:', { exact: true })
-        .locator('xpath=..')
-        .locator('button[aria-expanded]');
+      const caret = composer.getByRole('button', {
+        name: 'Cc/Bcc',
+        exact: true,
+      });
       const cc = composer.getByText('Cc:', { exact: true });
       const bcc = composer.getByText('Bcc:', { exact: true });
+      const field = cc.locator('xpath=..').getByRole('combobox');
       await expect(caret).toHaveAttribute('aria-expanded', 'false');
       await expect(cc).toBeHidden();
 
       await caret.tap();
       did('AC-076');
       await expect(caret).toHaveAttribute('aria-expanded', 'true');
-      await expect(cc).toBeVisible();
+      await expect(field).toBeFocused({ timeout: 5_000 });
       await expect(bcc).toBeVisible();
       await caret.tap();
       did('AC-076');
@@ -96,10 +97,26 @@ for (const provider of ['GMAIL', 'OUTLOOK'] as const) {
       await expect(bcc).toBeHidden();
 
       await caret.tap();
-      const field = cc.locator('xpath=..').getByRole('combobox');
-      await field.tap();
-      await field.fill(YARA);
+      await expect(field).toBeFocused({ timeout: 5_000 });
+      await page.keyboard.type(YARA);
       await page.keyboard.press('Enter');
+      // With someone in Cc, the caret hides only Bcc and points right, then
+      // shows it again with the cursor in it.
+      await caret.tap();
+      await expect(bcc).toBeHidden();
+      await expect(cc).toBeVisible();
+      await expect(caret).toHaveAttribute('aria-expanded', 'false');
+      await expect(
+        caret.locator('svg[data-macro-icon="caret-right"]')
+      ).toBeVisible();
+      await caret.tap();
+      await expect(caret).toHaveAttribute('aria-expanded', 'true');
+      await expect(
+        caret.locator('svg[data-macro-icon="caret-down"]')
+      ).toBeVisible();
+      await expect(bcc.locator('xpath=..').getByRole('combobox')).toBeFocused({
+        timeout: 5_000,
+      });
       await write(editor, 'Copying Yara.');
       await composer.getByRole('button', { name: 'Send email' }).tap();
       await expect(composer).toHaveCount(0);
@@ -198,3 +215,51 @@ for (const provider of ['GMAIL', 'OUTLOOK'] as const) {
     });
   });
 }
+
+// Gmail only: where the composer puts its quote controls does not depend on
+// the provider.
+test.describe("the phone's reply composer's quote controls", () => {
+  test.use({ ...PHONE, provider: 'GMAIL' });
+  test.beforeEach(({ page }) => loadAppSteadily(page));
+
+  // When this fails, a phone forward's Show forwarded message, or a phone
+  // reply's quoted-text button, sits at the bottom of the screen far below the
+  // note it belongs to, or tapping it there no longer shows the original.
+  for (const [kind, control, action] of [
+    ['Forward', 'Show forwarded message', 'AC-089'],
+    ['Reply', 'quoted text', 'AC-090'],
+  ] as const) {
+    test(`a ${kind.toLowerCase()} keeps ${control} right under its note`, async ({
+      page,
+      mailbox,
+    }) => {
+      const subject = `Phone ${kind.toLowerCase()} original`;
+      await openThread(page, mailbox, subject);
+      await page
+        .locator('[data-mobile-dock-island]')
+        .getByRole('button', { name: kind, exact: true })
+        .tap();
+      const composer = page.getByRole('dialog', { name: 'Reply composer' });
+      const editor = composer.getByRole('textbox', { name: /reference files/ });
+      const button = composer.getByRole('button', {
+        name: control,
+        exact: true,
+      });
+      const original = editor.getByText(textOf(subject));
+      await expect(button).toBeVisible();
+      await expect(original).toBeHidden();
+
+      const note = await editor.boundingBox();
+      const at = await button.boundingBox();
+      if (!note || !at) throw new Error('the note or its control has no box');
+      const gap = at.y - (note.y + note.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      // Room for a signature preview between them, not the rest of the screen.
+      expect(gap).toBeLessThan(120);
+
+      await button.tap();
+      did(action);
+      await expect(original).toBeVisible();
+    });
+  }
+});

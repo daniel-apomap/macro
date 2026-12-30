@@ -1,5 +1,11 @@
+import { PageJumpButton } from '@app/components/discussion/page-jump-button';
 import { t } from '@app/lib/i18n';
-import { toast } from '@core/component/Toast/Toast';
+import { createOfficeImageDrop } from '@core/component/OfficeImageDrop/create-office-image-drop';
+import { OfficeImageDropOverlay } from '@core/component/OfficeImageDrop/OfficeImageDropOverlay';
+import {
+  blobToBase64,
+  normalizeImageForEngine,
+} from '@core/component/OfficeImageDrop/office-image-drop-core';
 import type { EditOp, PageRect, Pos } from '@core/docx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { MessageListItem } from '@service-storage/messages';
@@ -18,12 +24,14 @@ import {
 } from 'solid-js';
 import { match } from 'ts-pattern';
 import { DocxFindBar } from '../components/DocxFindBar';
+import { DocxPhoneBar } from '../components/DocxPhoneBar';
 import {
   type DocxAlignment,
   type DocxParagraphStyle,
+  DocxRibbon,
+  type DocxRibbonProps,
   type DocxTableOp,
-  DocxToolbar,
-} from '../components/DocxToolbar';
+} from '../components/DocxRibbon';
 import {
   createDocxComments,
   type DocxComments,
@@ -41,6 +49,7 @@ import {
   DocxPages,
   type PageGeometry,
   pageGeometry,
+  pagePointAt,
   toColumn,
 } from './DocxPages';
 
@@ -59,6 +68,11 @@ export type DocxMarginContext = {
 };
 
 export type DocxEditorViewProps = {
+  /**
+   * Where the commands go: the ribbon above the pages, or a phone's bar
+   * below them. The block's entry decides by device.
+   */
+  commands: 'ribbon' | 'phone';
   /** Collaborative document, or null for a read-only original. */
   doc: LoroDoc | null;
   original?: Uint8Array;
@@ -79,7 +93,7 @@ export type DocxEditorViewProps = {
   /** Content below the page (discussion, detached comments). */
   footer?: (comments: DocxComments) => JSX.Element;
   actions?: (download: () => void) => JSX.Element;
-  onDownload: (bytes: Uint8Array) => void;
+  onDownload: () => void;
   onError?: (error: unknown) => void;
   /** A search hit to open at; each new value moves to it. */
   searchHit?: Accessor<WordSearchHit | undefined>;
@@ -89,19 +103,16 @@ export type DocxEditorViewProps = {
 
 /** The collaborative DOCX editor: toolbar, pages, collaborators and comments. */
 export function DocxEditorView(props: DocxEditorViewProps) {
-  const download = () => {
-    editor
-      .idle()
-      .then(() => editor.save())
-      .then(props.onDownload)
-      .catch((error: unknown) => props.onError?.(error));
-  };
+  const download = () => props.onDownload();
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  const [pageColumn, setPageColumn] = createSignal<HTMLDivElement>();
+  let editorRoot: HTMLDivElement | undefined;
   let input: HTMLTextAreaElement | undefined;
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 
   const editor = createDocxEditor({
     doc: props.doc,
+    documentId: props.documentId,
     original: props.original,
     editable: props.canEdit,
     author: props.author,
@@ -352,8 +363,198 @@ export function DocxEditorView(props: DocxEditorViewProps) {
     </Show>
   );
 
+  /** What the ribbon and the phone's command bar show and do (getters, so
+   * they stay reactive when spread). */
+  const ribbonProps: DocxRibbonProps = {
+    get canEdit() {
+      return props.canEdit;
+    },
+    get canComment() {
+      return (
+        !!props.commentRoots &&
+        props.canComment() &&
+        editor.state()?.story.kind === 'body'
+      );
+    },
+    get format() {
+      return {
+        bold: format()?.bold,
+        italic: format()?.italic,
+        underline: format()?.underline,
+        strike: format()?.strike,
+        superscript: format()?.superscript,
+        subscript: format()?.subscript,
+      };
+    },
+    get fontSize() {
+      return format()?.size ?? null;
+    },
+    get fontFamily() {
+      return format()?.font ?? null;
+    },
+    get color() {
+      return format()?.color ?? null;
+    },
+    get highlight() {
+      return format()?.highlight ?? null;
+    },
+    get lineSpacing() {
+      return format()?.lineSpacing ?? null;
+    },
+    get inTable() {
+      return !!format()?.table;
+    },
+    get paragraphStyle() {
+      return format()?.style ?? null;
+    },
+    get paragraphStyles() {
+      return paragraphStyles();
+    },
+    get showMarkup() {
+      return editor.markup();
+    },
+    get tracking() {
+      return !!format()?.tracking;
+    },
+    get onRevision() {
+      return !!format()?.revision;
+    },
+    onFormat: (key) => command([{ op: 'toggleFormat', format: key }]),
+    onFontSize: (size) => command([{ op: 'setFormat', size }]),
+    onFontFamily: (font) => command([{ op: 'setFormat', font }]),
+    onColor: (color) => command([{ op: 'setFormat', color }]),
+    onHighlight: (highlight) => command([{ op: 'setFormat', highlight }]),
+    onClearFormat: () => command([{ op: 'clearFormat' }]),
+    onIndent: (forward) => command([{ op: 'indent', forward }]),
+    onLineSpacing: (value) =>
+      command([{ op: 'setParagraph', lineSpacing: { rule: 'auto', value } }]),
+    onTable: (op) => command([tableOp(op)]),
+    onRefocus: () => input?.focus(),
+    onParagraphStyle: (id) => {
+      if (id) editor.run([{ op: 'setStyle', style: id }]);
+      input?.focus();
+    },
+    onList: (kind) => command([{ op: 'toggleList', kind }]),
+    onAlign: (alignment: DocxAlignment) =>
+      command([{ op: 'setParagraph', align: alignment }]),
+    onUndo: () => {
+      fireAndForget(editor.undo(), 'docx-editor');
+      input?.focus();
+    },
+    onRedo: () => {
+      fireAndForget(editor.redo(), 'docx-editor');
+      input?.focus();
+    },
+    onInsertTable: () => command([{ op: 'insertTable', rows: 3, cols: 3 }]),
+    onInsertNote: (endnote) => command([{ op: 'insertNote', endnote }]),
+    get inBody() {
+      return editor.state()?.story.kind === 'body';
+    },
+    onToggleMarkup: () => {
+      fireAndForget(editor.setMarkup(!editor.markup()), 'docx-editor');
+      input?.focus();
+    },
+    onToggleTracking: () =>
+      command([{ op: 'setTracking', on: !format()?.tracking }]),
+    onAccept: (all) => command([{ op: 'acceptChanges', all }]),
+    onReject: (all) => command([{ op: 'rejectChanges', all }]),
+    onComment: beginComment,
+    onFind: () => find.show(false),
+  };
+
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+
+  const insertImages = async (
+    files: File[],
+    point?: { clientX: number; clientY: number }
+  ) => {
+    if (disposed || !props.canEdit || !editor.ready()) return;
+    const ops: EditOp[] = [];
+    if (point) {
+      const column =
+        scroller()?.querySelector<HTMLElement>('[data-docx-pages]');
+      if (column) {
+        const bounds = column.getBoundingClientRect();
+        if (
+          point.clientX >= bounds.left &&
+          point.clientX <= bounds.right &&
+          point.clientY >= bounds.top &&
+          point.clientY <= bounds.bottom
+        ) {
+          const pagePoint = pagePointAt(
+            bounds,
+            geometry(),
+            point.clientX,
+            point.clientY
+          );
+          if (pagePoint) {
+            const pos = await editor
+              .hitTest(pagePoint.page, pagePoint.x, pagePoint.y)
+              .catch(() => null);
+            if (disposed || !props.canEdit || !editor.ready()) return;
+            if (pos) ops.push({ op: 'select', anchor: pos, focus: pos });
+          }
+        }
+      }
+    }
+
+    let failed = 0;
+    for (const file of files) {
+      if (disposed || !props.canEdit || !editor.ready()) return;
+      try {
+        const normalized = await normalizeImageForEngine(
+          file,
+          file.name || 'Picture',
+          ['png', 'jpeg', 'gif']
+        );
+        const data = await blobToBase64(normalized);
+        ops.push({
+          op: 'insertImage',
+          data,
+          description: file.name || 'Picture',
+        });
+      } catch {
+        failed++;
+      }
+    }
+
+    if (disposed || !props.canEdit || !editor.ready()) return;
+
+    if (ops.some((op) => op.op === 'insertImage')) {
+      editor.run(ops);
+      input?.focus();
+    } else if (failed > 0) {
+      props.onError?.(new Error('That picture could not be inserted.'));
+    }
+  };
+
+  const imageDrop = createOfficeImageDrop({
+    canEdit: () => props.canEdit,
+    enabled: () => editor.ready(),
+    ignoreTarget: (target) => {
+      const el =
+        target instanceof Element
+          ? target
+          : target instanceof Node
+            ? target.parentElement
+            : null;
+      return Boolean(el?.closest('[data-docx-margin], [data-docx-footer]'));
+    },
+    onInsertImages: insertImages,
+    onError: (message) => props.onError?.(new Error(message)),
+  });
+
   return (
-    <div class="flex size-full min-h-0 min-w-0 flex-col bg-panel">
+    <div
+      ref={(el) => {
+        editorRoot = el;
+        imageDrop.guardRef(el);
+      }}
+      class="flex size-full min-h-0 min-w-0 flex-col bg-panel"
+    >
       {/* A DOCX is authored for paper: the engine draws white sheets with the
           document's own colours whatever the app theme is. */}
       <style>{`.docx-sheet { background: #fff; }
@@ -368,84 +569,14 @@ export function DocxEditorView(props: DocxEditorViewProps) {
 .docx-veil { background: rgb(255 255 255 / 0.55); }
 .docx-story-edge { border-color: oklch(from var(--color-accent, #3b82f6) l c h / 0.8); }`}</style>
       {props.actions?.(download)}
-      <DocxToolbar
-        canEdit={props.canEdit}
-        canComment={
-          !!props.commentRoots &&
-          props.canComment() &&
-          editor.state()?.story.kind === 'body'
-        }
-        format={{
-          bold: format()?.bold,
-          italic: format()?.italic,
-          underline: format()?.underline,
-          strike: format()?.strike,
-          superscript: format()?.superscript,
-          subscript: format()?.subscript,
-        }}
-        fontSize={format()?.size ?? null}
-        fontFamily={format()?.font ?? null}
-        color={format()?.color ?? null}
-        highlight={format()?.highlight ?? null}
-        lineSpacing={format()?.lineSpacing ?? null}
-        inTable={!!format()?.table}
-        paragraphStyle={format()?.style ?? null}
-        paragraphStyles={paragraphStyles()}
-        showMarkup={editor.markup()}
-        tracking={!!format()?.tracking}
-        onRevision={!!format()?.revision}
-        onFormat={(key) => {
-          editor.run([{ op: 'toggleFormat', format: key }]);
-          input?.focus();
-        }}
-        onFontSize={(size) => {
-          editor.run([{ op: 'setFormat', size }]);
-          input?.focus();
-        }}
-        onFontFamily={(font) => command([{ op: 'setFormat', font }])}
-        onColor={(color) => command([{ op: 'setFormat', color }])}
-        onHighlight={(highlight) => command([{ op: 'setFormat', highlight }])}
-        onClearFormat={() => command([{ op: 'clearFormat' }])}
-        onIndent={(forward) => command([{ op: 'indent', forward }])}
-        onLineSpacing={(value) =>
-          command([
-            { op: 'setParagraph', lineSpacing: { rule: 'auto', value } },
-          ])
-        }
-        onTable={(op) => command([tableOp(op)])}
-        onRefocus={() => input?.focus()}
-        onParagraphStyle={(id) => {
-          if (id) editor.run([{ op: 'setStyle', style: id }]);
-          input?.focus();
-        }}
-        onList={(kind) => {
-          editor.run([{ op: 'toggleList', kind }]);
-          input?.focus();
-        }}
-        onAlign={(alignment: DocxAlignment) => {
-          editor.run([{ op: 'setParagraph', align: alignment }]);
-          input?.focus();
-        }}
-        onUndo={() => fireAndForget(editor.undo(), 'docx-editor')}
-        onRedo={() => fireAndForget(editor.redo(), 'docx-editor')}
-        onInsertTable={() => {
-          editor.run([{ op: 'insertTable', rows: 3, cols: 3 }]);
-          input?.focus();
-        }}
-        onInsertNote={(endnote) => command([{ op: 'insertNote', endnote }])}
-        inBody={editor.state()?.story.kind === 'body'}
-        onToggleMarkup={() =>
-          fireAndForget(editor.setMarkup(!editor.markup()), 'docx-editor')
-        }
-        onToggleTracking={() =>
-          editor.run([{ op: 'setTracking', on: !format()?.tracking }])
-        }
-        onAccept={(all) => editor.run([{ op: 'acceptChanges', all }])}
-        onReject={(all) => editor.run([{ op: 'rejectChanges', all }])}
-        onComment={beginComment}
-        onFind={() => find.show(false)}
-      />
-      <div class="relative flex min-h-0 flex-1 flex-col">
+      <Show when={props.commands === 'ribbon'}>
+        <DocxRibbon {...ribbonProps} />
+      </Show>
+      <div
+        ref={imageDrop.ref}
+        data-docx-drop-surface=""
+        class="relative flex min-h-0 flex-1 flex-col"
+      >
         <div
           ref={setScroller}
           class="relative min-h-0 flex-1 overflow-auto bg-panel"
@@ -457,12 +588,16 @@ export function DocxEditorView(props: DocxEditorViewProps) {
               'grid-template-columns': `minmax(${SIDE_PADDING}px, 1fr) ${geometry().width}px minmax(${gutter()}px, 1fr)`,
             }}
           >
-            <div class="relative col-start-2 min-w-0">
+            <div ref={setPageColumn} class="relative col-start-2 min-w-0">
               <DocxPages
                 editor={editor}
                 scroller={scroller()}
                 editable={props.canEdit}
                 documentId={props.documentId}
+                editorRoot={() => editorRoot}
+                onInsertImages={(files) =>
+                  fireAndForget(insertImages(files), 'docx-paste-image')
+                }
                 onTextClick={onTextClick}
                 onComment={props.commentRoots ? beginComment : undefined}
                 onFind={(replace) => find.show(replace && props.canEdit)}
@@ -509,12 +644,20 @@ export function DocxEditorView(props: DocxEditorViewProps) {
           </div>
           <Show when={props.footer}>
             {(renderFooter) => (
-              <div class="mx-auto flex max-w-3xl flex-col gap-6 px-4 pb-16">
+              <div
+                class="mx-auto flex max-w-3xl flex-col gap-6 px-4 pb-16"
+                data-docx-footer=""
+              >
                 {renderFooter()(comments)}
               </div>
             )}
           </Show>
         </div>
+        {/* The footer holds the discussion: only then is there an end to jump
+            to. */}
+        <Show when={props.footer}>
+          <PageJumpButton scroller={scroller} column={pageColumn} />
+        </Show>
         <Show when={find.open()}>
           <div class="absolute top-2 right-4 z-10">
             <DocxFindBar
@@ -542,7 +685,11 @@ export function DocxEditorView(props: DocxEditorViewProps) {
             />
           </div>
         </Show>
+        <OfficeImageDropOverlay active={imageDrop.isDraggingOver()} />
       </div>
+      <Show when={props.commands === 'phone'}>
+        <DocxPhoneBar {...ribbonProps} />
+      </Show>
     </div>
   );
 }

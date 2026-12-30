@@ -4,6 +4,9 @@
 rec {
   region = "us-east-2";
   accountId = "569036502058";
+  # The egress address of the agent host that runs this cluster's rollouts:
+  # it reaches the API endpoint and Git over SSH.
+  agentHostCidr = "34.23.82.86/32";
   # The account of the regional EKS add-on image registry
   # (602401143452.dkr.ecr.<region>.amazonaws.com), the only ECR registry the
   # `ci` nodes may pull from.
@@ -16,6 +19,19 @@ rec {
     project = "observability-k8s";
     environment = "prod";
     managed-by = "opentofu";
+  };
+
+  # Load balancer logs (modules/lb-logs.nix): one private bucket, expired
+  # after `expireDays`. The SSH NLB has only a TCP listener, for which AWS
+  # writes no access logs, so its network interfaces get VPC flow logs here
+  # instead. ALB access logs can go to the same bucket (`alb/` prefix): the
+  # ALB is the Pulumi stack's.
+  lbLogs = {
+    bucket = "macro-observability-k8s-lb-logs";
+    expireDays = 90;
+    # Elastic Load Balancing's account in us-east-2, which writes ALB access
+    # logs there (AWS's ELB access log docs, per region).
+    elbAccount = "033677994240";
   };
 
   state = {
@@ -64,6 +80,12 @@ rec {
     name = "observability";
     # Newest version in EKS standard support; check before apply (README).
     version = "1.37";
+    # The operators' egress addresses that reach the public API endpoint
+    # (`var.public_access_cidrs` defaults to these; README "Cluster access").
+    publicAccessCidrs = [
+      "34.24.216.82/32"
+      agentHostCidr
+    ];
     # Managed node groups by name. To change the instance type, add a group,
     # apply, drain the old group's nodes, then remove it and apply again:
     # changing a group's type in place replaces the group, and every node
@@ -85,16 +107,19 @@ rec {
         count = 6;
       };
       # Forgejo Actions runners (`forgejo`): only runner pods tolerate the
-      # taint. Idle at zero nodes; the autoscaler adds one per pending job
-      # batch and removes it after 15 idle minutes.
+      # taint. One node stays warm (its runner slots keep the job image,
+      # test images and Cargo caches: ../cluster README "Node caches"); the
+      # autoscaler adds one per pending job batch and removes extras after
+      # 15 idle minutes. The disk holds those caches (wiped above 70%).
       ci = {
         instanceType = "m7a.2xlarge";
         amiType = "AL2023_x86_64_STANDARD";
-        diskGiB = 100;
+        diskGiB = 200;
         role = "ci";
         autoscaled = "ci";
-        min = 0;
-        max = 4;
+        min = 1;
+        # Two runner pods a node: a 16-job CI run starts at once.
+        max = 8;
         labels."macro.com/pool" = "ci";
         taints = [
           {
@@ -262,8 +287,9 @@ rec {
   # (modules/private-ingest.nix): an internal Network Load Balancer with a TLS
   # listener (the stack's certificate, which covers `hosts.otlp.hostname`) in
   # front of the edge nginx pods, offered as a PrivateLink endpoint service.
-  # Each connection is accepted by hand; only `allowedPrincipals` may ask, and
-  # from `supportedRegions` (cross-region PrivateLink) besides this one.
+  # Only `allowedPrincipals` may connect, from `supportedRegions`
+  # (cross-region PrivateLink) besides this one, and their connections are
+  # accepted automatically.
   # Senders still authenticate with the OTLP bearer token at Alloy; the edge
   # serves the same routes as through the ALB.
   privateIngest = {
@@ -347,9 +373,15 @@ rec {
       targetGroup = "obs-k8s-forgejo-ssh";
       # The container's SSH_LISTEN_PORT (rootless image: not root, so not 22).
       port = 2222;
-      # Open to the internet like the ALB: people clone from anywhere, and
-      # the server takes only keys registered in Forgejo.
-      sourceCidrs = [ "0.0.0.0/0" ];
+      # Only the agent host, which pushes and pulls over SSH; people use
+      # HTTPS. The NLB's traffic is in VPC flow logs (`lbLogs`).
+      sourceCidrs = [ agentHostCidr ];
+      # The tailnet address of Forgejo's SSH node (`tailnet`): once set,
+      # `hostname` resolves to it instead of the NLB. The operator keeps the
+      # node's key in a Secret, so it survives restarts; a node made anew
+      # (its Service or that Secret deleted) gets a new one, to set here.
+      # Admin console > Machines > forgejo-ssh, or `tailscale ip forgejo-ssh`.
+      tailnetAddress = null;
     };
 
     db = {
@@ -386,7 +418,42 @@ rec {
       "metrics-token"
       "runner-secret"
       "keda-token"
+      # The runners' Namespace token (../cluster, backend "namespace").
+      "nsc-token"
     ];
+
+    # Macro's Forgejo image (modules/forgejo-image.nix), built from the fork
+    # github.com/<image.github.repository> (its MACRO.md) by GitHub Actions,
+    # which pushes it here; the nodes pull it with their ECR read policy.
+    # Tags are immutable and the deploy pins a digest, so the newest
+    # `keepImages` multi-arch images stay for rollback, and each one's
+    # platform images (tagged `<tag>-<platform>`) `platformMargin` releases
+    # longer (modules/forgejo-image.nix).
+    image = {
+      repository = "forgejo";
+      keepImages = 30;
+      platforms = [
+        "amd64"
+        "arm64"
+      ];
+      platformMargin = 10;
+      untaggedDays = 14;
+      # The role the fork's workflow assumes through the account's GitHub
+      # OIDC provider: only from these refs, and it may push only here.
+      github = {
+        repository = "macro-inc/forgejo";
+        # The repository's OIDC `sub` prefix. It uses GitHub's immutable
+        # subject (owner and repository by name@id; `gh api
+        # repos/<repository>/actions/oidc/customization/sub`), so a renamed or
+        # recreated repository of the same name can't assume the role.
+        subPrefix = "repo:macro-inc@65687018/forgejo@1490888088";
+        refs = [
+          "refs/heads/macro"
+          "refs/tags/v*-macro.*"
+        ];
+        role = "forgejo-image-push";
+      };
+    };
 
     # AWS Backup of the repository volume: the gp3 StorageClass is shared,
     # so it is chosen by the tag the EBS CSI driver puts on every volume it
@@ -401,6 +468,22 @@ rec {
         value = "forgejo";
       };
     };
+  };
+
+  # The tailnet Git over SSH to Forgejo goes over (Tailscale; README
+  # "Tailnet"). The Tailscale operator in the cluster (../cluster,
+  # modules/tailscale.nix, `macro.tailscale`) signs in to it with an OAuth
+  # client kept in `operatorSecret`, made empty here and filled by hand; the
+  # client decides the tailnet. For now an operator's own tailnet, whose
+  # policy is edited by hand; Macro's own tailnet replaces it (README
+  # "Moving to another tailnet"), with its policy as code in
+  # tailnet/policy.hujson (`nix run .#tailnet-policy`).
+  tailnet = {
+    # The tailnet's DNS name (MagicDNS suffix), for the docs and checks.
+    name = "tail41eab0.ts.net";
+    operatorSecret = "${clusterSecretPrefix}tailscale-operator";
+    # Whether `policy.hujson` is this tailnet's policy.
+    policyAsCode = false;
   };
 
   # ECS task stops to Loki (modules/ecs-events.nix): the log group in

@@ -1,6 +1,6 @@
 use super::*;
 use agent_session_core::model::AgentMcpServer;
-use {connectors_outbound::fake::FakeConnection, connectors_outbound::fake::FakeConnectors};
+use {integration_catalog::fake::FakeConnection, integration_catalog::fake::FakeConnectors};
 
 fn slug(name: &str) -> McpServerSlug {
     McpServerSlug::parse(name).expect("a valid app slug")
@@ -14,7 +14,7 @@ const WIKI: &str = "https://wiki.example.com/mcp";
 
 fn provisioner(
     fake: &FakeConnectors,
-) -> EgressProvisioner<connectors_outbound::composition::Connectors> {
+) -> EgressProvisioner<integrations_core::mcp_runtime::Connectors> {
     EgressProvisioner::new(Arc::new(fake.build()), "https://egress.macro.com")
 }
 
@@ -56,13 +56,13 @@ async fn advertised(
 async fn an_agent_given_everything_is_advertised_the_owners_usable_apps() {
     let fake = FakeConnectors::new()
         .with_connection(&owner(), FakeConnection::app("linear"))
-        .with_connection(&owner(), FakeConnection::app("google_sheets"))
+        .with_connection(&owner(), FakeConnection::app("notion"))
         .with_connection(&owner(), FakeConnection::app("datadog").disabled())
         .with_connection(&owner(), FakeConnection::app("sentry").needs_reauth());
 
     let (slugs, custom) = advertised(&fake, &AgentMcpServers::OwnerConnections).await;
 
-    assert_eq!(slugs, ["google_sheets", "linear"]);
+    assert_eq!(slugs, ["linear", "notion"]);
     assert!(custom.is_empty());
 }
 
@@ -74,6 +74,7 @@ async fn restore_wraps_an_existing_token_in_a_fresh_listing() {
 
     let restored = provisioner(&fake)
         .restore(
+            AgentSessionId::new(),
             &owner(),
             "already-minted-token".to_owned(),
             &AgentMcpServers::OwnerConnections,
@@ -366,7 +367,9 @@ fn the_egress_environment_does_not_print_its_secrets() {
         environment,
         [
             "MACRO_EGRESS_URL".to_owned(),
-            "MACRO_SESSION_TOKEN".to_owned()
+            "MACRO_SESSION_TOKEN".to_owned(),
+            "ANTHROPIC_API_KEY".to_owned(),
+            "OPENCODE_CONFIG_CONTENT".to_owned(),
         ]
     );
 }

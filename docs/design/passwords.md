@@ -80,12 +80,15 @@ must enforce that bound and synchronized clocks with JWT leeway disabled.
 
 ## Team ownership and deletion
 
-Items belong to the team; `Record.user_id` records the immutable creator. New items
-include a team Edit grant unless `private=true`. Updates preserve grants; sharing
-replaces grants explicitly. Current human team administrators can view, edit,
+Items belong to the team; `Record.user_id` records the immutable creator. New human items
+include a team Edit grant unless `private=true`. Items created by an agent teammate receive
+only an Edit grant for the agent's owner (`GranteeKind::User`) and the revocable creator
+Agent Edit grant — never a default team grant — and the agent's owner may manage them
+(share, delete, and review agent access) alongside team administrators. Updates preserve
+grants; sharing replaces grants explicitly. Current human team administrators can view, edit,
 delete and change access to private items after their creator leaves. `canManage`,
 `canEdit` and `sharedWithTeam` are actor-specific response fields, never stored
-authority. `canEdit` reflects current edit grants or administrator access; a view-only
+authority. `canEdit` reflects current edit grants, management rights, or administrator access; a view-only
 recipient can reveal/copy but cannot edit fields or verification-code enrollment.
 Edit recipients can edit without creator/administrator grant-management privileges.
 Private means no team grant; direct recipients and administrators may retain access.
@@ -103,7 +106,18 @@ first create cannot race the proof. If data appears under that lease, release it
 before DSS takes the same lease for namespace purge. Any retained item or tombstone requires
 the trusted internal team purge, independent of user rollout. Absent provider
 configuration or failed purge blocks ordinary team cleanup. Namespace erasure precedes metadata purge; incomplete
-erasure retains retry identities and the closed-team fence.
+erasure retains retry identities and the closed-team fence. A finished purge
+records `purged_at` on the fence, so a retried team deletion (a later deletion
+step failed) returns at once without the provider; a closed team never requests
+a new setup, so no write recreates a namespace after the purge.
+A vault whose automatic setup never finished and that holds no item, intent or
+verification-code seed is the exception: purge asks the provisioner whether the
+setup created a namespace and erases it if so, but when the provisioner cannot
+answer it closes the fence and deletes the metadata anyway (`passwords.team.purge`
+outcome `namespace_unverified`). A namespace such a setup created partly stays
+at the provider, holding no values: it is the `team-<id>` namespace of a team
+whose closed-team fence outlives its `team` row, and the lifecycle role setup
+writes first can still erase it.
 
 Hosted human admission evaluates `enable-passwords-v1` for the authenticated
 user through the shared strict feature_flags transport. Disabled, missing or

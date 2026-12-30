@@ -150,6 +150,30 @@ export type CreatePropertyDefinitionRequest = {
 export type CreatePropertyScope = 'user' | 'team';
 
 /**
+ * Add a status to a catalog.
+ */
+export type CreateStatusOptionRequest = {
+    /**
+     * `#RRGGBB`; omitted to use the group's color.
+     */
+    color?: string | null;
+    /**
+     * One of backlog, unstarted, started, completed, canceled. Fixed once
+     * created.
+     */
+    group: string;
+    /**
+     * Chosen by the client, so a retried create returns the status it made.
+     */
+    id: string;
+    name: string;
+    /**
+     * The team's catalog; omitted for the caller's own.
+     */
+    team_id?: string | null;
+};
+
+/**
  * Data type for property values, determining storage and validation.
  */
 export type DataType = 'BOOLEAN' | 'DATE' | 'DATE_RANGE' | 'NUMBER' | 'STRING' | 'SELECT_NUMBER' | 'SELECT_STRING' | 'TAG' | 'ENTITY' | 'LINK';
@@ -241,6 +265,10 @@ export type EntityPropertyResponse = {
  */
 export type EntityPropertyWithDefinition = {
     definition: PropertyDefinition;
+    /**
+     * The definition's options on reads. A task Status write carries only
+     * the option it stored.
+     */
     options?: Array<PropertyOption> | null;
     property: EntityProperty;
     value?: null | PropertyValue;
@@ -431,11 +459,26 @@ export type PropertyDefinitionWithOptionsResponse = {
  * A selectable option for select-type properties (service representation).
  */
 export type PropertyOption = {
+    /**
+     * An archived option stays on the values that hold it but is no longer
+     * offered for new ones.
+     */
+    archived?: boolean;
     color: string | null;
     created_at: string;
     display_order: number;
+    /**
+     * The option's group; each property defines its values (Status: its
+     * category).
+     */
+    group?: string | null;
     id: string;
+    owner?: null | PropertyOwner;
     property_definition_id: string;
+    /**
+     * The option this owned copy was made from.
+     */
+    source_option_id?: string | null;
     updated_at: string;
     value: PropertyOptionValue;
 };
@@ -444,10 +487,25 @@ export type PropertyOption = {
  * Property option response (API representation).
  */
 export type PropertyOptionResponse = {
+    /**
+     * An archived option stays on the values that hold it but is no longer
+     * offered for new ones.
+     */
+    archived?: boolean;
     color?: string | null;
     displayOrder: number;
+    /**
+     * The option's group; each property defines its values (Status: its
+     * category).
+     */
+    group?: string | null;
     id: string;
+    owner?: null | PropertyOwner;
     propertyDefinitionId: string;
+    /**
+     * The option this owned copy was made from.
+     */
+    sourceOptionId?: string | null;
     value: PropertyOptionValue;
 };
 
@@ -581,6 +639,22 @@ export type PropertyValue = {
      * Multi-select: {"type": "Link", "value": ["https://example.com", "https://other.com"]} (length 0+)
      */
     value: Array<string>;
+};
+
+/**
+ * The new order of a catalog's statuses: each listed status takes its
+ * position as its display order; statuses not listed keep theirs. A built-in
+ * status stands for the catalog's copy of it.
+ */
+export type ReorderStatusOptionsRequest = {
+    /**
+     * Every active status of the catalog, each once, in the new order.
+     */
+    option_ids: Array<string>;
+    /**
+     * The team's catalog; omitted for the caller's own.
+     */
+    team_id?: string | null;
 };
 
 /**
@@ -725,6 +799,22 @@ export type UpdatePropertyOptionRequest = {
      * New string value (label text). Only valid for SelectString and Tag properties.
      */
     value?: string | null;
+};
+
+/**
+ * Rename or recolor a status. Omitted fields keep their value.
+ */
+export type UpdateStatusOptionRequest = {
+    /**
+     * `#RRGGBB`, or an empty string to use the group's color again.
+     */
+    color?: string | null;
+    name?: string | null;
+    /**
+     * For a built-in status, the team's catalog whose copy to edit; omitted
+     * for the caller's own. Ignored for a catalog's own status.
+     */
+    team_id?: string | null;
 };
 
 export type ListPropertiesData = {
@@ -1374,6 +1464,137 @@ export type BulkUpdateEntitiesPropertyOptionsResponses = {
 };
 
 export type BulkUpdateEntitiesPropertyOptionsResponse2 = BulkUpdateEntitiesPropertyOptionsResponses[keyof BulkUpdateEntitiesPropertyOptionsResponses];
+
+export type CreateStatusOptionData = {
+    body: CreateStatusOptionRequest;
+    path?: never;
+    query?: never;
+    url: '/properties/status_options';
+};
+
+export type CreateStatusOptionErrors = {
+    /**
+     * Invalid name, group or color
+     */
+    400: unknown;
+    /**
+     * Custom task statuses are not enabled for the caller, or not an owner or admin of the team
+     */
+    403: unknown;
+    /**
+     * Duplicate name, id in use, or the catalog is full
+     */
+    409: unknown;
+};
+
+export type CreateStatusOptionResponses = {
+    201: PropertyOption;
+};
+
+export type CreateStatusOptionResponse = CreateStatusOptionResponses[keyof CreateStatusOptionResponses];
+
+export type ReorderStatusOptionsData = {
+    body: ReorderStatusOptionsRequest;
+    path?: never;
+    query?: never;
+    url: '/properties/status_options/order';
+};
+
+export type ReorderStatusOptionsErrors = {
+    /**
+     * Custom task statuses are not enabled for the caller, or not an owner or admin of the team
+     */
+    403: unknown;
+    /**
+     * The ids are not every active status of the catalog, each once
+     */
+    404: unknown;
+};
+
+export type ReorderStatusOptionsResponses = {
+    /**
+     * Reordered
+     */
+    204: void;
+};
+
+export type ReorderStatusOptionsResponse = ReorderStatusOptionsResponses[keyof ReorderStatusOptionsResponses];
+
+export type UpdateStatusOptionData = {
+    body: UpdateStatusOptionRequest;
+    path: {
+        /**
+         * Status option ID
+         */
+        option_id: string;
+    };
+    query?: never;
+    url: '/properties/status_options/{option_id}';
+};
+
+export type UpdateStatusOptionErrors = {
+    /**
+     * Invalid name or color
+     */
+    400: unknown;
+    /**
+     * Custom task statuses are not enabled for the caller, or not an owner or admin of the team
+     */
+    403: unknown;
+    /**
+     * No active status the caller can edit
+     */
+    404: unknown;
+    /**
+     * Duplicate name
+     */
+    409: unknown;
+};
+
+export type UpdateStatusOptionResponses = {
+    200: PropertyOption;
+};
+
+export type UpdateStatusOptionResponse = UpdateStatusOptionResponses[keyof UpdateStatusOptionResponses];
+
+export type ArchiveStatusOptionData = {
+    body?: never;
+    path: {
+        /**
+         * Status option ID
+         */
+        option_id: string;
+    };
+    query?: {
+        /**
+         * For a built-in status, the team's catalog whose copy to archive;
+         * omitted for the caller's own. Ignored for a catalog's own status.
+         */
+        team_id?: string;
+    };
+    url: '/properties/status_options/{option_id}/archive';
+};
+
+export type ArchiveStatusOptionErrors = {
+    /**
+     * Custom task statuses are not enabled for the caller, or not an owner or admin of the team
+     */
+    403: unknown;
+    /**
+     * No status the caller can edit
+     */
+    404: unknown;
+    /**
+     * The catalog's last unstarted or completed status
+     */
+    409: unknown;
+};
+
+export type ArchiveStatusOptionResponses = {
+    200: PropertyOption;
+};
+
+export type ArchiveStatusOptionResponse = ArchiveStatusOptionResponses[keyof ArchiveStatusOptionResponses];
 
 export type ListTagsData = {
     body?: never;

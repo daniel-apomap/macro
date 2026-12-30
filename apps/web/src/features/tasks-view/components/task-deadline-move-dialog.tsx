@@ -22,16 +22,15 @@ export function TaskDeadlineMoveDialog(props: {
     >
       <div class="flex flex-col gap-4 p-5">
         <Dialog.Title id={titleId} class="text-base font-medium">
-          {t('workspaceTasks.rescheduleTask')}
+          {t('tasksView.rescheduleTask')}
         </Dialog.Title>
         <p class="text-sm text-ink-muted">
-          {t('workspaceTasks.chooseDueDateInBucket', {
+          {t('tasksView.chooseDueDateIn', {
             bucket: props.picker?.label ?? '',
           })}
         </p>
         <DatePicker
-          aria-label={t('workspaceTasks.newTaskDueDate')}
-          placeholder={t('workspaceTasks.selectDate')}
+          aria-label={t('tasksView.newDueDate')}
           required
           value={props.picker?.value ?? ''}
           min={props.picker?.min}
@@ -45,7 +44,7 @@ export function TaskDeadlineMoveDialog(props: {
             disabled={!props.picker?.value}
             onClick={props.onApply}
           >
-            {t('workspaceTasks.apply')}
+            {t('tasksView.apply')}
           </Button>
         </div>
       </div>

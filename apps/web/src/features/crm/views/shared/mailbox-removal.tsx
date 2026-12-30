@@ -1,18 +1,15 @@
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
+import { onElementConnect } from '@core/util/onElementConnect';
 import { Key } from '@solid-primitives/keyed';
 import { Button } from '@ui';
 import { Skeleton } from '@ui/components/Skeleton';
+import { createUniqueId, Match, onCleanup, Show, Switch } from 'solid-js';
 import {
-  type Accessor,
-  type JSX,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-  untrack,
-} from 'solid-js';
-import { TeamMemberRow } from '../../../settings/components/team-member-row';
+  AddressBreak,
+  TeamMemberRow,
+} from '../../../settings/components/team-member-row';
+import { ConnectAction, StatusDot } from '../../../settings/integration-ui';
 import {
   SettingsCard,
   SettingsPage,
@@ -24,7 +21,7 @@ import {
   trashDate,
   trashTime,
 } from '../../components/mailbox-removal';
-import type { CrmQuery } from '../../context/crm-sources';
+import type { CrmCapabilities, CrmQuery } from '../../context/crm-sources';
 import {
   type RemovalRefusal,
   removalRecords,
@@ -38,6 +35,7 @@ import {
   trashContactName,
   unlistedTrashRecords,
 } from '../../core/mailbox-removal';
+import type { Pipeline } from '../../core/pipeline';
 import type {
   RemovalPromptNotices,
   TrashRestore,
@@ -86,14 +84,35 @@ export function removalNotices(
   };
 }
 
-export function restoreNotices(feedback: Feedback): TrashRestoreNotices {
+export function restoreNotices(
+  feedback: Feedback,
+  deletionHint: () => string
+): TrashRestoreNotices {
   return {
     restored: (done) => feedback.success(restoreMessage(done)),
-    failed: (refusal) =>
+    failed: (refusal) => {
+      if (refusal === 'deletion_permission') {
+        feedback.failure(deletionHint());
+        return;
+      }
       feedback.failure(
         isGone(refusal) ? t('crm.trashGone') : t('crm.trashRestoreFailed')
-      ),
+      );
+    },
   };
+}
+
+/**
+ * Who may restore a deletion: whoever holds the team's delete role. An admin
+ * left out can only be missing the owner role, whatever settings were read.
+ */
+export function deletionRestorePermission(
+  permissions: Pick<CrmCapabilities, 'permissions' | 'role'>
+): string {
+  return permissions.permissions().deleteRecords === 'owner' ||
+    permissions.role() === 'admin'
+    ? t('crm.trashRestorePermissionOwner')
+    : t('crm.trashRestorePermission');
 }
 
 /** A query's rows, kept through a failed refetch; none while it first loads. */
@@ -101,7 +120,10 @@ function settled<T>(query: CrmQuery<T>): T | undefined {
   return query.isPending ? undefined : query.data;
 }
 
-function RetryRow(props: { message: string; query: CrmQuery<unknown> }) {
+function RetryRow(props: {
+  message: string;
+  query: Pick<CrmQuery<unknown>, 'refetch'>;
+}) {
   return (
     <SettingsRow
       label={
@@ -121,20 +143,79 @@ function RetryRow(props: { message: string; query: CrmQuery<unknown> }) {
   );
 }
 
+/** The address, when the name isn't it, and whether the mailbox shares. */
+function MailboxSummary(props: { mailbox: SharedMailbox; name: string }) {
+  return (
+    <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+      <Show when={props.mailbox.email !== props.name}>
+        <span class="min-w-0 break-words">
+          <AddressBreak text={props.mailbox.email} />
+        </span>
+      </Show>
+      <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <span aria-hidden="true" class="inline-flex">
+          <StatusDot
+            state={props.mailbox.sharing ? 'connected' : 'disconnected'}
+          />
+        </span>
+        {props.mailbox.isSharedInbox
+          ? t('crm.sharedInboxSummary', {
+              status: sharingStatus(props.mailbox),
+            })
+          : sharingStatus(props.mailbox)}
+      </span>
+    </span>
+  );
+}
+
+function sharingStatus(mailbox: SharedMailbox) {
+  return mailbox.sharing
+    ? t('crm.sharedMailboxSharing')
+    : t('crm.sharedMailboxStopped');
+}
+
+/**
+ * A shared mailbox's Remove, which asks before removing what only that
+ * mailbox added. It spins while the counts load.
+ */
+function RemoveMailboxAction(props: {
+  mailbox: SharedMailbox;
+  disabled: boolean;
+  checking: boolean;
+  onRemove: (opener: HTMLElement | undefined) => void;
+}) {
+  let button: HTMLButtonElement | undefined;
+  return (
+    <ConnectAction
+      ref={(element) => {
+        button = element;
+      }}
+      label={t('crm.sharedMailboxRemove')}
+      ariaLabel={t('crm.sharedMailboxRemoveLabel', {
+        mailbox: props.mailbox.email,
+      })}
+      variant="danger"
+      disabled={props.disabled}
+      loading={props.checking}
+      onClick={() => props.onRemove(button)}
+    />
+  );
+}
+
 /**
  * Settings → CRM's Shared mailboxes: every mailbox that shares or has
- * shared, with its owner, and a ⋯ the view supplies. Hidden while there are
- * none.
+ * shared, with its owner and its Remove. Hidden while there are none.
  */
 export function SharedMailboxesSection(props: {
   query: CrmQuery<SharedMailbox[]>;
   userId: string | undefined;
   /** A person's display name, empty when it isn't known. */
   nameOf: (userId: string) => string;
-  menu: (
-    mailbox: Accessor<SharedMailbox>,
-    name: Accessor<string>
-  ) => JSX.Element;
+  /** A removal is under way, so no other Remove starts one. */
+  busy: boolean;
+  /** The mailbox whose counts are loading. */
+  checking: string | null;
+  onRemove: (linkId: string, opener: HTMLElement | undefined) => void;
 }) {
   const mailboxes = () => settled(props.query) ?? [];
   return (
@@ -163,25 +244,34 @@ export function SharedMailboxesSection(props: {
               <Key each={mailboxes()} by="linkId">
                 {(mailbox) => {
                   const name = () =>
-                    props.nameOf(mailbox().userId) || mailbox().email;
-                  // Once per mailbox: when a removal changes the row, its ⋯
-                  // stays the element the prompt returns focus to.
-                  const menu = untrack(() => props.menu(mailbox, name));
+                    mailbox().isSharedInbox
+                      ? mailbox().email
+                      : props.nameOf(mailbox().userId) || mailbox().email;
+                  // Once per mailbox: when a removal changes the row, its
+                  // Remove stays the element the prompt returns focus to.
+                  const action = (
+                    <RemoveMailboxAction
+                      mailbox={mailbox()}
+                      disabled={props.busy}
+                      checking={props.checking === mailbox().linkId}
+                      onRemove={(from) =>
+                        props.onRemove(mailbox().linkId, from)
+                      }
+                    />
+                  );
                   return (
                     <TeamMemberRow
                       userId={mailbox().userId}
                       name={name()}
-                      email={
-                        mailbox().email === name() ? undefined : mailbox().email
+                      isCurrentUser={
+                        !mailbox().isSharedInbox &&
+                        mailbox().userId === props.userId
                       }
-                      isCurrentUser={mailbox().userId === props.userId}
                       isAgent={false}
                       summary={
-                        mailbox().sharing
-                          ? t('crm.sharedMailboxSharing')
-                          : t('crm.sharedMailboxStopped')
+                        <MailboxSummary mailbox={mailbox()} name={name()} />
                       }
-                      menu={menu}
+                      menu={action}
                     />
                   );
                 }}
@@ -195,48 +285,119 @@ export function SharedMailboxesSection(props: {
 }
 
 /** What a removal's buttons act on, which two removals of one mailbox differ in. */
-function removalLabel(removal: TrashRemoval) {
+function removalLabel(removal: TrashRemoval, removedBy: string) {
   return {
     records: removalRecords(removal.companies, removal.contacts),
-    mailbox: removal.mailbox,
+    mailbox: removal.mailbox ?? '',
+    name: removedBy,
     removed: trashTime(removal.removedAt),
   };
 }
 
+function removalTitle(removal: TrashRemoval, removedBy: string) {
+  return removal.mailbox === null
+    ? t('crm.trashDeletedBy', { name: removedBy })
+    : t('crm.trashFrom', { mailbox: removal.mailbox });
+}
+
 function removalSummary(removal: TrashRemoval, removedBy: string) {
-  return t('crm.trashSummary', {
+  const parts = {
     records: removalRecords(removal.companies, removal.contacts),
     removed: trashDate(removal.removedAt),
     name: removedBy,
     purge: trashDate(removal.purgeAfter),
-  });
+  };
+  return removal.mailbox === null
+    ? t('crm.trashDeletionSummary', parts)
+    : t('crm.trashSummary', parts);
 }
 
+/** The viewer's own trashed pipelines in the Trash, each with its Restore. */
+export type PipelineTrash = {
+  query: CrmQuery<Pipeline[]>;
+  /** A restore is under way, so no other starts. */
+  busy: () => boolean;
+  /** Resolves to whether the pipeline left the Trash. */
+  restore: (pipeline: Pipeline) => Promise<boolean>;
+};
+
 /**
- * Settings → CRM's Trash: what removals took out of CRM, for 30 days. An
- * admin sees every removal, anyone else their own. Hidden while empty.
+ * Settings → CRM's Trash: what removals took out of CRM, for 30 days, and the
+ * pipelines the viewer trashed. An admin sees every removal, anyone else their
+ * own. Hidden while empty.
  */
 export function TrashSection(props: {
   query: CrmQuery<TrashRemoval[]>;
+  pipelines: PipelineTrash;
   /** A person's display name, empty when it isn't known. */
   nameOf: (userId: string) => string;
   restore: TrashRestore;
+  /** Why Restore is off on deletions, when it is. */
+  deletionHint: () => string | undefined;
   onView: (removalId: string) => void;
+  /** The removal whose page went back, whose View takes focus again. */
+  viewed?: string;
 }) {
   const removals = () => settled(props.query) ?? [];
+  const pipelines = () => settled(props.pipelines.query) ?? [];
+  const failedReads = {
+    refetch: () =>
+      Promise.all(
+        [props.query, props.pipelines.query]
+          .filter((query) => query.isError)
+          .map((query) => query.refetch())
+      ),
+  };
+  const pipelineRestores = new Map<string, HTMLButtonElement>();
+  // Restore turns the buttons off, which drops focus, and takes its row away:
+  // focus goes to the next pipeline's Restore, else the one before, or back to
+  // the same Restore when the pipeline stayed, unless the person moved on.
+  const restorePipeline = async (pipeline: Pipeline) => {
+    const listed = pipelines();
+    const at = listed.findIndex(({ id }) => id === pipeline.id);
+    const neighbour = listed[at + 1] ?? listed[at - 1];
+    const restored = await props.pipelines.restore(pipeline);
+    const target = restored ? neighbour?.id : pipeline.id;
+    const button = target ? pipelineRestores.get(target) : undefined;
+    if (!button?.isConnected) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    button.focus();
+  };
+  // Back unmounts what held focus, so its removal's View takes it once shown,
+  // unless the person has moved focus elsewhere meanwhile.
+  const refocus = (removalId: string, view: HTMLElement) => {
+    if (props.viewed !== removalId) return;
+    onElementConnect(view, () => {
+      if (props.viewed !== removalId) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      view.focus();
+    });
+  };
+  const hintId = createUniqueId();
+  const hint = (removal: TrashRemoval) =>
+    removal.kind === 'deletion' ? props.deletionHint() : undefined;
   return (
-    <Show when={props.query.isError || removals().length > 0}>
+    <Show
+      when={
+        props.query.isError ||
+        removals().length > 0 ||
+        props.pipelines.query.isError ||
+        pipelines().length > 0
+      }
+    >
       <SettingsSection title={t('crm.trashTitle')}>
         <SettingsCard class="@container">
-          <Show when={props.query.isError}>
-            <RetryRow message={t('crm.trashLoadFailed')} query={props.query} />
+          <Show when={props.query.isError || props.pipelines.query.isError}>
+            <RetryRow message={t('crm.trashLoadFailed')} query={failedReads} />
           </Show>
           <Key each={removals()} by="id">
             {(removal) => (
               <SettingsRow
                 label={
                   <span class="wrap-anywhere">
-                    {t('crm.trashFrom', { mailbox: removal().mailbox })}
+                    {removalTitle(removal(), props.nameOf(removal().removedBy))}
                   </span>
                 }
                 description={removalSummary(
@@ -247,11 +408,14 @@ export function TrashSection(props: {
               >
                 <div class="flex flex-wrap gap-2 @[460px]:justify-end">
                   <Button
+                    ref={(view) => refocus(removal().id, view)}
                     variant="ghost"
                     size="sm"
                     aria-label={t(
-                      'crm.trashViewLabel',
-                      removalLabel(removal())
+                      removal().mailbox === null
+                        ? 'crm.trashDeletionViewLabel'
+                        : 'crm.trashViewLabel',
+                      removalLabel(removal(), props.nameOf(removal().removedBy))
                     )}
                     onClick={() => props.onView(removal().id)}
                   >
@@ -260,10 +424,14 @@ export function TrashSection(props: {
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={!!props.restore.busy()}
+                    disabled={!!props.restore.busy() || !!hint(removal())}
+                    tooltip={hint(removal())}
+                    aria-describedby={hint(removal()) ? hintId : undefined}
                     aria-label={t(
-                      'crm.trashRestoreAllLabel',
-                      removalLabel(removal())
+                      removal().mailbox === null
+                        ? 'crm.trashDeletionRestoreAllLabel'
+                        : 'crm.trashRestoreAllLabel',
+                      removalLabel(removal(), props.nameOf(removal().removedBy))
                     )}
                     onClick={() =>
                       fireAndForget(
@@ -278,7 +446,50 @@ export function TrashSection(props: {
               </SettingsRow>
             )}
           </Key>
+          <Key each={pipelines()} by="id">
+            {(pipeline) => (
+              <SettingsRow
+                label={<span class="wrap-anywhere">{pipeline().name}</span>}
+                description={t('crm.trashPipelineSummary', {
+                  trashed: trashDate(pipeline().trashedAt ?? ''),
+                })}
+                stackOnNarrow
+              >
+                <div class="flex flex-wrap gap-2 @[460px]:justify-end">
+                  <Button
+                    ref={(button) => {
+                      const id = pipeline().id;
+                      pipelineRestores.set(id, button);
+                      onCleanup(() => pipelineRestores.delete(id));
+                    }}
+                    variant="secondary"
+                    size="sm"
+                    disabled={props.pipelines.busy()}
+                    aria-label={t('crm.trashRestoreLabel', {
+                      name: pipeline().name,
+                    })}
+                    onClick={() =>
+                      fireAndForget(restorePipeline(pipeline()), 'crm')
+                    }
+                  >
+                    {t('crm.trashRestore')}
+                  </Button>
+                </div>
+              </SettingsRow>
+            )}
+          </Key>
         </SettingsCard>
+        <Show
+          when={
+            removals().some((removal) => hint(removal)) && props.deletionHint()
+          }
+        >
+          {(text) => (
+            <span id={hintId} class="sr-only">
+              {text()}
+            </span>
+          )}
+        </Show>
       </SettingsSection>
     </Show>
   );
@@ -308,13 +519,17 @@ function contactDescription(contact: TrashContact) {
 function RestoreButton(props: {
   name: string;
   disabled: boolean;
+  hint: string | undefined;
+  hintId: string;
   onRestore: () => void;
 }) {
   return (
     <Button
       variant="secondary"
       size="sm"
-      disabled={props.disabled}
+      disabled={props.disabled || !!props.hint}
+      tooltip={props.hint}
+      aria-describedby={props.hint ? props.hintId : undefined}
       aria-label={t('crm.trashRestoreLabel', { name: props.name })}
       onClick={props.onRestore}
     >
@@ -329,10 +544,20 @@ function RestoreButton(props: {
  */
 export function TrashRemovalPage(props: {
   query: CrmQuery<TrashRemovalDetail | null>;
+  /** A person's display name, empty when it isn't known. */
+  nameOf: (userId: string) => string;
   restore: TrashRestore;
+  /** Why Restore is off on deletions, when it is. */
+  deletionHint: () => string | undefined;
   onBack: () => void;
+  backRef?: (element: HTMLButtonElement) => void;
+  /** After a restore that leaves nothing of the removal in the Trash. */
+  onRestored: () => void;
 }) {
   const detail = () => settled(props.query);
+  const hintId = createUniqueId();
+  const hint = () =>
+    detail()?.removal.kind === 'deletion' ? props.deletionHint() : undefined;
   let closed = false;
   onCleanup(() => {
     closed = true;
@@ -346,16 +571,18 @@ export function TrashRemovalPage(props: {
     });
     if (closed) return;
     if (done && (!records || (done.counted && done.remaining === 0)))
-      props.onBack();
+      props.onRestored();
   };
   const busy = () => !!props.restore.busy();
+  const title = () => {
+    const removal = detail()?.removal;
+    return removal
+      ? removalTitle(removal, props.nameOf(removal.removedBy))
+      : t('crm.trashTitle');
+  };
   return (
     <SettingsPage
-      title={
-        detail()
-          ? t('crm.trashFrom', { mailbox: detail()?.removal.mailbox ?? '' })
-          : t('crm.trashTitle')
-      }
+      title={title()}
       description={
         detail()
           ? t('crm.trashDetailDescription', {
@@ -369,17 +596,27 @@ export function TrashRemovalPage(props: {
       }
       onBack={props.onBack}
       backLabel="CRM"
+      backRef={props.backRef}
       showTitleInSheet
       actions={
         <Show when={detail()}>
           <Button
             variant="secondary"
             size="sm"
-            disabled={busy()}
+            disabled={busy() || !!hint()}
+            tooltip={hint()}
+            aria-describedby={hint() ? hintId : undefined}
             onClick={() => fireAndForget(restore(), 'crm')}
           >
             {t('crm.trashRestoreAll')}
           </Button>
+          <Show when={hint()}>
+            {(text) => (
+              <span id={hintId} class="sr-only">
+                {text()}
+              </span>
+            )}
+          </Show>
         </Show>
       }
     >
@@ -439,6 +676,8 @@ export function TrashRemovalPage(props: {
                           <RestoreButton
                             name={trashCompanyName(company())}
                             disabled={busy()}
+                            hint={hint()}
+                            hintId={hintId}
                             onRestore={() =>
                               fireAndForget(
                                 restore([
@@ -470,6 +709,8 @@ export function TrashRemovalPage(props: {
                           <RestoreButton
                             name={trashContactName(contact())}
                             disabled={busy()}
+                            hint={hint()}
+                            hintId={hintId}
                             onRestore={() =>
                               fireAndForget(
                                 restore([

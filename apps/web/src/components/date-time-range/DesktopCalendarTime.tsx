@@ -74,9 +74,7 @@ export function DesktopCalendarTime(props: {
     editableClockValue(
       props.value,
       model.state.shown,
-      model.state.typed !== undefined || model.state.navigated
-        ? model.highlighted()?.value
-        : undefined,
+      model.resolved()?.value,
       props.format,
       formatLocale()
     );
@@ -126,6 +124,18 @@ export function DesktopCalendarTime(props: {
     } else if (event.key === 'Enter' && open()) {
       event.preventDefault();
       event.stopPropagation();
+      commit();
+    } else if (
+      event.key === 'Tab' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.isComposing &&
+      open()
+    ) {
+      // Commit before native Tab chooses its next focusable element: if
+      // committing hides a sibling control (such as the end date button),
+      // waiting until blur would unmount the element Tab just targeted.
       commit();
     }
   };
@@ -204,7 +214,10 @@ export function DesktopCalendarTime(props: {
             ref={input}
             variant="bare"
             size="field"
-            class="h-full w-full rounded-[inherit] pr-9 text-[inherit]"
+            class={cn(
+              'h-full w-full rounded-[inherit] text-[length:inherit]',
+              display().meridiem && 'pr-9'
+            )}
             role="combobox"
             aria-label={props.label}
             aria-expanded={open()}
@@ -222,11 +235,9 @@ export function DesktopCalendarTime(props: {
               if (!open() && document.activeElement === input) activate();
             }}
             onInput={(event) => {
-              model.input(
-                event.currentTarget.value,
-                event.inputType.startsWith('insert')
-              );
-              event.currentTarget.value = display().time;
+              if (props.disabled) return;
+              if (!open()) props.onOpen(model.reset);
+              model.input(event.currentTarget.value, false);
               reveal();
             }}
             onBlur={commit}

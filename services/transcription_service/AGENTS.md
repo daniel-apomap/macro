@@ -22,7 +22,7 @@ storing transcripts is `crates/comms/call`. Check: `python -m unittest` here, af
 - `lk` reads `livekit.toml`, which deploys copy from the environment's file; it
   refuses credentials for any other project.
 - The workflows are generated: change `deploy_transcription_agent.rs` in
-  `xtask_workflows` (`LK_VERSION`, `LK_SHA256`), then `cargo x workflows`.
+  `xtask_workflows` (`LK_VERSION`, `LK_SHA256`), then `just x workflows`.
 
 Keep hosted AssemblyAI as the default. `CALL_TRANSCRIPTION_PROVIDER=mistral`
 captures authorized mics locally (`microphones.py`). Only `mistral_speech.py`

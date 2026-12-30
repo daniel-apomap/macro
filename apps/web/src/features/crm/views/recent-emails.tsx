@@ -5,6 +5,7 @@ import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import { createSignal, Show } from 'solid-js';
 import type { ItemListSource } from '../context/crm-sources';
 import type { CrmContact } from '../core/contact';
+import { whenListFails } from '../primitives/list-failure';
 import { RecordItemList } from './record-item-list';
 import { readableMail, useCompanyMail, useContactMail } from './record-mail';
 import { useCompanyEmailsQuery, useContactEmailsQuery } from './use-crm';
@@ -16,8 +17,14 @@ function RecentEmails(props: {
   /** Shown in place of the list for an archived record, whose mail isn't read. */
   archivedNote?: string;
   onViewAll?: () => void;
+  /** Called once each time the list starts failing while shown. */
+  onFailure?: () => void;
 }) {
   const [expanded, setExpanded] = createSignal(true);
+  whenListFails(
+    () => props.source.isEnabled && props.source.isError,
+    () => props.onFailure?.()
+  );
   const count = () => props.source.data?.entities.length ?? 0;
   const show = () =>
     !!props.archivedNote ||
@@ -58,7 +65,11 @@ function RecentEmails(props: {
           <Show
             when={props.archivedNote}
             fallback={
-              <RecordItemList source={props.source} limit={PREVIEW_COUNT} />
+              <RecordItemList
+                source={props.source}
+                label={t('crmRecord.recentEmails')}
+                limit={PREVIEW_COUNT}
+              />
             }
           >
             {(note) => <p class="text-xs text-ink-muted">{note()}</p>}
@@ -73,11 +84,12 @@ function RecentEmails(props: {
 export function ContactRecentEmails(props: {
   contact?: CrmContact;
   onViewAll?: () => void;
+  onFailure?: () => void;
 }) {
   const mail = useContactMail(() => props.contact);
   const source = readableMail(
     useContactEmailsQuery(
-      mail.addresses,
+      mail.scope,
       () => 'team',
       () => 'all',
       PREVIEW_COUNT
@@ -93,6 +105,7 @@ export function ContactRecentEmails(props: {
           : undefined
       }
       onViewAll={props.onViewAll}
+      onFailure={props.onFailure}
     />
   );
 }
@@ -101,11 +114,12 @@ export function ContactRecentEmails(props: {
 export function CompanyRecentEmails(props: {
   company?: CrmCompanyEntity;
   onViewAll?: () => void;
+  onFailure?: () => void;
 }) {
   const mail = useCompanyMail(() => props.company);
   const source = readableMail(
     useCompanyEmailsQuery(
-      mail.domains,
+      mail.scope,
       () => 'team',
       () => 'all',
       PREVIEW_COUNT
@@ -121,6 +135,7 @@ export function CompanyRecentEmails(props: {
           : undefined
       }
       onViewAll={props.onViewAll}
+      onFailure={props.onFailure}
     />
   );
 }

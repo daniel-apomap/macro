@@ -644,6 +644,35 @@ export default {
   taskOverdue: 'Overdue',
   // A Tasks list row's mark: the task has time planned on the calendar.
   taskPlanned: 'Planned',
+  // Clickable planned-time mark on a Tasks sidebar row.
+  editPlannedTime: 'Edit planned time: {{time}}',
+  // Inline planned-session time editor controls.
+  sessionEditDay: 'Planned day',
+  sessionStartTime: 'Planned start time',
+  sessionEndTime: 'Planned end time',
+  sessionDayLabel: 'Day',
+  sessionStartLabel: 'Start',
+  sessionEndLabel: 'End',
+  plannedTimeTitle: 'Planned time',
+  dueDateTitle: 'Due date',
+  completedDueDate: 'Completed · Due date',
+  viewOnlyDueDate: 'Due date · View only',
+  dueLabel: 'Due',
+  noDueDate: 'No due date',
+  changeDueDate: 'Change due date',
+  // Takes a task I added to my Tasks list off the calendar and the list.
+  removeTaskFromCalendar: 'Remove from calendar',
+  taskProjectLabel: 'Project',
+  taskAssigneeLabel: 'Assignee',
+  completedPlannedTime: 'Completed · Planned time',
+  timingPlannedTime: 'Timing · Planned time',
+  removePlannedSession: 'Remove planned session',
+  sessionTimeLabel: 'Time',
+  sessionDurationLabel: 'Duration',
+  sessionOpenTask: 'Open',
+  sessionSameDay: 'Same day',
+  sessionNextDay: 'Next day',
+  sessionTimeUnavailable: 'That time isn’t available on this day',
   // Takes a planned block off the calendar.
   removeSession: 'Remove',
   // Logs a missed block's planned length in one press, as `Log 1h`.
@@ -855,6 +884,7 @@ export default {
   inviteTo: 'Invite to',
   sendInvitations: 'Send invitations',
   forwardTo: 'Forward to',
+  forwardSearchPlaceholder: 'Forward to…',
   forwardNote:
     "They'll get the event by email but won't appear in the guest list.",
   forward: 'Forward',

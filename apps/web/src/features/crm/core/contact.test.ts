@@ -4,7 +4,12 @@ import {
   contactCompanyName,
   contactCompanySummary,
   contactEmails,
+  contactRoleText,
+  contactRowDetail,
+  LINKEDIN_URL_MAX_CHARS,
+  linkedinProfileUrl,
   orderPrimaryFirst,
+  pasteWithinLimit,
   teamEmailRecipients,
 } from './contact';
 
@@ -80,7 +85,12 @@ describe('contactCardDestinations', () => {
     expect(contactCardDestinations(contact, true)).toEqual([
       { kind: 'contact', id: 'person' },
       { kind: 'linkedin', url: contact.linkedinUrl },
-      { kind: 'phone', url: 'tel:+12025550143', formatted: '+1 202-555-0143' },
+      {
+        kind: 'phone',
+        phone: '+12025550143',
+        url: 'tel:+12025550143',
+        formatted: '+1 202-555-0143',
+      },
     ]);
     expect(contactCardDestinations(contact, false)).toEqual([]);
     expect(contactCardDestinations(undefined, true)).toEqual([]);
@@ -118,5 +128,163 @@ describe('contactEmails', () => {
         emails: ['other@example.com', 'primary@example.com'],
       })
     ).toEqual(['primary@example.com', 'other@example.com']);
+  });
+});
+
+describe('contact roles', () => {
+  it('stores a role trimmed, with line breaks and repeated spaces made one space', () => {
+    expect(contactRoleText('  Owner\n &   CEO \t')).toBe('Owner & CEO');
+    expect(contactRoleText(' \n\t ')).toBe('');
+  });
+
+  it('pastes over the selection and keeps only what fits under the limit', () => {
+    expect(
+      pasteWithinLimit('Head of ', { start: 8, end: 8 }, 'Sales', 20)
+    ).toEqual({ value: 'Head of Sales', caret: 13, cut: false });
+    expect(
+      pasteWithinLimit('Head of X', { start: 8, end: 9 }, 'Sales\nOps', 20)
+    ).toEqual({ value: 'Head of Sales Ops', caret: 17, cut: false });
+    expect(
+      pasteWithinLimit('Owner', { start: 0, end: 0 }, 'Founder and ', 10)
+    ).toEqual({ value: 'FoundOwner', caret: 5, cut: true });
+  });
+
+  it('never splits an emoji at the limit', () => {
+    expect(
+      pasteWithinLimit('', { start: 0, end: 0 }, 'ab\u{1F600}', 3)
+    ).toEqual({ value: 'ab', caret: 2, cut: true });
+  });
+});
+
+describe('linkedinProfileUrl', () => {
+  // The same cases as contact_linkedin/test.rs in the CRM core crate.
+  it('reads profile links as the server stores them', () => {
+    for (const [typed, stored] of [
+      ['linkedin.com/in/ada', 'https://www.linkedin.com/in/ada'],
+      ['https://www.linkedin.com/in/ada/', 'https://www.linkedin.com/in/ada'],
+      ['http://LinkedIn.com/in/ada', 'https://www.linkedin.com/in/ada'],
+      [
+        '  www.linkedin.com/in/ada-l-123  ',
+        'https://www.linkedin.com/in/ada-l-123',
+      ],
+      [
+        'https://uk.linkedin.com/in/ada?trk=public#top',
+        'https://www.linkedin.com/in/ada',
+      ],
+      [
+        'linkedin.com/in/ada?next=https://example.net',
+        'https://www.linkedin.com/in/ada',
+      ],
+      [
+        'https://www.linkedin.com/in/ada?next=https://example.net',
+        'https://www.linkedin.com/in/ada',
+      ],
+      [
+        'https://www.linkedin.com/IN/ada/details/experience',
+        'https://www.linkedin.com/in/ada',
+      ],
+      [
+        'https://www.linkedin.com/in/jos%C3%A9',
+        'https://www.linkedin.com/in/jos%C3%A9',
+      ],
+    ]) {
+      expect(linkedinProfileUrl(typed), typed).toBe(stored);
+    }
+  });
+
+  it('refuses links that are not profiles', () => {
+    for (const typed of [
+      '',
+      '   ',
+      'ada',
+      'linkedin.com',
+      'linkedin.com/in/',
+      'linkedin.com/company/acme',
+      'linkedin.com/pub/ada',
+      'example.net/in/ada',
+      'example.net/in/ada?next=https://www.linkedin.com/in/ada',
+      'notlinkedin.com/in/ada',
+      'linkedin.com.example.net/in/ada',
+      'ftp://linkedin.com/in/ada',
+      'javascript:alert(1)',
+      // Userinfo before the host, split as in the Rust test.
+      ['https://user:pass', 'www.linkedin.com/in/ada'].join('@'),
+      ['https://www.linkedin.com', 'example.net/in/ada'].join('@'),
+      `linkedin.com/in/${'a'.repeat(LINKEDIN_URL_MAX_CHARS)}`,
+    ]) {
+      expect(linkedinProfileUrl(typed), typed).toBeUndefined();
+    }
+  });
+});
+
+describe('contactRowDetail', () => {
+  it('shows the company that tells namesakes apart', () => {
+    expect(
+      contactRowDetail({
+        name: 'Pat Lee',
+        email: 'pat@acme.example.com',
+        companyName: 'Acme',
+      })
+    ).toBe('Acme');
+  });
+
+  it('shows the address when the person has no company', () => {
+    expect(
+      contactRowDetail({
+        name: 'Pat Lee',
+        email: 'pat@acme.example.com',
+        companyName: '  ',
+      })
+    ).toBe('pat@acme.example.com');
+  });
+
+  it('leaves out an address the name already shows', () => {
+    expect(
+      contactRowDetail({ name: '', email: 'pat@acme.example.com' })
+    ).toBeUndefined();
+    expect(
+      contactRowDetail({
+        name: 'Pat@Acme.example.com',
+        email: 'pat@acme.example.com',
+      })
+    ).toBeUndefined();
+  });
+
+  it('leaves out a company named by the domain of the address in the title', () => {
+    expect(
+      contactRowDetail({
+        name: '',
+        email: 'pat@acme.example.com',
+        companyName: 'Acme.example.com',
+      })
+    ).toBeUndefined();
+    expect(
+      contactRowDetail({
+        name: '',
+        email: 'pat@acme.example.com',
+        companyName: 'Acme',
+      })
+    ).toBe('Acme');
+    expect(
+      contactRowDetail({
+        name: 'Pat Lee',
+        email: 'pat@acme.example.com',
+        companyName: 'acme.example.com',
+      })
+    ).toBe('acme.example.com');
+  });
+
+  it('shows the address when the company is the name', () => {
+    expect(
+      contactRowDetail({
+        name: 'Acme',
+        email: 'hello@acme.example.com',
+        companyName: 'acme',
+      })
+    ).toBe('hello@acme.example.com');
+  });
+
+  it('shows nothing for a person with neither', () => {
+    expect(contactRowDetail({ name: 'Pat Lee' })).toBeUndefined();
   });
 });

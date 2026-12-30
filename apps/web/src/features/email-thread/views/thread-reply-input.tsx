@@ -6,6 +6,7 @@ import {
   ReplyInputView,
 } from '@app/features/email-compose/views/reply-input';
 import type { EmailMessage } from '@app/features/email-message/core/email-message';
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { isEditableInput } from '@core/util/isEditableInput';
 import { Layer } from '@ui';
@@ -269,9 +270,12 @@ function ThreadReplyInputSession(props: ThreadReplyInputProps) {
                     )
                   );
                 },
-                onDraftRemoved: () => {
+                onDraftRemoved: (draftId) => {
                   const id = props.replyingTo()?.db_id;
-                  if (id) ctx.drafts.deleteDraftForMessage(id);
+                  // A composer that held no draft hides none: the message's
+                  // draft by now may be one another tab kept.
+                  if (id && draftId)
+                    ctx.drafts.deleteDraftForMessage(id, draftId);
                 },
                 replyRequest: {
                   replyType: () =>
@@ -313,7 +317,7 @@ function ThreadReplyInputSession(props: ThreadReplyInputProps) {
               onMarkDone={(options) =>
                 options?.navigate
                   ? ctx.archiveThreadAndAdvance(options)
-                  : ctx.archiveThread(options)
+                  : ctx.archiveThreadAfterSend(options)
               }
               setShowReply={props.setShowReply}
               markdownDomRef={props.markdownDomRef}
@@ -329,10 +333,16 @@ function ThreadReplyInputSession(props: ThreadReplyInputProps) {
                 >
                   <div class="px-3 py-1.5">
                     <DraftReplyInput
-                      rewrite
+                      placeholder={t('emailThread.rewriteInstruction')}
+                      submitLabel={t('suggestions.rewriteDraft')}
+                      writingLabel={t('emailThread.writingReply')}
                       instruction={rewriteInstruction()}
                       writing={rewriting()}
-                      error={rewrite().phase === 'error'}
+                      error={
+                        rewrite().phase === 'error'
+                          ? t('emailThread.draftReplyFailed')
+                          : undefined
+                      }
                       disabled={
                         viewContext.draftReply?.offline() ||
                         viewContext.draftReply?.writing() ||

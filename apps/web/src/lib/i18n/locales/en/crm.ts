@@ -77,6 +77,12 @@ export default {
   policySelected: 'Primary mailbox · Selected by rules',
   policyAll: 'Primary mailbox · All eligible mail',
   policyOff: 'Primary mailbox · Sharing off',
+  policySelectedMailbox: 'Selected by rules',
+  policyAllMailbox: 'All eligible mail',
+  policyOffMailbox: 'Sharing off',
+  policyOffRulesKept:
+    'Saved rules keep sharing off until rule editing is available',
+  policyStopping: 'Primary mailbox · Stopping sharing…',
   policyRuleDescription:
     'A thread is included if any rule matches. Private threads and blocked domains take priority.',
   policyDomain: 'Domain',
@@ -89,6 +95,7 @@ export default {
   policyCompanyDescription:
     'Current company domains only. Add people with contact rules.',
   policyThreadDescription: 'This thread in your primary mailbox',
+  policyThreadMailboxDescription: 'This thread in {{mailbox}}',
   policyUnavailableRecord:
     'Record name unavailable. The saved rule is retained.',
   policyEmpty: 'No rules. An empty rule list selects no email.',
@@ -96,16 +103,42 @@ export default {
   policyPreview: 'Preview counts',
   policyRecordsRemain:
     'Changing or stopping sharing hides your ineligible email copies. When you stop, you can remove the companies and people only your mailbox added; everything else stays. A teammate’s eligible copy may still be visible.',
+  policyRecordsRemainShared:
+    'Stopping hides this inbox’s email copies. You can remove the companies and people only this inbox added; everything else stays. A teammate’s eligible copy may still be visible.',
   policyEffect:
     'A matching person or domain shares the whole thread, including past and future messages. Person and company rules follow their current addresses and domains. Your exclusions always apply.',
   policyEditorTitle: 'Edit sharing rules',
   policyEditorDescription:
     'Replace your sharing rules with JSON. Your agent can also manage these for you.',
+  policyEditorMailboxDescription:
+    'Replace sharing rules for {{mailbox}} with JSON. Your agent can also manage these for you.',
   policyDefinition: 'Rule definition',
   policyFormatHelp:
-    'Use thread, address, contact, domain and company rules. Person, company and thread rules use their record IDs.',
+    'Use thread, address, contact, domain and company rules with a kind field. Person, company and thread rules use their record IDs.',
   policyJsonLabel: 'Sharing rules JSON',
   policyFormat: 'Rule format',
+  policyRewrite: 'Rewrite',
+  policyRewriteHint: 'Ask Macro to rewrite these rules',
+  policyRewriteInstruction: 'How should Macro change the rules?',
+  policyRewriting: 'Rewriting rules…',
+  policyRewriteFailed: 'Failed to rewrite the rules',
+  policyRewriteNoPerson: 'No person in CRM matches “{{value}}”.',
+  policyRewriteNoCompany: 'No company in CRM matches “{{value}}”.',
+  policyRewriteNoThread: 'No thread in this mailbox matches “{{value}}”.',
+  policyRewriteManyPeople:
+    'More than one person matches “{{value}}”. Use their email address.',
+  policyRewriteManyCompanies:
+    'More than one company matches “{{value}}”. Use its domain.',
+  policyRewriteManyThreads:
+    'More than one thread matches “{{value}}”. Add words from its subject.',
+  policyRewriteTooMany: {
+    other: 'Name at most {{count}} people, companies or threads at a time.',
+  },
+  policyRewriteTooManyPeople: {
+    other:
+      'Name at most {{count}} people at a time, or use their email addresses.',
+  },
+  policyRewriteUnchanged: 'The rules already do that.',
   policyWhenSaved: 'When you save',
   policySaveEffect:
     'Saving validates and replaces the active rules and starts sharing matching email. A preview is optional.',
@@ -113,11 +146,12 @@ export default {
   policySaving: 'Validating and saving…',
   policySaved: 'Rules saved. Matching email is now shared.',
   policyInvalidJson:
-    'Check the JSON. Use schema_version: 1 and an include list.',
+    'Check the JSON. Use schema_version: 1 and an include list of rules with a kind field.',
+  policyRuleNeedsKind: 'Rule {{index}} needs a kind field.',
   policyCanonicalized:
     'Rules were normalized, sorted and deduplicated. The saved definition is shown in the editor.',
   policyBroadWarning:
-    'Rule {{index}} may select most of your email because it matches your address or domain.',
+    'Rule {{index}} may select most of your email because it matches your own address.',
   policyInactiveWarning:
     'Rule {{index}} currently has no active targets. The saved rule is retained.',
   policyConflictTitle: 'Sharing changed since you opened this',
@@ -131,9 +165,13 @@ export default {
   policyDraft: 'Your draft',
   policyGateOff:
     'Rule editing and count previews are currently unavailable. You can still inspect your rules and history or stop sharing.',
+  shareRulesKept:
+    'Your saved rules keep sharing off until rule editing is available.',
   policyPreviewTitle: 'Preview sharing',
   policyPreviewDescription:
     'Counts for your primary mailbox only. No email content is shown.',
+  policyPreviewMailboxDescription:
+    'Counts for {{mailbox}} only. No email content is shown.',
   policyPreviewReady: 'Ready to preview',
   policyPreviewComplete: 'Preview complete',
   policyPreviewPartial: 'Partial preview',
@@ -165,6 +203,8 @@ export default {
   policyHistoryTitle: 'Sharing history',
   policyHistoryDescription:
     'Changes made by you, by agents acting for you, by merges, and by team admins who stopped your sharing.',
+  policyHistoryMailboxDescription:
+    'Changes made to {{mailbox}} by you, by agents, by merges, and by team admins.',
   policyHistoryRecent: 'Recent changes',
   policyHistoryEmpty: 'No changes yet.',
   policyHistoryOlder: 'Load older changes',
@@ -204,6 +244,7 @@ export default {
     'Use schema_version: 1 and an include array. An empty array selects nothing. Rules use any-match logic; exclusions always win.',
   policyModeTitle: 'Change email sharing',
   policyModeDescription: 'Choose what your primary mailbox contributes.',
+  policyModeMailboxDescription: 'Choose what {{mailbox}} contributes.',
   policyModeCurrent: 'Current',
   policyModeSelected: 'Selected by rules',
   policyModeAll: 'All eligible email',
@@ -216,8 +257,12 @@ export default {
   policyStoppedTitle: 'Email sharing stopped',
   policyStoppedDescription:
     'Your mailbox no longer contributes email to this team.',
+  policyStoppedMailboxDescription:
+    '{{mailbox}} no longer contributes email to this team.',
   policyInboxConnected:
     'Your inbox stays connected. You can choose to share again later.',
+  policySharedInboxConnected:
+    'The inbox stays connected. You can share it again later.',
   policyBack: 'Back to CRM',
   policySettingsDescription:
     'Manage email sharing and shape your team’s deal pipeline.',
@@ -259,6 +304,7 @@ export default {
   cancel: 'Cancel',
   company: 'Company',
   loadingCompanies: 'Loading companies',
+  companySearchFailed: 'Couldn’t search all companies.',
   retryContact: 'Retry',
   addCompany: 'Add company',
   editContactCompany: 'Change contact company',
@@ -285,9 +331,13 @@ export default {
   removePhone: 'Remove phone',
   savePhone: 'Save',
   callPhone: 'Call {{number}}',
-  phonePlaceholder: 'Phone number',
   phoneInvalid: 'Enter a valid phone number.',
+  phoneTooShort: 'This number is too short.',
   phoneChanged: 'This number changed. Close this editor and try again.',
+  phonesUnavailable:
+    'Phone numbers can’t be added yet. Remove the number, then try again.',
+  phonesUnchecked:
+    'Couldn’t check whether phone numbers can be added. Try again.',
   phoneCountry: 'Country code',
   phoneCountryValue: 'Country code: {{country}} ({{code}})',
   searchCountries: 'Search countries or codes',
@@ -301,6 +351,25 @@ export default {
   linkedinPlaceholder: 'linkedin.com/in/name',
   linkedinInvalid:
     'Enter a LinkedIn profile link, such as linkedin.com/in/name.',
+  role: 'Role',
+  addRole: 'Add role',
+  editRole: 'Edit role',
+  removeRole: 'Remove role',
+  saveRole: 'Save',
+  rolePlaceholder: 'Owner',
+  roleRequired: 'Enter a role.',
+  roleAtLimit: {
+    one: 'Up to {{count}} character.',
+    other: 'Up to {{count}} characters.',
+  },
+  roleCut: {
+    one: 'Pasted text cut to {{count}} character.',
+    other: 'Pasted text cut to {{count}} characters.',
+  },
+  roleInvalid: {
+    one: 'Enter a role of up to {{count}} character.',
+    other: 'Enter a role of up to {{count}} characters.',
+  },
   domain: 'Domain',
   domains: 'Domains',
   addDomain: 'Add domain',
@@ -311,15 +380,59 @@ export default {
     other: 'Domain: {{domain}} and {{count}} more',
   },
   removeCompanyDomainNamed: 'Remove {{domain}}',
+  openCompanyWebsite: 'Open {{domain}}',
+  openWebsite: 'Open website',
+  copyCompanyWebsiteLink: 'Copy link to {{domain}}',
+  copyLink: 'Copy link',
   companyDomainPlaceholder: 'example.com',
+  companyDomainEnter: 'Enter a valid domain like example.com',
   companyDomainAddHelp:
     'Mail and new contacts from this domain go to this company.',
   companyDomainRemoveHelp:
     'Contacts and email history stay. New mail from this domain is no longer filed under this company.',
-  companyDomainTaken:
-    '{{company}} already has this domain. Remove it there first.',
-  companyDomainTakenArchived:
-    'An archived company already has this domain. A team admin can restore it or remove the domain from it.',
+  // The New contact and New company dialogs.
+  newContact: 'New contact',
+  contactName: 'Contact name',
+  contactNameRequired: 'Enter a name',
+  contactNameTooLong: {
+    one: 'Use a name of {{count}} character or fewer',
+    other: 'Use a name of {{count}} characters or fewer',
+  },
+  contactEmailInvalid:
+    'Enter an email like jane@example.com, or leave it empty',
+  createContact: 'Create Contact',
+  contactQueued: 'Contact queued for creation',
+  contactExists: 'A contact with this email already exists.',
+  contactCompanyArchived: 'Their company is archived.',
+  contactCompanyArchivedRestore: 'Their company is archived. Restore it first.',
+  contactCreateFailed: 'Failed to create contact. Try again.',
+  newCompany: 'New company',
+  companyName: 'Company name',
+  companyNameRequired: 'Enter a company name',
+  companyDomainHint: 'Enter a valid domain like acme.com',
+  companyDomainLinksEmail: 'Emails from this domain link to the company',
+  companyAddContactsByEmail: 'Add contacts to the company by email',
+  createCompany: 'Create Company',
+  companyQueued: 'Company queued for creation',
+  companyExists: 'A company with this domain already exists.',
+  companyCreateFailed: 'Failed to create company. Try again.',
+  creatingRecord: 'Creating…',
+  crmNotEnabled: 'CRM isn’t enabled for your team.',
+  checkDetails: 'Check the details, then try again.',
+  // A server older than the app refuses these while a deploy rolls out.
+  createJustMeUnsupported:
+    'Can’t create as Just me yet. Try again in a few minutes.',
+  createDetailsUnsupported:
+    'Role, phone and LinkedIn can’t be added here yet. Leave them empty, or try again in a few minutes.',
+  createJustMeAndDetailsUnsupported:
+    'Just me, role, phone and LinkedIn can’t be used here yet. Try again in a few minutes.',
+  createBusy: 'Another change is in progress. Try again.',
+  chooseCompany: 'Choose a company',
+  companySearchNoMatch: 'No companies match "{{query}}"',
+  noCompaniesYet: 'No companies yet',
+  companyValue: 'Company: {{name}}',
+  companyDomainTaken: '{{company}} already has this domain.',
+  companyDomainTakenHidden: 'A company you can’t see already has this domain.',
   companyDomainInvalid:
     'This domain can’t be added. Enter a company domain such as example.com; personal email providers can’t be added.',
   companyDomainNamesCompany:
@@ -387,8 +500,101 @@ export default {
   toolsNavigation: 'CRM tools',
   import: 'Import',
   export: 'Export',
+  pipelineImportTitle: 'Import into {{pipeline}}',
+  pipelineImportCompaniesDescription:
+    'Upload a CSV with a Domain column and, optionally, a Company column, such as a pipeline export. Other columns fill the pipeline columns with the same name. Missing companies are added to your CRM.',
+  pipelineImportContactsDescription:
+    'Upload a CSV with an Email column and, optionally, a Contact column, such as a pipeline export. Other columns fill the pipeline columns with the same name. Missing contacts are added to your CRM.',
+  pipelineImportFile: 'Pipeline CSV',
+  pipelineImportReady: {
+    one: '{{count}} entry ready to import.',
+    other: '{{count}} entries ready to import.',
+  },
+  pipelineImportFills: 'Fills {{columns}}.',
+  pipelineImportIgnored: 'Skips columns this pipeline can’t fill: {{columns}}.',
+  pipelineImportNoDomain: {
+    one: 'Skips {{count}} row without a domain.',
+    other: 'Skips {{count}} rows without a domain.',
+  },
+  pipelineImportNoEmail: {
+    one: 'Skips {{count}} row without an email.',
+    other: 'Skips {{count}} rows without an email.',
+  },
+  pipelineImportInvalidCells: {
+    one: 'Leaves {{count}} value empty that doesn’t fit its column.',
+    other: 'Leaves {{count}} values empty that don’t fit their column.',
+  },
+  pipelineImportInvalidPhones: {
+    one: 'Skips {{count}} invalid phone number.',
+    other: 'Skips {{count}} invalid phone numbers.',
+  },
+  pipelineImportExtraPhones: {
+    one: 'Skips {{count}} phone number past a person’s 10.',
+    other: 'Skips {{count}} phone numbers past a person’s 10.',
+  },
+  pipelineImportUnsupportedRows: {
+    one: 'Skips {{count}} row with an unsupported Outcome or currency.',
+    other: 'Skips {{count}} rows with unsupported Outcome or currency values.',
+  },
+  pipelineImportAdded: {
+    one: '{{count}} entry added.',
+    other: '{{count}} entries added.',
+  },
+  pipelineImportPresent: { other: '{{count}} already in this pipeline.' },
+  pipelineImportUnresolvedCompanies: {
+    one: '{{count}} company could not be found or added to your CRM, such as a personal domain like gmail.com. Import again to retry it.',
+    other:
+      '{{count}} companies could not be found or added to your CRM, such as personal domains like gmail.com. Import again to retry them.',
+  },
+  pipelineImportUnresolvedContacts: {
+    one: '{{count}} contact could not be found or added to your CRM, such as a personal domain like gmail.com. Import again to retry it.',
+    other:
+      '{{count}} contacts could not be found or added to your CRM, such as personal domains like gmail.com. Import again to retry them.',
+  },
+  pipelineImportRun: 'Import',
+  pipelineImportReading: 'Reading…',
+  pipelineImportCompaniesMatched: {
+    one: 'Importing… {{count}} company matched',
+    other: 'Importing… {{count}} companies matched',
+  },
+  pipelineImportContactsMatched: {
+    one: 'Importing… {{count}} contact matched',
+    other: 'Importing… {{count}} contacts matched',
+  },
+  pipelineImportNoDomainColumn:
+    'Include a Domain column, with domains like acme.com.',
+  pipelineImportNoEmailColumn:
+    'Include an Email column, with addresses like sam@example.com.',
+  pipelineImportNoRows: 'No rows name a company or contact.',
+  pipelineImportUnsupportedValues:
+    'Rows contain unsupported Outcome or currency values. Use the options shown in the pipeline.',
+  pipelineImportReadFailed: 'Could not read this pipeline. Please try again.',
+  pipelineImportChooseAgain: 'Choose the CSV again.',
+  pipelineImportPhonesLoading:
+    'Phone settings are loading. Retry when they are ready.',
+  pipelineImportFailed:
+    'Could not finish the import. Retry to add the rows that are still missing.',
+  pipelineTrashTitle: 'Trash pipeline?',
+  pipelineTrashBody: 'The pipeline and its entries will move to Trash.',
+  pipelineTrashBodyTracked:
+    'The pipeline and its entries will move to Trash. The companies and contacts remain in your CRM.',
+  pipelineTrashConfirm: 'Trash',
+  pipelineTrashAction: 'Trash pipeline',
+  pipelineTrashFailed: 'Could not trash this pipeline. Please try again.',
+  pipelineRenameTitle: 'Rename pipeline',
+  pipelineRenameName: 'Name',
+  pipelineRenamePlaceholder: 'Sales pipeline',
+  pipelineRenameFailed: 'Could not rename this pipeline. Please try again.',
+  pipelineRenameSave: 'Save name',
+  pipelineRenameSaving: 'Saving…',
   settings: 'Settings',
   settingsLabel: 'CRM settings',
+  dealsSettingsTitle: 'Deals',
+  defaultCurrency: 'Default currency',
+  defaultCurrencyDescription: 'Existing deals keep their currency.',
+  defaultCurrencyAdminOnly:
+    'Existing deals keep their currency. Only team admins can change this.',
+  savingSettings: 'Saving',
   pipelineTrack: 'Track',
   pipelineTrackChoice: 'Track {{choice}}',
   pipelineTrackCompanies: 'Companies',
@@ -445,10 +651,12 @@ export default {
   privacyLoading: 'Loading email settings…',
   privacyRetry: 'Retry',
   privacyContributionTitle: 'Your email contribution',
+  policyStoppedSharedSection: 'Shared inbox',
   privacyConnect: 'No email connected',
   privacyConnectEmail: 'Connect email',
   privacyOn: 'Sharing on',
   privacyOff: 'Sharing off',
+  privacyStoppingStatus: 'Stopping sharing…',
   privacyConsentDescription:
     'Shares the full content of this mailbox’s past and future email with your team, except blocked threads. If you stop later, you can remove the companies and people only this mailbox added. Review both blocked-domain lists below first.',
   privacyStopDescription:
@@ -485,23 +693,78 @@ export default {
   removalFailed: 'Couldn’t remove these records. Try again.',
   removalCheckFailed: 'Couldn’t check what this mailbox added. Try again.',
   removalChecking: 'Checking what only your mailbox added…',
+  removalCheckingShared: 'Checking what only this inbox added…',
   removalUnavailable: 'This mailbox’s records can’t be removed any more.',
+  sharedInboxesTitle: 'Shared inboxes',
+  sharedInboxSummary: 'Shared inbox · {{status}}',
+  deletionTitle: 'Delete {{records}}?',
+  deletionTitleOne: 'Delete {{name}}?',
+  deletionTrash: {
+    one: 'It stays in Trash in Settings → CRM for 30 days.',
+    other: 'They stay in Trash in Settings → CRM for 30 days.',
+  },
+  deletionCompanyPeople: {
+    one: '{{count}} person goes with their company.',
+    other: '{{count}} people go with their company.',
+  },
+  deletionDiscussions: {
+    one: '{{count}} discussion goes too.',
+    other: '{{count}} discussions go too.',
+  },
+  deletionPipelines: {
+    one: 'Entries in {{count}} pipeline go after 30 days.',
+    other: 'Entries in {{count}} pipelines go after 30 days.',
+  },
+  deletionBlockDomain: 'Block mail from {{domain}}',
+  deletionBlockDomains: {
+    one: 'Block mail from {{domain}} and {{count}} more domain',
+    other: 'Block mail from {{domain}} and {{count}} more domains',
+  },
+  deletionMailReturns: {
+    one: 'New mail can add it again.',
+    other: 'New mail can add them again.',
+  },
+  deletionChanged:
+    'What this deletes changed since you were asked. These are the new counts.',
+  deletionUnconfirmed:
+    'Couldn’t confirm the deletion. Delete again to finish it; nothing is deleted twice.',
+  deletionFailed: 'Couldn’t delete. Try again.',
+  deletionCheckFailed: 'Couldn’t check what this deletes. Try again.',
+  deletionPermission: 'Your role can’t delete companies and people here.',
+  deletionTooLarge: 'That’s too many to delete at once. Select fewer.',
+  deletionUnavailable: {
+    one: 'It was already deleted, or you can’t see it.',
+    other: 'These were already deleted, or you can’t see them.',
+  },
+  deletionReviewRecords: 'Companies and people to delete',
+  deletionReviewMore: {
+    one: 'and {{count}} more',
+    other: 'and {{count}} more',
+  },
+  deletionReviewLoadingRecord: 'Loading record',
   sharedMailboxesTitle: 'Shared mailboxes',
   sharedMailboxSharing: 'Shares with CRM',
   sharedMailboxStopped: 'Stopped sharing',
-  sharedMailboxOptions: 'Options for {{name}}',
-  sharedMailboxRemove: 'Remove what this mailbox added…',
+  sharedMailboxRemove: 'Remove',
+  sharedMailboxRemoveLabel: 'Remove what {{mailbox}} added',
   sharedMailboxesLoadFailed: 'Couldn’t load shared mailboxes.',
   trashTitle: 'Trash',
   trashFrom: 'From {{mailbox}}',
+  trashDeletedBy: 'Deleted by {{name}}',
   trashSummary:
     '{{records}} · Removed {{removed}} by {{name}} · Deleted for good {{purge}}',
+  trashDeletionSummary:
+    '{{records}} · {{removed}} · Deleted for good {{purge}}',
   trashView: 'View',
   trashViewLabel:
     'View the {{records}} removed from {{mailbox}} on {{removed}}',
+  trashDeletionViewLabel:
+    'View the {{records}} {{name}} deleted on {{removed}}',
   trashRestoreAll: 'Restore all',
   trashRestoreAllLabel:
     'Restore all: {{records}} removed from {{mailbox}} on {{removed}}',
+  trashDeletionRestoreAllLabel:
+    'Restore all: {{records}} {{name}} deleted on {{removed}}',
   trashRestore: 'Restore',
   trashRestoreLabel: 'Restore {{name}}',
   trashLoadFailed: 'Couldn’t load the Trash.',
@@ -520,10 +783,23 @@ export default {
   trashSkipped:
     '{{records}} stayed out because CRM has their domain or address again.',
   trashRestoreFailed: 'Couldn’t restore. Try again.',
+  trashPipelineSummary: 'Pipeline · Trashed {{trashed}}',
+  trashPipelineRestored: 'Restored {{name}}.',
+  trashPipelineGone: 'This pipeline is no longer in the Trash.',
+  trashRestorePermission:
+    'Ask a team admin or owner to restore deleted records.',
+  trashRestorePermissionOwner: 'Ask a team owner to restore deleted records.',
   privacyReviewBlacklists:
     'Review both blocked-domain lists below before you share.',
   privacyStop: 'Stop sharing my emails',
+  privacyStopping: 'Stopping…',
   privacyShare: 'Share my emails with CRM',
+  privacyShareMailbox: 'Share',
+  privacyShareMailboxLabel: 'Share {{mailbox}} with CRM',
+  privacyStopMailbox: 'Stop sharing',
+  privacyStopMailboxLabel: 'Stop sharing {{mailbox}}',
+  privacyChangeMailboxLabel: 'Change sharing for {{mailbox}}',
+  privacyViewRulesMailboxLabel: 'View rules for {{mailbox}}',
   privacyBanner: 'Your emails aren’t contributing to CRM.',
   privacyReview: 'Review and opt in',
   privacyDialogTitle: 'Contribute your emails to CRM',
@@ -534,9 +810,83 @@ export default {
   privacyUpdateFailed: 'Could not update CRM email settings',
   privacyRefreshFailed:
     'Your email settings were saved, but some views could not refresh. Reload to see the latest state.',
+  shareTitle: 'Share your email with CRM',
+  shareAll: 'Share all mail',
+  shareAllDescription:
+    'Your team sees your past and future email. Everyone you write to becomes a company or person in CRM.',
+  shareChoose: 'Choose what to share',
+  shareChooseDescription:
+    'Pick companies and people from your mail. Only they become CRM records, and only threads with them are shared.',
+  shareAlwaysOut: 'Blocked domains and excluded threads always stay out.',
+  shareReviewBlocked: 'Review',
+  shareNext: 'Next',
+  shareEditTitle: 'Edit what you share',
+  sharePickDescription:
+    'Only ticked companies and people become CRM records. Threads with them are shared whole, including anyone else on them.',
+  shareSearchLabel: 'Search or add a company or person',
+  shareSearchPlaceholder: 'Search or add, like acme.com',
+  shareCompanies: { one: '{{count}} company', other: '{{count}} companies' },
+  sharePeople: { one: '{{count}} person', other: '{{count}} people' },
+  shareBoth: '{{companies}} and {{people}}',
+  shareSelected: '{{items}} selected',
+  shareSelectedNone: 'Nothing selected',
+  shareSelectAll: 'Select all',
+  shareClear: 'Clear',
+  shareGroupAdded: 'Added',
+  shareGroupTwoWay: 'You write back and forth',
+  shareGroupTheyWrote: 'Only they wrote',
+  shareGroupYouWrote: 'Only you wrote',
+  shareGroupAutomated: 'Automated and newsletters',
+  shareGroupToggle: 'Show or hide {{group}}',
+  shareGroupCount: '{{group}} · {{count}}',
+  shareTwoNames: '{{first}}, {{second}}',
+  shareNamesAndMore: '{{names}} and {{count}} more',
+  shareEveryoneIncluded:
+    'Everyone at {{domain}} is included. Untick the company to pick people.',
+  shareIncludedWith: 'Included with {{domain}}.',
+  shareStopsSharing:
+    'Stops sharing your threads with them. The company stays in CRM.',
+  sharePeopleAt: 'People at {{domain}}',
+  shareMorePeople: '{{count}} more not shown',
+  shareShowMore: 'Show {{count}} more',
+  shareInYourList: 'In your list',
+  shareMoreFromMail: 'More from your mail',
+  shareNoMatches: 'Nothing in your list matches.',
+  shareAdd: 'Add {{target}}',
+  shareAddNoMail: 'No mail with them yet. Future threads are shared.',
+  shareAddChecking: 'Checking…',
+  shareCheckFailed: 'Couldn’t check that. Try again.',
+  shareReload: 'Reload',
+  shareInvalidAddress: 'Enter a full address, like name@example.com',
+  shareOwnDomain: '{{domain}} is your own company. Colleagues stay out of CRM.',
+  shareOwnAddress: 'That’s your own address.',
+  shareTeammateDomain:
+    '{{domain}} is a teammate’s domain. Colleagues stay out of CRM.',
+  shareTeamBlocked:
+    'Your team blocks {{domain}}, so its threads are never shared.',
+  sharePersonalBlocked:
+    'You block {{domain}}, so its threads are never shared.',
+  shareAlreadyIncluded: 'Already included with {{domain}}.',
+  shareNotCompanyDomain:
+    '{{domain}} isn’t a company’s domain. Add a person’s address instead.',
+  shareSomeInvalid: 'Fix or remove these entries.',
+  shareLoading: 'Reading your recent mail',
+  shareLoadFailed: 'Couldn’t read your recent mail.',
+  shareLoadFailedHelp: 'Try again, or add companies by search.',
+  shareEmpty:
+    'No recent mail to choose from. Search to add a company or person.',
+  shareSave: 'Save and share',
+  shareSaveEdit: 'Save',
+  shareStarted: 'Sharing started',
+  shareStartedDescription: '{{items}} will appear in CRM in a few minutes.',
+  shareUpdated: 'Sharing updated',
+  shareRuleDescription:
+    'Only these become companies and people in CRM. Threads with them are shared whole.',
+  shareEditRules: 'Edit',
   mergeWith: 'Merge with…',
   mergeCompanies: 'Merge companies',
   mergeButton: 'Merge',
+  select: 'Select',
   mergePickTitle: 'Merge with another company',
   mergePickDescription: 'Choose the companies that are the same as {{name}}.',
   mergeSearchLabel: 'Search companies',
@@ -684,11 +1034,12 @@ export default {
     one: 'Merge {{count}} person',
     other: 'Merge {{count}} people',
   },
-  mergeDifferentCompaniesTitle:
-    'Some of these people are under other companies',
+  mergeDifferentCompaniesTitle: 'Keep someone else',
   mergeDifferentCompaniesBody:
-    'Someone under another company with a work address, or no address, can’t change company in a merge. Merge their companies first, or keep someone filed under theirs.',
+    'Email sync would add these people back to their companies. Keep one of them instead.',
   mergeDifferentCompaniesPerson: '{{name}} in {{company}}',
+  mergeLeavingCompanies: 'Companies',
+  mergeLeavesCompany: '{{name}} leaves {{company}}',
   mergePeopleBlockedTitle: 'These people can’t be merged yet',
   mergePeopleRefusePermission: 'Only team admins can merge people.',
   mergePeopleRefuseUnavailable:
@@ -714,9 +1065,4 @@ export default {
   mentionContactCardHint: 'Click to view contact details',
   mentionCompanyCardHint: 'Click to view company details',
   stagesResetConfirm: 'Reset',
-  // Uncopied legacy Stage, Owner, or Revenue rows still shown on a company.
-  legacyCompanyDealFieldsNote: {
-    one: 'Deals now live on pipeline entries. This value is read-only.',
-    other: 'Deals now live on pipeline entries. These values are read-only.',
-  },
 };

@@ -6,9 +6,12 @@ mod harness;
 mod internal;
 mod macro_authorization;
 mod optional;
+mod permission_gated;
 mod policy;
 mod program;
 mod program_json;
+mod route_guard;
+mod socket_origin;
 mod user;
 mod user_api_key;
 
@@ -47,17 +50,32 @@ pub use internal::{
 };
 pub use macro_authorization::MacroAuthorizationExtractor;
 pub use optional::OptionalMacroAuthorizationExtractor;
+pub use permission_gated::{SDK_RECEIVER_HEADER, SdkReceiver, request_is_permission_gated};
 pub use policy::{
-    AccountHolderOrInternal, ActingUser, ActingUserAuthorization, AnyPrincipal,
-    AuthorizationPolicy, BotOnly, HarnessOnly, InternalAuthorization, InternalEntity, InternalOnly,
-    UserBotOrHarness, UserBotOrHarnessAuthorization, UserBotOrHarnessEntity, UserOnly, UserOrBot,
-    UserOrBotAuthorization, UserOrBotEntity, UserOrInternal, UserOrInternalAuthorization,
-    UserOrInternalCaller, UserOrInternalEntity, UserOrInternalService,
-    UserOrInternalServiceAuthorization,
+    ACCOUNT_MANAGER_REFUSAL, AccountHolderOrInternal, ActingUser, ActingUserAuthorization,
+    AnyPrincipal, AuthorizationPolicy, BotOnly, HarnessOnly, InternalAuthorization, InternalEntity,
+    InternalOnly, NotAccountManager, UserBotOrHarness, UserBotOrHarnessAuthorization,
+    UserBotOrHarnessEntity, UserOnly, UserOrBot, UserOrBotAuthorization, UserOrBotEntity,
+    UserOrInternal, UserOrInternalAuthorization, UserOrInternalCaller, UserOrInternalEntity,
+    UserOrInternalService, UserOrInternalServiceAuthorization, refuse_account_manager,
+    refuse_account_manager_principal,
 };
 pub use program::{CODE_EXECUTION_HEADER, PROGRAM_SIGN_IN_REFUSAL, is_agent_run, is_program_run};
 pub use program_json::{request_is_program, rewrite_program_json};
-pub use user_api_key::USER_API_KEY_HEADER;
+pub use route_guard::{RequireInternalLayer, require_internal};
+pub use user_api_key::{
+    ACCOUNT_MANAGER_GRANT_HEADER, ACCOUNT_MANAGER_SCOPE_REFUSED_ATTRIBUTE, USER_API_KEY_HEADER,
+};
+
+/// What a manager's credential hears on a route no grant reaches: anything
+/// `NotAccountManager` refuses outright is one, and the scope check refuses
+/// it before the route's own policy runs.
+pub use account_manager_scope::NOT_FOR_MANAGERS as ACCOUNT_MANAGER_NEVER_REFUSAL;
+
+/// Response header naming the scopes an account manager's grant lacks for the
+/// request it was refused, comma separated (`documents,tasks`): any one of
+/// them would admit it. A refusal no scope can lift carries none.
+pub const ACCOUNT_MANAGER_SCOPE_HEADER: &str = "x-macro-account-manager-scope";
 
 /// The authenticated entity responsible for a request.
 ///
@@ -105,6 +123,10 @@ pub struct MacroAuthorizationRejection {
     pub status: StatusCode,
     /// Client-safe error message returned in the response body.
     pub message: Cow<'static, str>,
+    /// For an account manager refused outside its grant: the scopes, any one
+    /// of which would admit the request, sent as
+    /// [`ACCOUNT_MANAGER_SCOPE_HEADER`].
+    pub account_manager_scope: Option<account_manager_scope::ScopeSet>,
 }
 
 impl fmt::Display for MacroAuthorizationRejection {
@@ -117,8 +139,20 @@ impl std::error::Error for MacroAuthorizationRejection {}
 
 impl IntoResponse for MacroAuthorizationRejection {
     fn into_response(self) -> Response {
-        let Self { status, message } = self;
-        (status, Json(ErrorResponse { message })).into_response()
+        let Self {
+            status,
+            message,
+            account_manager_scope,
+        } = self;
+        let mut response = (status, Json(ErrorResponse { message })).into_response();
+        if let Some(scopes) = account_manager_scope.filter(|scopes| !scopes.is_empty())
+            && let Ok(value) = ::axum::http::HeaderValue::from_str(&scopes.to_string())
+        {
+            response
+                .headers_mut()
+                .insert(ACCOUNT_MANAGER_SCOPE_HEADER, value);
+        }
+        response
     }
 }
 
@@ -176,6 +210,13 @@ pub const PRINCIPAL_ATTRIBUTE: &str = "auth.principal_id";
 /// value as the agent runtime's `macro.agent.id` resource attribute. An
 /// agent's address is synthetic, so its hash reveals no person.
 pub const AGENT_ATTRIBUTE: &str = "macro.agent.id";
+/// Span attribute set on every request made with an account manager
+/// credential: the grant that issued it, an opaque id.
+pub const ACCOUNT_MANAGER_GRANT_ATTRIBUTE: &str = "auth.account_manager.grant_id";
+/// Span attribute set on a request made with an account manager credential:
+/// the manager's agent id, the same value as its runtime's `macro.agent.id`.
+/// Unset when the manager's address isn't a synthetic agent address.
+pub const ACCOUNT_MANAGER_AGENT_ATTRIBUTE: &str = "auth.account_manager.agent_id";
 /// Span attribute holding the verified bot's id.
 pub const BOT_ATTRIBUTE: &str = "auth.bot_id";
 /// Span attribute holding the verified harness's id.
@@ -197,7 +238,7 @@ pub fn credential_kind(origin: &CredentialOrigin) -> &'static str {
 
 /// The agent id [`AGENT_ATTRIBUTE`] records, when `user_id` is an agent
 /// teammate's account.
-fn agent_telemetry_id(user_id: &str) -> Option<String> {
+pub(super) fn agent_telemetry_id(user_id: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
 
     let domain = user_id.rsplit_once('@')?.1;
@@ -284,5 +325,6 @@ pub(super) fn status_rejection(
     MacroAuthorizationRejection {
         status,
         message: message.into(),
+        account_manager_scope: None,
     }
 }

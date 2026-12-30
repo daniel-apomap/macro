@@ -291,7 +291,8 @@ async function prepareMutationArgs(
           host
         );
         // Recover a missing/evicted parent after commit (including offline replay)
-        // without ever discovering or refetching unrelated cached pages.
+        // without ever discovering or refetching unrelated cached pages. A cold
+        // parent has no recipe, so the settlement waits for this repair.
         const targetInput = buildEntityPropertiesInput(
           entityType,
           input.entityId
@@ -300,7 +301,7 @@ async function prepareMutationArgs(
           optimisticCache.revalidations.push({
             document: EntityPropertiesDocument,
             variables: { input: targetInput },
-            onlyOnLinkFailure: optimisticCache.updates.length > 0,
+            onlyOnLinkFailure: true,
           });
         }
       }
@@ -663,6 +664,11 @@ export type BulkSaveEntityPropertiesInput = {
    * for the server. Without a cache it runs when the requests finish.
    */
   onAccepted?: () => void;
+  /**
+   * Shown when the save is rejected, in place of the general failure text.
+   * A rejection with a toast of its own, such as a blocked task, keeps it.
+   */
+  failureMessage?: string;
 };
 
 type GraphqlBulkMutationOptions<Context> = {

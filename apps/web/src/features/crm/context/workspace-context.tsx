@@ -94,12 +94,12 @@ export type CrmWorkspace = {
   };
 
   soup: EntityActionListState & {
-    selection: Pick<SoupState['selection'], 'clear' | 'selected'>;
+    selection: Pick<SoupState['selection'], 'clear' | 'count' | 'selected'>;
     predicates: Pick<
       SoupState['predicates'],
       'set' | 'isActive' | 'toggle' | 'andIds' | 'orIds'
     >;
-    sort: Pick<SoupState['sort'], 'setAll' | 'active' | 'flip'>;
+    sort: Pick<SoupState['sort'], 'setAll' | 'active' | 'flip' | 'serialize'>;
   };
   source: {
     error: Accessor<Error | undefined | null>;

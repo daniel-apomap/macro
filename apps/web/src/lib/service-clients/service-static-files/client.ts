@@ -102,6 +102,6 @@ export const staticFileClient = {
       headers: args.contentType ? { 'Content-Type': args.contentType } : {},
       signal: args.signal,
     });
-    return { success: result.ok };
+    return { success: result.ok, status: result.status };
   },
 };

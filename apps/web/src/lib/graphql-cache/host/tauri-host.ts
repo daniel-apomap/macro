@@ -9,12 +9,13 @@ import type { MutationInspection } from '../protocol';
  * worker-host.ts.
  */
 
+import { invoke } from '@app/lib/tauri/invoke';
+import { perfMark } from '@app/observability/perf-marks';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { Telemetry } from '@macro-inc/observability';
-import { invoke } from '@tauri-apps/api/core';
+import { type Span, Telemetry } from '@macro-inc/observability';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { ResultAsync } from 'neverthrow';
 import {
-  type AuthorityTransition,
   authorityClearedStorage,
   cacheAuthorityError,
   createAuthorityObserver,
@@ -57,6 +58,7 @@ import {
   parseStorageGeneration,
   validateCacheSearchArgs,
   validateRecordSelectionKeys,
+  validViewProofs,
   withLiveRowShape,
 } from '../protocol';
 import type {
@@ -200,6 +202,15 @@ function returnsCachedContent(command: string): boolean {
 // occluded or napping window, a long task): the engine's answer may already be
 // queued behind it. Time out only after a window the page ran through on time.
 const PAGE_STALL_MS = 1_000;
+const IPC_TIMEOUT = 'graphql cache ipc timeout';
+
+function initFailure(error: unknown): 'upgrade_required' | 'timeout' | 'error' {
+  if (error instanceof NativeCacheUpgradeRequiredError)
+    return 'upgrade_required';
+  if (error instanceof Error && error.message.startsWith(IPC_TIMEOUT))
+    return 'timeout';
+  return 'error';
+}
 
 type RequestDeadlineState = { timedOut: boolean; pageStallMs: number };
 
@@ -221,7 +232,7 @@ function withRequestDeadline<T>(
           return;
         }
         state.timedOut = true;
-        reject(new Error(`graphql cache ipc timeout: ${command}`));
+        reject(new Error(`${IPC_TIMEOUT}: ${command}`));
       }, timeoutMs);
     };
     arm();
@@ -478,6 +489,7 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
     const version = authorityObserver.version();
     const value = await request('graphql_cache_current_authority', {
       identity: options.scope,
+      includeVisibilityRevision: true,
     });
     const observed = context.run(() =>
       authorityObserver.observeCurrent(value, version)
@@ -493,13 +505,28 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
       const parsed = CacheAuthoritySchema.safeParse(event.payload);
       if (!parsed.success || parsed.data.identity !== options.scope) return;
       const previous = authorityObserver.snapshot();
+      // Native broadcast events strip `visibilityRevision` so rolled-back `.strict()`
+      // OTA bundles still parse them. Keep a revision already observed for this
+      // exact generation and policy slot instead of regressing it to `undefined`.
+      const incoming =
+        parsed.data.visibilityRevision == null &&
+        previous?.visibilityRevision != null &&
+        previous.generation === parsed.data.generation &&
+        previous.ready === parsed.data.ready &&
+        previous.account === parsed.data.account &&
+        previous.policy === parsed.data.policy
+          ? {
+              ...parsed.data,
+              visibilityRevision: previous.visibilityRevision,
+            }
+          : parsed.data;
       authorityObserver.reset();
       // Publish the owner-issued generation before any async refresh so retained
       // query callbacks are fenced by the application's retirement epoch too.
-      authorityObserver.observe(parsed.data);
+      authorityObserver.observe(incoming);
       pendingReads.clear();
       liveQueries.clear();
-      if (authorityClearedStorage(previous, parsed.data))
+      if (authorityClearedStorage(previous, incoming))
         for (const cb of [...generationChangeSubscribers])
           cb({ storage: 'reset', queue: 'preserved' });
       fireAndForget(currentAuthority(), 'graphql_cache.authority');
@@ -613,9 +640,11 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
         for (const cb of generationChangeSubscribers)
           cb({ storage: 'reset', queue: 'reset' });
       }
+      const proofsValid = validViewProofs(event.payload.unchangedViews);
       for (const cb of cacheChangeSubscribers) {
         if (
           event.payload.reset ||
+          !proofsValid ||
           event.payload.authorityGeneration !==
             authorityObserver.snapshot()?.generation ||
           (event.payload.searchChangedBuckets === undefined &&
@@ -652,8 +681,9 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
           pendingReads.clear();
           flushAffected();
           observeRevision(revision);
+          const proofsValid = validViewProofs(event.payload.unchangedViews);
           for (const cb of hydrationSubscribers) {
-            if (!currentAuthority) cb(revision);
+            if (!currentAuthority || !proofsValid) cb(revision);
             else
               cb(revision, {
                 searchChangedBuckets: event.payload.searchChangedBuckets,
@@ -669,7 +699,33 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
   }
   const unlistenHydration = listenForHydration();
 
+  /**
+   * Opening the native cache is the boundary a stalled launch is most often
+   * blamed on, so it is always traced with its outcome, and its phase is
+   * kept for the next launch to report.
+   */
   async function initialize(): Promise<void> {
+    perfMark('cache.native-open-start');
+    await Telemetry.span('graphql_cache.native.init', async (span) => {
+      const opened = await ResultAsync.fromPromise(
+        openNative(span),
+        (error: unknown) => error
+      );
+      if (opened.isErr()) {
+        span.setAttr(
+          'graphql_cache.native.init.outcome',
+          initFailure(opened.error)
+        );
+        span.error('Native cache failed to open');
+        perfMark('cache.native-open-failed');
+        throw opened.error;
+      }
+      span.setAttr('graphql_cache.native.init.outcome', 'ok');
+      perfMark('cache.native-open-ok');
+    });
+  }
+
+  async function openNative(span: Span): Promise<void> {
     // Authority notifications fence replies already in flight. Without the
     // listener this host cannot safely publish cached content.
     await unlistenAuthority;
@@ -682,13 +738,12 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
     // fields this bundle reads, so the bundle stays uncached instead.
     let opened: NativeSchemaInit | null | undefined;
     try {
-      opened = await request<NativeSchemaInit | null | undefined>(
-        INIT_COMMAND,
-        {
+      opened = await span.run(() =>
+        request<NativeSchemaInit | null | undefined>(INIT_COMMAND, {
           scope: options.scope,
           hotCapacity: options.hotCapacity,
           schemaSdl,
-        }
+        })
       );
     } catch (error) {
       if (isMissingCommand(error, INIT_COMMAND)) {
@@ -698,11 +753,16 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
     }
     // Null when another webview opened the cache first; binaries from
     // before the report resolve with nothing.
-    if (opened) emitNativeSchemaInit(opened);
+    span.setAttr('graphql_cache.native.init.opened_here', Boolean(opened));
+    if (opened) {
+      span.setAttr('graphql_cache.native.init.schema_change', opened.change);
+      span.setAttr('graphql_cache.native.init.adopt_ms', opened.adoptMs);
+      emitNativeSchemaInit(opened);
+    }
     // Probe before any enqueue/claim. Older binaries silently ignore new
     // metadata arguments, so waiting until a draft fails would lose correlation.
     try {
-      await currentAuthority();
+      await span.run(currentAuthority);
     } catch (error) {
       if (isMissingCommand(error, 'graphql_cache_current_authority')) {
         throw new NativeCacheUpgradeRequiredError(CACHE_NEEDS_UPDATE);
@@ -802,38 +862,6 @@ export function createTauriCacheHost(options: TauriHostOptions): CacheHost {
       },
       snapshot: authorityObserver.snapshot,
       onChanged: authorityObserver.onChanged,
-      transition(expected, policy) {
-        return Telemetry.span('crm.access.owner.request', async (span) => {
-          await ready;
-          const version = authorityObserver.version();
-          // The owner's event can update the observer before this reply lands.
-          const previous = authorityObserver.snapshot();
-          const result = await span.run(() =>
-            request<AuthorityTransition>('graphql_cache_transition_authority', {
-              identity: options.scope,
-              expected,
-              policy,
-            })
-          );
-          const previousGeneration = authorityObserver.snapshot()?.generation;
-          span.run(() =>
-            authorityObserver.observe(result.authority, version, 'transition')
-          );
-          if (previousGeneration !== result.authority.generation) {
-            pendingReads.clear();
-            liveQueries.clear();
-          }
-          span.setAttr('crm.access.changed', result.changed);
-          span.setAttr(
-            'crm.access.cleared',
-            authorityClearedStorage(previous, result.authority)
-          );
-          // The owner's event, which starts the pages' retirement, carries no
-          // trace context: the generation joins the two traces.
-          span.setAttr('crm.access.generation', result.authority.generation);
-          return result;
-        });
-      },
     },
     liveQueries: true,
     get liveQueryRows() {

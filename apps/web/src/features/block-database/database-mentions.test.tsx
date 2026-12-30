@@ -9,7 +9,7 @@ import {
   Show,
 } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DatabaseMentionPickerProps } from '../database/components/grid-cell';
+import type { DatabaseMentionPickerProps } from '../database-shared/cell-editors';
 import {
   databaseMentionFromItem,
   databaseMentionScope,
@@ -272,6 +272,28 @@ describe('native database mention adapter', () => {
       sources: ['documents'],
       documentBuckets: ['note', 'snippet', 'document'],
     });
+    expect(databaseMentionScope('DATABASE_ROW')).toEqual({
+      sources: ['databaseRows'],
+    });
+    expect(
+      databaseMentionFromItem({
+        kind: 'databaseRow',
+        id: 'row-123',
+        data: {
+          id: 'row-123',
+          databaseId: 'db-1',
+          tableId: 'tbl-1',
+          title: 'Launch item',
+          tableName: 'Tasks',
+          databaseName: 'Ops',
+          updatedAt: '2026-12-09T18:00:00Z',
+        },
+      })
+    ).toEqual({
+      id: 'row-123',
+      entityType: 'DATABASE_ROW',
+      label: 'Launch item',
+    });
     expect(databaseMentionScope('CALENDAR_EVENT').sources).toEqual([]);
   });
 
@@ -282,6 +304,28 @@ describe('native database mention adapter', () => {
     expect(searchChange).toHaveBeenCalledExactlyOnceWith('Ada Lovelace');
     menu.menu.setIsOpen(false);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a cell on Tab with the person it chose, or keeps the cell's value", () => {
+    const leave = vi.fn();
+    const { menu, select } = setup({
+      specificEntityType: 'USER',
+      onLeave: leave,
+    });
+    menu.onTab?.(1, ada);
+    expect(select).toHaveBeenCalledExactlyOnceWith(
+      { id: 'macro|ada@example.com', entityType: 'USER', label: 'Ada' },
+      1
+    );
+    menu.onTab?.(-1, undefined);
+    expect(leave).toHaveBeenCalledExactlyOnceWith(-1);
+    menu.onTab?.(1, task);
+    expect(leave).toHaveBeenLastCalledWith(1);
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Tab moving through the list where nothing takes it', () => {
+    expect(setup().menu.onTab).toBeUndefined();
   });
 });
 

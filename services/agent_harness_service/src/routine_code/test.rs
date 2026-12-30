@@ -135,6 +135,30 @@ fn outcomes_become_outputs_or_bounded_reasons() {
 }
 
 #[test]
+fn a_step_that_reached_its_heap_limit_tells_the_owner_the_limit() {
+    let outcome = Outcome::Failed {
+        error: ExecutionFailure::exceeded(
+            ExceededLimit::Memory { heap_mib: 128 },
+            "the program ran out of memory: it may hold at most 128 MiB at once",
+        ),
+    };
+    assert_eq!(out_of_memory(&outcome), Some(128));
+    let Err(message) = result(outcome) else {
+        panic!("running out of memory fails the step");
+    };
+    assert!(
+        message.starts_with("The step ran out of memory: its code may hold at most 128 MiB"),
+        "{message}"
+    );
+    assert!(message.contains("every run"), "{message}");
+    assert!(message.chars().count() <= MAX_MESSAGE_CHARS, "{message}");
+    let other_limit = Outcome::Failed {
+        error: ExecutionFailure::new(FailureCode::Limit, "the program used up its CPU time"),
+    };
+    assert_eq!(out_of_memory(&other_limit), None);
+}
+
+#[test]
 fn rewrites_read_the_declarations_the_errors_name() {
     let names = quoted_names(&[
         "TS2339 [ERROR]: Property 'create' does not exist on type 'TaskNamespace'.".into(),
@@ -185,23 +209,9 @@ impl ProgramExecutor for Programs {
     }
 }
 
-/// Checks nothing.
-struct NoChecks;
-
-#[async_trait::async_trait]
-impl ProgramChecker for NoChecks {
-    fn sdk_fingerprint(&self) -> &str {
-        "0.3.0+fixture"
-    }
-
-    async fn check_files(
-        &self,
-        _: &[code_execution_core::SourceFile],
-        _: &str,
-        _: code_execution_core::ProgramImports,
-    ) -> Result<Vec<code_execution_core::Diagnostic>, code_execution_core::CheckError> {
-        Ok(Vec::new())
-    }
+/// Checks nothing: every check passes, as one with no type errors does.
+fn no_checks() -> Arc<code_execution_environment_core::testing::ScriptedEnvironment> {
+    Arc::new(code_execution_environment_core::testing::ScriptedEnvironment::new())
 }
 
 /// Records the credentials it mints: who they act as, and for which routine.
@@ -228,7 +238,7 @@ async fn a_step_waits_for_a_free_slot_before_its_credential_and_gives_up_after_f
     let code = Arc::new(
         SdkRoutineCode::new(
             Arc::clone(&programs) as Arc<dyn ProgramExecutor>,
-            Arc::new(NoChecks),
+            no_checks(),
             RecordedTokens::default(),
             code_execution_core::SdkEndpoints::default(),
             Arc::new(ai_usage_core::NoOpUsageRecorder),
@@ -365,6 +375,124 @@ impl ProgramExecutor for RunTokens {
     }
 }
 
+/// Fails every program as V8 does at its heap limit.
+struct OutOfMemory;
+
+#[async_trait::async_trait]
+impl ProgramExecutor for OutOfMemory {
+    async fn check_program(
+        &self,
+        _: &code_execution_core::ExecuteRequest,
+        _: code_execution_core::ContextShape,
+        _: tokio_util::sync::CancellationToken,
+    ) -> Result<(), code_execution_core::Outcome> {
+        Ok(())
+    }
+    async fn execute_program(
+        &self,
+        _: code_execution_core::ExecuteRequest,
+        _: code_execution_core::RunEnvironment,
+        _: CancellationToken,
+    ) -> Outcome {
+        Outcome::Failed {
+            error: ExecutionFailure::exceeded(
+                ExceededLimit::Memory { heap_mib: 128 },
+                "the program ran out of memory",
+            ),
+        }
+    }
+}
+
+/// A step whose code reaches its heap limit is counted as that outcome on
+/// its span, with the limit, and logged at info: it is the owner's code, not
+/// a fault, so it must not warn on every run.
+#[tokio::test]
+async fn a_step_out_of_memory_is_a_run_outcome_on_its_span() {
+    let spans = crate::test_spans::exported_spans();
+    let code = SdkRoutineCode::new(
+        Arc::new(OutOfMemory) as Arc<dyn ProgramExecutor>,
+        no_checks(),
+        SignedTokens,
+        code_execution_core::SdkEndpoints::default(),
+        Arc::new(ai_usage_core::NoOpUsageRecorder),
+        None,
+        Arc::new(NoTimeZones),
+    );
+    let owner = MacroUserIdStr::parse_from_str("macro|owner@example.com").unwrap();
+    let step = routine_program::CodeStep {
+        id: None,
+        title: "Read every thread".into(),
+        summary: String::new(),
+        source: "export async function main() {}".into(),
+        knobs: Vec::new(),
+        sentence: None,
+    };
+    let routine_id = Uuid::now_v7();
+    let parent = tracing::info_span!("out_of_memory_test", routine = %routine_id);
+    let ran = code
+        .run(
+            &owner,
+            CodeRun {
+                step: &step,
+                context: &json!({ "run": {} }),
+                steps: &json!({}),
+                dry_run: false,
+                acts_as: CodeIdentity::Owner,
+                routine_id,
+                run: None,
+            },
+        )
+        .instrument(parent.clone())
+        .await;
+    drop(parent);
+    let Err(message) = ran.result else {
+        panic!("running out of memory fails the step");
+    };
+    assert!(message.contains("at most 128 MiB"), "{message}");
+    spans.provider.force_flush().unwrap();
+    let finished = spans.exporter.get_finished_spans().unwrap();
+    let parent = finished
+        .iter()
+        .find(|span| {
+            span.name == "out_of_memory_test"
+                && span.attributes.iter().any(|attribute| {
+                    attribute.key.as_str() == "routine"
+                        && attribute.value.as_str() == routine_id.to_string().as_str()
+                })
+        })
+        .expect("the test's span is exported");
+    let step_span = finished
+        .iter()
+        .find(|span| {
+            span.name == "routine.code" && span.parent_span_id == parent.span_context.span_id()
+        })
+        .expect("the step's span is exported");
+    let attribute = |key: &str| {
+        step_span
+            .attributes
+            .iter()
+            .find(|attribute| attribute.key.as_str() == key)
+            .map(|attribute| attribute.value.clone())
+    };
+    assert_eq!(
+        attribute("outcome"),
+        Some(opentelemetry::Value::from("out_of_memory"))
+    );
+    assert_eq!(attribute("heap_mib"), Some(opentelemetry::Value::I64(128)));
+    let levels: Vec<_> = step_span
+        .events
+        .iter()
+        .filter_map(|event| {
+            event
+                .attributes
+                .iter()
+                .find(|attribute| attribute.key.as_str() == "level")
+                .map(|attribute| attribute.value.to_string())
+        })
+        .collect();
+    assert_eq!(levels, ["INFO"], "{:?}", step_span.events);
+}
+
 /// A dry run's token can't write, whatever the code does in its process:
 /// a service refuses each write it sends, and still serves its reads. A real
 /// run's token writes as before.
@@ -375,7 +503,7 @@ async fn a_dry_run_token_is_refused_every_write() {
     let tokens = Arc::new(RunTokens::default());
     let code = SdkRoutineCode::new(
         Arc::clone(&tokens) as Arc<dyn ProgramExecutor>,
-        Arc::new(NoChecks),
+        no_checks(),
         SignedTokens,
         code_execution_core::SdkEndpoints::default(),
         Arc::new(ai_usage_core::NoOpUsageRecorder),
@@ -482,6 +610,44 @@ impl OwnerTimeZones for NoTimeZones {
     }
 }
 
+/// A saved routine is versioned by the SDK the environment checked it
+/// against, which on a separate service can differ from this process's for
+/// a deploy's length; its steps are checked with the SDK only.
+#[tokio::test]
+async fn the_sdk_version_is_the_one_the_environment_checked_against() {
+    let environment = no_checks();
+    environment.push_check(Ok(code_execution_environment_core::CheckReport {
+        diagnostics: Vec::new(),
+        fingerprint: "9.9.9+service".into(),
+    }));
+    let code = SdkRoutineCode::new(
+        Arc::new(Programs::default()) as Arc<dyn ProgramExecutor>,
+        environment.clone(),
+        RecordedTokens::default(),
+        code_execution_core::SdkEndpoints::default(),
+        Arc::new(ai_usage_core::NoOpUsageRecorder),
+        None,
+        Arc::new(NoTimeZones),
+    );
+    assert_eq!(
+        code.sdk(),
+        Some(code_version(code_execution_core::sdk_fingerprint()))
+    );
+    let mut program = RoutineProgram::from_task(&json!({ "steps": [{
+        "type": "code", "title": "Count", "source": "export async function main() { return 1; }",
+    }] }))
+    .unwrap();
+    program.assign_step_ids();
+    let checked = code.check_program_versioned(&program).await.unwrap();
+    assert_eq!(checked.failing, Vec::new());
+    assert_eq!(checked.sdk, code_version("9.9.9+service"));
+    assert_eq!(code.sdk(), Some(code_version("9.9.9+service")));
+    let checked = environment.check_requests();
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0].imports, check_imports(&SDK_IMPORTS));
+    assert_eq!(checked[0].declarations, STEP_CONTEXT);
+}
+
 mod real_deno {
     //! The adapter over the real checker and executor, against a fake API:
     //! the step contract type-checks, code runs with its inputs, a dry run
@@ -490,7 +656,6 @@ mod real_deno {
     use std::path::PathBuf;
 
     use code_execution_core::{ExecutionService, Limits};
-    use code_execution_outbound::deno::{DenoRunner, check::DenoChecker};
     use routine_program::RoutineProgram;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
@@ -521,16 +686,18 @@ mod real_deno {
             .unwrap();
         assert!(which.status.success(), "Deno 2.9.6 must be on PATH");
         let deno = PathBuf::from(String::from_utf8(which.stdout).unwrap().trim());
-        let runner = DenoRunner::new(deno.clone(), root.path().join("runs"), 128)
+        let environment = Arc::new(
+            code_execution_environment_outbound::in_process::start(
+                code_execution_environment_outbound::InProcessSettings {
+                    deno,
+                    scratch: root.path().to_owned(),
+                    heap_mb: 128,
+                },
+            )
             .await
-            .unwrap();
-        let checker = Arc::new(
-            DenoChecker::new(deno, root.path().join("checks"), 1, 4, 64 * 1024)
-                .await
-                .unwrap(),
+            .unwrap(),
         );
-        let executor =
-            ExecutionService::new(Arc::new(runner), checker.clone(), Limits::default()).unwrap();
+        let executor = ExecutionService::new(environment.clone(), Limits::default()).unwrap();
         let endpoints = code_execution_core::SdkEndpoints {
             hosts: ["cognition", "email", "storage"]
                 .map(|name| (name.to_owned(), host.to_owned()))
@@ -539,7 +706,7 @@ mod real_deno {
         };
         let code = SdkRoutineCode::new(
             Arc::new(executor),
-            checker,
+            environment,
             FixedToken,
             endpoints,
             Arc::new(ai_usage_core::NoOpUsageRecorder),

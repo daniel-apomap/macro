@@ -16,7 +16,6 @@ import { Telemetry } from '@macro-inc/observability';
 import { PlatformNotificationProvider } from '@notifications';
 import { queryPersistence } from '@queries/client';
 import type { RouteSectionProps } from '@solidjs/router';
-import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { type OsType, type as osType } from '@tauri-apps/plugin-os';
 import { Dialog, Surface } from '@ui';
@@ -36,6 +35,9 @@ import {
   useDesktopBundleAutoApply,
 } from './bundle-auto-apply';
 import { useDesktopBundleUpdateChecks } from './bundle-update-checks';
+import { invoke } from './invoke';
+import { LOADED_BUNDLE_BUILD } from './loaded-bundle-build';
+import { installMacosMediaAccess } from './macos-media-access';
 import {
   createNativeUpdates,
   type NativeUpdateStatus,
@@ -43,6 +45,7 @@ import {
 } from './native-updates';
 import { useTauriNavigationEffect } from './navigation';
 import { MaybePushNotificationRegistration } from './PushNotification';
+import { performBundleUpdate } from './perform-bundle-update';
 import { ShareTargetProvider } from './ShareTargetProvider';
 import {
   createWaitingForWifiPrompt,
@@ -76,18 +79,6 @@ interface TauriContextValue {
 
 const TauriContext = createContext<TauriContextValue | undefined>(undefined);
 
-const LOADED_BUNDLE_BUILD = (() => {
-  if (typeof document === 'undefined') return undefined;
-  const value = document
-    .querySelector<HTMLMetaElement>('meta[name="macro-bundle-build"]')
-    ?.getAttribute('content');
-  if (value === undefined || value === null || !/^\d+$/.test(value)) {
-    return undefined;
-  }
-  const bundleBuild = Number(value);
-  return Number.isSafeInteger(bundleBuild) ? bundleBuild : undefined;
-})();
-
 /**
  * Tells the updater this document loaded, and on desktop says why the app
  * reloaded when this is the reload a downloaded bundle started by itself.
@@ -118,6 +109,7 @@ function TauriProvider(props: { children: JSX.Element }) {
   const nativeUpdates = createNativeUpdates(queryPersistence.flush);
   useAndroidWindowInsets();
   useAndroidBack();
+  installMacosMediaAccess();
   const [bundleUpdateStatus, setBundleUpdateStatus] =
     createSignal<BundleUpdateStatus>({ status: 'Idle' });
   const waitingForWifiPrompt = createWaitingForWifiPrompt(bundleUpdateStatus);
@@ -147,8 +139,14 @@ function TauriProvider(props: { children: JSX.Element }) {
   let hasShownNativeAppUpdateRequiredDialog = false;
   let hasShownNativeUpdateReason = false;
 
-  function performBundleUpdate() {
-    invoke<boolean>('perform_update').catch((e) =>
+  // Sent on every background in case native finished a download unseen;
+  // only a ready bundle is a switch worth tracing.
+  function applyBundleUpdate() {
+    const update =
+      bundleUpdateStatus().status === 'Completed'
+        ? performBundleUpdate('backgrounded')
+        : invoke<boolean>('perform_update');
+    update.catch((e) =>
       console.error('[bundle-update] perform_update failed', e)
     );
   }
@@ -231,7 +229,7 @@ function TauriProvider(props: { children: JSX.Element }) {
         !hasAutomaticReloadHolds() &&
         !nativeUpdates.preparing()
       ) {
-        performBundleUpdate();
+        applyBundleUpdate();
       }
     };
     document.addEventListener(

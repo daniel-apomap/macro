@@ -78,6 +78,12 @@ fn the_email_workers_run_as_the_email_service_and_other_containers_as_none() {
             Some(RpcService::DocumentStorage),
         ),
         ("agent_harness_service", Some(RpcService::AgentHarness)),
+        (
+            "search_processing_service",
+            Some(RpcService::SearchProcessing),
+        ),
+        ("slack_import_worker", Some(RpcService::SlackImportWorker)),
+        ("code-execution-service", Some(RpcService::CodeExecution)),
         ("contacts_service", None),
     ] {
         assert_eq!(RpcService::of_container(container), service, "{container}");
@@ -89,6 +95,7 @@ fn every_rpc_service_names_a_container_of_the_local_stack() {
     let containers: Vec<&str> =
         super::super::inventory::services_for_mode(super::super::Mode::Local)
             .map(|service| service.compose_name)
+            .chain(std::iter::once(SLACK_IMPORT_WORKER_CONTAINER))
             .collect();
     for service in RpcService::ALL {
         assert!(

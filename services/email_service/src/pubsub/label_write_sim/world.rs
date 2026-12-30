@@ -16,6 +16,7 @@ use crate::pubsub::inbox_sync::worker::InboxSyncContext;
 use axum::Router;
 use axum::response::IntoResponse;
 use email_core::service::EmailServiceImpl;
+use email_links_core::ports::LinkReads;
 use email_outbound::EmailPgRepo;
 use email_types::email::service::cache::TokenCacheKey;
 use frecency_core::services::FrecencyQueryServiceImpl;
@@ -275,8 +276,8 @@ impl World {
                     sqs_sdk.clone(),
                     format!("{services_url}/queue/contacts"),
                     // No flags: list-aware contacts messages stay off.
-                    macro_env::Environment::Develop,
                     None,
+                    feature_flags_core::FlagRefresh::default(),
                 )),
                 email_api.clone(),
                 wiring::redis_client(redis_client.clone()),
@@ -308,6 +309,7 @@ impl World {
                 crm_service.clone(),
                 broker.clone(),
                 false,
+                Default::default(),
                 retry_worker,
             )
         };
@@ -342,8 +344,8 @@ impl World {
                     sqs_sdk.clone(),
                     format!("{services_url}/queue/contacts"),
                     // No flags: list-aware contacts messages stay off.
-                    macro_env::Environment::Develop,
                     None,
+                    feature_flags_core::FlagRefresh::default(),
                 )),
                 email_api.clone(),
                 wiring::redis_client(redis_client.clone()),
@@ -490,7 +492,7 @@ impl World {
         }
         for thread_id in self.thread_ids.values() {
             let mut connection = self.db.acquire().await.unwrap();
-            email_db_client::threads::update::update_thread_metadata(
+            email_threads_outbound::update::update_thread_metadata(
                 &mut connection,
                 *thread_id,
                 self.link_id,
@@ -516,7 +518,8 @@ impl World {
     }
 
     pub async fn seed_token(&mut self) {
-        let link = email_db_client::links::get::fetch_link_by_id(&self.db, self.link_id)
+        let link = email_links_outbound::PgEmailLinks::new(self.db.clone())
+            .link_by_id(self.link_id)
             .await
             .unwrap()
             .unwrap();
@@ -597,7 +600,12 @@ impl World {
         }
         let threads: Vec<(String, bool, bool, bool, bool)> = sqlx::query_as(
             "SELECT t.provider_id, t.inbox_visible, t.is_read,
-                COALESCE(bool_or(f.in_inbox AND NOT f.in_sent AND NOT f.in_trash AND NOT f.in_junk), false),
+                COALESCE(bool_or(f.in_inbox AND NOT f.in_trash AND NOT f.in_junk AND (NOT f.in_sent OR EXISTS (
+                    SELECT 1 FROM email_message_recipients r
+                    JOIN email_contacts recipient ON recipient.id = r.contact_id
+                    JOIN email_contacts sender ON sender.id = m.from_contact_id
+                    WHERE r.message_id = m.id AND LOWER(recipient.email_address) = LOWER(sender.email_address)
+                ))), false),
                 COALESCE(bool_and(m.is_read), true)
              FROM email_threads t
              JOIN email_messages m ON m.thread_id = t.id

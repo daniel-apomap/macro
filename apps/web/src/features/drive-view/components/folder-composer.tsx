@@ -5,7 +5,7 @@ import FileIcon from '@icon/system/regular/file.svg';
 import FolderIcon from '@icon/system/regular/folder.svg';
 import UploadIcon from '@icon/system/regular/upload-simple.svg';
 import XIcon from '@icon/system/regular/x.svg';
-import { Button, EntityComposer } from '@ui';
+import { Button, EntityComposer, TruncatedText } from '@ui';
 import { createSignal, For, type JSX, Show } from 'solid-js';
 import type { FolderUpload } from '../core/folder-composer';
 
@@ -39,7 +39,7 @@ export function FolderComposer(props: {
   return (
     <form
       class="h-full min-h-0"
-      aria-label={t('workspaceDrive.newFolder')}
+      aria-label={t('drive.newFolderInline')}
       aria-busy={props.busy}
       onSubmit={(event) => {
         event.preventDefault();
@@ -66,8 +66,8 @@ export function FolderComposer(props: {
                 variant="ghost"
                 tabIndex={-1}
                 size="icon-md"
-                aria-label={t('workspaceDrive.expandFolderDraft')}
-                tooltip={t('workspaceDrive.expandFolderDraft')}
+                aria-label={t('drive.continueInSplit')}
+                tooltip={t('drive.continueInSplit')}
                 disabled={props.busy}
                 onClick={props.onExpand}
               >
@@ -86,7 +86,7 @@ export function FolderComposer(props: {
                 nameInput?.focus();
               }}
             >
-              {t('workspaceDrive.clearDraft')}
+              {t('drive.clearDraft')}
             </Button>
           </Show>
           <Button
@@ -106,8 +106,8 @@ export function FolderComposer(props: {
             <input
               ref={nameInput}
               autofocus
-              aria-label={t('workspaceDrive.folderName')}
-              placeholder={t('workspaceDrive.folderName')}
+              aria-label={t('drive.folderNameLabel')}
+              placeholder={t('drive.folderNameLabel')}
               required
               class="ph-no-capture w-full min-w-0 text-xl/7 font-medium outline-none bg-transparent placeholder:text-ink-placeholder"
               value={props.name}
@@ -136,10 +136,10 @@ export function FolderComposer(props: {
                 <UploadIcon class="size-8 text-ink-extra-muted" />
                 <div>
                   <p class="text-sm text-ink">
-                    {t('workspaceDrive.dropFolderContents')}
+                    {t('drive.folderComposerDropTitle')}
                   </p>
                   <p class="mt-1 text-xs text-ink-muted">
-                    {t('workspaceDrive.addFolderContents')}
+                    {t('drive.folderComposerDropDescription')}
                   </p>
                 </div>
                 <div class="flex flex-wrap justify-center gap-2">
@@ -149,7 +149,7 @@ export function FolderComposer(props: {
                     disabled={props.busy}
                     onClick={props.onFiles}
                   >
-                    {t('common.addFiles')}
+                    {t('drive.addFiles')}
                   </Button>
                   <Button
                     size="sm"
@@ -157,18 +157,18 @@ export function FolderComposer(props: {
                     disabled={props.busy}
                     onClick={props.onFolder}
                   >
-                    {t('workspaceDrive.addFolder')}
+                    {t('drive.addFolder')}
                   </Button>
                 </div>
                 <Show when={props.preparing}>
                   <p role="status" class="text-xs text-ink-muted">
-                    {t('workspaceDrive.preparingFiles')}
+                    {t('drive.preparingFiles')}
                   </p>
                 </Show>
               </div>
               <Show when={props.files.length}>
                 <ul
-                  aria-label={t('workspaceDrive.folderContents')}
+                  aria-label={t('drive.folderContentsLabel')}
                   class="mt-4 flex flex-col gap-1 border-t border-edge-muted pt-3"
                 >
                   <For each={props.files}>
@@ -193,10 +193,10 @@ export function FolderComposer(props: {
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={t('workspaceDrive.removeFile', {
+                          aria-label={t('drive.removeNamed', {
                             name: entry.file.name,
                           })}
-                          tooltip={t('workspaceDrive.remove')}
+                          tooltip={t('drive.remove')}
                           disabled={props.busy}
                           onClick={() => props.onRemove(entry)}
                         >
@@ -218,11 +218,11 @@ export function FolderComposer(props: {
         <EntityComposer.Footer class="items-center">
           <span class="flex min-w-0 items-center gap-1.5 px-2 text-xs text-ink-muted">
             <FolderIcon class="size-4 shrink-0" />
-            <span class="truncate" title={props.destination}>
-              {t('workspaceDrive.insideFolder', {
+            <TruncatedText
+              text={t('drive.insideDestination', {
                 destination: props.destination,
               })}
-            </span>
+            />
           </span>
           <EntityComposer.Submit
             type="submit"
@@ -231,11 +231,11 @@ export function FolderComposer(props: {
           >
             {props.busy
               ? props.preparing
-                ? t('workspaceDrive.preparingFiles')
-                : t('workspaceDrive.creatingFolder')
+                ? t('drive.preparing')
+                : t('drive.creating')
               : props.created
                 ? t('common.retry')
-                : t('create.folderDescription')}
+                : t('drive.createFolder')}
           </EntityComposer.Submit>
         </EntityComposer.Footer>
       </EntityComposer.Root>

@@ -43,11 +43,80 @@ export function mergedNotice(
 
 /** A record offered for a merge, with what tells duplicates apart. */
 export type MergeCandidate = MergeRecord & {
-  /** A company's domains, or a person's address. */
+  /**
+   * A company's domains, or a person's addresses, the one they're listed by
+   * first. A search finds the record by any of them.
+   */
   identifiers: string[];
   /** A person's company. */
   company?: string | null;
 };
+
+/**
+ * A candidate's second line: a person's address and company, or a company's
+ * domains. A person shows one address, so their company still fits beside it;
+ * a record listed by its address or domain doesn't say it twice.
+ */
+export function candidateDetail(
+  recordType: MergeRecordType,
+  candidate: MergeCandidate
+): string {
+  const identifiers = candidate.identifiers.filter(
+    (identifier) => identifier !== candidate.name
+  );
+  const shown =
+    recordType === 'contact' ? identifiers.slice(0, 1) : identifiers;
+  return [shown.join(', '), candidate.company]
+    .filter((part) => !!part)
+    .join(' · ');
+}
+
+/**
+ * The addresses of someone found by an address they share with the person a
+ * merge starts from: the shared one first, which their row shows, then their
+ * primary one.
+ */
+export function sharedAddressFirst(
+  primary: string | null | undefined,
+  shared: readonly string[]
+): string[] {
+  return [...new Set([...shared, ...(primary ? [primary] : [])])];
+}
+
+/**
+ * `ranked` with the records already listed kept in their places and the new
+ * ones after them, so rows on screen never move when a later source answers.
+ * A record no longer ranked leaves the list; one `same` as listed keeps the
+ * listed copy, so its row isn't rebuilt under the pointer.
+ */
+export function keepListedOrder<T extends { id: string }>(
+  listed: readonly T[],
+  ranked: readonly T[],
+  same: (listed: T, current: T) => boolean = () => false
+): T[] {
+  const byId = new Map(ranked.map((record) => [record.id, record]));
+  const kept = listed.flatMap((record) => {
+    const current = byId.get(record.id);
+    if (!current) return [];
+    return [same(record, current) ? record : current];
+  });
+  const keptIds = new Set(kept.map((record) => record.id));
+  return [...kept, ...ranked.filter((record) => !keptIds.has(record.id))];
+}
+
+/** Whether two copies of a candidate list the same way. */
+export function sameCandidate(a: MergeCandidate, b: MergeCandidate): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.label === b.label &&
+    a.company === b.company &&
+    a.identifiers.length === b.identifiers.length &&
+    a.identifiers.every(
+      (identifier, index) => identifier === b.identifiers[index]
+    )
+  );
+}
 
 /** Records of one type that a merge starts from; one means "merge with…". */
 export type MergeSelection = {
@@ -64,12 +133,17 @@ export type MergeSameAddressPerson = {
   archived: boolean;
 };
 
-/** A person merged away who is filed under another company than the one kept. */
+/** A person merged away from another company than the kept person's. */
 export type MergeOtherCompanyPerson = {
   contactId: string;
   name?: string | null;
   companyId: string;
   companyName: string;
+  /**
+   * What the line saying they leave `companyName` calls them, never told
+   * apart by that company. Older servers omit it.
+   */
+  label?: string | null;
 };
 
 /**
@@ -98,6 +172,15 @@ export type MergeLinkedinConflict = {
   dropped: { recordId: string; url: string }[];
 };
 
+/**
+ * For a people merge, the roles that differ: the survivor's, else the first
+ * merged person's, is kept.
+ */
+export type MergeRoleConflict = {
+  kept: string;
+  dropped: { recordId: string; role: string }[];
+};
+
 /** The review an admin confirms before merging companies or people. */
 export type MergeReview = {
   revision: string;
@@ -119,6 +202,13 @@ export type MergeReview = {
   conflicts: MergeConflict[];
   /** Older servers omit it. */
   linkedinConflict?: MergeLinkedinConflict | null;
+  /** Older servers omit it. */
+  roleConflict?: MergeRoleConflict | null;
+  /**
+   * For a people merge, who leaves another company: the person kept stays
+   * under theirs. Older servers omit it.
+   */
+  leavingPeople?: MergeOtherCompanyPerson[] | null;
   emailSync: { survivorSyncs: boolean; keptOut: string[] };
   /** How many teammates' email sharing names a merged record. */
   sharingRules?: { teammates: number; keepFits: boolean } | null;
@@ -163,6 +253,7 @@ export type MergePeopleReview = Pick<
   | 'sharedPipelines'
   | 'conflicts'
   | 'linkedinConflict'
+  | 'roleConflict'
   | 'sharingRules'
 >;
 

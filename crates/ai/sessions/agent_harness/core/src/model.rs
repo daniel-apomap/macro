@@ -625,14 +625,58 @@ pub struct RuntimeAccessFacts {
 }
 
 impl RuntimeAccessFacts {
-    /// Whether the turn may run. A resident answers to anyone who can reach it
-    /// for as long as its owner keeps access; a coding agent runs someone's
-    /// instructions, so that person needs access themselves.
+    /// Whether the turn may run. A person prompting needs access to the
+    /// runtime themselves, whatever kind of agent it is: a resident answers
+    /// only people who may run there, and only while its owner keeps access
+    /// too. A turn that names nobody (a system wake) runs on the agent
+    /// owner's access.
     #[must_use]
     pub const fn may_run(&self) -> bool {
         match (self.resident, self.actor_may_use) {
             (false, Some(actor_may_use)) => actor_may_use,
-            (true, _) | (false, None) => self.agent_owner_may_use,
+            (true, Some(actor_may_use)) => actor_may_use && self.agent_owner_may_use,
+            (_, None) => self.agent_owner_may_use,
+        }
+    }
+
+    /// Whether the person named may act on the runtime directly: answer the
+    /// agent's permission requests and questions, or change its model or
+    /// options. These reach the machine itself rather than going through the
+    /// agent, so only someone who may run there may do them, whatever kind of
+    /// agent it is.
+    #[must_use]
+    pub const fn person_may_control(&self) -> bool {
+        matches!(self.actor_may_use, Some(true))
+    }
+}
+
+/// How an action on an agent's registered runtime is held to that runtime's
+/// access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeGate {
+    /// A turn: runs when [`RuntimeAccessFacts::may_run`] says so.
+    Turn,
+    /// Acts on the runtime for a person (an answer to the agent, or a change
+    /// of its model or options): that person must pass
+    /// [`RuntimeAccessFacts::person_may_control`]. The harness's own changes,
+    /// which name nobody, pass.
+    PersonControl,
+    /// Open to anyone with edit access to the session: stopping or compacting
+    /// it never gives the runtime new work.
+    Open,
+}
+
+impl RuntimeGate {
+    /// The gate `action` passes on an agent's registered runtime.
+    #[must_use]
+    pub const fn of(action: &AgentAction) -> Self {
+        match action {
+            AgentAction::Prompt(_) => Self::Turn,
+            AgentAction::RespondToPermission(_)
+            | AgentAction::RespondElicitation(_)
+            | AgentAction::SetConfigOption(_)
+            | AgentAction::SetModel(_) => Self::PersonControl,
+            AgentAction::Stop | AgentAction::Compact => Self::Open,
         }
     }
 }
@@ -726,6 +770,10 @@ pub enum HarnessCommand {
     /// that dialed in again, so its local activity reaches Macro without a
     /// prompt. Internal: the runtime registry asks for these on each dial.
     Reattach,
+    /// Attach a freshly adopted external session to its live runtime using
+    /// `session/load` and wait (bounded) for history replay to complete before
+    /// `POST /agent-sessions` returns.
+    AttachAdopted,
 }
 
 /// What executing a command did with it, beyond succeeding.
@@ -1010,6 +1058,9 @@ pub struct SpawnContainer {
     /// which reads the repository off the session's own grant, so no provider
     /// needs to be told what it is.
     pub egress: SandboxEgress,
+    /// Initial `reasoning_effort` (`"low"`, `"medium"`, `"high"`) applied on
+    /// in-process runtime creation so `session/new` starts on it directly.
+    pub reasoning_effort: Option<String>,
 }
 
 /// Everything a sandbox needs to make an authenticated outbound call, and

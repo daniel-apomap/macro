@@ -54,20 +54,6 @@ pub enum TaskDependencyLinkOutcome {
 pub trait PropertiesRepo: Send + Sync + 'static {
     type Err;
 
-    /// Company values whose current snapshot is recorded by the additive deal copy.
-    /// Other entity types never participate in company-field retirement.
-    fn copied_company_deal_properties(
-        &self,
-        companies: &[Uuid],
-    ) -> impl Future<Output = Result<Vec<(Uuid, Uuid)>, Self::Err>> + Send;
-
-    /// Recorded retired definition identities for company definition listings.
-    /// Names alone do not establish retirement; other entity catalogs keep them.
-    fn retired_company_deal_definitions(
-        &self,
-        definitions: &[Uuid],
-    ) -> impl Future<Output = Result<Vec<Uuid>, Self::Err>> + Send;
-
     /// Get a property definition by ID.
     /// Returns `None` if the property definition doesn't exist.
     fn get_property_definition(
@@ -448,6 +434,29 @@ pub trait PropertiesRepo: Send + Sync + 'static {
         property_definition_id: Uuid,
     ) -> impl Future<Output = Result<Option<PropertyValue>, Self::Err>> + Send;
 
+    /// The task's own catalog option for a Status option outside its
+    /// catalog, else `option_id`'s own row.
+    fn task_catalog_status_option(
+        &self,
+        task_id: &str,
+        option_id: Uuid,
+    ) -> impl Future<Output = Result<PropertyOption, Self::Err>> + Send;
+
+    /// `task_catalog_status_option_by_name`: the option of the task's catalog
+    /// a writer means by a Status name, `None` when nothing has the name.
+    fn task_catalog_status_option_by_name(
+        &self,
+        task_id: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<PropertyOption>, Self::Err>> + Send;
+
+    /// Whether a task's stored Status group is completed or canceled. A task
+    /// without Status is open.
+    fn task_status_is_closed(
+        &self,
+        task_id: &str,
+    ) -> impl Future<Output = Result<bool, Self::Err>> + Send;
+
     /// Get only set values for the requested definition IDs on one entity.
     /// Empty IDs return an empty map.
     fn get_entity_property_values(
@@ -475,10 +484,14 @@ pub trait PropertiesRepo: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Vec<PropertyDefinitionWithOptions>, Self::Err>> + Send;
 
     /// Get all properties attached to multiple entities, keyed by entity id and type.
-    /// Returns properties sorted by display name for each entity.
-    fn get_entity_properties_batch(
+    /// Returns properties sorted by display name for each entity. Options are
+    /// attached for `viewer` when set (see `get_entity_properties_with_definitions`).
+    // Explicit lifetime required by mockall's automock expansion.
+    #[allow(clippy::needless_lifetimes)]
+    fn get_entity_properties_batch<'a>(
         &self,
         entity_refs: Vec<EntityReference>,
+        viewer: Option<&'a str>,
     ) -> impl Future<
         Output = Result<HashMap<EntityPropertiesKey, Vec<EntityPropertyWithDefinition>>, Self::Err>,
     > + Send;
@@ -499,11 +512,15 @@ pub trait PropertiesRepo: Send + Sync + 'static {
     > + Send;
 
     /// Get an entity's properties with definitions, values, and options,
-    /// sorted by display name.
-    fn get_entity_properties_with_definitions(
+    /// sorted by display name. A select property carries its unowned options,
+    /// the selected ones, and `viewer`'s own and their teams' when set.
+    // Explicit lifetime required by mockall's automock expansion.
+    #[allow(clippy::needless_lifetimes)]
+    fn get_entity_properties_with_definitions<'a>(
         &self,
         entity_id: &str,
         entity_type: EntityType,
+        viewer: Option<&'a str>,
     ) -> impl Future<Output = Result<Vec<EntityPropertyWithDefinition>, Self::Err>> + Send;
 
     /// Look up an entity property by its ID.
@@ -607,6 +624,19 @@ pub trait PermissionService: Send + Sync + 'static {
         user_id: &MacroUserIdStr<'a>,
         document_ids: &[Uuid],
     ) -> impl Future<Output = Result<Vec<EditReceipt>, Self::Err>> + Send;
+
+    /// Refuse newly added CRM company or contact references only when any
+    /// target is a private record (or contact under a private company) that
+    /// `user_id` cannot view (`None` restricts team/channel bots to
+    /// Team-visible records). Missing and Team-visible records succeed.
+    // Explicit lifetime required by mockall's automock expansion.
+    #[allow(clippy::needless_lifetimes)]
+    fn check_crm_reference_visibility<'a>(
+        &self,
+        user_id: Option<&'a MacroUserIdStr<'a>>,
+        company_ids: &[Uuid],
+        contact_ids: &[Uuid],
+    ) -> impl Future<Output = Result<(), Self::Err>> + Send;
 
     /// Grant edit permissions to users for a task.
     /// This is used when task assignees are updated to ensure they can edit the task.

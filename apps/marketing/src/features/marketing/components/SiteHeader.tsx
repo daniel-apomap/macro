@@ -2,7 +2,7 @@ import { createSignal, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import { DocumentationNavigation } from '../../documentation/components/DocumentationNavigation';
 import '../../documentation/components/documentation-navigation.css';
 import { handleSignupLinkClick } from '../../../app/utils/utilCta';
-import { DEMO_BOOKING_URL } from '../core/navigation';
+import { DEMO_REQUEST_PATH } from '../core/navigation';
 import { preloadTutorialPreview } from '../primitives/preloadTutorialPreview';
 import { DemoBookingDialog } from './DemoBookingDialog';
 import './site-navigation.css';
@@ -189,11 +189,11 @@ export function SiteHeader(props: {
           onPointerLeave={stopGlow}
           onPointerCancel={stopGlow}
           onFocus={centerGlow}
-          href={DEMO_BOOKING_URL}
+          href={DEMO_REQUEST_PATH}
           target="_blank"
           rel="noreferrer"
         >
-          Book a demo
+          Request demo
         </a>
         <Show when={!props.hideOpenApp}>
           <a

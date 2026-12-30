@@ -12,6 +12,18 @@ export type DatabaseOption = {
   color: string | null;
 };
 
+/** Live availability of an entity-property column's target property definition. */
+export type EntityPropertyTargetStatus = 'available' | 'restricted' | 'deleted';
+
+/** A live read-only projection of a property from the entity referenced by another column. */
+export type DatabaseEntityPropertyColumn = {
+  sourceColumnId: string;
+  targetPropertyId: string;
+  targetStatus: EntityPropertyTargetStatus;
+  /** Live display name of the target property when accessible, for header tooltips. */
+  targetPropertyName?: string;
+};
+
 /** A table column as the grid draws it, named by its placement id. */
 export type DatabaseViewColumn = {
   id: string;
@@ -41,6 +53,8 @@ export type DatabaseViewColumn = {
   formula?: Formula;
   /** A number shown as a percent: 0.25 displays as 25%. */
   percentage?: boolean;
+  /** A live read-only projection of a property on the entity in another column. */
+  entityProperty?: DatabaseEntityPropertyColumn;
   /** A relationship points to rows in a table, independently of the property's scalar type. */
   relation?: {
     databaseId: string;
@@ -81,6 +95,7 @@ export function isPersonColumn(column: DatabaseViewColumn): boolean {
 
 /** A board groups by a single select or a single person, so each card has one lane. */
 export function isBoardGroupColumn(column: DatabaseViewColumn): boolean {
+  if (column.entityProperty) return false;
   return (
     isPersonColumn(column) ||
     (!column.relation &&
@@ -132,6 +147,7 @@ export function resolveCellMentionOpener<T>(
   openers: {
     document?: T;
     project?: T;
+    databaseRow?: T;
     title?: T;
   }
 ): CellMentionOpener<T> {
@@ -139,6 +155,8 @@ export function resolveCellMentionOpener<T>(
     return { open: openers.document, shiftOpens: false };
   if (column.specificEntityType === 'INITIATIVE' && openers.project)
     return { open: openers.project, shiftOpens: false };
+  if (column.specificEntityType === 'DATABASE_ROW' && openers.databaseRow)
+    return { open: openers.databaseRow, shiftOpens: false };
   if (isTitle && openers.title)
     return { open: openers.title, shiftOpens: true };
   return { open: undefined, shiftOpens: false };

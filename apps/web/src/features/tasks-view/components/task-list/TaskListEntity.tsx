@@ -1,4 +1,5 @@
 import '@entity/composed/ListEntity.css';
+import type { TreeRowRails } from '@app/util/tree';
 import {
   SwipableRow,
   SwipableRowContext,
@@ -41,25 +42,48 @@ import {
   Switch,
   useContext,
 } from 'solid-js';
+import type { TaskListColumn } from '../../core/task-columns';
 import type { DateBucketBoundaries } from '../../core/task-due-date';
+import type { TaskDropLine } from '../../core/task-reparent';
 import { TaskGridLayout } from './TaskGridLayout';
+import { useTaskParentDrop } from './task-parent-drop';
 
 type TaskListEntityProps = Omit<BaseListEntityProps, 'entity'> & {
   entity: TaskEntityWithProperties;
   calendar: Accessor<DateBucketBoundaries>;
+  /** The row's list key, for its focus, selection and drop target. */
   rowId?: string;
+  /** The row's element id, for `aria-activedescendant`. */
+  id?: string;
   showUnrollNotifications?: boolean;
-  /** Show the Project column (Projects enabled). */
+  /** The list's columns after the title, in order. */
+  columns: readonly TaskListColumn[];
+  /** A person chose the columns: each takes its width from the list root. */
+  tableMode: boolean;
+  /** Show a phone row's Project with its other properties. */
   showProject?: boolean;
-  /** Show the Assignees column; on unless the host says every task has its assignee. */
-  showAssignees?: boolean;
   referencePropertyIds?: readonly string[];
   dependencyLoad?: TaskDependencyLoad;
   /** The row's depth in the tree layout, 0 at the top; none in other layouts. */
   treeDepth?: number;
   /** Whether the row's subtasks show; none for a row without subtasks. */
   treeExpanded?: boolean;
-  onTreeToggle?: () => void;
+  /** The thread lines the row draws in the tree layout. */
+  treeRails?: TreeRowRails;
+  /** The task ids the row is nested under in the tree, outermost first. */
+  treeAncestorIds?: readonly string[];
+  /** The part of a drop line the row draws while a task is dragged in the tree. */
+  treeDropLine?: TaskDropLine;
+  /**
+   * The row's key for the tree layout's FLIP motion (`createFlip`): the row
+   * glides to its new place when a drag or a drop moves it.
+   */
+  flipKey?: string;
+  /**
+   * The row is a faded copy of a row that a drop moves, where that row will
+   * show after the drop. It takes no pointer and is not a row of the list.
+   */
+  ghost?: boolean;
   /** Called when "filter by tag" is clicked on an entity row tag. */
   onFilterByTag?: (optionId: string) => void;
   /** Called when "Filter by" is clicked in an assignee's hover card. */
@@ -138,8 +162,9 @@ export function TaskListEntity(props: TaskListEntityProps) {
     setSnippetContainerRef,
     chars: chars(),
     onProjectClick: props.onProjectClick,
+    columns: props.columns,
+    tableMode: props.tableMode,
     showProject: props.showProject,
-    showAssignees: props.showAssignees,
     referencePropertyIds: props.referencePropertyIds,
     dependencyLoad: props.dependencyLoad,
     onFilterByTag: props.onFilterByTag,
@@ -147,14 +172,35 @@ export function TaskListEntity(props: TaskListEntityProps) {
     onFilterByProject: props.onFilterByProject,
   });
 
-  const draggable = createEntityDraggable({
-    entity: props.entity,
-    splitId: useSplitPanel()?.handle?.id,
-  });
+  // Only the tree layout provides this: tasks dropped on the row get a new
+  // parent, picked by the row and the indent column under the pointer.
+  const parentDrop = useTaskParentDrop();
+  // A ghost is neither dragged nor dropped on.
+  const draggable = props.ghost
+    ? undefined
+    : createEntityDraggable({
+        entity: props.entity,
+        splitId: useSplitPanel()?.handle?.id,
+      });
+  const dropTarget = props.ghost
+    ? undefined
+    : parentDrop?.target(() => props.rowId);
+
+  /**
+   * The fill the row's state gives it, for the cells a sideways-scrolling
+   * list pins: they paint it again, over the columns scrolled under them.
+   * `hover` fills only under the pointer.
+   */
+  const fill = () => {
+    const highlighted = props.highlighted && !isTouchDevice();
+    if (props.checked) return highlighted ? 'selected-highlighted' : 'selected';
+    if (highlighted) return 'highlighted';
+    return isTouchDevice() ? undefined : 'hover';
+  };
 
   return (
     <Entity.Root
-      id={props.rowId}
+      id={props.id}
       role={props.rowId ? 'row' : undefined}
       aria-selected={props.rowId ? props.checked : undefined}
       aria-level={
@@ -171,12 +217,16 @@ export function TaskListEntity(props: TaskListEntityProps) {
         }
         props.onClick?.(e);
       }}
-      ref={mergeRefs(props.ref, draggable)}
+      ref={mergeRefs(props.ref, draggable, dropTarget)}
+      aria-hidden={props.ghost}
+      data-task-drop-ghost={props.ghost ? props.entity.id : undefined}
+      data-flip-key={props.flipKey}
       data-press-surface
+      data-fill={fill()}
       class={cn(
-        'soup-list-entity @container/entity w-[calc(100%-0.5rem)] mr-1 relative group/narrow flex flex-col py-0.5 mobile:py-0 rounded-xl',
+        'soup-list-entity @container/entity w-[calc(100%-0.5rem)] mr-1 relative group/narrow group/task-row flex flex-col py-0.5 mobile:py-0 rounded-xl',
         {
-          'min-h-10 mx-1': !isMobile(),
+          'min-h-(--task-row-height) mx-1': !isMobile(),
           'bg-list-selected': props.checked,
           'bg-list-selected-highlighted':
             props.checked && props.highlighted && !isTouchDevice(),
@@ -184,6 +234,7 @@ export function TaskListEntity(props: TaskListEntityProps) {
             props.highlighted && !props.checked && !isTouchDevice(),
           'hover:bg-list-hover':
             !props.highlighted && !props.checked && !isTouchDevice(),
+          'task-drop-ghost pointer-events-none': props.ghost,
         }
       )}
       onMouseMove={props.onMouseMove}
@@ -198,9 +249,12 @@ export function TaskListEntity(props: TaskListEntityProps) {
                 each stays a getter and updates on its own. */}
             <TaskGridLayout
               {...layoutProps()}
-              treeDepth={props.treeDepth}
+              treeIndent={props.treeDepth}
               treeExpanded={props.treeExpanded}
-              onTreeToggle={props.onTreeToggle}
+              treeRails={props.treeRails}
+              treeAncestorIds={props.treeAncestorIds}
+              treeDropLine={props.treeDropLine}
+              treeFlipKey={props.flipKey}
             />
           </MaybeEntityRow>
         </Match>
@@ -229,7 +283,11 @@ export function TaskListEntity(props: TaskListEntityProps) {
       <Show when={showContentHits()}>
         <div class="flex gap-2 w-full h-full items-center text-sm px-2 pb-1 -mt-2 min-w-0">
           <div
-            class={cn('min-w-0 flex-1 overflow-hidden ml-4 @lg/entity:ml-6')}
+            class={cn(
+              'min-w-0 flex-1 overflow-hidden ml-4 @lg/entity:ml-6',
+              props.treeDepth !== undefined && 'task-tree-content-hits'
+            )}
+            style={{ '--task-tree-indent': props.treeDepth }}
           >
             <Entity.Search.ContentHits
               entity={props.entity}

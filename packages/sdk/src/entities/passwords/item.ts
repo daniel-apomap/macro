@@ -210,7 +210,13 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
     return { team: this.team.id, item: this.id };
   }
 
-  /** Disclose one field for copying. Values never belong in model context. */
+  /**
+   * Disclose one field for copying. Values never belong in model context.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @readonly
+   */
   async disclose(
     this: PasswordItem<AgentWake>,
     selector: SecretSelector,
@@ -232,7 +238,13 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
     );
   }
 
-  /** The current verification code of a login or verification-code item. */
+  /**
+   * The current verification code of a login or verification-code item.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @readonly
+   */
   async verificationCode(
     this: PasswordItem<AgentWake>,
   ): Promise<VerificationCode> {
@@ -249,6 +261,10 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
    * Replace supplied fields of a login or API item at `expectedVersion`.
    * Notes and custom fields are kept exactly. A retry with the same
    * `operationId` returns the accepted result.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @destructive
    */
   async update(
     this: PasswordItem<AgentWake>,
@@ -289,7 +305,13 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
     return this;
   }
 
-  /** Enroll a base32 verification-code seed on a login item this agent created. */
+  /**
+   * Enroll a base32 verification-code seed on a login item this agent created.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @write
+   */
   async setVerificationSeed(
     this: PasswordItem<AgentWake>,
     opts: {
@@ -312,7 +334,13 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
     );
   }
 
-  /** Ask the item's managers for access; deduplicated while pending. */
+  /**
+   * Ask the item's managers for access; deduplicated while pending.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @write
+   */
   async requestAccess(
     this: PasswordItem<AgentWake>,
     permission: PasswordPermission,
@@ -328,7 +356,13 @@ export class PasswordItem<Attribution extends AgentAttribution = AgentWake> {
     );
   }
 
-  /** This agent's own request state for the item. */
+  /**
+   * This agent's own request state for the item.
+   *
+   * @experimental enable-passwords-v1
+   * @experimental enable-agent-teammates
+   * @readonly
+   */
   async accessRequest(
     this: PasswordItem<AgentWake>,
   ): Promise<AgentAccessRequest> {

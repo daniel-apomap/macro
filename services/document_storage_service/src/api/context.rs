@@ -1,7 +1,9 @@
 use contacts_core::list_writes::ListWritesGate;
 use contacts_core::service::SqsContactsIngress;
 use contacts_outbound::ingress::SqsContactsQueue;
-use feature_flags_outbound::posthog::PostHogFeatureFlags;
+use email_thread_summary_core::{ThreadSummaryError, ThreadSummaryReader};
+use email_thread_summary_outbound::PgThreadSummaries;
+use feature_flags_outbound::FeatureFlagsClient;
 
 use crate::{config::Config, service::s3::S3};
 use axum::extract::FromRef;
@@ -25,6 +27,7 @@ use {
     account_manager_core::service::AccountManagerServiceImpl,
     account_manager_inbound::axum_router::AccountManagerRouterState,
     account_manager_outbound::dm_delivery::DmAccountManagerDelivery,
+    account_manager_outbound::notices::IngressAccountManagerNotifier,
     account_manager_outbound::pg_account_manager_repo::PgAccountManagerRepo,
 };
 use {
@@ -163,7 +166,6 @@ use soup_realtime_inbound::soup_consumer::SoupTopicConsumer;
 use sqlx::PgPool;
 use std::sync::Arc;
 use sync_service_client::SyncServiceClient;
-use system_properties_core::model::StatusOption;
 use system_properties_core::model::SystemPropertyKey;
 use system_properties_core::service::SystemPropertiesService as _;
 use system_properties_core::service::SystemPropertiesServiceImpl;
@@ -352,6 +354,14 @@ pub(crate) type TaskSettingsHandlerState =
         AuthorizationService,
     >;
 
+/// Standalone status catalog router with its own properties-domain service.
+pub(crate) type StatusOptionsHandlerState =
+    properties_inbound::status_options::StatusOptionsRouterState<
+        properties_outbound::status_options::PgStatusOptionsRepository,
+        feature_flags_outbound::FeatureFlagsClient,
+        AuthorizationService,
+    >;
+
 /// Type alias for the entity access service.
 pub(crate) type EntityAccessService = EntityAccessServiceImpl<PgAccessRepository>;
 
@@ -412,7 +422,10 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
     ) -> anyhow::Result<()> {
         use properties_core::PropertiesService as _;
 
-        let status_option = StatusOption::try_from(status).map_err(|e| anyhow::anyhow!(e))?;
+        let option_id = self
+            .properties
+            .catalog_status_option_by_name(access, source, status)
+            .await?;
         let current = self
             .properties
             .get_system_property_value(
@@ -421,7 +434,7 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
             )
             .await?;
         // PR edits and comments re-send In Review; an unchanged status publishes nothing.
-        if current == Some(PropertyValue::SelectOption(vec![status_option.uuid()])) {
+        if current == Some(PropertyValue::SelectOption(vec![option_id])) {
             tracing::Span::current().record("unchanged", true);
             return Ok(());
         }
@@ -436,11 +449,7 @@ impl TaskPropertiesPort for TaskPropertiesAdapter {
             .set_entity_property_with_source(
                 &access,
                 SystemPropertyKey::STATUS_UUID,
-                Some(
-                    properties_types::api::requests::SetPropertyValue::SelectOption {
-                        option_id: status_option.uuid(),
-                    },
-                ),
+                Some(properties_types::api::requests::SetPropertyValue::SelectOption { option_id }),
                 source.cloned(),
             )
             .await
@@ -602,7 +611,7 @@ pub(crate) type DssChannelService = ChannelServiceImpl<
             >,
             Option<
                 ContactsChannelDispatcher<
-                    ListWritesGate<SqsContactsIngress<SqsContactsQueue>, PostHogFeatureFlags>,
+                    ListWritesGate<SqsContactsIngress<SqsContactsQueue>, FeatureFlagsClient>,
                 >,
             >,
             DssEventBroker,
@@ -621,7 +630,7 @@ pub(crate) type DssBotService = BotServiceImpl<
     PgBotsRepo,
     DssEventBroker,
     DssHarnessService,
-    agent_tools::ConnectorsAppCatalog<connectors_outbound::composition::Connectors>,
+    agent_tools::ConnectorsAppCatalog<integrations_core::mcp_runtime::Connectors>,
 >;
 
 /// Type alias for the bots router state.
@@ -637,6 +646,29 @@ pub(crate) type DssHarnessService = harnesses_core::service::HarnessServiceImpl<
 /// Type alias for the harnesses router state.
 pub(crate) type DssHarnessesState =
     harnesses_inbound::axum_router::HarnessesRouterState<DssHarnessService, AuthorizationService>;
+
+/// The agent permissions service wired into DSS: policies in MacroDB, agents
+/// from the bots service, never one on an agent teammate's computer.
+pub(crate) type DssAgentPermissionsService =
+    agent_permissions_core::service::AgentPermissionsService<
+        agent_permissions_outbound::pg::PgPolicyStore,
+        agent_permissions_core::memory_catalog::MemoryCatalog,
+        crate::outbound::agent_permissions_directory::BotsPermissionDirectory<
+            DssBotService,
+            DssHarnessService,
+        >,
+    >;
+
+/// Type alias for the agent permissions router state: its routes answer
+/// only callers with `enable-agent-permissions` on (PostHog, cached).
+pub(crate) type DssAgentPermissionsState =
+    agent_permissions_inbound::axum_router::AgentPermissionsRouterState<
+        DssAgentPermissionsService,
+        AuthorizationService,
+        agent_permissions_outbound::flag::PermissionsFlag<
+            feature_flags_outbound::FeatureFlagsClient,
+        >,
+    >;
 
 /// Type alias for the channel bot webhook router state.
 pub(crate) type DssChannelBotWebhookState =
@@ -711,9 +743,9 @@ pub(crate) type DssChatMutationService = ai_chat_core::service::ChatServiceImpl<
     DssEventBroker,
 >;
 
-/// State of `DELETE /internal/owned/{entity_type}/{entity_id}`.
+/// State of `Cleanup/PurgeOwnedEntity`.
 pub(crate) type DssOwnedPurgeState =
-    super::internal::OwnedPurgeState<DssDocumentPurger, DssChatMutationService, ProjectService>;
+    crate::rpc::OwnedPurgeState<DssDocumentPurger, DssChatMutationService, ProjectService>;
 
 /// Concrete unified entity mutation service wired into GraphQL.
 pub(crate) type DssEntityMutationService =
@@ -786,11 +818,12 @@ pub(crate) type DssFavoritesState =
 pub(crate) type AccountManagerServiceType = AccountManagerServiceImpl<
     PgAccountManagerRepo,
     DmAccountManagerDelivery<DssChannelService, EntityAccessService>,
+    IngressAccountManagerNotifier<NotificationIngressType, DssChannelService>,
 >;
 
 /// Type alias for the account manager router state.
 pub(crate) type DssAccountManagerState =
-    AccountManagerRouterState<AccountManagerServiceType, AuthorizationService>;
+    AccountManagerRouterState<AccountManagerServiceType, AuthorizationService, EntityAccessService>;
 
 /// Type alias for the user API key service.
 pub(crate) type UserApiKeyServiceType = UserApiKeyServiceImpl<PgUserApiKeysRepo>;
@@ -820,7 +853,7 @@ pub(crate) type DssContactReads = contacts_core::list_reads::FlaggedContactReads
         Option<contacts_outbound::gateway::ConnectionGatewayNotifier>,
     >,
     contacts_outbound::repository::DbContactsRepository,
-    feature_flags_outbound::posthog::PostHogFeatureFlags,
+    feature_flags_outbound::FeatureFlagsClient,
 >;
 
 /// Type alias for the databases router state.
@@ -849,6 +882,44 @@ pub(crate) type FormsServiceType = forms_outbound::wiring::PgFormsService<
     forms_outbound::gateway_event_publisher::GatewayFormEventPublisher,
     DssEventBroker,
     CollabSurfaceServiceType,
+>;
+
+/// Artifacts: versions in Postgres, files in the document bucket, documents
+/// through the documents domain, rolled out by `enable-artifacts`.
+pub(crate) type ArtifactServiceType = artifacts_core::service::ArtifactService<
+    artifacts_outbound::pg_versions::PgArtifactVersions,
+    artifacts_outbound::s3_objects::S3ArtifactObjects,
+    crate::outbound::artifacts::DssArtifactDocuments,
+    artifacts_outbound::flagged_rollout::FlaggedArtifacts<
+        feature_flags_outbound::FeatureFlagsClient,
+    >,
+>;
+
+/// The `/artifacts` routes' state.
+pub(crate) type DssArtifactsState = artifacts_inbound::axum_router::ArtifactsRouterState<
+    ArtifactServiceType,
+    crate::outbound::artifacts::DssArtifactDocuments,
+    EntityAccessService,
+    AuthorizationService,
+>;
+
+/// Unified Office runtime (`.docx`, `.pptx`, `.xlsx`, `.xlsm`) backed by Postgres document
+/// metadata, read-only legacy S3 archives, `sync_service`, private document-scoped S3 assets,
+/// and a bounded Tokio `spawn_blocking` executor.
+pub(crate) type DssOfficeRuntime = office_runtime_core::OfficeDocumentRuntime<
+    office_runtime_outbound::DocumentsCoreOfficeRepo<PgDocumentRepo<PgBotsRepo>>,
+    office_runtime_outbound::S3LegacyOfficeArchive,
+    office_runtime_outbound::SyncServiceOfficeRoom,
+    office_assets_outbound::DocumentS3AssetBlobStore,
+    office_runtime_outbound::TokioBlockingComputeExecutor,
+>;
+
+/// The `/documents/{document_id}/office/*` routes' state.
+pub(crate) type DssOfficeRuntimeState = office_runtime_inbound::OfficeRuntimeRouterState<
+    DssOfficeRuntime,
+    office_runtime_inbound::DocumentServiceLookup<DocumentService>,
+    EntityAccessService,
+    AuthorizationService,
 >;
 
 /// Forms use the same authentication and entity-access services as databases.
@@ -1058,14 +1129,8 @@ pub(crate) type CalWebhookServiceType = CalWebhookServiceImpl<AnalyticsClientSin
 pub(crate) type DssCalWebhookState = CalWebhookRouterState<CalWebhookServiceType>;
 
 /// Type alias for the product webhook service.
-pub(crate) type DssWebhookService = WebhookServiceImpl<
-    PgWebhookRepo,
-    ReqwestWebhookValidationClient,
-    DssEventBroker,
-    event_stream_outbound::preview_flag::FeatureFlagPreview<
-        feature_flags_outbound::posthog::PostHogFeatureFlags,
-    >,
->;
+pub(crate) type DssWebhookService =
+    WebhookServiceImpl<PgWebhookRepo, ReqwestWebhookValidationClient, DssEventBroker>;
 
 /// Type alias for the product webhook rate limiter.
 pub(crate) type DssWebhookRateLimiter = rate_limit_core::RateLimitServiceImpl<
@@ -1075,6 +1140,22 @@ pub(crate) type DssWebhookRateLimiter = rate_limit_core::RateLimitServiceImpl<
 /// Type alias for the product webhook router state.
 pub(crate) type DssWebhookState =
     MacroWebhookRouterState<DssWebhookService, DssWebhookRateLimiter, AuthorizationService>;
+
+/// Type alias for the internal MCP Events subscription service.
+pub(crate) type DssMcpSubscriptionService =
+    webhook_core::mcp::service::McpEventSubscriptionServiceImpl<
+        webhook_outbound::PgMcpSubscriptionRepository,
+        ReqwestWebhookValidationClient,
+        webhook_outbound::KmsMcpSecretCipher<macro_kms::AwsKms>,
+        webhook_outbound::RateLimitedMcpVerifications<DssWebhookRateLimiter>,
+        webhook_outbound::FlaggedMcpEvents<FeatureFlagsClient>,
+    >;
+
+/// Type alias for the internal MCP Events subscription router state.
+pub(crate) type DssMcpSubscriptionState = webhook_inbound::mcp_router::McpSubscriptionRouterState<
+    DssMcpSubscriptionService,
+    AuthorizationService,
+>;
 
 /// Type alias for the dictation router state; shares the webhook Redis limiter.
 pub(crate) type DssDictationState = dictation_inbound::axum_router::DictationRouterState<
@@ -1091,6 +1172,9 @@ pub(crate) struct ApiContext {
     pub search_term_matching: Arc<dyn search_service_core::term_matching::TermMatchingRollout>,
     /// Each caller's unified search lane, shared by both search mounts.
     pub search_lanes: Arc<search_service_core::search_lanes::SearchLanes>,
+    /// Whether the index a sender search's window reads is ready on the
+    /// read-only pool, shared by both search mounts.
+    pub window_indexes: search_service_outbound::email_search::WindowIndexes,
     /// The search allowance each account's user API keys share, in Redis.
     pub api_key_search_buckets: Arc<dyn search_service_core::search_allowance::SearchTokenBuckets>,
     /// The people a name typed after a search operator names, by the same
@@ -1157,6 +1241,8 @@ pub(crate) struct ApiContext {
     pub graphql_password_vault_hints: graphql_passwords::PasswordVaultHints,
     pub graphql_time_report_context: graphql_time_tracking::TimeReportGraphqlContext,
     pub graphql_database_rows_context: graphql_databases::DatabaseRowsGraphqlContext,
+    /// The databases service's cross-database row search capability.
+    pub graphql_database_row_search_context: graphql_databases::DatabaseRowSearchGraphqlContext,
     /// The databases service's reads of the rows that reference a project.
     pub graphql_database_references_context: graphql_databases::DatabaseReferencesGraphqlContext,
     pub graphql_scheduled_action_context: graphql_scheduled_action::ScheduledActionGraphqlContext,
@@ -1187,6 +1273,9 @@ pub(crate) struct ApiContext {
     pub sql_state: DssSqlState,
     pub database_webhooks_state: DssDatabaseWebhooksState,
     pub forms_state: DssFormsState,
+    pub artifacts_state: DssArtifactsState,
+    pub office_runtime: Arc<DssOfficeRuntime>,
+    pub office_runtime_state: DssOfficeRuntimeState,
     pub database_starter_state: DssDatabaseStarterState,
     pub collab_surface_state: DssCollabSurfaceState,
     pub foreign_entity_state: DssForeignEntityState,
@@ -1201,15 +1290,17 @@ pub(crate) struct ApiContext {
     /// the legacy `/saved_views` routes.
     pub saved_views: Arc<crate::service::saved_views::DssSavedViewService>,
     pub sync_service_client: Arc<SyncServiceClient>,
-    /// The rollout flag and build slots of live Word exports.
-    pub docx_live: crate::outbound::docx_export::DocxLiveExports,
     pub sync_sessions: document_sync_router_inbound::session::SyncSessionFactory<
         document_sync_router_outbound::do_downstream::DoDialer,
     >,
     pub system_properties_service: Arc<SystemPropertiesService>,
     pub properties_service: Arc<PropertiesService>,
+    /// Live hydrator for database entity-property columns on `DATABASE_ROW` GraphQL edges.
+    pub entity_property_hydrator:
+        Arc<databases_outbound::pg_entity_property_hydrator::PgEntityPropertyHydrator>,
     /// Authenticated task completion settings, independent of the generic properties service.
     pub task_settings_state: TaskSettingsHandlerState,
+    pub status_options_state: StatusOptionsHandlerState,
     /// Dependency storage shared by request-scoped loaders and realtime fanout.
     pub task_dependency_repository:
         properties_outbound::task_dependency_state::PgTaskDependencyStateRepository,
@@ -1239,6 +1330,7 @@ pub(crate) struct ApiContext {
     pub channel_service: Arc<DssChannelService>,
     pub bots_state: DssBotsState,
     pub harnesses_state: DssHarnessesState,
+    pub agent_permissions_state: DssAgentPermissionsState,
     pub channel_bot_webhook_state: DssChannelBotWebhookState,
     pub call_state: DssCallState,
     pub call_webhook_state: DssCallWebhookState,
@@ -1249,9 +1341,10 @@ pub(crate) struct ApiContext {
         rate_limit_outbound::redis::RedisRateLimitAdapter<redis::aio::ConnectionManager>,
     /// The operator's switch that turns the streamed sync off.
     pub sync_stream_switch: std::sync::Arc<
-        crate::api::graphql_soup::stream::switch::SyncStreamSwitch<PostHogFeatureFlags>,
+        crate::api::graphql_soup::stream::switch::SyncStreamSwitch<FeatureFlagsClient>,
     >,
     pub webhook_state: DssWebhookState,
+    pub mcp_subscription_state: DssMcpSubscriptionState,
     pub call_internal_state: DssCallInternalState,
     pub cal_webhook_state: DssCalWebhookState,
     pub entity_access_management_service: EntityAccessManagementService,
@@ -1319,6 +1412,8 @@ impl From<&ApiContext> for SearchHandlerState<DssSearchAdapters> {
             authorization_state: ctx.authorization_state.clone(),
             calendar_search_enabled: ctx.config.calendar_search_enabled,
             calendar_event_labels: calendar_event_labels.clone(),
+            thread_summaries: Arc::new(PgThreadSummaries::new(ctx.readonly_db.0.clone()))
+                as Arc<dyn ThreadSummaryReader<Err = ThreadSummaryError>>,
             term_matching_rollout: ctx.search_term_matching.clone(),
             search_lanes: ctx.search_lanes.clone(),
             api_key_search_buckets: ctx.api_key_search_buckets.clone(),
@@ -1332,6 +1427,7 @@ impl From<&ApiContext> for SearchHandlerState<DssSearchAdapters> {
                 ),
                 db: ctx.readonly_db.clone(),
                 opensearch_client: ctx.opensearch_client.clone(),
+                window_indexes: ctx.window_indexes.clone(),
                 agent_session_search_metadata: Arc::new(AgentSessionSearchMetadataServiceImpl::new(
                     PgAgentSessionRepo::new(
                         ctx.db.clone(),

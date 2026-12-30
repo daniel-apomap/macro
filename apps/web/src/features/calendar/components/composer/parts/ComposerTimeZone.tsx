@@ -1,5 +1,6 @@
 import { TimezoneSelect } from '@app/components/timezone-select/TimezoneSelect';
 import { timezoneOptions } from '@app/components/timezone-select/timezone-options';
+import { createDeviceTimeZone } from '@app/features/calendar-time-zone/device-time-zone';
 import { formatLocale, t } from '@app/lib/i18n';
 import { createMemo, Show } from 'solid-js';
 import { useCalendarComposer } from '../../../context/calendar-composer-context';
@@ -13,8 +14,9 @@ export function ComposerTimeZone() {
   const when = model.when;
   const options = createMemo(() => timezoneOptions(undefined, formatLocale()));
   const namesPlace = useCalendarTimeZoneSettingFlag();
+  const deviceZone = createDeviceTimeZone();
   const selectionLabel = createMemo(() =>
-    composerTimeZoneLabel(model.timeZone(), namesPlace())
+    composerTimeZoneLabel(model.timeZone(), deviceZone(), namesPlace())
   );
   return (
     <Show when={!model.state().allDay}>
@@ -33,7 +35,7 @@ export function ComposerTimeZone() {
         }}
         size="md"
         class={composerSelectTriggerClasses(
-          'h-9 focus-visible:outline-none keyboard:focus-visible:ring-0 keyboard:popup-open:ring-0 not-touch:not-data-disabled:hover:bg-control not-touch:not-data-disabled:hover:overlay-button-tertiary-hover keyboard:focus-visible:overlay-button-tertiary-hover'
+          'h-9 keyboard:focus-visible:outline-none keyboard:focus-visible:ring-0 keyboard:popup-open:ring-0 not-touch:not-data-disabled:hover:bg-control not-touch:not-data-disabled:hover:overlay-button-tertiary-hover keyboard:focus-visible:overlay-button-tertiary-hover'
         )}
         portalScope="local"
         onPointerDownOutside={closeMenuWithoutCreatingEvent}

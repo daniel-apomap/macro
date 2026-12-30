@@ -38,6 +38,10 @@ struct Vault {
     logins: Vec<String>,
     /// Answer login with this instead, as an unbootstrapped provisioner mount does.
     deny_login: Option<(StatusCode, &'static str)>,
+    /// Reject authenticated calls presenting this token (simulating expiry/revocation).
+    reject_token: Option<String>,
+    /// Reject every authenticated call with 403 (simulating a policy denial).
+    deny_all_calls: bool,
     /// Another caller creates the namespace while this one POSTs: OpenBao reads
     /// it as tainted once, then ready.
     racing_namespace: bool,
@@ -104,15 +108,22 @@ async fn route(
         vault
             .logins
             .push(body["jwt"].as_str().expect("jwt").to_owned());
-        return axum::Json(
-            json!({"auth":{"client_token":"synthetic-provisioner","lease_duration":60}}),
-        )
-        .into_response();
+        let token = format!("synthetic-provisioner-{}", vault.logins.len());
+        return axum::Json(json!({"auth":{"client_token":token,"lease_duration":60}}))
+            .into_response();
     }
-    assert_eq!(
-        headers.get("X-Vault-Token").expect("token"),
-        "synthetic-provisioner"
+    let token = headers
+        .get("X-Vault-Token")
+        .expect("token")
+        .to_str()
+        .expect("utf8 token");
+    assert!(
+        token.starts_with("synthetic-provisioner-"),
+        "unexpected token {token}"
     );
+    if vault.deny_all_calls || vault.reject_token.as_deref() == Some(token) {
+        return errors(StatusCode::FORBIDDEN, "permission denied");
+    }
     if !namespace.is_empty() && !vault.namespaces.contains_key(&namespace) {
         return errors(StatusCode::NOT_FOUND, "namespace not found");
     }
@@ -599,6 +610,120 @@ async fn unbootstrapped_provisioner_mount_is_unavailable() {
     }
 }
 
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("log lock").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = Self;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// Run `provision` under a capturing subscriber and return what it logged.
+async fn provision_logs(setup: &OpenBaoVaultSetup) -> (Result<Provisioned, SetupError>, String) {
+    use tracing::instrument::WithSubscriber;
+    let buffer = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(buffer.clone())
+        .finish();
+    let team = TeamId(uuid::Uuid::now_v7());
+    let result = setup
+        .provision(team, Duration::from_secs(8))
+        .with_subscriber(subscriber)
+        .await;
+    let logs = String::from_utf8_lossy(&buffer.0.lock().expect("logs")).into_owned();
+    (result, logs)
+}
+
+/// The failed setup span names the OpenBao call, its status and the reason
+/// OpenBao gave, as a fixed category, never OpenBao's own text.
+#[tokio::test]
+async fn a_failed_provision_records_which_call_failed_and_why() {
+    for (denial, error_type, reason) in [
+        (
+            (StatusCode::SERVICE_UNAVAILABLE, "Vault is sealed"),
+            "unavailable",
+            "sealed",
+        ),
+        (
+            (StatusCode::FORBIDDEN, "permission denied"),
+            "authentication",
+            "permission_denied",
+        ),
+        (
+            (
+                StatusCode::BAD_REQUEST,
+                "role \"provisioner\" could not be found",
+            ),
+            "authentication",
+            "role_not_found",
+        ),
+    ] {
+        let (setup, _, _, server) = fake_openbao(Vault {
+            deny_login: Some(denial),
+            ..Vault::default()
+        })
+        .await;
+
+        let (result, logs) = provision_logs(&setup).await;
+
+        server.abort();
+        assert_eq!(result, Err(SetupError::Unavailable));
+        let status = denial.0.as_u16();
+        assert!(
+            logs.contains(&format!(
+                "team vault provisioner unavailable: openbao.login_provisioner failed: {error_type}, status {status}, {reason}"
+            )),
+            "{logs}"
+        );
+        assert!(
+            logs.contains(&format!("error.type=\"{error_type}\"")),
+            "{logs}"
+        );
+        assert!(
+            logs.contains(&format!("openbao.reason=\"{reason}\"")),
+            "{logs}"
+        );
+        assert!(
+            logs.contains(&format!("http.response.status_code={status}")),
+            "{logs}"
+        );
+        assert!(!logs.contains(denial.1), "{logs}");
+    }
+}
+
+#[tokio::test]
+async fn an_unreachable_vault_is_recorded_as_a_connect_failure() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let address = listener.local_addr().expect("address");
+    drop(listener);
+    let signer = Arc::new(LoginSigner::new(
+        ISSUER.into(),
+        Arc::new(LocalJwtSigner::new(signing_key())),
+    ));
+    let setup = OpenBaoVaultSetup::new(format!("http://{address}"), signer).expect("setup");
+
+    let (result, logs) = provision_logs(&setup).await;
+
+    assert_eq!(result, Err(SetupError::Unavailable));
+    assert!(
+        logs.contains("openbao.login_provisioner failed: transport, connect"),
+        "{logs}"
+    );
+    assert!(logs.contains("openbao.reason=\"connect\""), "{logs}");
+}
+
 #[tokio::test]
 async fn namespace_exists_reads_without_writing() {
     let (setup, vault, _, server) = fake_openbao(Vault::default()).await;
@@ -616,6 +741,93 @@ async fn namespace_exists_reads_without_writing() {
     assert_eq!(before, Ok(false));
     assert_eq!(after, Ok(true));
     assert_eq!(writes(&vault), vec![]);
+    assert_eq!(vault.lock().expect("vault").logins.len(), 1);
+}
+
+#[tokio::test]
+async fn provisioner_token_is_reused_refreshed_on_cached_denial_and_never_retried_when_fresh() {
+    let (setup, vault, _, server) = fake_openbao(Vault::default()).await;
+    let first = TeamId(uuid::Uuid::now_v7());
+    let second = TeamId(uuid::Uuid::now_v7());
+
+    // Two provisions and a namespace check reuse one login token.
+    setup
+        .provision(first, Duration::from_secs(8))
+        .await
+        .expect("first");
+    setup
+        .provision(second, Duration::from_secs(8))
+        .await
+        .expect("second");
+    assert_eq!(setup.namespace_exists(first).await, Ok(true));
+    assert_eq!(vault.lock().expect("vault").logins.len(), 1);
+
+    // Revoking the cached token forces one fresh login and both provision and
+    // namespace_exists recover cleanly.
+    vault.lock().expect("vault").reject_token = Some("synthetic-provisioner-1".into());
+    assert_eq!(setup.namespace_exists(second).await, Ok(true));
+    assert_eq!(vault.lock().expect("vault").logins.len(), 2);
+
+    vault.lock().expect("vault").reject_token = Some("synthetic-provisioner-2".into());
+    let third = TeamId(uuid::Uuid::now_v7());
+    setup
+        .provision(third, Duration::from_secs(8))
+        .await
+        .expect("third after refresh");
+    assert_eq!(vault.lock().expect("vault").logins.len(), 3);
+
+    // A freshly issued token denied by policy is not retried in a loop.
+    {
+        let mut vault = vault.lock().expect("vault");
+        vault.reject_token = None;
+        vault.deny_all_calls = true;
+    }
+    // Cached token 3 is rejected once -> refreshes to token 4 -> fresh token 4
+    // is rejected once -> fails without a 5th login.
+    assert_eq!(
+        setup.namespace_exists(third).await,
+        Err(SetupError::Unavailable)
+    );
+    assert_eq!(vault.lock().expect("vault").logins.len(), 4);
+
+    // With no cached token (`cache_hit == false`), fresh-token denial fails
+    // after exactly 1 login on both `namespace_exists` and `provision`.
+    setup.session.lock().await.cached = None;
+    assert_eq!(
+        setup.namespace_exists(third).await,
+        Err(SetupError::Unavailable)
+    );
+    assert_eq!(vault.lock().expect("vault").logins.len(), 5);
+
+    setup.session.lock().await.cached = None;
+    assert_eq!(
+        setup.provision(third, Duration::from_secs(8)).await,
+        Err(SetupError::Unavailable)
+    );
+    assert_eq!(vault.lock().expect("vault").logins.len(), 6);
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn provisioner_token_refreshes_before_lease_margin_expires() {
+    let (setup, vault, _, server) = fake_openbao(Vault::default()).await;
+    let team = TeamId(uuid::Uuid::now_v7());
+
+    assert_eq!(setup.namespace_exists(team).await, Ok(false));
+    assert_eq!(vault.lock().expect("vault").logins.len(), 1);
+
+    // Force the cached token's refresh deadline into the past without sleeping.
+    {
+        let mut cache = setup.session.lock().await;
+        cache.cached.as_mut().expect("cached session").refresh_at =
+            Instant::now() - Duration::from_secs(1);
+    }
+
+    assert_eq!(setup.namespace_exists(team).await, Ok(false));
+    assert_eq!(vault.lock().expect("vault").logins.len(), 2);
+
+    server.abort();
 }
 
 #[tokio::test]

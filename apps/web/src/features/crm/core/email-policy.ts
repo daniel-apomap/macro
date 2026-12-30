@@ -20,10 +20,13 @@ export type EmailPolicyToken =
       policy_version: number;
     };
 
+export type EmailConsentOwnerKind = 'member' | 'shared';
+
 export type EmailPolicyView = {
   authoring_available: boolean;
   enabled: boolean;
   mode: 'all' | 'selected';
+  owner_kind?: EmailConsentOwnerKind;
   effect: string;
   link_id?: string | null;
   mailbox_email?: string | null;
@@ -42,12 +45,29 @@ export function emailSharingMode(
   return policy.mode === 'selected' ? 'selected' : 'all';
 }
 
+/** The position, from 1, of the first included rule without a kind. */
+export function firstRuleWithoutKind(definition: unknown): number | undefined {
+  if (typeof definition !== 'object' || definition === null) return undefined;
+  if (!('include' in definition) || !Array.isArray(definition.include))
+    return undefined;
+
+  const index = definition.include.findIndex(
+    (rule: unknown) =>
+      typeof rule !== 'object' ||
+      rule === null ||
+      !('kind' in rule) ||
+      typeof rule.kind !== 'string'
+  );
+  return index === -1 ? undefined : index + 1;
+}
+
 export type EmailPolicyCommand = {
   change:
     | { action: 'replace_rules'; rules: EmailRuleSet }
     | { action: 'enable_all' }
     | { action: 'withdraw' };
   if_policy: EmailPolicyToken;
+  link_id?: string | null;
   request_id: string;
 };
 
@@ -69,6 +89,7 @@ export type EmailRuleValidation = {
 };
 
 export type EmailPolicyAudit = {
+  actor_user_id?: string | null;
   created_at: string;
   link_id: string;
   policy_version: number;
@@ -107,6 +128,7 @@ export type EmailPolicyRevision = {
 export type EmailPreviewRequest = {
   if_policy: EmailPolicyToken;
   if_preview_id?: string | null;
+  link_id?: string | null;
   rules: EmailRuleSet;
 };
 

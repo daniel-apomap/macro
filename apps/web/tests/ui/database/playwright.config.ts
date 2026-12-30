@@ -9,7 +9,18 @@ export default defineConfig({
   workers: 1,
   timeout: 180_000,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? [['list'], ['github']] : 'line',
+  reporter: process.env.PLAYWRIGHT_JUNIT_DIR
+    ? [
+        ['list'],
+        ['github'],
+        [
+          'junit',
+          { outputFile: `${process.env.PLAYWRIGHT_JUNIT_DIR}/database.xml` },
+        ],
+      ]
+    : process.env.CI
+      ? [['list'], ['github']]
+      : 'line',
   use: {
     baseURL: `http://localhost:${port}`,
     headless: true,
@@ -20,6 +31,10 @@ export default defineConfig({
   webServer: {
     command: `MACRO_DEV_HTTPS=false bunx vite --config tests/ui/database/vite.config.ts --port ${port} --strictPort`,
     cwd: webDirectory,
+    env: {
+      VITE_LOCAL_SERVERS: 'ALL',
+      VITE_LOCAL_BACKEND_ORIGIN: 'same-origin',
+    },
     url: `http://localhost:${port}/app/`,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -1,4 +1,5 @@
 use super::*;
+use email_labels_core::reads::LabelReads;
 use email_types::{db, service};
 use transaction::PgInboxSyncTransaction;
 
@@ -30,7 +31,7 @@ impl InboxSyncRepository for PgInboxSync {
         link_id: Uuid,
         provider_id: &str,
     ) -> Result<Option<service::message::SimpleMessage>, Self::Err> {
-        email_db_client::messages::get_simple_messages::get_simple_message_by_provider_and_link(
+        email_messages_outbound::get_simple_messages::get_simple_message_by_provider_and_link(
             &self.0,
             provider_id,
             &link_id,
@@ -40,13 +41,15 @@ impl InboxSyncRepository for PgInboxSync {
     }
 
     async fn labels(&self, message_id: Uuid) -> Result<Vec<db::label::Label>, Self::Err> {
-        email_db_client::labels::get::fetch_message_labels(&self.0, message_id)
+        email_labels_outbound::PgLabelCatalog(&self.0)
+            .message_labels(message_id)
             .await
             .map_err(Into::into)
     }
 
     async fn pending_labels(&self, message_id: Uuid) -> Result<Vec<String>, Self::Err> {
-        email_db_client::labels::pending_writes::pending_provider_label_ids(&self.0, message_id)
+        email_labels_outbound::PgLabelCatalog(&self.0)
+            .pending_provider_label_ids(message_id)
             .await
             .map_err(anyhow::Error::from)
             .map_err(Into::into)
@@ -57,7 +60,7 @@ impl InboxSyncRepository for PgInboxSync {
         link_id: Uuid,
         thread_id: Uuid,
     ) -> Result<Option<service::thread::Thread>, Self::Err> {
-        email_db_client::threads::get::get_thread_by_id_and_link_id(&self.0, thread_id, link_id)
+        email_threads_outbound::get::get_thread_by_id_and_link_id(&self.0, thread_id, link_id)
             .await
             .map_err(Into::into)
     }

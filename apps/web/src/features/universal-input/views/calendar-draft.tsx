@@ -1,4 +1,5 @@
 import { DateTimeRangeFields } from '@app/components/date-time-range/date-time-range-fields';
+import { createDeviceTimeZone } from '@app/features/calendar-time-zone/device-time-zone';
 import { formatLocale, t } from '@app/lib/i18n';
 import { MarkdownTextarea } from '@core/component/LexicalMarkdown/component/core/MarkdownTextarea';
 import { fireAndForget } from '@core/util/fireAndForget';
@@ -51,6 +52,7 @@ export function CalendarDraft(props: {
   const hintId = createUniqueId();
   const [preferences] = useCalendarPreferences();
   const namesPlace = useCalendarTimeZoneSettingFlag();
+  const deviceZone = createDeviceTimeZone();
   onCleanup(() => a.captureCalendarEditor?.(undefined));
   // The description is an editor whose own Enter would add a paragraph first,
   // so it takes Ctrl/Cmd+Enter itself and leaves Enter and Shift+Enter alone.
@@ -194,7 +196,7 @@ export function CalendarDraft(props: {
         )}
       </Show>
       <p class="text-xs text-ink-muted" aria-label={t('calendar.timeZone')}>
-        {composerTimeZoneLabel(a.eventTimeZone(), namesPlace())}
+        {composerTimeZoneLabel(a.eventTimeZone(), deviceZone(), namesPlace())}
       </p>
       <EventTitleInput
         value={s.fields().title}

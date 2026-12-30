@@ -1,7 +1,7 @@
 import 'temporal-polyfill/global';
 import { expect, test } from 'bun:test';
 import { aboutSection } from '../../capabilities/about/prompt.ts';
-import { dangers } from '../../capabilities/browser/danger.ts';
+import { guardedDangers } from '../../capabilities/browser/danger.ts';
 import { textInstructions } from '../../capabilities/browser/fast/text.ts';
 import { weighPrompt } from '../../capabilities/calls/asks.ts';
 import {
@@ -16,6 +16,8 @@ import {
   replyPrompt,
   rescueTask,
 } from '../../capabilities/chat/prompt.ts';
+import { flowsModule } from '../../capabilities/flows/index.ts';
+import { optimizeBrief, parkedTask } from '../../capabilities/flows/prompts.ts';
 import {
   lateLine,
   lateRequest,
@@ -523,11 +525,11 @@ test('charter', () => {
   ).toContain('{{this}}');
 });
 
-test("the owner's approvals are one list, one bullet per typed danger", () => {
+test("the owner's approvals are one list, one bullet per guarded danger", () => {
   const named = [...owner.matchAll(/\(`([a-z_]+)`\)[;.]\n/g)].map(
     ([, danger]) => danger
   );
-  expect(named).toEqual([...dangers]);
+  expect(named).toEqual([...guardedDangers]);
 });
 
 test('the charter is the base, then the principles, then the standing instructions', () => {
@@ -535,13 +537,36 @@ test('the charter is the base, then the principles, then the standing instructio
     principles: 'MY-PRINCIPLES-TEXT',
     standing: 'MY-STANDING-TEXT',
   });
-  const wins = text.indexOf('Where they conflict, these rules win.');
+  const wins = text.indexOf('Hard safety boundaries');
   expect(wins).toBeGreaterThan(0);
+  expect(text).toContain('Operational defaults');
   expect(text.indexOf('MY-PRINCIPLES-TEXT')).toBeGreaterThan(wins);
   expect(text.indexOf('MY-STANDING-TEXT')).toBeGreaterThan(
     text.indexOf('MY-PRINCIPLES-TEXT')
   );
   expect(text.endsWith('MY-STANDING-TEXT')).toBe(true);
+});
+
+test('flows: an optimize pass, a parked flow, and the module docs', () => {
+  expect(
+    optimizeBrief({
+      name: 'open-invoices',
+      goal: 'List the open invoices',
+      records: '/agent/state/private/flows/open-invoices',
+      current: 'version 2',
+      optimizeId: 'optimize-1',
+    })
+  ).toMatchSnapshot('optimize');
+  for (const reason of ['human-sign-in', 'repairs-failed'] as const)
+    expect(
+      parkedTask({
+        flow: 'open-invoices',
+        goal: 'List the open invoices',
+        version: 2,
+        reason,
+      })
+    ).toMatchSnapshot(`parked: ${reason}`);
+  expect(flowsModule.docs).toMatchSnapshot('docs');
 });
 
 test('fill', () => {

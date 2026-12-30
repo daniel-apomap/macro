@@ -6,6 +6,13 @@ mod test;
 
 use super::model::{CompanyDomainHolder, CrmError};
 
+/// Whether a domain's company is private to someone other than `actor`. Its
+/// refusals read as an archived company's do, so they never tell a teammate
+/// that a private record exists.
+pub fn reserved_by_teammate(private_owner: Option<&str>, actor: Option<&str>) -> bool {
+    private_owner.is_some_and(|owner| Some(owner) != actor)
+}
+
 /// One explicit domain edit. The domain is validated and normalized before it
 /// reaches a variant.
 #[derive(Debug)]
@@ -72,15 +79,22 @@ impl CompanyDomainUpdate {
         &self,
         current: &LockedCompanyDomains,
         editor: CompanyDomainEditor,
+        actor: Option<&str>,
     ) -> Result<CompanyDomainEdit, CrmError> {
         let holds = current.domains.iter().any(|domain| domain == self.domain());
 
         match self {
             Self::Add(_) if holds => Ok(CompanyDomainEdit::Unchanged),
             Self::Add(_) => match &current.holder {
-                // A member learns that an archived company holds the domain,
-                // as company creation tells them, but not which one.
-                Some(holder) if holder.hidden && editor == CompanyDomainEditor::Member => {
+                // A member learns that a company they can't see holds the
+                // domain, as company creation tells them, but not which one;
+                // a teammate's private company answers the same way.
+                Some(holder)
+                    if reserved_by_teammate(
+                        holder.private_owner.as_ref().map(|owner| owner.as_ref()),
+                        actor,
+                    ) || (holder.hidden && editor == CompanyDomainEditor::Member) =>
+                {
                     Err(CrmError::CompanyDomainTaken(None))
                 }
                 Some(holder) => Err(CrmError::CompanyDomainTaken(Some(holder.clone()))),

@@ -1,9 +1,11 @@
 import { createCloseOnNavigation } from '@components/app/mobile/close-on-navigation';
 import { MobileDrawer } from '@components/app/mobile/MobileDrawer';
+import { registerOpenDialog } from '@core/component/HoverCard';
 import { isMobile } from '@core/mobile/isMobile';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { virtualKeyboardVisible } from '@core/mobile/virtualKeyboard';
 import { Dialog as KobalteDialog } from '@kobalte/core/dialog';
+import { mergeRefs } from '@solid-primitives/refs';
 import type {
   Accessor,
   ComponentProps,
@@ -26,6 +28,7 @@ import { cn } from '../utils/classname';
 import { Panel } from './Panel';
 
 const DIALOG_HANDOFF_WINDOW_MS = 180;
+const noop = () => {};
 
 let openDialogCount = 0;
 let lastAllDialogsClosedAt = Number.NEGATIVE_INFINITY;
@@ -62,6 +65,11 @@ export type DialogProps = {
    */
   additionalContentRef?: () => HTMLElement | undefined;
   /**
+   * Phone sheet only: called with each press outside the sheet; prevent its
+   * default to keep the sheet open, as while a menu opened from it is open.
+   */
+  onOutsidePointer?: (event: PointerEvent) => void;
+  /**
    * Stay open when the app navigates (touch closes dialogs on navigation).
    * Only for a dialog whose dismissal records a choice the user didn't make.
    */
@@ -90,11 +98,18 @@ export function Dialog(props: DialogProps) {
 }
 
 function DialogDrawer(props: DialogProps) {
+  let contentEl: HTMLDivElement | undefined;
   const [footer, setFooter] = createSignal<Accessor<JSX.Element>>();
   const footerContent = () => footer()?.();
   const [titleId, setTitleId] = createSignal<Accessor<string | undefined>>();
   const [descriptionId, setDescriptionId] =
     createSignal<Accessor<string | undefined>>();
+
+  createEffect(() => {
+    if (!props.open) return;
+    onCleanup(registerOpenDialog({ getContent: () => contentEl }));
+  });
+
   return (
     <DialogDrawerContext.Provider
       value={{ setTitleId, setDescriptionId, setFooter }}
@@ -108,16 +123,28 @@ function DialogDrawer(props: DialogProps) {
         onEscapeKeyDown={props.onEscapeKeyDown}
         onInitialFocus={props.onOpenAutoFocus}
         onFinalFocus={props.onCloseAutoFocus}
+        onOutsidePointer={props.onOutsidePointer}
         restoreFocus
         noOutsidePointerEvents
         keepOpenOnNavigation={props.keepOpenOnNavigation}
       >
         <MobileDrawer.Portal>
           <MobileDrawer.Overlay
-            class={cn(props.visibleScrim && 'bg-modal-overlay')}
+            // A sheet that keeps open for a menu leaves the tap to the menu,
+            // which closes at the tap's click; Safari on iOS sends that click
+            // only to an element that listens for clicks itself. The tap
+            // highlight that listener brings would flash the whole screen.
+            on:click={props.onOutsidePointer && noop}
+            class={cn(
+              props.onOutsidePointer &&
+                '[-webkit-tap-highlight-color:transparent]',
+              props.visibleScrim && 'bg-modal-overlay'
+            )}
           />
           <MobileDrawer.Content
-            ref={props.contentRef}
+            ref={mergeRefs((el: HTMLDivElement) => {
+              contentEl = el;
+            }, props.contentRef)}
             aria-label={props['aria-label']}
             maxHeight={100}
             class={cn('mx-auto max-w-[calc(100vw-16px)]', props.class)}
@@ -160,8 +187,19 @@ function DialogDrawer(props: DialogProps) {
 }
 
 function DesktopDialog(props: DialogProps) {
+  let contentEl: HTMLDivElement | undefined;
   const [animateOnOpen, setAnimateOnOpen] = createSignal(false);
   let countedOpen = false;
+
+  createEffect(() => {
+    if (!props.open) return;
+    onCleanup(
+      registerOpenDialog({
+        getContent: () => contentEl,
+        getAdditionalContent: props.additionalContentRef,
+      })
+    );
+  });
 
   // Touch closes dialogs on navigation as it does sheets (phones' fullscreen
   // dialogs, tablets' cards); desktop keeps its dialogs.
@@ -248,7 +286,9 @@ function DesktopDialog(props: DialogProps) {
           )}
         >
           <KobalteDialog.Content
-            ref={props.contentRef}
+            ref={mergeRefs((el: HTMLDivElement) => {
+              contentEl = el;
+            }, props.contentRef)}
             aria-label={props['aria-label']}
             class={cn(
               'portal-scope isolate',

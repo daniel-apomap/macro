@@ -1,3 +1,5 @@
+import type { ClockFormat } from '@app/components/date-time-range/clock-format';
+import { formatLocale, inEnglishWhen } from '@app/lib/i18n';
 import { cn } from '@ui';
 import {
   batch,
@@ -71,6 +73,10 @@ export function GanttRoot(
      * drawn at hours zoom is timed rather than whole days.
      */
     hours?: boolean;
+    /** Keeps the chart's text and dates in English, for a host not translated yet. */
+    english?: boolean;
+    /** The account's 12- or 24-hour clock for times of day; the locale's own when unset. */
+    clock?: ClockFormat;
     /**
      * Whether the label drawer starts open; by default it is open on wide
      * charts. Its toggle still opens and closes it.
@@ -281,6 +287,9 @@ export function GanttRoot(
   const context: GanttContext = {
     today,
     now,
+    locale: () => (props.english ? 'en-US' : formatLocale()),
+    clock: () => props.clock,
+    say: (read) => inEnglishWhen(props.english, read),
     range,
     scale,
     setScale: (value) => {

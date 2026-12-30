@@ -140,6 +140,8 @@ export class PipelineEntry {
    * Set fields by name: a stage by its label, a person as `'me'` or an email,
    * `null` to empty. Pass `baseVersion` (from {@link CrmPipeline.find}) to
    * refuse the change if the pipeline changed since.
+   *
+   * @write
    */
   async update(
     set: PipelineFieldInputs,
@@ -158,16 +160,33 @@ export class PipelineEntry {
     return { ...change, version };
   }
 
-  /** Delete this entry; its company or contact stays in the CRM. */
+  /**
+   * Delete this entry; its company or contact stays in the CRM.
+   *
+   * @destructive
+   */
   async remove(): Promise<void> {
     await this.pipeline.removeRecords([this]);
   }
 
-  /** Serialize identity and the values read, without an authenticated client. */
+  /**
+   * Link to this entry's record on its pipeline. An entry of a generic
+   * pipeline links to the pipeline.
+   *
+   * @readonly
+   */
+  webUrl(): string {
+    if (!this.record) return this.pipeline.webUrl();
+    const recordType = this.record instanceof Company ? 'company' : 'contact';
+    return `${this.pipeline.webUrl()}/${recordType}/${this.record.id}`;
+  }
+
+  /** Identity, values read and link, without an authenticated client. */
   toJSON() {
     return {
       id: this.id,
       pipelineId: this.pipeline.id,
+      url: this.webUrl(),
       record: this.record && {
         id: this.record.id,
         name: this.recordName,

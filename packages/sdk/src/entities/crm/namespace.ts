@@ -34,13 +34,17 @@ import { PipelineNamespace } from './pipelines';
  *
  * Create a pipeline with its stages and fields in one `crm.pipelines.create` call. Work with entries by name through the pipeline's own methods: `find` (filters by field name and stage label, with per-stage counts and number totals such as Revenue), `addRecords`, `updateEntries` (a stage by its label, a person as `'me'`), `removeRecords`, and `edit` for fields and stage options. `importCsv` / `exportCsv` move entries through CSV, and `crm.importCompaniesCsv` loads a companies list. `crm.pipelines.entriesFor` and `searchEntries` find a company's deals across pipelines. Reach for `applyOps` and column ids only for what these cannot express.
  *
+ * **Links.** After you create, rename or share a pipeline, return its `webUrl()` and `toMention().tag` and point the user to it in your reply: in Macro with the chip, over MCP with the URL. Both open the pipeline in Customers, where its entries are; a company's page lists only entries that track that company. An entry's `webUrl()` opens its company or contact on the pipeline.
+ *
  * Find a company before creating one: `crm.companyByDomain` by its domain, `crm.searchCompanies` by its name. Create it only when neither finds it; `createCompany` refuses a domain the team already tracks.
  *
  * An organization that mails from several domains (a school's `.edu` and `.com`) is one company: add each further domain to it with `company.addDomain` instead of creating a company for it, and `removeDomain` one added by mistake. `addDomain` refuses a domain another company of the team already tracks.
  *
  * A company's deals live on pipeline entries; `crm.pipelines.entriesFor` finds them. Its `properties()` retain uncopied legacy Stage, Owner and Revenue as read-only values. Archived values remain private until restore copies them; copied values are omitted.
  *
- * Companies and contacts both take the team's custom properties, such as a phone number: create the definition once with `properties.create` (scope `team`), then call `setProperty` on each company or contact and read them back with `properties()`. A person's LinkedIn profile is the contact's own field, not a property: read it with `contact.linkedinUrl()` and set it with `contact.setLinkedinUrl(url)`.
+ * Link a task to the company or contact it is for with `tasks.create({ customer })` or `task.setCustomer(record)`: they set the task's built-in Companies and Contacts properties, and a contact also sets its company. Never create a `Contact`, `Company` or `Customer` property to link one; `properties.create` refuses those names.
+ *
+ * Companies and contacts both take the team's custom properties, such as a phone number: create the definition once with `properties.create` (scope `team`), then call `setProperty` on each company or contact and read them back with `properties()`. A person's LinkedIn profile is the contact's own field, not a property: read it with `contact.linkedinUrl()` and set it with `contact.setLinkedinUrl(url)`. So is their role at the company: read it with `contact.role()` and set it with `contact.setRole(role)`.
  */
 export class CrmNamespace {
   /** Your email contribution. */
@@ -55,7 +59,7 @@ export class CrmNamespace {
   /** Mailboxes that share with CRM, and removing what one added. */
   readonly sharedMailboxes: CrmSharedMailboxNamespace;
 
-  /** What mailbox removals took out of CRM, kept 30 days. */
+  /** Deleting companies and people, and what deletions and mailbox removals took out of CRM, kept 30 days. */
   readonly trash: CrmTrashNamespace;
 
   constructor(private readonly client: MacroClient) {
@@ -67,7 +71,7 @@ export class CrmNamespace {
   }
 
   /**
-   * Read the caller's current CRM access, including when access is denied.
+   * The caller's CRM access, including when denied.
    * Existing handles do not bypass the server's current permission checks.
    *
    * @readonly
@@ -81,7 +85,7 @@ export class CrmNamespace {
   }
 
   /**
-   * A handle to a CRM company by id.
+   * Company handle by id.
    *
    * @readonly
    */
@@ -90,7 +94,7 @@ export class CrmNamespace {
   }
 
   /**
-   * A handle to a CRM contact by id.
+   * Contact handle by id.
    *
    * @readonly
    */
@@ -99,8 +103,9 @@ export class CrmNamespace {
   }
 
   /**
-   * Resolve a CRM contact by email, if present. Looks in the caller's
-   * current team.
+   * Resolve a visible CRM contact by email.
+   * Searches the caller's current team and omits inaccessible private contacts
+   * and people under private companies, including when checking ambiguity.
    *
    * @readonly
    */
@@ -117,6 +122,8 @@ export class CrmNamespace {
    * The team's company for a domain. Exact and current, unlike
    * {@link searchCompanies}, so use it after `createCompany` reports the domain
    * is already tracked. An archived company is returned to team admins only.
+   * Another member's private company is omitted even for admins and team owners;
+   * its domain remains reserved and cannot be used to create another company.
    *
    * @readonly
    */
@@ -128,7 +135,7 @@ export class CrmNamespace {
   }
 
   /**
-   * Search CRM contacts by email or name, most recently interacted first.
+   * Search contacts by email or name, latest interaction first.
    * Searches the caller's current team; matches contain `query`,
    * case-insensitive, and an empty query lists the most recent contacts.
    *
@@ -149,9 +156,11 @@ export class CrmNamespace {
   }
 
   /**
-   * Create a CRM company for the caller's current team. Look it up first with
+   * Create a company for the current team. Look it up first with
    * {@link companyByDomain} or {@link searchCompanies}: a domain the team
    * already tracks is refused.
+   * A private-domain conflict reveals only that the domain is reserved, without
+   * returning the company or its owner.
    *
    * @write
    */
@@ -163,7 +172,7 @@ export class CrmNamespace {
   }
 
   /**
-   * Create a contact for the caller's current team. The email is optional; a
+   * Create a contact for the current team. The email is optional; a
    * work address links the contact to its domain's company, created if
    * missing. To choose the company, find it with {@link companyByDomain} or
    * {@link searchCompanies} and use {@link Company.createContact}.
@@ -219,7 +228,7 @@ export class CrmNamespace {
   }
 
   /**
-   * The caller's current team's CRM settings.
+   * The current team's CRM settings.
    *
    * @readonly
    */

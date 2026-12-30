@@ -34,10 +34,10 @@ export function createConnectAction(options: {
         container: options.container?.(),
       });
       if (outcome === 'connected') options.onConnected?.();
-    } catch {
+    } catch (error) {
       toast.failure(
         connectFailureMessage(
-          key,
+          { error, key, name },
           t('settingsIntegrations.connectFailed', { app: name })
         )
       );

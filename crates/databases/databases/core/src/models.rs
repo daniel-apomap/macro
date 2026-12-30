@@ -182,6 +182,22 @@ impl Column {
             _ => false,
         }
     }
+
+    /// An entity-property column's source column and target property.
+    pub fn entity_property(&self) -> Option<(ColumnId, &databases_types::EntityPropertyTarget)> {
+        match &self.config {
+            Some(ColumnConfig::EntityProperty {
+                source_column_id,
+                target,
+            }) => Some((*source_column_id, target)),
+            _ => None,
+        }
+    }
+
+    /// Whether the placement projects a property from an entity referenced by another column.
+    pub fn is_entity_property(&self) -> bool {
+        matches!(self.config, Some(ColumnConfig::EntityProperty { .. }))
+    }
 }
 
 /// What changing a column to one type would do to its values: the dry run
@@ -292,6 +308,69 @@ pub enum ColumnConfig {
     },
     /// A number shown as a percent: 0.25 displays as 25%.
     Percentage,
+    /// A live projection of a property from the entity referenced by `source_column_id`.
+    /// Its placeholder definition holds no stored `DATABASE_ROW` cells.
+    EntityProperty {
+        /// Another column placement on the same table (a single-valued stored Entity column).
+        #[schema(value_type = Uuid)]
+        source_column_id: ColumnId,
+        /// Which property on the referenced entity to project.
+        target: databases_types::EntityPropertyTarget,
+    },
+}
+
+/// Live availability of an entity-property column's target property for the viewer.
+#[derive(utoipa::ToSchema, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntityPropertyTargetStatus {
+    /// The target property exists and is visible to the viewer.
+    Available,
+    /// The target property exists (or is inapplicable) and is not visible to the viewer.
+    Restricted,
+    /// The target property definition no longer exists.
+    Deleted,
+}
+
+/// Supported source entity kinds for an entity-property column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EntityPropertySourceKind {
+    /// Documents (including tasks stored in `"Document"` with `document_sub_type = 'task'`).
+    Document,
+    /// Tasks.
+    Task,
+    /// Initiatives (Projects).
+    Initiative,
+    /// CRM companies.
+    Company,
+    /// CRM contacts.
+    Contact,
+}
+
+impl EntityPropertySourceKind {
+    /// Convert a stored property entity type to a supported entity-property source kind.
+    pub fn from_entity_type(entity_type: properties_types::EntityType) -> Option<Self> {
+        use properties_types::EntityType as Stored;
+        Some(match entity_type {
+            Stored::Document => Self::Document,
+            Stored::Task => Self::Task,
+            Stored::Initiative => Self::Initiative,
+            Stored::Company => Self::Company,
+            Stored::Contact => Self::Contact,
+            _ => return None,
+        })
+    }
+
+    /// The stored `properties_types::EntityType` matching this source kind.
+    pub fn entity_type(self) -> properties_types::EntityType {
+        use properties_types::EntityType as Stored;
+        match self {
+            Self::Document => Stored::Document,
+            Self::Task => Stored::Task,
+            Self::Initiative => Stored::Initiative,
+            Self::Company => Stored::Company,
+            Self::Contact => Stored::Contact,
+        }
+    }
 }
 
 /// A row's identity and place in its table. Cells are not here: they are
@@ -330,6 +409,56 @@ pub struct ReferencingRow {
     /// The row's title when its first column holds text; `None` when that
     /// cell is empty or holds another kind of value.
     pub title: Option<String>,
+}
+
+/// Default result cap for cross-database row search.
+pub const DEFAULT_ROW_SEARCH_LIMIT: u16 = 20;
+
+/// Maximum result cap for cross-database row search.
+pub const MAX_ROW_SEARCH_LIMIT: u16 = 50;
+
+/// A row returned by cross-database row search across databases the viewer can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatabaseRowSearchHit {
+    /// The row's identifier.
+    pub row_id: RowId,
+    /// The row's table.
+    pub table_id: TableId,
+    /// The table's database.
+    pub database_id: DatabaseId,
+    /// The row's title (its first column's text); `None` when blank or non-text.
+    pub title: Option<String>,
+    /// The table's display name.
+    pub table_name: String,
+    /// The database's display name.
+    pub database_name: String,
+    /// The database's custom appearance, if set.
+    pub database_appearance: Option<entity_kind::EntityAppearance>,
+    /// When the row was last updated.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Normalized query parameters for cross-database row search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatabaseRowSearchRequest {
+    /// Search text matched case-insensitively against row titles; empty lists recent rows.
+    pub query: String,
+    /// Maximum number of hits to return, clamped to `1..=MAX_ROW_SEARCH_LIMIT`.
+    pub limit: u16,
+}
+
+impl DatabaseRowSearchRequest {
+    /// Construct a bounded search request, trimming whitespace and clamping `limit`
+    /// to `1..=MAX_ROW_SEARCH_LIMIT`.
+    pub fn new(query: impl Into<String>, limit: Option<u16>) -> Self {
+        let clamped = limit
+            .unwrap_or(DEFAULT_ROW_SEARCH_LIMIT)
+            .clamp(1, MAX_ROW_SEARCH_LIMIT);
+        Self {
+            query: query.into().trim().to_string(),
+            limit: clamped,
+        }
+    }
 }
 
 /// What a new database starts with: one table whose only column, a text
@@ -1102,6 +1231,14 @@ pub struct ColumnDetail {
     /// person's, a team's or a system property), so changing its options
     /// changes them everywhere that property is used.
     pub shared_outside_database: bool,
+    /// Live availability of an entity-property column's target property for the viewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub entity_property_status: Option<EntityPropertyTargetStatus>,
+    /// Live display name of an entity-property column's target property when available to the viewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub entity_property_target_name: Option<String>,
 }
 
 impl ColumnDetail {

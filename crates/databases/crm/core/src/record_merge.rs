@@ -21,7 +21,7 @@ use uuid::Uuid;
 use super::model::CrmError;
 
 /// The rollout flag for merging, evaluated for the acting user.
-pub const MERGE_FLAG: &str = "enable-crm-merge";
+pub const MERGE_FLAG: feature_flags_core::Flag = feature_flags_core::flags::ENABLE_CRM_MERGE;
 
 /// The most records one merge folds into the one that stays. The merge holds
 /// the team's exclusive email-privacy lock while it runs, so it stays small.
@@ -247,6 +247,29 @@ pub struct DroppedLinkedin {
     pub url: String,
 }
 
+/// People merged together whose roles differ. As with a
+/// [`LinkedinConflict`], the role of the person who stays is kept (else the
+/// first merged person's, by id); the others are dropped and kept in the
+/// merge log.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleConflict {
+    /// The role kept.
+    pub kept: String,
+    /// The roles dropped, with the person each came from.
+    pub dropped: Vec<DroppedRole>,
+}
+
+/// One role a merge drops.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedRole {
+    /// The person merged away who had it.
+    pub record_id: Uuid,
+    /// The role.
+    pub role: String,
+}
+
 /// What moves to the record that stays.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -300,7 +323,8 @@ pub struct SameAddressPerson {
     pub archived: bool,
 }
 
-/// A person a contact merge would move to another company.
+/// A person a contact merge takes from another company than the one the
+/// contact that stays is filed under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OtherCompanyPerson {
@@ -312,6 +336,14 @@ pub struct OtherCompanyPerson {
     pub company_id: Uuid,
     /// That company's name, as listings show it.
     pub company_name: String,
+    /// In a review's leaving people, what the line that says they leave
+    /// `company_name` calls them: their name and, in parentheses, what tells
+    /// them from a namesake in the merge, never that company, which the line
+    /// names already; their name alone when nothing else does. Older servers
+    /// omit it.
+    #[schema(required = false)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// Why a merge can't go ahead until someone changes the records.
@@ -324,12 +356,14 @@ pub enum MergeBlock {
         /// Every person involved, archived ones too.
         people: Vec<SameAddressPerson>,
     },
-    /// People merged away are filed under another company than the contact
-    /// that stays and hold a work address, or no address, so they can't
-    /// change company, as a contact edit couldn't move them: merge the
-    /// companies first, or keep a contact filed under their company.
+    /// The contact that stays, filed under a company, would take a work
+    /// address of people leaving another company, on another domain than its
+    /// company's, as its primary address: it has none of its own, or its
+    /// primary is one they hold as a further address or as their own primary
+    /// on their company's domain. Email sync would file them under that
+    /// company again, so keep one of them instead.
     DifferentCompanies {
-        /// The people who would change company.
+        /// The people leaving with that address.
         people: Vec<OtherCompanyPerson>,
     },
 }
@@ -390,6 +424,9 @@ pub struct PeopleMergeReview {
     /// The LinkedIn profiles that differ. Older servers omit it.
     #[schema(required = false)]
     pub linkedin_conflict: Option<LinkedinConflict>,
+    /// The roles that differ. Older servers omit it.
+    #[schema(required = false)]
+    pub role_conflict: Option<RoleConflict>,
     /// Teammates' sharing rules naming a person merged away.
     pub sharing_rules: Option<SharingRulesPreview>,
     /// As `MergePreview::pipeline_moves`.
@@ -410,6 +447,7 @@ impl From<MergePreview> for PeopleMergeReview {
             shared_pipelines: preview.shared_pipelines,
             conflicts: preview.conflicts,
             linkedin_conflict: preview.linkedin_conflict,
+            role_conflict: preview.role_conflict,
             sharing_rules: preview.sharing_rules,
             pipeline_moves: preview.pipeline_moves,
             reference_holders: preview.reference_holders,
@@ -477,10 +515,18 @@ pub struct MergePreview {
     /// omit it.
     #[schema(required = false)]
     pub linkedin_conflict: Option<LinkedinConflict>,
+    /// For a people merge, the roles that differ. Older servers omit it.
+    #[schema(required = false)]
+    pub role_conflict: Option<RoleConflict>,
     /// What email sync does.
     pub email_sync: MergeEmailSync,
     /// Teammates' sharing rules naming a record merged away.
     pub sharing_rules: Option<SharingRulesPreview>,
+    /// For a people merge, the people merged away who leave another company:
+    /// the person kept stays under theirs. Older servers omit it.
+    #[schema(required = false)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leaving_people: Vec<OtherCompanyPerson>,
     /// Set when the merge can't go ahead.
     pub blocked: Option<MergeBlock>,
     /// For a company merge whose people share addresses across the

@@ -19,6 +19,7 @@ pub mod allocator;
 pub mod arch;
 pub mod build;
 pub mod capsolver_emulator;
+pub mod catalog;
 pub mod cf_tunnel;
 pub mod cli;
 pub mod computers;
@@ -29,6 +30,7 @@ pub mod docker;
 pub mod doctor;
 pub mod e2e;
 pub mod env_layer;
+pub mod flagpig;
 pub mod frontend;
 pub mod fusionauth;
 pub mod gen_compose;
@@ -287,8 +289,9 @@ pub(crate) fn bring_up(
     // bundle is a snapshot: rebuilding service binaries leaves it alone, and
     // live frontend edits show on the dev server, not on it. Dry run:
     // synchronously, so the command preview prints in order.
+    let flags = flagpig::FlagsSource::resolve(mode, args.env.flags)?;
     if plan.static_bundle && stage.is_dry_run() {
-        frontend::build_static(stage, instance, mode)?;
+        frontend::build_static(stage, instance, mode, flags)?;
     }
     let frontend_lane = (!stage.is_dry_run() && (plan.static_bundle || plan.vite)).then(|| {
         let instance = instance.clone();
@@ -296,7 +299,7 @@ pub(crate) fn bring_up(
         let static_bundle = plan.static_bundle;
         std::thread::spawn(move || {
             if static_bundle {
-                frontend::build_static(&stage, &instance, mode)
+                frontend::build_static(&stage, &instance, mode, flags)
             } else {
                 frontend::prepare(&stage)
             }
@@ -541,6 +544,11 @@ pub(crate) fn bring_up(
         Some(binaries.host_dir().to_path_buf())
     };
 
+    // flagPig before the services, which read flags as they start. A host
+    // process, so it follows the bring-up rather than Compose.
+    if flagpig::runs(mode, &env.merged) {
+        flagpig::start(stage, instance)?;
+    }
     // Containers on a fresh start are new, so they start on the binaries built
     // above. (Reloading binaries into a running stack is `reload_services`' job.)
     bring_up_app(stage, mode, instance, &env)?;
@@ -565,6 +573,13 @@ pub(crate) fn bring_up(
     }
     if mode.spec().runs_local_infra && !stage.is_dry_run() {
         passwords_vault::provision_teams(stage, instance)?;
+        // After the backend answers: the catalog routes are the harness's.
+        catalog::bootstrap(
+            stage,
+            instance,
+            connector::checkout(mode, &env.merged).is_some(),
+            &env.merged,
+        )?;
     }
     if let Some(handle) = computers_lane {
         stage.run_step("Building the computer images (background)", move || {
@@ -691,6 +706,7 @@ fn run_attached(mut stage: Stage, mode: Mode, run: &cli::RunLocalArgs) -> Result
                 &instance,
                 mode,
                 args.traces.enabled() && summary::port_open(4318),
+                flagpig::FlagsSource::resolve(mode, args.env.flags)?,
             )?
         } else {
             stage.note("frontend disabled (--no-frontend)");
@@ -948,6 +964,10 @@ fn interact(
                     telemetry::RunKind::RestartFrontend,
                     || fe.restart(stage),
                 )?;
+                println!(
+                    "  feature flags   {}",
+                    flagpig::summary_value(instance, &env.merged)
+                );
                 print_hotkeys(stage);
             }
             Ok(Key::Char('q' | 'Q') | Key::Escape | Key::CtrlC) | Err(_) => {
@@ -1003,6 +1023,7 @@ fn prepare(
             tunnels,
             wire_otel: args.traces.enabled(),
             computers,
+            flags: flagpig::FlagsSource::resolve(mode, args.env.flags)?,
         },
     )?;
     stage.note(&format!("env: {}", env_layer::summarize(&env.merged)));

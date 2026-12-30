@@ -15,14 +15,14 @@ export function driveLocationLabel(
   if (location.kind === 'folder') {
     return (
       folders.find((folder) => folder.id === location.id)?.name ??
-      t('nav.drive')
+      t('drive.driveRoot')
     );
   }
   if (location.tab === 'starred') return t('drive.starred');
   if (location.tab === 'trash') return t('drive.trash');
   return (
     DRIVE_TABS.find((tab) => tab.id === location.tab)?.label ??
-    t('searchResults.myFiles')
+    t('drive.myFiles')
   );
 }
 
@@ -31,6 +31,19 @@ export function driveCreateDestinationLabel(
   projectId: string | undefined,
   folders: readonly DriveFolder[] = []
 ): string {
-  if (!projectId) return 'Drive';
-  return folders.find((folder) => folder.id === projectId)?.name ?? 'Folder';
+  if (!projectId) return t('drive.driveRoot');
+  return driveFolderName(projectId, folders) ?? t('drive.kindFolder');
+}
+
+/**
+ * The open folder's name, for create flows that keep it in split params;
+ * undefined at the root or for an unknown folder, so the composer labels
+ * those in the current interface language.
+ */
+export function driveFolderName(
+  projectId: string | undefined,
+  folders: readonly DriveFolder[] = []
+): string | undefined {
+  if (!projectId) return undefined;
+  return folders.find((folder) => folder.id === projectId)?.name;
 }

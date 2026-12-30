@@ -47,7 +47,12 @@ export type NotificationEventGroup = {
   events: readonly NotificationEventDefinition[];
 };
 
-/** Agent pings: notifications written with `macro.notifications.send`. */
+/**
+ * Agent pings: notifications written with `macro.notifications.send`.
+ * `account_manager_notice` is left out of these groups on purpose: telling a
+ * person an agent got access to their account is a security notice, which
+ * can't be turned off.
+ */
 export const AGENT_PINGS_EVENT_TYPE = 'ping';
 
 type EventText<Key = TranslationKey> =

@@ -15,7 +15,7 @@ const [view, setView] = createSignal<DatabaseViewState>({
   api={api}
   tableId={tableId}
   view={view()}
-  capabilities={{ editRows: canEdit, editColumns: canEditSchema }}
+  capabilities={{ editRows: canEdit, addRows: canEdit, editColumns: canEditSchema }}
 >
   <DatabaseRecords
     view={view()}
@@ -52,6 +52,11 @@ resource within the query cache. Authentication and resource authorization belon
 to the host's API/service; UI capabilities only determine which controls appear.
 
 ## Host capabilities
+
+`addRows` says whether someone who edits rows may also start them: off, the
+table has no blank row, a board's lanes no add or New, a timeline no create,
+and rows no Duplicate, while existing rows stay editable. A host turns it off
+when its service refuses new rows that it accepts edits to.
 
 `onComposeRecord` lets a host collect required fields for board and timeline
 creation. It receives the selected lane/group and date-range values before any
@@ -93,8 +98,10 @@ Hosts can mark select columns with `fixedOptions` and `defaultValue` for system
 fields. Pair a numeric column with `currencyColumnId` to format its values and
 group monetary summaries by denomination; pass the row's cells to `GridCell`.
 View preferences in the example are local; hosts that save views pass their own
-view state and authorized persistence callback. Shared filter, sort, toolbar and
-view components are in `components/`.
+view state and authorized persistence callback. Sort, toolbar and view
+components are in `components/`. The filter panel, option pills, property icons,
+mention labels, picker prop types and `BoardPositions` are in
+`features/database-shared/`, because other features and the v2 editor use them.
 
 The Macro app's `DatabaseGrid` supplies an optimized `DatabaseDataSource` to the
 same provider, preserving SQL caching, incremental updates and first-value type

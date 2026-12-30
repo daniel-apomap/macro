@@ -3,7 +3,7 @@
 ## CI telemetry
 
 `tooling/xtask/crates/xtask_workflows/src/workflows/export_ci_telemetry.rs` defines
-this workflow. Run `cargo x workflows` to regenerate
+this workflow. Run `just x workflows` to regenerate
 `.github/workflows/export-ci-telemetry.yml`; CI checks it for drift. The JavaScript
 preflight, TypeScript event steps and shell credential reader are embedded from
 adjacent `scripts/` files at generation time, so runtime checkout is unnecessary.
@@ -126,7 +126,7 @@ of an upstream limitation; do not treat it as attempt execution time.
 
 ### run_local events in Loki
 
-`just run_local`, `just stack up`/`update` and `cargo x build-services` send the
+`just run_local`, `just stack up`/`update` and `just x build-services` send the
 same kind of events by default, unless a developer opts out
 (`docs/development/running-locally.md`, `tooling/xtask/crates/xtask_local_telemetry`):
 one line per run, step, build and container health wait, with
@@ -142,12 +142,12 @@ it had open, which carry only `step` and `outcome`.
 
 | `event` | Fields |
 | --- | --- |
-| every line | `run_id`, `kind` (`up`, `rebuild`, `stop`, `restart_frontend`, `stack_up`, `stack_update`, `build_services`), `detached`, `instance` (hashed unless `default`), `instance_kind` (both absent for `build_services`), `host` (hashed), `host_name` (the readable machine name, only from machines with `services = true` or a `machine` setting), `machine` (`host_name`, else `host`: group machines by this), `platform`, `cpus`, `memory_gb`, `cpu_model`, `worktree` (hashed), `git_sha`, `branch` (hashed unless `main`) |
+| every line | `run_id`, `kind` (`up`, `rebuild`, `stop`, `restart_frontend`, `stack_up`, `stack_update`, `build_services`), `detached`, `instance` (hashed unless `default`), `instance_kind` (both absent for `build_services`), `host` (hashed), `host_name` (the readable machine name, only from machines with `services = true` or a `machine` setting), `machine` (`host_name`, else `host`: group machines by this), `platform`, `cpus`, `memory_gb`, `cpu_model`, `worktree` (hashed), `git_sha`, `branch` (hashed unless `main`), `upstream_trace_id` (the caller's trace, e.g. the `mj` span of the recipe that ran it; only when `TRACEPARENT` is set) |
 | `run` | `seconds` (for `up`: first step to a backend answering through the proxy with Vite started), `outcome` (`success`, `failure`, `interrupted`), `failed_step`, `mode`, `start` (`fresh`, `resume`), `vite`, `static_frontend`, `steps`, `bring_up` (`<start>/<run_id>/<machine>`, on bring-ups that got ready: the dashboard's run pickers list it) |
 | `step` | `step`, `seconds`, `outcome`, `offset_in_run` (seconds from the run's start to the step's), `lane` (`main` for the bring-up's own thread, whose top-level steps add up to its time to ready, or a background lane: `frontend`, `fusionauth`, `localstack`), `parent_step` (the step it ran inside, if any), plus the run's `mode` and `start` |
 | `build` | `step`, `seconds`, `outcome`, `units_compiled`, `workspace_units_compiled`, `sccache_requests`, `sccache_hits`, `sccache_misses` (server-wide during the build) |
 | `service` | `service`, `phase` (`infra`, `app`), `health`, `seconds_to_healthy` (start to first passing probe), `restarts`, `lane` (`containers`), `offset_in_run` (when the container started during the run) |
-| `crate` | `crate`, `target` (`lib`, `bin`, `build-script`, `build-script-run`, ...), `workspace` (one of ours), `seconds`, `offset_in_build`, `step`, `lane` (`cargo`): a build's compilation units of at least 1 s, at most 150, from `cargo build --timings` |
+| `crate` | `crate`, `target` (`lib`, `bin`, `build-script`, `build-script-run`, ...), `workspace` (one of ours), `seconds`, `offset_in_build`, `step`, `lane` (`cargo`): a build's compilation units of at least 1 s, at most 150, from `just build --timings` |
 
 ```logql
 quantile_over_time(0.9, {service_name="local-telemetry"} | event="step" | kind="up"
@@ -864,8 +864,13 @@ Deploy Observability run; it ships with the cluster's rendered manifests (the
 cluster's README).
 
 The connector service (Macro Connect, in its own AWS account) has its own
-dashboard and rule group, "Connector", in `connector.nix`, which also lists
-how its OTel instruments are named in Mimir.
+folder, `Connect`: "Connect / Home" (`/d/connect-home`) routes to "Connect /
+Metrics" (`/d/connect-metrics`; `/d/connector` stays a copy of it), "Connect /
+Logs" (`/d/connect-logs`) and "Connect / Traces" (`/d/connect-traces`). The
+metrics dashboard and the rule group, "Connector", are in `connector.nix`,
+which also lists how its OTel instruments are named in Mimir and which of
+Connect's Datadog monitors its `dd-` rules port; the others are in
+`connect.nix`.
 
 Nix provisions the `Macro` dashboard folder, a dev telemetry dashboard, and a
 CloudWatch database/Lambda dashboard. CloudWatch reads native metrics in Virginia;

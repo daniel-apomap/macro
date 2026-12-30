@@ -23,6 +23,12 @@ import { BoardLaneHeader } from './board-lane-header';
 import { DatabaseBoard } from './database-board';
 import { GridCell } from './grid-cell';
 
+/** A card field as a reader sees it: its name, then its value. */
+function fieldText(field: Element) {
+  const value = field.querySelector('[aria-label]');
+  return `${value?.getAttribute('aria-label')}: ${value?.textContent}`;
+}
+
 let menuStyles: HTMLStyleElement;
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -49,7 +55,7 @@ describe('database board', () => {
       options: [],
       writable: true,
     };
-    const onMove = vi.fn();
+    const onMove = vi.fn(async () => true);
     render(() => (
       <DatabaseBoard
         rows={[
@@ -309,7 +315,7 @@ describe('database board', () => {
     expect(
       Array.from(
         card.closest('article')!.querySelectorAll('[data-card-field]'),
-        (element) => element.getAttribute('title')
+        fieldText
       )
     ).toEqual(['Notes: Bring draft', 'Owner: Ada']);
   });
@@ -623,7 +629,9 @@ describe('database board', () => {
         onCreate={vi.fn(async () => true)}
       />
     ));
-    const owned = screen.getByRole('button', { name: 'Open Linked record' });
+    const owned = screen.getByRole('button', {
+      name: 'Open USER macro|ada@example.com',
+    });
     expect(within(owned).getByRole('heading', { level: 3 }).textContent).toBe(
       'USER macro|ada@example.com'
     );
@@ -631,7 +639,7 @@ describe('database board', () => {
     expect(
       Array.from(
         owned.closest('article')!.querySelectorAll('[data-card-field]'),
-        (element) => element.getAttribute('title')
+        fieldText
       )
     ).toEqual(['Name: Launch project']);
     const unowned = screen.getByRole('button', { name: 'Open Unnamed' });
@@ -641,7 +649,7 @@ describe('database board', () => {
     expect(
       Array.from(
         unowned.closest('article')!.querySelectorAll('[data-card-field]'),
-        (element) => element.getAttribute('title')
+        fieldText
       )
     ).toEqual(['Name: Tidy backlog']);
   });
@@ -780,7 +788,7 @@ describe('database board', () => {
       ],
       writable: true,
     };
-    const onMove = vi.fn();
+    const onMove = vi.fn(async () => true);
     render(() => (
       <DatabaseBoard
         rows={[
@@ -848,6 +856,148 @@ describe('database board', () => {
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'Enter' });
     expect(screen.queryByRole('menuitem', { name: 'No status' })).toBeNull();
+  });
+
+  it("announces a company's card moved by the company's name", async () => {
+    const status: DatabaseViewColumn = {
+      id: 'status',
+      name: 'Status',
+      dataType: 'SELECT_STRING',
+      isMultiSelect: false,
+      options: [
+        { id: 'todo', label: 'To do', color: null },
+        { id: 'done', label: 'Done', color: null },
+      ],
+      writable: true,
+    };
+    render(() => (
+      <DatabaseBoard
+        rows={[{ rowId: 'acme', cells: { company: 'acme', status: 'To do' } }]}
+        columns={[
+          {
+            id: 'company',
+            name: 'Company',
+            dataType: 'ENTITY',
+            specificEntityType: 'COMPANY',
+            isMultiSelect: false,
+            options: [],
+            writable: true,
+          },
+          status,
+        ]}
+        board={{
+          lanes: [
+            {
+              key: { kind: 'option', id: 'todo' },
+              hidden: false,
+              cards: ['acme'],
+            },
+            { key: { kind: 'option', id: 'done' }, hidden: false, cards: [] },
+          ],
+        }}
+        layout={{
+          kind: 'board',
+          title: 'company',
+          groupBy: 'status',
+          lanes: [],
+          cardFields: [],
+          hideEmptyLanes: false,
+        }}
+        groupColumn={status}
+        canEdit
+        rowPending={() => false}
+        onOpen={vi.fn()}
+        onMove={vi.fn(async () => true)}
+        onCreate={vi.fn(async () => true)}
+        renderMentionValue={() => (
+          <span>
+            <span aria-hidden="true">AC</span>Acme
+          </span>
+        )}
+      />
+    ));
+    const trigger = screen.getByRole('button', { name: 'Move Acme' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    fireEvent.keyDown(await screen.findByRole('menuitem', { name: 'Done' }), {
+      key: 'Enter',
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain(
+        'Acme moved to Done.'
+      )
+    );
+  });
+
+  it("keeps the Move menu's focused lane while rows refresh", async () => {
+    const statusColumn = (done: string): DatabaseViewColumn => ({
+      id: 'status',
+      name: 'Status',
+      dataType: 'SELECT_STRING',
+      isMultiSelect: false,
+      options: [
+        { id: 'todo', label: 'To do', color: null },
+        { id: 'done', label: done, color: null },
+      ],
+      writable: true,
+    });
+    const [status, setStatus] = createSignal(statusColumn('Done'));
+    const launch = (): DatabaseRow => ({
+      rowId: 'launch',
+      cells: { title: 'Launch project', status: 'To do' },
+    });
+    const [rows, setRows] = createSignal([launch()]);
+    render(() => (
+      <DatabaseBoard
+        rows={rows()}
+        columns={[
+          {
+            id: 'title',
+            name: 'Name',
+            dataType: 'STRING',
+            isMultiSelect: false,
+            options: [],
+            writable: true,
+          },
+          status(),
+        ]}
+        board={{
+          lanes: [
+            {
+              key: { kind: 'option', id: 'todo' },
+              hidden: false,
+              cards: ['launch'],
+            },
+            { key: { kind: 'option', id: 'done' }, hidden: false, cards: [] },
+          ],
+        }}
+        layout={{
+          kind: 'board',
+          title: 'title',
+          groupBy: 'status',
+          lanes: [],
+          cardFields: [],
+          hideEmptyLanes: false,
+        }}
+        groupColumn={status()}
+        canEdit
+        rowPending={() => false}
+        onOpen={vi.fn()}
+        onMove={vi.fn()}
+        onCreate={vi.fn(async () => true)}
+      />
+    ));
+    const trigger = screen.getByRole('button', { name: 'Move Launch project' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const done = await screen.findByRole('menuitem', { name: 'Done' });
+    done.focus();
+    setRows([launch()]);
+    expect(screen.getByRole('menuitem', { name: 'Done' })).toBe(done);
+    expect(document.activeElement).toBe(done);
+    setStatus(statusColumn('Shipped'));
+    expect(screen.getByRole('menuitem', { name: 'Shipped' })).toBe(done);
+    expect(document.activeElement).toBe(done);
   });
 
   it('hides a lane from its lane menu, the lane without an option as null', async () => {
@@ -1096,7 +1246,7 @@ describe('database board', () => {
       writable: true,
     };
     const onLaneOrderChange = vi.fn();
-    const onMove = vi.fn();
+    const onMove = vi.fn(async () => true);
     render(() => (
       <DatabaseBoard
         rows={[]}

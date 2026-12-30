@@ -11,7 +11,10 @@ import type {
   EmailRecipientSourceFactory,
 } from '../context/compose-capabilities';
 import type { EmailRecipient, RecipientFieldId } from '../core/email-recipient';
-import { getRecipientDisplayName } from '../core/email-recipient';
+import {
+  getRecipientDisplayName,
+  recipientsOfOtherFields,
+} from '../core/email-recipient';
 import { fromInboxOptions } from '../core/email-sender';
 import type { ReplyType } from '../core/reply-type';
 import { subjectLimitHint } from '../core/subject-limit';
@@ -27,6 +30,8 @@ type ReplyEnvelopeProps = {
   activeInboxId: Accessor<string | undefined>;
   senderEmail: Accessor<string | undefined>;
   onSenderChange: (id: string, senderEmail?: string) => void;
+  /** Only the active inbox's addresses can be picked: the draft can't move. */
+  inboxSwitchBlocked: Accessor<boolean>;
   subject: Accessor<string>;
   onSubjectChange: (subject: string) => void;
   showSubject: boolean;
@@ -47,10 +52,10 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
     setCcRef,
     bccRef,
     setBccRef,
-    showCc,
     setShowCc,
-    showBcc,
     setShowBcc,
+    isCcVisible,
+    isBccVisible,
     recipientDragState,
     handleChipDragStart,
     handleChipDragEnd,
@@ -121,6 +126,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
       createSource={props.createRecipientSource}
       selfEmail={props.senderEmail()}
       selectedOptions={props.values()[field.field]}
+      addedElsewhere={recipientsOfOtherFields(props.values(), field.field)}
       setSelectedOptions={(values) =>
         props.fields.setRecipients(field.field, values)
       }
@@ -180,10 +186,11 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
                       onSelect={props.onSenderChange}
                       portalScope={props.portalScope()}
                       disabled={props.disabled()}
+                      inboxSwitchBlocked={props.inboxSwitchBlocked()}
                     />
                   </div>
                   <div class="flex items-center ml-auto shrink-0">
-                    <Show when={!showCc()}>
+                    <Show when={!isCcVisible()}>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -196,7 +203,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
                         Cc
                       </Button>
                     </Show>
-                    <Show when={!showBcc()}>
+                    <Show when={!isBccVisible()}>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -226,7 +233,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
                 {/* Under the field, past the w-14 label and its gap. */}
                 <RecipientError class="pl-16" />
                 {/* Expanded CC */}
-                <Show when={showCc() || props.values().cc.length > 0}>
+                <Show when={isCcVisible()}>
                   <RecipientDropRow
                     field="cc"
                     class="w-full gap-2 py-3 border-b border-edge-muted focus-within:border-ink/20 items-center"
@@ -240,7 +247,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
                   </RecipientDropRow>
                 </Show>
                 {/* Expanded BCC */}
-                <Show when={showBcc() || props.values().bcc.length > 0}>
+                <Show when={isBccVisible()}>
                   <RecipientDropRow
                     field="bcc"
                     class="w-full gap-2 py-3 border-b border-edge-muted focus-within:border-ink/20 items-center"
@@ -305,7 +312,9 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
               size="icon-sm"
               class="shrink-0 bg-transparent text-ink-placeholder"
               tooltip={mobileDrawerCcBccOpen() ? 'Hide Cc/Bcc' : 'Show Cc/Bcc'}
+              aria-label="Cc/Bcc"
               aria-expanded={mobileDrawerCcBccOpen()}
+              disabled={props.fields.disabled()}
               onClick={toggleMobileDrawerCcBcc}
             >
               <Show
@@ -319,7 +328,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
         </RecipientDropRow>
         <RecipientError />
 
-        <Show when={showCc() || props.values().cc.length > 0}>
+        <Show when={isCcVisible()}>
           <RecipientDropRow
             field="cc"
             class={cn(
@@ -336,7 +345,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
           </RecipientDropRow>
         </Show>
 
-        <Show when={showBcc() || props.values().bcc.length > 0}>
+        <Show when={isBccVisible()}>
           <RecipientDropRow
             field="bcc"
             class={cn(
@@ -367,6 +376,7 @@ export function ReplyEnvelope(props: ReplyEnvelopeProps) {
             onSelect={props.onSenderChange}
             portalScope={props.portalScope()}
             disabled={props.disabled()}
+            inboxSwitchBlocked={props.inboxSwitchBlocked()}
           />
         </div>
 

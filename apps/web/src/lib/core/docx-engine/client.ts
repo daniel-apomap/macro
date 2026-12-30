@@ -6,6 +6,11 @@
  * addressed by a caller-chosen `docKey`.
  */
 
+import {
+  timeWasmRequest,
+  wasmEngineFailed,
+  wasmEngineLoading,
+} from '@app/lib/devtools/wasm';
 import type { DocxRequest, DocxResponse } from './protocol';
 import type {
   CaretRect,
@@ -22,7 +27,6 @@ import type {
   Pos,
   RemoteChange,
   StyleInfo,
-  V1State,
 } from './types';
 
 type Ok = Extract<DocxResponse, { ok: true }>;
@@ -45,6 +49,7 @@ function ensureWorker(): Worker {
   const started = new Worker(new URL('./docx.worker.ts', import.meta.url), {
     type: 'module',
   });
+  wasmEngineLoading('docx_engine');
   started.addEventListener('message', (event: MessageEvent<DocxResponse>) => {
     const response = event.data;
     const waiting = pending.get(response.id);
@@ -57,6 +62,7 @@ function ensureWorker(): Worker {
     // The worker died: nothing in flight will be answered, and every open
     // document died with it.
     const error = new Error(`docx engine worker failed: ${event.message}`);
+    wasmEngineFailed('docx_engine', 'worker died');
     for (const waiting of pending.values()) waiting.reject(error);
     pending.clear();
     worker = undefined;
@@ -77,7 +83,7 @@ function request<K extends Ok['kind']>(
   transfer: Transferable[] = []
 ): Promise<Extract<Ok, { kind: K }>> {
   const id = nextId++;
-  return new Promise((resolve, reject) => {
+  const answer = new Promise<Extract<Ok, { kind: K }>>((resolve, reject) => {
     pending.set(id, {
       resolve: (response) => {
         if (response.kind === expect) {
@@ -92,6 +98,7 @@ function request<K extends Ok['kind']>(
     });
     ensureWorker().postMessage({ ...body, id } as DocxRequest, transfer);
   });
+  return timeWasmRequest('docx_engine', body.kind, answer);
 }
 
 export type Opened = { pages: PageInfo[]; state: EditResult };
@@ -121,16 +128,55 @@ export async function openCollabDocument(
   return { pages: r.pages, state: r.state };
 }
 
-/** Opens a document stored in the first shared format. */
-export async function openV1Document(
+/**
+ * Opens the document shared state describes together with hydrated `opcAssets`
+ * binary parts. `seed` (unique per peer) keeps new block/part ids unique.
+ */
+export async function openCollabDocumentWithAssets(
   docKey: string,
-  state: V1State
+  state: CollabState,
+  seed: number,
+  assets: Record<string, Uint8Array>
 ): Promise<Opened> {
+  const buffers: Record<string, ArrayBuffer> = {};
+  const transfer: Transferable[] = [];
+  for (const [partPath, bytes] of Object.entries(assets)) {
+    const buffer = bytes.slice().buffer;
+    buffers[partPath] = buffer;
+    transfer.push(buffer);
+  }
   const r = await request(
-    { kind: 'openV1', docKey, state: JSON.stringify(state) },
-    'open'
+    {
+      kind: 'openCollabWithAssets',
+      docKey,
+      state: JSON.stringify(state),
+      seed,
+      assets: buffers,
+    },
+    'open',
+    transfer
   );
   return { pages: r.pages, state: r.state };
+}
+
+/** Hydrates or replaces an offloaded binary OPC part in an open document. */
+export async function putAsset(
+  docKey: string,
+  partPath: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const buffer = bytes.slice().buffer;
+  await request({ kind: 'putAsset', docKey, partPath, bytes: buffer }, 'done', [
+    buffer,
+  ]);
+}
+
+/** Removes an offloaded binary OPC part from an open document. */
+export async function deleteAsset(
+  docKey: string,
+  partPath: string
+): Promise<void> {
+  await request({ kind: 'deleteAsset', docKey, partPath }, 'done');
 }
 
 /** The document's shared state. */

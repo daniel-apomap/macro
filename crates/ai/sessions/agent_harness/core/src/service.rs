@@ -40,6 +40,17 @@ use std::sync::Arc;
 
 type NotificationDrain = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
 
+/// Page size returned by [`agent_session_core::notifications::NotificationStore::pending_sessions`].
+/// A page shorter than this reached the end of pending sessions, so the recovery
+/// cursor resets to `None` instead of parking past older sessions.
+const PENDING_SESSIONS_PAGE_SIZE: usize = 100;
+
+/// Per-tick wait budget for newly enqueued recovery drains. Kept strictly below
+/// the 2-second recovery interval so one blocked session cannot cause the ticker
+/// (`MissedTickBehavior::Skip`) to skip ticks and double the global poll period.
+const RECOVER_NOTIFICATIONS_DRAIN_BUDGET: std::time::Duration =
+    std::time::Duration::from_millis(500);
+
 use agent_runtime_protocol_core::action::{AgentAction, AgentActionId};
 use agent_session_core::error::AgentSessionError;
 use agent_session_core::model::SessionManagement;
@@ -152,6 +163,7 @@ struct AgentHarnessInner<
     conversation_turns: Option<Arc<dyn crate::conversation_turns::ConversationTurnStore>>,
     external_replies: Option<Arc<dyn crate::external_replies::ExternalReplyStore>>,
     notification_store: Option<Arc<dyn agent_session_core::notifications::NotificationStore>>,
+    sibling_wakes: Option<Arc<agent_session_core::subagent_runs::SubagentTurnWatch>>,
     /// Where reviews came from, so a wake the owner's review decision caused
     /// can act for them; without it such wakes act for nobody.
     review_origins: Option<Arc<dyn crate::owner_wakes::ReviewOrigins>>,
@@ -179,6 +191,9 @@ struct AgentHarnessInner<
     reattach_permits: tokio::sync::Semaphore,
     /// Each harness's latest dial, cancelled when the harness dials again.
     dials: DashMap<harness_id::HarnessId, reattach::Dial>,
+    /// Each harness's recent dials, which shrink a redialing harness's
+    /// eager restores.
+    recent_dials: reattach::RecentDials,
     /// The sessions with a command admitted and not yet resolved, and which
     /// turn it opened once dispatch names one. Marked the moment a
     /// turn-occupying action is admitted (queue.rs's `enqueue_then_dispatch`),
@@ -393,6 +408,7 @@ where
                 conversation_turns: None,
                 external_replies: None,
                 notification_store: None,
+                sibling_wakes: None,
                 review_origins: None,
                 notification_cursor: tokio::sync::Mutex::new(None),
                 notification_drains: Default::default(),
@@ -404,6 +420,7 @@ where
                 hydrated: DashSet::new(),
                 reattach_permits: tokio::sync::Semaphore::new(reattach::REATTACH_CONCURRENCY),
                 dials: DashMap::new(),
+                recent_dials: reattach::RecentDials::default(),
                 busy: pending,
                 lifecycle_publisher,
                 notifier,
@@ -468,6 +485,17 @@ where
         self
     }
 
+    /// Enable sibling completion coalescing using the host's live turn watch.
+    pub fn with_sibling_wakes(
+        mut self,
+        watch: Option<Arc<agent_session_core::subagent_runs::SubagentTurnWatch>>,
+    ) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("configure sibling wake coalescing before cloning harness")
+            .sibling_wakes = watch;
+        self
+    }
+
     /// Configure where reviews came from before cloning the harness, so wakes
     /// the owner's review decisions cause can act for them.
     pub fn with_review_origins(
@@ -492,6 +520,32 @@ where
         self.inner.hydrated.len()
     }
 
+    /// Schedule an immediate, non-blocking notification drain for `session_id`
+    /// without waiting for the periodic [`Self::recover_notifications`] sweep.
+    ///
+    /// Always enqueues onto the session's FIFO command worker (routing across
+    /// replicas when needed) so a completion arriving while an earlier drain is
+    /// checking a now-cleared hold still runs a fresh drain right behind it.
+    pub fn wake_notifications(&self, session_id: AgentSessionId) {
+        let span = tracing::info_span!(
+            "agent.notification.push_wake",
+            agent.session.id = %session_id,
+        );
+        let drain = {
+            let _entered = span.enter();
+            self.enqueue(session_id, HarnessCommand::DrainNotifications, true)
+        };
+        tokio::spawn(
+            async move {
+                if let Err(error) = drain.await {
+                    tracing::warn!(?error, %session_id, "push notification wake will retry");
+                }
+            }
+            .instrument(span)
+            .with_current_subscriber(),
+        );
+    }
+
     /// Reconcile durable events through the same routed worker as user prompts.
     #[tracing::instrument(skip_all, err)]
     pub async fn recover_notifications(&self) -> Result<()> {
@@ -514,7 +568,14 @@ where
         if sessions.is_empty() && cursor.is_some() {
             sessions = store.pending_sessions(None).await?;
         }
-        *cursor = sessions.last().copied();
+        // Only keep a pagination cursor after a full page. Parking the cursor
+        // at the end of a partial page skips older pending sessions whenever a
+        // newer UUIDv7 session appears on the next tick.
+        *cursor = if sessions.len() >= PENDING_SESSIONS_PAGE_SIZE {
+            sessions.last().copied()
+        } else {
+            None
+        };
         drop(cursor);
         sessions.extend(
             self.inner
@@ -531,29 +592,35 @@ where
         sessions.sort_by_key(AgentSessionId::as_uuid);
         sessions.dedup();
         // The command worker keeps running when the recovery budget expires.
-        // Retain its result future so the next tick neither queues a duplicate
-        // nor waits for a slow session before renewing other delivery leases.
+        // Non-blockingly reap drains whose workers already finished, retain any
+        // still-blocked ones without queueing duplicates, and only await drains
+        // newly enqueued on this tick so a single slow session cannot stall
+        // every subsequent tick for the full budget.
         let mut drains = self.inner.notification_drains.lock().await;
-        drains.retain(|_, drain| drain.peek().is_none());
+        drains.retain(|_, drain| drain.clone().now_or_never().is_none());
+        let mut newly_started = Vec::new();
         for session in sessions {
-            drains.entry(session).or_insert_with(|| {
+            if let std::collections::hash_map::Entry::Vacant(vacant) = drains.entry(session) {
                 let drain = self.enqueue(session, HarnessCommand::DrainNotifications, true);
-                async move {
+                let shared = async move {
                     if let Err(error) = drain.await {
                         tracing::warn!(?error, %session, "system event delivery will retry");
                     }
                 }
                 .boxed()
-                .shared()
-            });
+                .shared();
+                newly_started.push(shared.clone());
+                vacant.insert(shared);
+            }
         }
-        let pending: Vec<_> = drains.values().cloned().collect();
         drop(drains);
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            futures::future::join_all(pending),
-        )
-        .await;
+        if !newly_started.is_empty() {
+            let _ = tokio::time::timeout(
+                RECOVER_NOTIFICATIONS_DRAIN_BUDGET,
+                futures::future::join_all(newly_started),
+            )
+            .await;
+        }
         Ok(())
     }
 
@@ -916,6 +983,44 @@ where
     }
 }
 
+impl<
+    Sessions,
+    Containers,
+    Announcer,
+    Runtimes,
+    PromptContext,
+    PromptComposer,
+    Egress,
+    Lifecycle,
+    Notifier,
+> agent_session_core::notifications::NotificationWakeTrigger
+    for AgentHarnessService<
+        Sessions,
+        Containers,
+        Announcer,
+        Runtimes,
+        PromptContext,
+        PromptComposer,
+        Egress,
+        Lifecycle,
+        Notifier,
+    >
+where
+    Sessions: AgentSessionService,
+    Containers: ContainerManager,
+    Announcer: SessionAnnouncer,
+    Runtimes: RuntimeConnections,
+    PromptContext: MessagePromptContext,
+    PromptComposer: AgentPromptComposer,
+    Egress: SandboxEgressProvisioner,
+    Lifecycle: AgentSessionLifecyclePublisher,
+    Notifier: AgentSessionNotifier,
+{
+    fn wake(&self, session: AgentSessionId) {
+        self.wake_notifications(session);
+    }
+}
+
 /// Collapse a harness failure back into the session vocabulary the port speaks.
 ///
 /// A harness error that started life as a session error is unwrapped rather
@@ -925,6 +1030,8 @@ fn into_session_error(error: HarnessError) -> AgentSessionError {
         HarnessError::Session(error) => error,
         HarnessError::Admission(error) => AgentSessionError::Admission(error),
         HarnessError::Disconnected(session) => AgentSessionError::Disconnected(session),
+        HarnessError::NotOwner(session) => AgentSessionError::ManagedElsewhere(session),
+        HarnessError::Handshake(reason) => AgentSessionError::Handshake(reason),
         other => AgentSessionError::Unknown(anyhow::anyhow!(other)),
     }
 }

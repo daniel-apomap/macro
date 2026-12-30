@@ -18,12 +18,11 @@ export function DisconnectConfirmDialog(props: {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title={
-        props.request?.title ?? t('settingsIntegrations.disconnectFromMacro')
-      }
+      title={props.request?.title ?? t('settingsIntegrations.disconnectTitle')}
       body={props.request?.body}
       confirmLabel={
-        props.request?.confirmLabel ?? t('settingsIntegrations.disconnect')
+        props.request?.confirmLabel ??
+        t('settingsIntegrations.disconnectConfirm')
       }
       tone="danger"
       onConfirm={() => {

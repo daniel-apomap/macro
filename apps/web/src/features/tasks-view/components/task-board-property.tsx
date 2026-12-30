@@ -13,8 +13,10 @@ import { isOpenStatus } from '@property/core/task-dependencies';
 import { PropertyEmptyIcon } from '@property/extractors/PropertyEmpty';
 import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
 import type { Property as PropertyValue } from '@property/types';
+import { propertyDisplayName } from '@property/utils/system-labels';
 import {
   getEntityValues,
+  getSelectedTaskStatus,
   getSelectValues,
   hasValue,
 } from '@property/utils/typeGuards';
@@ -131,7 +133,7 @@ export function TaskBoardProperty(props: {
             >
               <Property.Pill
                 variant="ghost"
-                aria-label={shown().displayName}
+                aria-label={propertyDisplayName(shown())}
                 class={
                   props.iconOnly
                     ? 'min-h-6 min-w-6 justify-center p-0.5'
@@ -181,13 +183,13 @@ export function TaskBoardProperty(props: {
                       disabled={
                         !props.blocked ||
                         !isOpenStatus(
-                          resolveTaskStatusId(getSelectValues(shown())[0])
+                          resolveTaskStatusId(getSelectedTaskStatus(shown()))
                         )
                       }
                       class="size-3 shrink-0"
                     >
                       <TaskStatusIcon
-                        statusId={getSelectValues(shown())[0]}
+                        status={getSelectedTaskStatus(shown())}
                         blocked={props.blocked}
                         size="fill"
                         badgeSize="sm"
@@ -210,7 +212,7 @@ export function TaskBoardProperty(props: {
                         property={shown()}
                         resolveSingleEntity={isProject()}
                         class={`min-w-0 truncate ${isDate() && props.dueDateUrgency === 'danger' ? 'text-failure' : ''} ${isDate() && props.dueDateUrgency === 'warning' ? 'text-warning light-mode:text-[color-mix(in_srgb,var(--color-warning)_60%,var(--color-ink))]' : ''}`}
-                        fallback={<span>{shown().displayName}</span>}
+                        fallback={<span>{propertyDisplayName(shown())}</span>}
                       />
                     }
                   >

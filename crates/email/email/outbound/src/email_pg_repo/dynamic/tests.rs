@@ -260,6 +260,46 @@ fn test_build_message_email_filter_bcc_domain() {
     assert!(result.has_bind_string("acme.com"));
 }
 
+/// A recipient literal matched on its own (here under NOT; an OR of address
+/// literals is grouped instead) reads the message's recipients by
+/// `message_id` alone, behind `OFFSET 0`, and tests the role after that
+/// fence, in both the fenced and the joined form. When this fails Postgres 18
+/// skip-scans the recipients' contact index once per contact value for every
+/// message, which timed out a record's Emails tab.
+#[test]
+fn recipient_roles_are_tested_after_the_recipient_fetch() {
+    let link = Uuid::new_v4();
+    for resolved in [
+        ResolvedFilters::empty(),
+        ResolvedFilters::empty().fenced_text_matches_within(&[link]),
+    ] {
+        for (literal, role) in [
+            (
+                EmailLiteral::Recipient(Email::Domain("acme.com".to_owned())),
+                "TO",
+            ),
+            (EmailLiteral::Cc(Email::Domain("acme.com".to_owned())), "CC"),
+            (
+                EmailLiteral::Bcc(Email::Domain("acme.com".to_owned())),
+                "BCC",
+            ),
+        ] {
+            let debug =
+                build_message_email_filter(&Expr::is_not(Expr::Literal(literal)), &resolved)
+                    .to_debug_sql();
+            assert!(
+                debug.contains("WHERE message_id = m.id OFFSET 0"),
+                "{debug}"
+            );
+            assert!(
+                debug.contains(&format!(".recipient_type = '{role}'")),
+                "{debug}"
+            );
+            assert!(!debug.contains("m.id AND recipient_type"), "{debug}");
+        }
+    }
+}
+
 #[test]
 fn test_partial_and_domain_emit_different_predicates_for_same_string() {
     // A regression test: before the split, `Email::Partial("acme.com")` and
@@ -1589,7 +1629,7 @@ fn test_full_query_team_scoped_uses_resolved_team_links() {
         "candidate WHERE must probe the resolved link set: {sql}"
     );
     assert!(
-        sql.contains("JOIN team_user tu"),
+        sql.contains("FROM team_user") && sql.contains("WHERE macro_id = tu.user_id"),
         "live membership revalidation subquery missing: {sql}"
     );
     assert!(
@@ -1609,7 +1649,7 @@ fn test_full_query_team_scoped_without_resolved_links_falls_back_to_subquery() {
     let sql = super::query::debug_build_query_sql_team_scoped(&view, &expr);
 
     assert!(
-        sql.contains("JOIN team_user tu"),
+        sql.contains("FROM team_user") && sql.contains("WHERE macro_id = tu.user_id"),
         "fallback subquery missing: {sql}"
     );
     assert!(
@@ -2088,4 +2128,115 @@ fn test_build_query_keeps_preview_pick_after_limit_when_candidates_are_discarded
             "{case}: the preview must be picked after the candidate LIMIT: {sql}"
         );
     }
+}
+
+#[test]
+fn test_build_query_top_level_thread_id_whitelist_probes_unnest_without_shared_email_threads_scan()
+{
+    let all = PreviewView::StandardLabel(PreviewViewStandardLabel::All);
+    let id1 = Uuid::from_u128(0x101);
+    let id2 = Uuid::from_u128(0x202);
+    let owner = Uuid::from_u128(0x11);
+    let expr = Expr::and(
+        Expr::or(
+            Expr::Literal(EmailLiteral::ThreadId(id1)),
+            Expr::Literal(EmailLiteral::ThreadId(id2)),
+        ),
+        Expr::and(
+            Expr::Literal(EmailLiteral::Shared(
+                item_filters::SharedEmailFilter::Include,
+            )),
+            Expr::and(
+                Expr::Literal(EmailLiteral::Importance(true)),
+                Expr::Literal(EmailLiteral::Owner(owner)),
+            ),
+        ),
+    );
+
+    let sql = super::query::debug_build_query_sql(&all, &expr);
+    assert!(
+        sql.contains("AS wanted(id)"),
+        "probes wanted thread ids via unnest: {sql}"
+    );
+    assert!(
+        sql.contains("FROM (SELECT * FROM email_threads WHERE id = wanted.id OFFSET 0) t"),
+        "fences email_threads_pkey before Owner/Importance filters: {sql}"
+    );
+    assert!(
+        !sql.contains("SharedEmailThreads"),
+        "must not materialize all shared threads in entity_access: {sql}"
+    );
+    assert!(
+        sql.contains("WHERE ea.entity_id = wanted_thread.id"),
+        "checks entity_access per matched thread behind OFFSET 0: {sql}"
+    );
+    assert!(
+        sql.contains("t.is_signal"),
+        "preserves Importance predicate on matched threads: {sql}"
+    );
+    assert!(
+        sql.contains("t.link_id ="),
+        "preserves Owner predicate on matched threads: {sql}"
+    );
+    assert!(
+        !sql.contains("email_filter_thread"),
+        "strips top-level ThreadId disjunction from per-message lateral: {sql}"
+    );
+}
+
+#[test]
+fn test_build_query_negated_or_mixed_thread_id_keeps_general_candidate_scan() {
+    let all = PreviewView::StandardLabel(PreviewViewStandardLabel::All);
+    let id = Uuid::from_u128(0x101);
+
+    let negated = Expr::and(
+        Expr::is_not(Expr::Literal(EmailLiteral::ThreadId(id))),
+        Expr::Literal(EmailLiteral::Shared(
+            item_filters::SharedEmailFilter::Include,
+        )),
+    );
+    let negated_sql = super::query::debug_build_query_sql(&all, &negated);
+    assert!(!negated_sql.contains("AS wanted(id)"));
+    assert!(negated_sql.contains("SharedEmailThreads"));
+
+    let mixed = Expr::or(
+        Expr::Literal(EmailLiteral::ThreadId(id)),
+        Expr::Literal(EmailLiteral::Sender(complete("test@example.com"))),
+    );
+    let mixed_sql = super::query::debug_build_query_sql(&all, &mixed);
+    assert!(!mixed_sql.contains("AS wanted(id)"));
+}
+
+#[test]
+fn test_extract_wanted_thread_ids_preserves_every_id_above_ten_thousand_including_lowest_uuid() {
+    fn balanced_ids(ids: &[Uuid]) -> Expr<EmailLiteral> {
+        match ids {
+            [only] => Expr::Literal(EmailLiteral::ThreadId(*only)),
+            _ => {
+                let (left, right) = ids.split_at(ids.len() / 2);
+                Expr::or(balanced_ids(left), balanced_ids(right))
+            }
+        }
+    }
+
+    let ids: Vec<Uuid> = (1..=10_005).map(Uuid::from_u128).collect();
+    let expr = Expr::and(
+        balanced_ids(&ids),
+        Expr::Literal(EmailLiteral::Shared(
+            item_filters::SharedEmailFilter::Include,
+        )),
+    );
+    let (extracted, rest) = item_filters::ast::email::extract_wanted_thread_ids(&expr)
+        .expect("extracts top-level ThreadId set");
+
+    assert_eq!(
+        extracted.len(),
+        10_005,
+        "must not silently drop thread ids when a record has > 10,000 linked threads"
+    );
+    assert!(
+        extracted.contains(&Uuid::from_u128(1)),
+        "lowest UUID (which may be the newest thread by timestamp) must not be dropped"
+    );
+    assert!(rest.is_some());
 }

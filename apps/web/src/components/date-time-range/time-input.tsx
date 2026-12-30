@@ -106,14 +106,14 @@ export function TimeInput(props: TimeInputProps) {
   const onInput = (event: InputEvent & { currentTarget: HTMLInputElement }) => {
     const text = event.currentTarget.value;
     const filled = model.input(text, event.inputType.startsWith('insert'));
-    // The normalized clock can equal the previous render after typing a period suffix.
-    // Repair the native value too, since Solid then has no changed value to write.
     if (model.highlighted()) revealHighlighted('center');
     if (filled) {
-      const completed = filled;
+      // The normalized clock can equal the previous render while typing forward.
+      // Repair the native value too, since Solid then has no changed value to write.
+      input.value = filled;
       input.setSelectionRange(
-        Math.min(text.length, completed.length),
-        completed.length
+        Math.min(text.length, filled.length),
+        filled.length
       );
     }
   };
@@ -130,6 +130,15 @@ export function TimeInput(props: TimeInputProps) {
       // Ctrl/Cmd+Enter commits the typed time and goes on to the form, whose
       // shortcut it is.
       if (!(event.metaKey || event.ctrlKey)) event.stopPropagation();
+    } else if (
+      event.key === 'Tab' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.isComposing &&
+      model.isOpen()
+    ) {
+      model.commit();
     } else if (event.key === 'Escape') {
       if (!model.isOpen() && model.state.typed === undefined) return;
       event.preventDefault();

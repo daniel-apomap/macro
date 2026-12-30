@@ -1,7 +1,4 @@
-import type {
-  AuthorityTransition,
-  CacheAuthority,
-} from './authority.generated';
+import type { CacheAuthority } from './authority.generated';
 import { CacheAuthoritySchema } from './authority.generated';
 import { rememberGeneration } from './generation-mirror';
 
@@ -11,12 +8,10 @@ export type {
 } from './authority.generated';
 
 export interface CacheAuthorityHost {
-  /** Refresh the shared owner state before dispatching a permission proof. */
+  /** Refresh the shared owner state. */
   current(): Promise<CacheAuthority>;
   /** The last state observed in this realm; never stamps already acquired data. */
   snapshot(): CacheAuthority | undefined;
-  /** Compare a proof to its pre-request generation under the owner lock. */
-  transition(expected: string, policy: string): Promise<AuthorityTransition>;
   onChanged(callback: (authority: CacheAuthority) => void): () => void;
 }
 
@@ -46,10 +41,45 @@ export function authorityClearedStorage(
   if (previous.policy != null && !previous.ready) return true;
   if (next.policy?.endsWith(':denied')) return true;
   const team = (policy: string | null | undefined) => policy?.split(':')[0];
-  return (
+  if (
     previous.policy != null &&
     previous.policy !== 'none' &&
     team(previous.policy) !== team(next.policy)
+  )
+    return true;
+  // Older native binaries still clear on a same-team visibility advance;
+  // current owners keep the generation for it.
+  return (
+    previous.ready &&
+    previous.account === next.account &&
+    previous.policy != null &&
+    previous.policy === next.policy &&
+    next.policy.endsWith(':allowed')
+  );
+}
+
+function completesSameSlotObservation(
+  current: CacheAuthority | undefined,
+  next: CacheAuthority,
+  source: 'snapshot' | 'current'
+): boolean {
+  if (
+    !current ||
+    current.generation !== next.generation ||
+    current.account !== next.account ||
+    current.policy !== next.policy ||
+    !next.ready
+  )
+    return false;
+  const sameOrEnrichedRevision =
+    current.visibilityRevision == null ||
+    current.visibilityRevision === (next.visibilityRevision ?? null);
+  if (!sameOrEnrichedRevision) return false;
+  return (
+    source === 'current' &&
+    current.ready &&
+    current.visibilityRevision == null &&
+    next.visibilityRevision != null
   );
 }
 
@@ -65,7 +95,7 @@ export function createAuthorityObserver(identity: string) {
     observe(
       value: unknown,
       expectedVersion = version,
-      source: 'snapshot' | 'current' | 'transition' = 'snapshot'
+      source: 'snapshot' | 'current' = 'snapshot'
     ) {
       const next = parseCacheAuthority(value);
       if (next.identity !== identity) throw new StaleCacheAuthorityError();
@@ -73,16 +103,17 @@ export function createAuthorityObserver(identity: string) {
         current?.generation !== next.generation ||
         current.ready !== next.ready ||
         current.account !== next.account ||
-        current.policy !== next.policy;
-      // An owner completion can follow its begin event. A delayed read cannot
-      // undo an account witness or readiness already observed in that generation.
-      const completesTransition =
-        source === 'transition' &&
-        current?.generation === next.generation &&
-        !current.ready &&
-        next.ready &&
-        current.account === next.account &&
-        current.policy === next.policy;
+        current.policy !== next.policy ||
+        (current.visibilityRevision ?? null) !==
+          (next.visibilityRevision ?? null);
+      // An owner completion can follow its begin event or an event that omitted
+      // `visibilityRevision` for older `.strict()` OTA bundles. A delayed read
+      // cannot undo an account witness, readiness, or revision already observed.
+      const completesTransition = completesSameSlotObservation(
+        current,
+        next,
+        source
+      );
       if (expectedVersion !== version && changed && !completesTransition) {
         // A current() handshake may race a validated owner push. It can use
         // that newer observation only after validating this reply's protocol

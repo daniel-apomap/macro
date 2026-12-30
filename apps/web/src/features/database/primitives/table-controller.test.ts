@@ -1,3 +1,7 @@
+import {
+  hasAutomaticReloadHolds,
+  resetReloadForNewerBuildForTests,
+} from '@core/util/reloadForNewerBuild';
 import type { DatabaseOpsError } from '@service-storage/databases';
 import {
   err,
@@ -8,14 +12,17 @@ import {
   ResultAsync,
 } from 'neverthrow';
 import { createEffect, createRoot, createSignal } from 'solid-js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   DatabaseRowsSnapshot,
   DatabaseRowsSource,
   DatabaseWriteResult,
 } from '../context/table-source';
 import type { DatabaseRowMutation } from '../core/table';
-import type { DatabaseWriteFailure } from '../core/write-failure';
+import type {
+  DatabaseReadFailure,
+  DatabaseWriteFailure,
+} from '../core/write-failure';
 
 import { createTableController } from './table-controller';
 
@@ -174,6 +181,57 @@ describe('table controller', () => {
       1, 2,
     ]);
     expect(controller.pending()).toBe(false);
+    dispose();
+  });
+
+  it('sends each edit once the one before is written, and reads the rows back once for edits written during a read', async () => {
+    const saved = vi.fn();
+    const { controller, source, dispose } = setup(saved);
+    const sent = [deferred<void>(), deferred<void>(), deferred<void>()];
+    vi.mocked(source.write).mockImplementation((_mutation, version) => {
+      sent[vi.mocked(source.write).mock.calls.length - 1].resolve();
+      return okAsync({ insertedRowIds: [], version: (version ?? 0) + 1 });
+    });
+    const reads = [0, 1].map(() => ({
+      started: deferred<void>(),
+      answer: deferred<Result<void, DatabaseReadFailure>>(),
+    }));
+    for (const read of reads)
+      vi.mocked(source.refresh).mockImplementationOnce(() => {
+        read.started.resolve();
+        return new ResultAsync(read.answer.promise);
+      });
+    const title = (value: string): DatabaseRowMutation => ({
+      kind: 'cell',
+      rowId: 'record',
+      columnId: 'title',
+      value,
+    });
+    const edits = [move, title('Ship launch'), title('Ship it')];
+    const answers = edits.map((edit) => controller.save(edit));
+
+    await Promise.all([reads[0].started.promise, sent[2].promise]);
+    expect(source.refresh).toHaveBeenCalledOnce();
+    expect(controller.cellPending('record', 'status')).toBe(true);
+
+    reads[0].answer.resolve(ok(undefined));
+    expect((await answers[0]).isOk()).toBe(true);
+    await reads[1].started.promise;
+    expect(saved.mock.calls.map(([edit]) => edit)).toEqual([move]);
+    expect(controller.cellPending('record', 'status')).toBe(false);
+    expect(controller.cellPending('record', 'title')).toBe(true);
+
+    reads[1].answer.resolve(ok(undefined));
+    expect((await Promise.all(answers)).every((answer) => answer.isOk())).toBe(
+      true
+    );
+    expect(saved.mock.calls.map(([edit]) => edit)).toEqual(edits);
+    expect(source.refresh).toHaveBeenCalledTimes(2);
+    expect(controller.pending()).toBe(false);
+    expect(controller.rows()[0].cells).toEqual({
+      status: 'Done',
+      title: 'Ship it',
+    });
     dispose();
   });
 
@@ -514,5 +572,38 @@ it('clears cells optimistically as one write and restores them after a refused b
     title: 'Plan launch',
   });
   expect(source.write).toHaveBeenCalledTimes(1);
+  dispose();
+});
+
+afterEach(() => resetReloadForNewerBuildForTests());
+
+/** Whether the page would ask before a reload or close. */
+function unloadAsks() {
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  return unload.defaultPrevented;
+}
+
+it('keeps the page from reloading until an edit is written, queued or sent, and from reloading by itself while a failed one shows', async () => {
+  const { controller, source, dispose } = setup();
+  const first = deferred<WriteOutcome>();
+  const second = deferred<WriteOutcome>();
+  vi.mocked(source.write)
+    .mockReturnValueOnce(new ResultAsync(first.promise))
+    .mockReturnValueOnce(new ResultAsync(second.promise));
+  const sent = controller.save(move);
+  const queued = controller.save({ ...move, columnId: 'title', value: 'Ship' });
+  expect(hasAutomaticReloadHolds()).toBe(true);
+  expect(unloadAsks()).toBe(true);
+  first.resolve(ok({ insertedRowIds: [], version: 2 }));
+  await sent;
+  expect(hasAutomaticReloadHolds()).toBe(true);
+  expect(unloadAsks()).toBe(true);
+  second.resolve(err(offline));
+  expect((await queued).isErr()).toBe(true);
+  expect(hasAutomaticReloadHolds()).toBe(true);
+  expect(unloadAsks()).toBe(false);
+  controller.dismissFailure();
+  expect(hasAutomaticReloadHolds()).toBe(false);
   dispose();
 });

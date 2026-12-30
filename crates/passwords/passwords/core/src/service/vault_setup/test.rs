@@ -296,6 +296,39 @@ async fn a_closed_team_is_never_set_up_again() {
 }
 
 #[tokio::test]
+async fn a_closed_team_never_requests_a_new_vault_setup() {
+    let fixture = fixture();
+    fixture
+        .repository
+        .vault_setups
+        .lock()
+        .unwrap()
+        .insert(fixture.team.0, (VaultSetupState::SettingUp, 1));
+    fixture
+        .setup
+        .namespace_unreachable
+        .store(true, Ordering::SeqCst);
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("purge");
+
+    // An agent's write admits it without the fence and reaches the vault
+    // before staging; it must not provision a namespace that the retried purge,
+    // finding the purge finished, would never erase.
+    assert!(fixture.service.ensure_vault(fixture.team).await.is_err());
+    assert_eq!(fixture.setup.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(setup_row(&fixture), None);
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("the retried purge finds it finished");
+    assert!(fixture.provider.purged.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn purge_skips_erasing_a_namespace_an_unfinished_setup_never_created() {
     let fixture = fixture();
     fixture
@@ -335,6 +368,70 @@ async fn purge_skips_erasing_a_namespace_an_unfinished_setup_never_created() {
         .await
         .expect("purge");
     assert_eq!(*fixture.provider.purged.lock().unwrap(), vec![fixture.team]);
+}
+
+#[tokio::test]
+async fn purge_deletes_an_empty_unfinished_setup_while_the_provider_is_unreachable() {
+    let fixture = fixture();
+    fixture
+        .repository
+        .vault_setups
+        .lock()
+        .unwrap()
+        .insert(fixture.team.0, (VaultSetupState::SettingUp, 9));
+    fixture
+        .setup
+        .namespace_unreachable
+        .store(true, Ordering::SeqCst);
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("an empty vault that was never set up needs no provider");
+    assert!(fixture.provider.purged.lock().unwrap().is_empty());
+    assert!(
+        fixture
+            .repository
+            .closed_teams
+            .lock()
+            .unwrap()
+            .contains(&fixture.team.0)
+    );
+    assert_eq!(setup_row(&fixture), None);
+
+    // A later step of the team's deletion can fail and retry the purge: the
+    // finished purge needs nothing from the provider.
+    fixture.provider.fail_purge.store(true, Ordering::SeqCst);
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("a finished purge needs no provider");
+    assert!(fixture.provider.purged.lock().unwrap().is_empty());
+
+    // A setup whose `ready` write was lost lets writes through: once the team
+    // holds an item, purge still needs the provider and keeps the metadata.
+    let fixture = self::fixture();
+    fixture
+        .service
+        .create(&fixture.owner, fixture.team, login(Uuid::now_v7()))
+        .await
+        .expect("the first write sets the vault up");
+    fixture
+        .repository
+        .vault_setups
+        .lock()
+        .unwrap()
+        .insert(fixture.team.0, (VaultSetupState::SettingUp, 9));
+    fixture
+        .setup
+        .namespace_unreachable
+        .store(true, Ordering::SeqCst);
+    assert_eq!(
+        fixture.service.purge_team(fixture.team).await.err(),
+        Some(Error::Unavailable)
+    );
+    assert_eq!(setup_row(&fixture), Some((VaultSetupState::SettingUp, 9)));
 }
 
 #[tokio::test]
@@ -536,4 +633,235 @@ async fn a_team_with_vault_values_is_never_requested_by_the_backfill() {
         .await
         .expect("backfill pass");
     assert_eq!(setup_row(&fixture), None);
+}
+
+#[tokio::test]
+async fn resume_pass_caps_attempts_and_reports_remaining_backlog() {
+    let fixture = fixture();
+    *fixture.setup.outcome.lock().unwrap() = Ok(Provisioned { created: true });
+    let teams: Vec<TeamId> = (1u128..=8).map(|n| TeamId(Uuid::from_u128(n))).collect();
+    for team in &teams {
+        fixture
+            .repository
+            .vault_setups
+            .lock()
+            .unwrap()
+            .insert(team.0, (VaultSetupState::SettingUp, 0));
+        fixture.repository.setup_due.lock().unwrap().push(*team);
+    }
+
+    let first = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("first pass");
+    assert_eq!(
+        first,
+        VaultSetupPass {
+            attempted: MAX_RESUMES_PER_PASS,
+            provider_ok: true,
+            unavailable: false,
+            backlog_remaining: true,
+        }
+    );
+    assert!(!first.ready_for_backfill());
+    assert_eq!(
+        fixture.setup.calls.load(Ordering::SeqCst),
+        MAX_RESUMES_PER_PASS
+    );
+
+    let second = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("second pass");
+    assert_eq!(
+        second,
+        VaultSetupPass {
+            attempted: teams.len() - MAX_RESUMES_PER_PASS,
+            provider_ok: true,
+            unavailable: false,
+            backlog_remaining: false,
+        }
+    );
+    assert!(second.ready_for_backfill());
+    assert_eq!(fixture.setup.calls.load(Ordering::SeqCst), teams.len());
+}
+
+#[tokio::test]
+async fn resume_pass_stops_on_unavailable_but_continues_past_incompatible() {
+    let fixture = fixture();
+    *fixture.setup.outcome.lock().unwrap() = Err(SetupError::Unavailable);
+    for n in 1u128..=4 {
+        let team = TeamId(Uuid::from_u128(n));
+        fixture
+            .repository
+            .vault_setups
+            .lock()
+            .unwrap()
+            .insert(team.0, (VaultSetupState::SettingUp, 0));
+        fixture.repository.setup_due.lock().unwrap().push(team);
+    }
+
+    let pass = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("unavailable pass");
+    assert_eq!(
+        pass,
+        VaultSetupPass {
+            attempted: 1,
+            provider_ok: false,
+            unavailable: true,
+            backlog_remaining: false,
+        }
+    );
+    assert!(!pass.ready_for_backfill());
+    assert_eq!(fixture.setup.calls.load(Ordering::SeqCst), 1);
+
+    // An incompatible team is team-specific: the pass keeps processing the rest.
+    let fixture = self::fixture();
+    *fixture.setup.outcome.lock().unwrap() = Err(SetupError::Incompatible);
+    for n in 1u128..=3 {
+        let team = TeamId(Uuid::from_u128(n));
+        fixture
+            .repository
+            .vault_setups
+            .lock()
+            .unwrap()
+            .insert(team.0, (VaultSetupState::SettingUp, 0));
+        fixture.repository.setup_due.lock().unwrap().push(team);
+    }
+
+    let pass = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("incompatible pass");
+    assert_eq!(
+        pass,
+        VaultSetupPass {
+            attempted: 3,
+            provider_ok: true,
+            unavailable: false,
+            backlog_remaining: false,
+        }
+    );
+    assert!(pass.ready_for_backfill());
+    assert_eq!(fixture.setup.calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn resume_pass_marks_busy_as_backlog_and_never_sets_provider_ok_on_repository_error() {
+    // Busy teams held by another replica keep backlog_remaining=true and do not
+    // count as attempted or provider_ok.
+    let fixture = fixture();
+    let team = TeamId(Uuid::from_u128(10));
+    fixture
+        .repository
+        .vault_setups
+        .lock()
+        .unwrap()
+        .insert(team.0, (VaultSetupState::SettingUp, 0));
+    fixture.repository.setup_due.lock().unwrap().push(team);
+    *fixture.repository.lock_error.lock().unwrap() = Some(Error::Busy);
+
+    let pass = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("busy pass");
+    assert_eq!(
+        pass,
+        VaultSetupPass {
+            attempted: 0,
+            provider_ok: false,
+            unavailable: false,
+            backlog_remaining: true,
+        }
+    );
+    assert!(!pass.ready_for_backfill());
+
+    // A repository/lock error never reports provider_ok=true.
+    *fixture.repository.lock_error.lock().unwrap() = Some(Error::Unavailable);
+    let pass = fixture
+        .service
+        .resume_vault_setup()
+        .await
+        .expect("repo error pass");
+    assert_eq!(
+        pass,
+        VaultSetupPass {
+            attempted: 1,
+            provider_ok: false,
+            unavailable: false,
+            backlog_remaining: false,
+        }
+    );
+    assert_eq!(fixture.setup.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn purge_skips_provider_when_folder_only_or_missing_recovery_or_failed_has_no_namespace() {
+    // Folder-only team with no setup row and no vault values: skips purge_namespace when absent.
+    let fixture = fixture();
+    fixture.repository.folders.lock().unwrap().insert(
+        (fixture.team, Uuid::now_v7()),
+        Folder {
+            id: Uuid::now_v7(),
+            team_id: fixture.team,
+            name: "Ops".into(),
+            parent_id: None,
+        },
+    );
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("purge");
+    assert!(fixture.provider.purged.lock().unwrap().is_empty());
+    assert!(fixture.repository.folders.lock().unwrap().is_empty());
+
+    // Same team if a hand-provisioned namespace DOES exist: still purges it.
+    let fixture = self::fixture();
+    fixture.setup.namespace_exists.store(true, Ordering::SeqCst);
+    fixture
+        .service
+        .purge_team(fixture.team)
+        .await
+        .expect("purge");
+    assert_eq!(*fixture.provider.purged.lock().unwrap(), vec![fixture.team]);
+
+    // NeedsRecovery and Failed skip purge_namespace only when confirmed absent.
+    for state in [VaultSetupState::NeedsRecovery, VaultSetupState::Failed] {
+        let fixture = self::fixture();
+        fixture
+            .repository
+            .vault_setups
+            .lock()
+            .unwrap()
+            .insert(fixture.team.0, (state, 1));
+        fixture
+            .service
+            .purge_team(fixture.team)
+            .await
+            .expect("purge");
+        assert!(fixture.provider.purged.lock().unwrap().is_empty());
+
+        let fixture = self::fixture();
+        fixture
+            .repository
+            .vault_setups
+            .lock()
+            .unwrap()
+            .insert(fixture.team.0, (state, 1));
+        fixture.setup.namespace_exists.store(true, Ordering::SeqCst);
+        fixture
+            .service
+            .purge_team(fixture.team)
+            .await
+            .expect("purge");
+        assert_eq!(*fixture.provider.purged.lock().unwrap(), vec![fixture.team]);
+    }
 }

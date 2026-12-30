@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                email_provider::text AS \"email_provider!\",\n                macro_user_id,\n                linked_email,\n                requested_google_scopes,\n                granted_google_scopes,\n                completion_digest\n            FROM\n                in_progress_user_link\n            WHERE\n                id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email_provider!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "macro_user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "linked_email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "requested_google_scopes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 4,
+        "name": "granted_google_scopes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "completion_digest",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cbb6c1372a54ff585140af61b0ccbfc8263a9d608b85df4115eedd1a79e1c369"
+}

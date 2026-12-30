@@ -148,6 +148,11 @@ where
         id: AgentSessionId,
         event: ControlEvent,
     ) -> agent_session_core::error::Result<AcceptedControl> {
+        // Only a bot credential acting for nobody sends a control that names
+        // no person: every internal caller names whose it is.
+        if event.actor.is_none() {
+            self.refuse_personless(id, Some(&event.action)).await?;
+        }
         let action = DeliverAction::control(event);
         let action_id = action.id;
         let outcome = self
@@ -187,6 +192,11 @@ where
         actor: Option<MacroUserIdStr<'static>>,
         prompter: agent_session_core::model::PrompterKind,
     ) -> agent_session_core::error::Result<()> {
+        // The edited prompt becomes the editor's, so an editor acting for
+        // nobody would leave it to run on the agent owner's access.
+        if actor.is_none() {
+            self.refuse_personless(id, None).await?;
+        }
         self.execute(
             id,
             HarnessCommand::EditQueued {
@@ -458,7 +468,7 @@ where
     /// every turn refreshes its tools with the advertised credential: without
     /// one it could not take a turn at all. It gets a new token instead, and
     /// the old one stops working with its hash.
-    #[tracing::instrument(err, skip(self, owner), fields(%session_id, %owner))]
+    #[tracing::instrument(err, skip(self, owner), fields(%session_id))]
     pub(super) async fn resumed_mcp_servers(
         &self,
         session_id: AgentSessionId,
@@ -469,7 +479,7 @@ where
         if let Some(session_token) = self.containers.session_token(session_id).await? {
             return Ok(self
                 .egress
-                .restore(owner, session_token, selection)
+                .restore(session_id, owner, session_token, selection)
                 .await?
                 .acp_servers());
         }
@@ -512,14 +522,16 @@ where
         // The size is remembered as the owner's preference, so this is a
         // person's operation: asked first, before anything is closed.
         let owner = session.owner_user()?;
+        let kind = AgentKind::for_session(session.bot_id, &session.harness)?;
+        // A restart resumes the sandbox: a coder session owned outside staff
+        // is neither resized nor brought back, nor its size remembered.
+        super::admission::hold_coder_to_staff(kind, session.bot_id, Some(owner))?;
         let effect = self.containers.resize_effect(session.sandbox_size, size);
         // Only a sandboxed coder has a sandbox to act on: a Cursor session
         // runs in Cursor's cloud, the in-memory bot has no sandbox, and an
         // external bot provisions its own. For all three, the size is only
         // recorded below as a preference.
-        if AgentKind::for_session(session.bot_id, &session.harness)? == AgentKind::SandboxedCoder
-            && effect != SandboxResizeEffect::NoOp
-        {
+        if kind == AgentKind::SandboxedCoder && effect != SandboxResizeEffect::NoOp {
             if effect == SandboxResizeEffect::Restart {
                 self.sessions.close_session(session_id).await?;
             }
@@ -551,5 +563,57 @@ where
         self.sessions.set_sandbox_size(session_id, size).await?;
         self.sessions.set_user_sandbox_size(owner, size).await?;
         Ok(())
+    }
+}
+
+impl<
+    Sessions,
+    Containers,
+    Announcer,
+    Runtimes,
+    PromptContext,
+    PromptComposer,
+    Egress,
+    Lifecycle,
+    Notifier,
+>
+    AgentHarnessService<
+        Sessions,
+        Containers,
+        Announcer,
+        Runtimes,
+        PromptContext,
+        PromptComposer,
+        Egress,
+        Lifecycle,
+        Notifier,
+    >
+where
+    Sessions: AgentSessionService,
+    Containers: ContainerManager,
+    Announcer: SessionAnnouncer,
+    Runtimes: RuntimeConnections,
+    PromptContext: MessagePromptContext,
+    PromptComposer: AgentPromptComposer,
+    Egress: SandboxEgressProvisioner,
+    Lifecycle: AgentSessionLifecyclePublisher,
+    Notifier: AgentSessionNotifier,
+{
+    /// Refuse a control from outside the harness that acts for nobody where
+    /// it would reach an agent's registered runtime on its owner's access.
+    async fn refuse_personless(
+        &self,
+        id: AgentSessionId,
+        action: Option<&AgentAction>,
+    ) -> agent_session_core::error::Result<()> {
+        match self
+            .inner
+            .personless_refusal(id, action)
+            .await
+            .map_err(into_session_error)?
+        {
+            Some(reason) => Err(AgentSessionError::NoRuntimeAccess(reason)),
+            None => Ok(()),
+        }
     }
 }

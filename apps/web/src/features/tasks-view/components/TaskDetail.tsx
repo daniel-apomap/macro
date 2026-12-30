@@ -3,6 +3,7 @@ import {
   MarkdownDetailBodyState,
   type MarkdownDetailContext,
 } from '@app/features/drive-view/views/MarkdownDetail';
+import { t } from '@app/lib/i18n';
 import type { JSX } from 'solid-js';
 import type { TaskDetailTarget } from '../types';
 
@@ -20,7 +21,7 @@ export function TaskDetailBodyState(props: {
   actionLabel?: string;
   onAction?: () => void;
 }) {
-  return <MarkdownDetailBodyState entityLabel="task" {...props} />;
+  return <MarkdownDetailBodyState kind="task" {...props} />;
 }
 
 /** Renders one task document without owning view navigation or breadcrumbs. */
@@ -29,7 +30,7 @@ export function TaskDetail(props: TaskDetailProps) {
     <MarkdownDetail
       documentId={props.task.id}
       kind="task"
-      fallbackName={props.task.fallbackName ?? 'New Task'}
+      fallbackName={props.task.fallbackName ?? t('tasksView.newTaskName')}
       onDuplicate={props.onDuplicate}
       onDelete={props.onDelete}
       children={props.children}

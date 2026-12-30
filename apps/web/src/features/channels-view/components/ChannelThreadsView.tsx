@@ -1,16 +1,19 @@
 import { ViewShell } from '@app/components/view-shell';
+import { ThreadRepliesContainer } from '@channel/Thread/ThreadRepliesContainer';
+import { ScrollArea } from '@core/component/ScrollArea';
 import { MessageThread, threadListItem } from '@core/messages/MessageThread';
 import { createScrollTopFade } from '@core/util/createScrollTopFade';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { ChannelEntity, ChannelThreadEntity } from '@entity';
 import ArrowSquareOutIcon from '@icon/system/regular/arrow-square-out.svg';
 import { useMessageThreadQuery } from '@queries/messages/thread-replies';
-import { Button, cn, Scroll, Skeleton, type SkeletonWidth } from '@ui';
+import { Button, cn, Skeleton } from '@ui';
 import {
   createMemo,
   createSignal,
   For,
   Match,
+  type ParentProps,
   Show,
   Suspense,
   Switch,
@@ -21,36 +24,17 @@ import { ChannelAvatar } from './rail/ChannelRailItems';
 
 /** Load the next page once the list is within this many pixels of its end. */
 const LOAD_MORE_THRESHOLD = 600;
-const LIST_SKELETON_CARDS = [0, 1, 2];
-/** Reply rows sketched under the root while a card loads. */
-const CARD_SKELETON_REPLIES: readonly SkeletonWidth[] = ['2/3', '1/2'];
 const CARD_CLASS =
   'relative flex flex-col gap-2 rounded-xl border border-edge-muted bg-surface p-3';
 
-/** One sketched message row: avatar, name, and a line of text. */
-function MessageSkeleton(props: {
-  textWidth: SkeletonWidth;
-  indent?: boolean;
-}) {
-  return (
-    <div class={cn('flex items-start gap-2', props.indent && 'pl-8')}>
-      <Skeleton.Box radius="full" class="size-7" />
-      <div class="flex min-w-0 flex-1 flex-col">
-        <Skeleton.Line width={96} />
-        <Skeleton.Line width={props.textWidth} />
-      </div>
-    </div>
-  );
-}
-
-/** The body of a card whose thread is still loading: a root and two replies. */
+/** The body of a card whose thread is still loading. */
 function ThreadSkeleton() {
   return (
-    <Skeleton.Root label="Loading thread" class="flex flex-col gap-3">
-      <MessageSkeleton textWidth="4/5" />
-      <For each={CARD_SKELETON_REPLIES}>
-        {(width) => <MessageSkeleton textWidth={width} indent />}
-      </For>
+    <Skeleton.Root label="Loading thread">
+      <Skeleton.List variant="channel-message" count={1} />
+      <ThreadRepliesContainer>
+        <Skeleton.List variant="channel-message" count={1} />
+      </ThreadRepliesContainer>
     </Skeleton.Root>
   );
 }
@@ -58,7 +42,7 @@ function ThreadSkeleton() {
 function ThreadListSkeleton() {
   return (
     <Skeleton.Root label="Loading threads" class="flex flex-col gap-6">
-      <For each={LIST_SKELETON_CARDS}>
+      <For each={[0, 1]}>
         {() => (
           <div class={CARD_CLASS}>
             <ThreadSkeleton />
@@ -66,6 +50,22 @@ function ThreadListSkeleton() {
         )}
       </For>
     </Skeleton.Root>
+  );
+}
+
+function ThreadListColumn(props: ParentProps) {
+  return (
+    <div class="mx-auto flex w-full max-w-3xl flex-col px-4 py-4">
+      {props.children}
+    </div>
+  );
+}
+
+export function ChannelThreadsSkeleton() {
+  return (
+    <ThreadListColumn>
+      <ThreadListSkeleton />
+    </ThreadListColumn>
   );
 }
 
@@ -217,97 +217,106 @@ function ThreadList(props: {
   };
 
   return (
-    <Scroll scrollRef={setScrollRoot}>
-      <div class="mx-auto flex w-full max-w-3xl flex-col px-4 py-4">
-        <Switch>
-          <Match when={props.isPending()}>
-            <ThreadListSkeleton />
-          </Match>
-          <Match when={props.query.error && props.threads().length === 0}>
-            <div class="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-ink-muted">
-              <span>Couldn’t load threads.</span>
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={() =>
-                  fireAndForget(props.query.refresh(), 'channels-view')
-                }
-              >
-                Try again
-              </Button>
-            </div>
-          </Match>
-          <Match when={props.threads().length === 0}>
-            <div class="flex min-h-40 flex-col items-center justify-center gap-1 text-center">
-              <h2 class="text-base font-semibold text-ink">No threads yet</h2>
-              <p class="text-sm text-ink-muted">
-                {props.channelId
-                  ? 'Replies to messages in this conversation show up here.'
-                  : 'Replies to messages in your conversations show up here.'}
-              </p>
-            </div>
-          </Match>
-          <Match when={true}>
-            <Virtualizer
-              ref={setVirtualizer}
-              data={props.threads()}
-              scrollRef={scrollRoot()}
-              startMargin={16}
-              keepMounted={
-                activeIndex() === undefined ? undefined : [activeIndex()!]
-              }
-              onScroll={loadMoreNearEnd}
-            >
-              {(thread, index) => (
-                <div
-                  class="pb-6"
-                  onFocusIn={() => setActiveIndex(index())}
-                  onFocusOut={(event) => {
-                    const next = event.relatedTarget;
-                    if (
-                      !(next instanceof Node) ||
-                      !event.currentTarget.contains(next)
-                    )
-                      setActiveIndex(undefined);
-                  }}
-                >
-                  <ThreadCard
-                    thread={thread}
-                    channel={props.resolveChannel(thread.channelId)}
-                    showChannel={props.channelId === undefined}
-                    onOpen={() => props.onOpenThread(thread)}
-                  />
+    <ScrollArea.Root class="h-full w-full">
+      <ScrollArea.Viewport ref={setScrollRoot} class="h-full flex-auto">
+        <div>
+          <ThreadListColumn>
+            <Switch>
+              <Match when={props.isPending()}>
+                <ThreadListSkeleton />
+              </Match>
+              <Match when={props.query.error && props.threads().length === 0}>
+                <div class="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-ink-muted">
+                  <span>Couldn’t load threads.</span>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    onClick={() =>
+                      fireAndForget(props.query.refresh(), 'channels-view')
+                    }
+                  >
+                    Try again
+                  </Button>
                 </div>
-              )}
-            </Virtualizer>
-            {/* A failed page or refetch keeps the loaded threads. */}
-            <Show when={props.query.error && !props.query.isFetchingNextPage}>
-              <div class="flex items-center justify-center gap-2 py-3 text-xs text-ink-muted">
-                <span>Couldn’t load more threads.</span>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={() =>
-                    fireAndForget(props.query.refresh(), 'channels-view')
+              </Match>
+              <Match when={props.threads().length === 0}>
+                <div class="flex min-h-40 flex-col items-center justify-center gap-1 text-center">
+                  <h2 class="text-base font-semibold text-ink">
+                    No threads yet
+                  </h2>
+                  <p class="text-sm text-ink-muted">
+                    {props.channelId
+                      ? 'Replies to messages in this conversation show up here.'
+                      : 'Replies to messages in your conversations show up here.'}
+                  </p>
+                </div>
+              </Match>
+              <Match when={true}>
+                <Virtualizer
+                  ref={setVirtualizer}
+                  data={props.threads()}
+                  scrollRef={scrollRoot()}
+                  startMargin={16}
+                  keepMounted={
+                    activeIndex() === undefined ? undefined : [activeIndex()!]
                   }
+                  onScroll={loadMoreNearEnd}
                 >
-                  Try again
-                </Button>
-              </div>
-            </Show>
-            <Show when={props.query.isFetchingNextPage}>
-              <div
-                role="status"
-                aria-label="Loading more threads"
-                class={CARD_CLASS}
-              >
-                <ThreadSkeleton />
-              </div>
-            </Show>
-          </Match>
-        </Switch>
-      </div>
-    </Scroll>
+                  {(thread, index) => (
+                    <div
+                      class="pb-6"
+                      onFocusIn={() => setActiveIndex(index())}
+                      onFocusOut={(event) => {
+                        const next = event.relatedTarget;
+                        if (
+                          !(next instanceof Node) ||
+                          !event.currentTarget.contains(next)
+                        )
+                          setActiveIndex(undefined);
+                      }}
+                    >
+                      <ThreadCard
+                        thread={thread}
+                        channel={props.resolveChannel(thread.channelId)}
+                        showChannel={props.channelId === undefined}
+                        onOpen={() => props.onOpenThread(thread)}
+                      />
+                    </div>
+                  )}
+                </Virtualizer>
+                {/* A failed page or refetch keeps the loaded threads. */}
+                <Show
+                  when={props.query.error && !props.query.isFetchingNextPage}
+                >
+                  <div class="flex items-center justify-center gap-2 py-3 text-xs text-ink-muted">
+                    <span>Couldn’t load more threads.</span>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() =>
+                        fireAndForget(props.query.refresh(), 'channels-view')
+                      }
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                </Show>
+                <Show when={props.query.isFetchingNextPage}>
+                  <div
+                    role="status"
+                    aria-label="Loading more threads"
+                    class={CARD_CLASS}
+                  >
+                    <ThreadSkeleton />
+                  </div>
+                </Show>
+              </Match>
+            </Switch>
+          </ThreadListColumn>
+        </div>
+      </ScrollArea.Viewport>
+      <ScrollArea.Scrollbar />
+    </ScrollArea.Root>
   );
 }
 

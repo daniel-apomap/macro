@@ -52,7 +52,6 @@ import {
   createSignal,
   on,
   onCleanup,
-  onMount,
   untrack,
 } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
@@ -256,8 +255,8 @@ export function createTaskComposer(
   const sharesWithTeam = () => (team() ? shareWithTeam() : false);
   const sharingHint = () =>
     shareWithTeam()
-      ? t('workspaceTasks.visibleToTeam')
-      : t('workspaceTasks.visibleToSharedPeople');
+      ? t('tasksView.visibleToTeam')
+      : t('tasksView.visibleToSharedOnly');
   const [taskCreating, setIsCreating] = createSignal(false);
   const isCreating = () => taskCreating() || isSavingTemplate();
   const [tagLayoutMode, setTagLayoutMode] =
@@ -514,7 +513,7 @@ export function createTaskComposer(
     const taskTitle = title().trim();
     const taskContent = content().trim();
     if (!taskTitle && !inSplit) {
-      setErrorMessage('workspaceTasks.taskTitleRequired');
+      setErrorMessage(t('tasksView.titleRequired'));
       return;
     }
     const id = recovered?.id ?? crypto.randomUUID();
@@ -597,16 +596,18 @@ export function createTaskComposer(
     if (!draftSessionActive || currentUserId() !== draftOwner) return;
     if (!createdTask) {
       if (!started) {
-        setErrorMessage('workspaceTasks.taskDraftSaveFailed');
+        setErrorMessage(t('tasksView.draftSaveFailed'));
         return;
       }
       if (!inSplit && !keepOpen) props.onCreateFailure?.();
       pendingSplit?.cancel();
-      toast.failure(t('workspaceTasks.taskCreationUnconfirmed'), {
-        subtext: t('workspaceTasks.taskDraftSavedLocally'),
+      toast.failure(t('tasksView.creationUnconfirmed'), {
+        subtext: t('tasksView.draftSavedCheckTasks'),
         actions: [
           {
-            label: t('workspaceTasks.recoverDraft'),
+            get label() {
+              return t('tasksView.recoverDraft');
+            },
             onClick: () => recoverDraft(id),
           },
         ],
@@ -671,12 +672,12 @@ export function createTaskComposer(
     ed && initializeEditorEmpty(ed);
   };
 
-  onMount(() => host.setDisplayName('New task'));
+  createEffect(() => host.setDisplayName(t('viewMenus.newTask')));
 
   registerHotkey({
     hotkey: 'cmd+enter',
     scopeId: composeHotkeyScope,
-    description: 'Create task',
+    description: () => t('tasksView.createTask'),
     keyDownHandler: () => {
       fireAndForget(createTask(), 'compose-task');
       return true;
@@ -860,13 +861,16 @@ export function createTaskComposer(
     createTemplate: host.createTemplate,
     updateTemplate: host.updateTemplate,
   });
-  const areTemplateFieldsDirty = () =>
-    templateSelection().kind === 'saved' &&
-    templateFieldsDiffer(
+  const areTemplateFieldsDirty = () => {
+    if (templateSelection().kind !== 'saved') return false;
+    // Track nested property edits; currentTemplateState() reads them unwrapped.
+    JSON.stringify(propertyValues);
+    return templateFieldsDiffer(
       currentTemplateState(),
       templateBaseline(),
       TASK_TEMPLATE_CONTEXTUAL_PROPERTY_IDS
     );
+  };
   const resetTemplateFields = () => {
     const selection = templateSelection();
     const baseline = templateBaseline();

@@ -136,7 +136,7 @@ in `block.ts`.
   views (Home, Drive, Settings), not blocks. Don't register a block there.
 - **Inline detail panes.** Drive and entity detail panes open a document inline
   only for the types in `entityDetailBlockType`
-  (`apps/web/src/components/entity-detail/EntityDetail.tsx`) and
+  (`apps/web/src/components/entity-detail/entity-detail-block-type.ts`) and
   `DRIVE_DOCUMENT_TYPES`
   (`apps/web/src/features/drive-view/primitives/drive-route-schema.ts`);
   everything else opens as a full block in a split. Leave a new block out
@@ -283,6 +283,10 @@ was moved onto `crates/engines/docx/docx_engine` the next day; start with a crat
     builds.
   - Keep the engine out of the entry chunk: `definition.ts` and shared helpers
     import only types from it, and nothing touches it at module load.
+  - Report to devtools from `client.ts`, never from the worker: add the engine
+    to `WASM_ENGINES` in `apps/web/src/lib/devtools/wasm.ts`, call
+    `wasmEngineLoading` where the worker starts and `wasmEngineFailed` where it
+    dies, and wrap each request in `timeWasmRequest` (see `pptx-engine/client.ts`).
   - Open the block in the native iOS app once. Relative wasm URLs there were
     routed to native HTTP until `apps/web/src/index.tsx` resolved them first.
 - **Untrusted input.** Parsers get fixed budgets for decompression, pixel
@@ -350,7 +354,7 @@ PORT=3003 bun run dev                           # any free port in 3000-3009
 ```
 
 ```sh
-cargo test -p <x>_engine -p documents_core -p documents_inbound -p documents_outbound -p documents_cli -p search_processing_service -p model_file_type
+just rust-test -p <x>_engine -p documents_core -p documents_inbound -p documents_outbound -p documents_cli -p search_processing_service -p model_file_type
 just check
 ```
 

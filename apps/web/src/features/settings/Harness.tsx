@@ -19,7 +19,6 @@ import {
   usePatchHarnessMutation,
 } from '@queries/harnesses/harnesses';
 import { isTeamAgentComputer } from '@queries/harnesses/runnable';
-import { useIsTeamOwner } from '@queries/team/teams';
 import type { Harness as RegisteredHarness } from '@service-storage/client';
 import { useSearchParams } from '@solidjs/router';
 import { ApiKeyInput, Button, confirmDialog, Dialog, Input, Panel } from '@ui';
@@ -30,10 +29,10 @@ import {
   MachineSection,
 } from './components/connected-runtimes-section';
 import { CursorDefaultModel } from './components/cursor-default-model';
+import { LocalRuntimeCard } from './components/local-runtime-card';
 import { PendingRequestsSection } from './components/pending-requests-section';
 import { SettingsSearchTarget } from './components/settings-search-target';
 import { SettingsActionSkeleton } from './components/settings-skeletons';
-import { TeammateRuntimesSection } from './components/teammate-runtimes-section';
 import {
   COMPUTER_SETUP_PARAM,
   parseComputerSetupParam,
@@ -79,7 +78,6 @@ export function Harness(
         .computers()
         .flatMap((computer) => (computer.harnessId ? [computer.harnessId] : []))
     );
-  const isTeamOwner = useIsTeamOwner();
   const deleteHarnessMutation = useDeleteHarnessMutation();
   const [pairingDialog, setPairingDialog] = createSignal<
     | {
@@ -234,15 +232,12 @@ export function Harness(
               sharing={sharing()}
               onSharingChange={setSharing}
             />
-            <TeammateRuntimesSection
-              canRemoveShared={isTeamOwner()}
-              onRemove={setRemovingHarness}
-            />
             <MacroComputers
               harnesses={harnesses()}
               buying={buyingComputer()}
               onBuyingChange={setBuyingComputer}
             />
+            <LocalRuntimeCard />
             <div>
               <h2 class="mb-3 px-6 text-sm font-semibold text-ink">
                 {t('settingsAgentManagement.builtInMachines')}

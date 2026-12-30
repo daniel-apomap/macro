@@ -14,7 +14,7 @@ TSDoc is agent-facing. Endpoint wrappers: `add-sdk-endpoint` and
   LiveKit out of `src/macro.ts` (`CALLS.md`).
 - `../sdk-docs`, `../sdk-mcp` and `crates/ai/code_mode/code_mode_assets` are generated at build time, never committed.
 - `CallRecord.sharePermissions()` reads the owner-only saved policy and returns user/channel handles; it does not infer grants from call-record metadata.
-- Exclude human-session-only routes and web-only task policy controls from coverage.
+- Coverage skips human-session-only routes, web-only task policy, display-only translation.
 
 ## Checks
 - `bun test`, `bun run check`, `bun run coverage`, `bun run lint`; after a
@@ -24,11 +24,12 @@ TSDoc is agent-facing. Endpoint wrappers: `add-sdk-endpoint` and
   `bun run generate && bunx vitest run -u` in `../sdk-mcp`.
 
 ## Gotchas
+- Database `read()` runs SELECTs only.
 - Task dependency methods send authored handle deltas, never read-and-replace lists;
   removals need blocked-task Edit, new blockers View, changed dependents Edit.
 - Invoke the generator CLI once; imported config arrays multiply jobs on merge.
-- Export every handle class from `src/macro.ts`, at least as a type, or code
-  mode's type check fails programs naming it (`tests/root-exports.test.ts`).
+- Export handle classes and kind-table type shapes from `src/macro.ts`,
+  at least as types, or code mode refuses programs naming them (root-exports test).
 - Code mode shows only signatures and the first doc sentence (160 chars): lead
   with the rule an agent must follow, one `@routing` sentence per namespace,
   area rules in `@agent` blocks, never in `crates/ai/sessions/agent_prompts`.

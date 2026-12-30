@@ -317,3 +317,151 @@ async fn a_contact_moved_to_an_old_id_joins_the_company_it_was_merged_into(pool:
     assert_eq!(status, StatusCode::OK, "{moved}");
     assert_eq!(moved["companyId"], json!(Uuid::from_u128(105)));
 }
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures("fixtures/private_previews.sql")
+)]
+async fn a_private_companys_domain_answers_as_an_archived_company_does(pool: PgPool) {
+    let app = app(pool.clone());
+    let team = Uuid::from_u128(10);
+    let archived = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO crm_companies (id, team_id, custom_name, hidden, first_interaction, last_interaction)
+         VALUES ($1, $2, '[dev-verify] Archived company', TRUE, now(), now())",
+        archived,
+        team,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO crm_domains (company_id, team_id, domain) VALUES ($1, $2, 'archived.example.com')",
+        archived,
+        team,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let put_domain = |viewer: &'static str, domain: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(
+                    Request::put(format!("/companies/{}/domains", Uuid::from_u128(102)))
+                        .header("authorization", format!("Bearer {viewer}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(json!({"domain": domain}).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or_default(),
+            )
+        }
+    };
+    let create = |viewer: &'static str, domain: &'static str| {
+        send(
+            &app,
+            viewer,
+            "/companies",
+            Some(json!({"name": "[dev-verify] Requested company", "domain": domain})),
+        )
+    };
+    // What a member hears about a company they can't see.
+    let archived_create = create("macro|teammate@example.com", "archived.example.com").await;
+    let archived_add = put_domain("macro|teammate@example.com", "archived.example.com").await;
+    assert_eq!(archived_create.0, StatusCode::CONFLICT);
+    assert_eq!(archived_add.0, StatusCode::CONFLICT);
+    let mut mismatches = Vec::new();
+    for viewer in [
+        "macro|teammate@example.com",
+        "macro|admin@example.com",
+        "macro|team-owner@example.com",
+    ] {
+        for domain in ["private.example.com", "PRIVATE.EXAMPLE.COM"] {
+            let created = create(viewer, domain).await;
+            if created != archived_create || created.1.to_string().contains("private") {
+                mismatches.push(format!("{viewer}: create {domain}: {}", created.1));
+            }
+            let added = put_domain(viewer, domain).await;
+            if added != archived_add || added.1.to_string().contains("private") {
+                mismatches.push(format!("{viewer}: add {domain}: {}", added.1));
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "private domain conflicts differ from an archived company's: {mismatches:?}"
+    );
+    // Nothing joined the private company or took its domain.
+    let holders = sqlx::query_scalar!(
+        "SELECT company_id FROM crm_domains WHERE team_id = $1 AND domain = 'private.example.com'",
+        team,
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(holders, [Uuid::from_u128(101)]);
+    let companies = sqlx::query_scalar!(
+        "SELECT COUNT(*) FROM crm_companies WHERE team_id = $1 AND custom_name = '[dev-verify] Requested company'",
+        team,
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(companies, Some(0));
+    let owner = "macro|record-owner@example.com";
+    let (status, conflict) = send(
+        &app,
+        owner,
+        "/companies",
+        Some(json!({"name": "[dev-verify] Duplicate", "domain": "private.example.com"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        conflict["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists")
+    );
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::put(format!("/companies/{}/domains", Uuid::from_u128(102)))
+                .header("authorization", format!("Bearer {owner}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"domain": "private.example.com"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let own_conflict: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(own_conflict["companyId"], json!(Uuid::from_u128(101)));
+    assert_eq!(own_conflict["companyName"], "[dev-verify] Private company");
+
+    let (status, created) = send(
+        &app,
+        owner,
+        "/companies",
+        Some(json!({"name": "[dev-verify] Attributed company"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let id = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
+    let creator = sqlx::query_scalar!("SELECT created_by FROM crm_companies WHERE id = $1", id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(creator.as_deref(), Some(owner));
+}

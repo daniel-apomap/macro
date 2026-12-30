@@ -87,6 +87,32 @@ describe('controlled confirmation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['confirm', 'Confirm', 'Cancel'],
+    ['cancel', 'Cancel', 'Confirm'],
+  ] as const)(
+    'shows the pending %s choice as busy on desktop',
+    (pendingAction, busy, idle) => {
+      mobile.value = false;
+      const [pending, setPending] = createSignal(true);
+      render(() => (
+        <ConfirmDialog
+          title="Archive company?"
+          open
+          onOpenChange={() => {}}
+          pending={pending()}
+          pendingAction={pendingAction}
+          onConfirm={() => {}}
+        />
+      ));
+      const button = (name: string) => screen.getByRole('button', { name });
+      expect(button(busy).getAttribute('aria-busy')).toBe('true');
+      expect(button(idle).hasAttribute('aria-busy')).toBe(false);
+      setPending(false);
+      expect(button(busy).hasAttribute('aria-busy')).toBe(false);
+    }
+  );
 });
 
 describe('imperative confirmation', () => {
@@ -156,6 +182,48 @@ describe('imperative confirmation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await result).toBe(true);
   });
+
+  it.each([false, true])(
+    'stays open while its save runs and after one fails with mobile=%s',
+    async (isMobile) => {
+      mobile.value = isMobile;
+      render(() => <ImperativeDialogHost />);
+      const saves: ((saved: boolean) => void)[] = [];
+      const save = vi.fn(
+        () => new Promise<boolean>((resolve) => saves.push(resolve))
+      );
+      const resolved = vi.fn();
+      const resolution = (async () =>
+        resolved(
+          await confirmDialog(
+            { title: 'Archive company?', confirmLabel: 'Archive' },
+            { save }
+          )
+        ))();
+      const confirm = () => screen.getByRole('button', { name: 'Archive' });
+
+      fireEvent.click(confirm());
+      expect(confirm()).toHaveProperty('disabled', true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.click(confirm());
+      await vi.advanceTimersByTimeAsync(250);
+      expect(save).toHaveBeenCalledOnce();
+      expect(resolved).not.toHaveBeenCalled();
+
+      saves[0]?.(false);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(resolved).not.toHaveBeenCalled();
+      expect(confirm()).toHaveProperty('disabled', false);
+
+      fireEvent.click(confirm());
+      saves[1]?.(true);
+      await vi.advanceTimersByTimeAsync(250);
+      await resolution;
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(resolved).toHaveBeenCalledExactlyOnceWith(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  );
 
   it('cancels an unfinished confirmation when its owner is disposed', async () => {
     render(() => <ImperativeDialogHost />);

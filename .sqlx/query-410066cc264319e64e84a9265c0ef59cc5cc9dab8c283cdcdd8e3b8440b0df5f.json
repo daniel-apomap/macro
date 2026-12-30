@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT integration_id FROM integration_sources\n         WHERE integration_id = ANY($1)\n         ORDER BY integration_id, source\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "integration_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "410066cc264319e64e84a9265c0ef59cc5cc9dab8c283cdcdd8e3b8440b0df5f"
+}

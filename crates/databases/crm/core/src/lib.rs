@@ -26,6 +26,8 @@ pub mod email_rules;
 /// Bounded live-rule discovery shared by authoring and email reads.
 pub mod email_rule_discovery;
 
+/// A mailbox's recent correspondents by domain, for choosing what to share.
+pub mod email_correspondents;
 /// Consent-generation storage for policy APIs and background work.
 pub mod email_policy;
 /// Own-member rule authoring, consent CAS and verified provenance.
@@ -91,6 +93,8 @@ pub mod record_import;
 /// Merging duplicate companies or contacts into the one that stays.
 pub mod record_merge;
 
+/// Telling a record's viewers that its own fields changed.
+pub mod record_changes;
 /// Owner-only record visibility, eligibility and staged authoring.
 pub mod record_visibility;
 
@@ -108,3 +112,5 @@ pub mod company_search;
 pub(crate) mod contact_linkedin;
 /// Contact telephone values and storage port.
 pub mod contact_phones;
+/// A person's role at their company, as it is stored.
+pub(crate) mod contact_role;

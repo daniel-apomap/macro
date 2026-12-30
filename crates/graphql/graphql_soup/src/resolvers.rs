@@ -29,13 +29,31 @@ use {
 
 use crate::{
     inputs::{GroupedSoupInput, SoupChannelReads, SoupInput},
-    lane_list::{ListedFields, SoupLaneLists, selects_ids_only},
+    lane_list::{ListedFields, SoupLaneLists, listed_fields},
     loaders::{AgentSessionEntityLoader, PrimarySoupItemLoader, SoupItemDataLoader},
     objects::{
         GraphqlSoupAgentSession, GraphqlSoupEmailThread, GraphqlSoupEntity, GroupedSoup,
         SoupEntityEdges, SoupPage, SoupPagePrefetch, SoupPatch,
     },
 };
+
+/// Whether a successful primary read that finds no visible row for an update
+/// retires the viewer's cached copy. For these kinds the by-id read misses only
+/// when the entity is gone, trashed, or no longer shared with the viewer, so
+/// the copy is stale:
+/// - a call share edit also reaches prior viewers;
+/// - a document update can arrive after the row is gone (a permanent delete
+///   first clears its properties, and that change patches every viewer), and a
+///   device that missed the trashing would otherwise list it forever.
+///
+/// Other kinds omit the miss: their by-id reads can come back empty for
+/// reasons that are not a deletion (for example, an archived or private CRM
+/// record where emitting `GraphqlCacheDeletion` on `Updated` would disclose
+/// the hidden `entityId`; explicit archive/merge removals send `Patch::Deleted`
+/// and visibility losses advance `team_crm_settings.visibility_revision`).
+fn retires_when_missing(entity_type: EntityType) -> bool {
+    matches!(entity_type, EntityType::Call | EntityType::Document)
+}
 
 /// Subscribe to realtime Soup updates for the authenticated user.
 pub async fn resolve_soup_updates<R, Auth, St, Edges>(
@@ -72,12 +90,10 @@ where
                 async move {
                     match patch {
                         Patch::Updated(entity) => {
-                            // A share edit also reaches prior call viewers. A successful
-                            // primary read without a visible row retires their cached copy.
-                            let missing_call = (entity.entity_type == EntityType::Call).then(|| entity.clone());
+                            let retirable = retires_when_missing(entity.entity_type).then(|| entity.clone());
                             let updated = SoupPatch::hydrate_updated(user_id, entity, loader).await?;
-                            match (updated, missing_call) {
-                                (None, Some(call)) => SoupPatch::deleted(call).map(Some),
+                            match (updated, retirable) {
+                                (None, Some(gone)) => SoupPatch::deleted(gone).map(Some),
                                 (updated, _) => Ok(updated),
                             }
                         }
@@ -411,15 +427,12 @@ where
         .exists();
     // A sync stream's lane is served from its list. Frecency scores are not
     // part of a list, so a page that selects them runs like any other.
-    let lane_list = ctx.data_opt::<SoupLaneLists>().and_then(|lists| {
-        if selects_ids_only(ctx) {
-            Some((lists, ListedFields::Ids))
-        } else if include_frecency {
-            None
-        } else {
-            Some((lists, ListedFields::Items))
-        }
-    });
+    let lane_list = ctx
+        .data_opt::<SoupLaneLists>()
+        .and_then(|lists| match listed_fields(ctx) {
+            ListedFields::Items if include_frecency => None,
+            fields => Some((lists, fields)),
+        });
     let continuation = input.continuation_cursor().map(str::to_owned);
     let request = input.into_request(macro_user_id, link_ids)?;
     span.record("limit", request.limit);

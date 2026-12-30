@@ -101,7 +101,9 @@ pub fn open_command() -> OpenSession {
             parent: MessageParent::Channel(macro_uuid::generate_uuid_v7()),
             thread_id,
             message_id: thread_id,
-            sender: sender(),
+            // Staff: the runtime is a sandboxed coder, which opens only for
+            // Macro staff whatever the bot's id.
+            sender: staff_sender(),
             content: "@claude fix the failing test".to_owned(),
             attachments: vec![],
             context: Some(trigger()),
@@ -271,10 +273,16 @@ pub struct MirrorBindings {
     pub facts: Arc<Mutex<Option<crate::model::RuntimeAccessFacts>>>,
     /// Listed sessions resolved as dormant.
     pub dormant: Vec<AgentSessionId>,
+    /// Every bot unbound from its harness, as when its owner takes it off a
+    /// machine: no harness serves it.
+    pub unbound: Arc<Mutex<bool>>,
 }
 
 impl crate::ports::HarnessBindings for MirrorBindings {
     async fn harness_for(&self, bot: BotId) -> anyhow::Result<Option<harness_id::HarnessId>> {
+        if *self.unbound.lock().unwrap() {
+            return Ok(None);
+        }
         Ok(Some(harness_for_bot(bot)))
     }
 
@@ -666,9 +674,18 @@ pub fn harness_sharing_repo_with_bindings(
     repo: InMemoryAgentSessionRepo,
     bindings: MirrorBindings,
 ) -> TestHarness {
+    harness_with_bindings_and_runtimes(repo, bindings, RuntimeRegistry::new())
+}
+
+/// [`harness_sharing_repo_with_bindings`] over a registry the test attaches
+/// runtimes to.
+pub fn harness_with_bindings_and_runtimes(
+    repo: InMemoryAgentSessionRepo,
+    bindings: MirrorBindings,
+    runtimes: Arc<RuntimeRegistry<ContainerSender>>,
+) -> TestHarness {
     let turn_observer = Arc::new(agent_session_core::ports::LateBoundTurnObserver::new());
     let lifecycle = RecordingLifecyclePublisher::new();
-    let runtimes = RuntimeRegistry::new();
     let service = AgentHarnessService::new(
         None,
         AgentSessionServiceImpl::new(
@@ -761,6 +778,8 @@ pub fn open_external_request(workspace: &str) -> OpenExternalAgentSession {
         repo_url: None,
         owner: model_owner::Owner::User(sender()),
         thread: None,
+        acp_session_id: None,
+        name: None,
     }
 }
 
@@ -804,6 +823,8 @@ pub fn chat_open_command() -> OpenSession {
     let mut command = open_command();
     command.runtime.kind = AgentKind::InMemory;
     command.runtime.harness = "macro-inmem".to_owned();
+    // An in-process chat opens for anyone, so the sender is not staff.
+    mention_origin_mut(&mut command).sender = sender();
     command
 }
 

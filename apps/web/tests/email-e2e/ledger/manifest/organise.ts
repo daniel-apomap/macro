@@ -251,7 +251,6 @@ export const organise = {
       trigger: 'context menu item',
       source: ['src/features/soup/createSoupEntityActions.ts'],
       viewports: ['desktop'],
-      flag: 'enable-desktop-tabs',
     },
     {
       id: 'AL-091',
@@ -1317,6 +1316,19 @@ export const organise = {
         'result: the browser saves "<subject>.eml" with the source of the latest message',
       trigger: 'after the action succeeds',
       source: ['src/features/email-message/eml-download-adapter.ts'],
+    },
+    {
+      id: 'STL-1003',
+      surface: 'SL-31',
+      fn: ['F-086', 'F-193'],
+      state:
+        'toast "Could not save the label change. Please try again." once the Labels dialog has closed',
+      trigger:
+        'close the Labels dialog (title menu → Labels) while a label write is saving, and the write fails',
+      source: ['src/features/email-view/components/EmailLabelManager.tsx'],
+      toasts: [
+        'src/features/email-view/components/EmailLabelManager.tsx#emailViews.labelSaveFailed',
+      ],
     },
   ],
 } as const satisfies Group;

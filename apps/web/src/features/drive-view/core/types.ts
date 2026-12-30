@@ -38,27 +38,42 @@ export const DRIVE_TABS = [
   {
     id: 'owned',
     get label() {
-      return t('searchResults.myFiles');
+      return t('drive.myFiles');
     },
   },
   {
     id: 'recent',
     get label() {
-      return t('viewMenus.recent');
+      return t('drive.recent');
     },
   },
   {
     id: 'shared',
     get label() {
-      return t('searchResults.sharedWithMe');
+      return t('drive.sharedWithMe');
     },
   },
 ] satisfies { id: DriveTab; label: string }[];
 
 export const DRIVE_SORT_OPTIONS = [
-  { id: 'updated_at', label: 'Last modified' },
-  { id: 'created_at', label: 'Created' },
-  { id: 'viewed_at', label: 'Last viewed' },
+  {
+    id: 'updated_at',
+    get label() {
+      return t('drive.sortLastModified');
+    },
+  },
+  {
+    id: 'created_at',
+    get label() {
+      return t('drive.sortCreated');
+    },
+  },
+  {
+    id: 'viewed_at',
+    get label() {
+      return t('drive.sortLastViewed');
+    },
+  },
   {
     id: 'name',
     get label() {

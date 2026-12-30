@@ -26,6 +26,7 @@ import {
 /** Listed pages stay bounded however far a picker or menu is scrolled. */
 export const MAX_LISTED_CONTACTS = 500;
 const NO_DIRECT_MESSAGES: ReadonlyMap<string, DateValue> = new Map();
+const NO_EMAIL_SCORES: ReadonlyMap<string, number> = new Map();
 const NO_TEAMMATES: ReadonlySet<string> = new Set();
 
 type WindowParameters = Parameters<typeof createContactDirectoryWindow>;
@@ -39,7 +40,8 @@ type ListedPages = {
   first: IUser[];
   firstReadIn: number;
   later: LaterRow[];
-  /** Who the first page's text names, when the server answered it. */
+  /** Who the first page's text names, when the server or an older native
+   * host answered it unranked. */
   named: ContactDirectoryPage['named'];
 };
 
@@ -65,44 +67,144 @@ function rereadFirstPage(
 type WorkingRelationships = {
   /** Latest direct-message activity per person the viewer has a DM with. */
   directMessages: ReadonlyMap<string, DateValue>;
+  /** Sent-mail correspondence scores, for unified `affinityProfile` pages
+   * ranked here: server fallback and older native hosts. */
+  emailScores: ReadonlyMap<string, number>;
   teammates: ReadonlySet<string>;
+  affinityProfile: 'general' | 'email' | 'command' | undefined;
+  query: string;
 };
 
+const PEOPLE_HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function combineEffectiveTimestamps(a: number, b: number): number {
+  if (a <= 0) return Math.max(b, 0);
+  if (b <= 0) return Math.max(a, 0);
+  const high = Math.max(a, b);
+  const low = Math.min(a, b);
+  const diff = high - low;
+  if (diff >= 53 * PEOPLE_HALF_LIFE_MS) return high;
+  const bonus = Math.round(
+    PEOPLE_HALF_LIFE_MS * Math.log2(1 + 2 ** (-diff / PEOPLE_HALF_LIFE_MS))
+  );
+  return high + bonus;
+}
+
+/** Log-sum-exp blended effective timestamp matching `cache-core`'s 30-day
+ * half-life scale: 4x email weight (`+2H`) in `email`, 2x Macro weight (`+H`)
+ * in `general` and `command`. */
+export function blendedPeopleFrecencyMs(
+  profile: 'general' | 'email' | 'command',
+  macroMs: number,
+  emailMs: number
+): number {
+  const m = macroMs > 0 ? macroMs : 0;
+  const e = emailMs > 0 ? emailMs : 0;
+  if (m === 0 && e === 0) return 0;
+  if (profile === 'email') {
+    return combineEffectiveTimestamps(
+      e > 0 ? e + 2 * PEOPLE_HALF_LIFE_MS : 0,
+      m
+    );
+  }
+  return combineEffectiveTimestamps(m > 0 ? m + PEOPLE_HALF_LIFE_MS : 0, e);
+}
+
 /**
- * Orders the first server page as the local ranking orders the same people.
- * The people the typed text names come first: direct-message partners, most
- * recent first, then teammates, then everyone else, with exact matches ahead
- * of word-start ones within each. The server's looser matches follow, in the
- * same three groups. People equal in all of that keep the server's order.
+ * Orders the first server page, or the first Mail page of a native host on a
+ * people policy before 9, as the local ranking orders the same people.
+ * When `affinityProfile` is set: exact full-address identity matches lead,
+ * followed by strong matches across relationship bands — active collaborators
+ * (`blended > 0`) by pure blended frecency, quiet teammates (guaranteed above
+ * strangers), then strangers ordered by exact local part > exact name > prefix —
+ * followed by name-contains (ordered by band then frecency) and address-only.
+ * Unmoved modes without `affinityProfile` preserve the existing DM > teammates
+ * > everyone else split with exact before word-start.
  */
 function orderServerPage(
   users: IUser[],
   named: NonNullable<ContactDirectoryPage['named']>,
   working: WorkingRelationships
 ): IUser[] {
+  const exactLocalPart = new Set(named.exactLocalPart ?? []);
   const exact = new Set(named.exact);
   const wordStart = new Set(named.wordStart);
+  const contains = new Set(named.contains ?? []);
+  const normalizedQuery = working.query
+    .trim()
+    .replace(/^macro\|/i, '')
+    .toLowerCase();
+  const fullAddressIdentity = normalizedQuery.includes('@')
+    ? normalizedQuery
+    : undefined;
   const rows = users.map((user, index) => {
     const messaged = toDate(working.directMessages.get(user.id) ?? 0);
     // A missing or unreadable time counts as no direct message.
     const lastMessage = Math.max(messaged.getTime() || 0, 0);
+    const isTeammate = working.teammates.has(user.id.toLowerCase());
+
+    let rawMatch = 4;
+    if (exactLocalPart.has(user.id)) rawMatch = 0;
+    else if (exact.has(user.id)) rawMatch = 1;
+    else if (wordStart.has(user.id)) rawMatch = 2;
+    else if (contains.has(user.id)) rawMatch = 3;
+
+    // Preserve local `cache-core` stage precedence: full-address identity (-1) >
+    // strong matches (0) > name-contains (1) > address-only (2).
+    const isIdentity =
+      fullAddressIdentity !== undefined &&
+      user.email.toLowerCase() === fullAddressIdentity;
+    let stageGroup = 2;
+    if (isIdentity) stageGroup = -1;
+    else if (rawMatch <= 2) stageGroup = 0;
+    else if (rawMatch === 3) stageGroup = 1;
+
+    if (working.affinityProfile) {
+      const emailFrecency = working.emailScores.get(user.id.toLowerCase()) ?? 0;
+      const blended = blendedPeopleFrecencyMs(
+        working.affinityProfile,
+        lastMessage,
+        emailFrecency
+      );
+      // Band 2 active (`blended > 0`) -> 0; Band 2 quiet teammate floor -> 1;
+      // Band 0 strangers -> 2. Across all strong tiers, band always beats tier.
+      let closeness = 2;
+      if (blended > 0) closeness = 0;
+      else if (isTeammate) closeness = 1;
+      return {
+        user,
+        index,
+        stageGroup,
+        closeness,
+        // Active Band 2 strong matches collapse into one frecency-ordered tier.
+        match: stageGroup === 0 && closeness === 0 ? 0 : rawMatch,
+        rawMatch,
+        score: blended,
+      };
+    }
+
     let closeness = 2;
     if (lastMessage > 0) closeness = 0;
-    else if (working.teammates.has(user.id.toLowerCase())) closeness = 1;
+    else if (isTeammate) closeness = 1;
 
-    let match = 2;
-    if (exact.has(user.id)) match = 0;
-    else if (wordStart.has(user.id)) match = 1;
-
-    return { user, index, loose: match === 2, closeness, match, lastMessage };
+    return {
+      user,
+      index,
+      stageGroup,
+      closeness,
+      match: rawMatch,
+      rawMatch,
+      score: lastMessage,
+    };
   });
   return rows
     .sort(
       (a, b) =>
-        Number(a.loose) - Number(b.loose) ||
+        a.stageGroup - b.stageGroup ||
         a.closeness - b.closeness ||
         a.match - b.match ||
-        b.lastMessage - a.lastMessage ||
+        b.score - a.score ||
+        a.rawMatch - b.rawMatch ||
         a.index - b.index
     )
     .map((row) => row.user);
@@ -121,8 +223,12 @@ export function createContactDirectoryList(
   enabled: Accessor<boolean> = () => true,
   options: NonNullable<WindowParameters[3]> & {
     eligible?: (user: IUser) => boolean;
-    /** Latest direct-message activity per person, to order server pages. */
+    /** Latest direct-message activity per person, to order unranked first
+     * pages (server, or an older native host's Mail page). */
     directMessages?: Accessor<ReadonlyMap<string, DateValue>>;
+    /** Sent-mail correspondence scores, to order unranked `emailRecipient`
+     * first pages (server, or an older native host's). */
+    emailScores?: Accessor<ReadonlyMap<string, number>>;
   } = {}
 ) {
   const eligible = (users: IUser[]) =>
@@ -157,13 +263,17 @@ export function createContactDirectoryList(
     ]);
   };
   let listed: ListedPages | undefined;
-  // The server does not rank its pages. Only the first is ordered here: later
-  // pages are listed below it, and never move rows already shown.
+  // The server does not rank its pages, nor does an older native host rank a
+  // Mail page by correspondence. Only the first is ordered here: later pages
+  // are listed below it, and never move rows already shown.
   const firstPage = (pages: ListedPages) =>
     pages.named
       ? orderServerPage(pages.first, pages.named, {
           directMessages: options.directMessages?.() ?? NO_DIRECT_MESSAGES,
+          emailScores: options.emailScores?.() ?? NO_EMAIL_SCORES,
           teammates: options.teammates?.() ?? NO_TEAMMATES,
+          affinityProfile: options.policy?.().affinityProfile ?? undefined,
+          query: window.search(),
         })
       : pages.first;
   const data = createMemo<ContactDirectoryPage | undefined>((shown) => {
@@ -211,8 +321,9 @@ export function createContactDirectoryList(
       listed = rereadFirstPage(listed, page, fresh, generation);
     }
 
-    // A server's first page also lists the people its text names, however
-    // many, so the bound applies to what is listed, not to each page.
+    // An unranked first page (server, or an older native host's Mail page)
+    // also lists the people its text names, however many, so the bound
+    // applies to what is listed, not to each page.
     const users = [
       ...firstPage(listed),
       ...listed.later.map((row) => row.user),

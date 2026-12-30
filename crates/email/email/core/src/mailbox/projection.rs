@@ -28,6 +28,12 @@ mod test;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProjectionEvent {
     LinkChanged,
+    /// The inbox's stored label catalog gained or lost a label outside
+    /// Macro, so the readers of the catalog read it again.
+    LabelCatalogChanged {
+        #[serde(default)]
+        traceparent: Option<String>,
+    },
     ImportCompleted,
     AttachmentRecheck {
         message_id: Uuid,
@@ -38,6 +44,11 @@ pub enum ProjectionEvent {
     ContactsChanged {
         thread_ids: Vec<Uuid>,
         self_photo: bool,
+    },
+    /// Addresses the owner saved in the inbox's address book, added or
+    /// changed in one committed page. They join the owner's contacts.
+    AddressBookContacts {
+        emails: Vec<String>,
     },
     Message {
         #[serde(default)]
@@ -126,9 +137,9 @@ impl ProjectionEvent {
     /// The trace of the read or request that wrote this event.
     fn traceparent(&self) -> Option<&str> {
         match self {
-            Self::Message { traceparent, .. } | Self::Organization { traceparent, .. } => {
-                traceparent.as_deref()
-            }
+            Self::Message { traceparent, .. }
+            | Self::Organization { traceparent, .. }
+            | Self::LabelCatalogChanged { traceparent } => traceparent.as_deref(),
             _ => None,
         }
     }
@@ -171,6 +182,10 @@ pub struct ProjectedMessage {
     pub thread_inbox_visible: bool,
     pub is_signal: bool,
     pub version: Option<String>,
+    /// The provider still holds the message as a draft (its stored mailbox
+    /// state). While Macro has queued a send, its own row is no longer a draft
+    /// but the provider's still is, until the provider sends it.
+    pub provider_is_draft: bool,
 }
 
 pub struct ProjectionContext {
@@ -260,6 +275,11 @@ pub trait MailboxProjectionEffects: Send + Sync + 'static {
         viewers: &HashSet<MacroUserIdStr<'static>>,
     ) -> impl Future<Output = Result<(), MailboxError>> + Send;
     fn import_completed(
+        &self,
+        link_id: Uuid,
+        viewers: &HashSet<MacroUserIdStr<'static>>,
+    ) -> impl Future<Output = Result<(), MailboxError>> + Send;
+    fn label_catalog_changed(
         &self,
         link_id: Uuid,
         viewers: &HashSet<MacroUserIdStr<'static>>,
@@ -486,6 +506,14 @@ impl<R: MailboxProjectionRepository, E: MailboxProjectionEffects> MailboxProject
         };
         match &lease.event {
             ProjectionEvent::LinkChanged => {}
+            ProjectionEvent::LabelCatalogChanged { .. } => {
+                if lease.from_current_generation {
+                    self.effects
+                        .label_catalog_changed(context.link.id, &context.viewers)
+                        .await?;
+                    effects.refreshes += 1;
+                }
+            }
             ProjectionEvent::ImportCompleted => {
                 if lease.from_current_generation {
                     self.effects
@@ -540,6 +568,11 @@ impl<R: MailboxProjectionRepository, E: MailboxProjectionEffects> MailboxProject
                         .await?;
                     effects.refreshes += 1;
                 }
+            }
+            ProjectionEvent::AddressBookContacts { emails } => {
+                self.effects
+                    .contacts(address_book(&context, emails))
+                    .await?;
             }
             ProjectionEvent::LinkConnected { is_new, .. } => {
                 if *is_new {
@@ -682,11 +715,11 @@ impl<R: MailboxProjectionRepository, E: MailboxProjectionEffects> MailboxProject
                         self.publish_gained(&context.link, *thread_id, gained)
                             .await?;
                     }
-                    if should_notify(import, *is_new, current) {
-                        for notification in notifications(lease, &context) {
-                            self.effects.notify(notification).await?;
-                            effects.notifications += 1;
-                        }
+                    if should_notify(import, *is_new, current)
+                        && let Some(notification) = notification(&context)
+                    {
+                        self.effects.notify(notification).await?;
+                        effects.notifications += 1;
                     }
                 }
                 self.reindex(&context.link, *thread_id, effects).await?;
@@ -772,10 +805,12 @@ impl ProjectionEvent {
     fn kind(&self) -> &'static str {
         match self {
             Self::LinkChanged => "link_changed",
+            Self::LabelCatalogChanged { .. } => "label_catalog_changed",
             Self::ImportCompleted => "import_completed",
             Self::AttachmentRecheck { .. } => "attachment_recheck",
             Self::ReauthorizationRequired => "reauthorization_required",
             Self::ContactsChanged { .. } => "contacts_changed",
+            Self::AddressBookContacts { .. } => "address_book_contacts",
             Self::Message { .. } => "message",
             Self::Absent { .. } => "absent",
             Self::Organization { .. } => "organization",
@@ -910,7 +945,7 @@ fn correspondence(context: &ProjectionContext) -> CorrespondenceProjection {
     };
     let message = &current.message;
     result.is_sent = message.is_sent;
-    if message.is_draft {
+    if message.is_draft || is_waiting_to_be_sent(current) {
         return result;
     }
     let addresses: Vec<_> = if message.is_sent {
@@ -923,19 +958,25 @@ fn correspondence(context: &ProjectionContext) -> CorrespondenceProjection {
     } else {
         message.from.iter().collect()
     };
+    // Mail in junk or trash when it is projected connects nobody, and
+    // connections are never removed. The owner's own addresses are contacts
+    // like anyone else's, but are not sent to CRM.
+    let connects = !current.in_junk && !current.in_trash;
+    let own_address = context.link.email_address.0.as_ref();
     let mut seen = HashSet::new();
     for contact in addresses {
         let address = contact.email.trim().to_ascii_lowercase();
-        if address.eq_ignore_ascii_case(context.link.email_address.0.as_ref())
-            || !seen.insert(address.clone())
-        {
+        if !seen.insert(address.clone()) {
             continue;
         }
         let Ok(person) = MacroUserIdStr::try_from_email(&address) else {
             continue;
         };
-        if !email_utils::is_generic_email(&address) {
+        if connects && !email_utils::is_generic_email(&address) {
             result.connections.push(person);
+        }
+        if address.eq_ignore_ascii_case(own_address) {
+            continue;
         }
         result.contacts.push(CorrespondenceContact {
             email: address,
@@ -946,43 +987,64 @@ fn correspondence(context: &ProjectionContext) -> CorrespondenceProjection {
     result
 }
 
-fn notifications(lease: &ProjectionLease, context: &ProjectionContext) -> Vec<MailboxNotification> {
-    let Some(current) = &context.message else {
-        return Vec::new();
-    };
-    let message = &current.message;
-    let mut notifications = Vec::new();
-    for staff in [true, false] {
-        let recipients: HashSet<_> = context
-            .viewers
-            .iter()
-            .filter(|id| id.is_macro_staff() == staff)
-            .filter(|_| current.is_signal || context.link.macro_id.is_macro_staff())
-            .cloned()
-            .collect();
-        if recipients.is_empty() {
-            continue;
-        }
-        notifications.push(MailboxNotification {
-            id: if staff { lease.id } else { message.db_id },
-            recipients,
-            sender: message
-                .from
-                .as_ref()
-                .map(|c| c.name.clone().unwrap_or_else(|| c.email.clone())),
-            sender_id: message
-                .from
-                .as_ref()
-                .and_then(|c| MacroUserIdStr::try_from_email(&c.email).ok()),
-            to_email: context.link.email_address.0.as_ref().to_owned(),
-            subject: message.subject.clone().unwrap_or_default(),
-            snippet: message.snippet.clone().unwrap_or_default(),
-            thread_id: message.thread_db_id,
-            signal: current.is_signal,
-            push: staff && current.is_signal,
-        });
+/// A send Macro has queued that the provider hasn't made yet: Macro's row is
+/// no longer a draft, but the provider still holds the message as one. It is
+/// no more correspondence than a draft, whichever of the owner's addresses it
+/// is from.
+fn is_waiting_to_be_sent(current: &ProjectedMessage) -> bool {
+    !current.message.is_sent && current.provider_is_draft
+}
+
+/// The owner's address-book entries as contacts: each distinct, non-generic
+/// address, as written and lowercased, the owner's own included. Saved
+/// addresses are not correspondence, so nothing is sent to CRM.
+fn address_book(context: &ProjectionContext, emails: &[String]) -> CorrespondenceProjection {
+    let mut seen = HashSet::new();
+    let connections = emails
+        .iter()
+        .map(|email| email.trim().to_ascii_lowercase())
+        .filter(|email| !email_utils::is_generic_email(email) && seen.insert(email.clone()))
+        .filter_map(|email| MacroUserIdStr::try_from_email(&email).ok())
+        .collect();
+    CorrespondenceProjection {
+        link_id: context.link.id,
+        owner: context.link.macro_id.clone(),
+        provider: context.link.provider,
+        is_sent: false,
+        contacts: Vec::new(),
+        connections,
     }
-    notifications
+}
+
+fn notification(context: &ProjectionContext) -> Option<MailboxNotification> {
+    let current = context.message.as_ref()?;
+    // Signal mail notifies every viewer, with a push; a staff inbox also
+    // raises the in-app row for the rest of its inbox mail.
+    if !current.is_signal && !context.link.macro_id.is_macro_staff() {
+        return None;
+    }
+    if context.viewers.is_empty() {
+        return None;
+    }
+    let message = &current.message;
+    Some(MailboxNotification {
+        id: message.db_id,
+        recipients: context.viewers.clone(),
+        sender: message
+            .from
+            .as_ref()
+            .map(|c| c.name.clone().unwrap_or_else(|| c.email.clone())),
+        sender_id: message
+            .from
+            .as_ref()
+            .and_then(|c| MacroUserIdStr::try_from_email(&c.email).ok()),
+        to_email: context.link.email_address.0.as_ref().to_owned(),
+        subject: message.subject.clone().unwrap_or_default(),
+        snippet: message.snippet.clone().unwrap_or_default(),
+        thread_id: message.thread_db_id,
+        signal: current.is_signal,
+        push: current.is_signal,
+    })
 }
 
 fn organization_event(

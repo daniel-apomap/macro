@@ -1,4 +1,5 @@
 use super::*;
+use macro_db_migrator::MACRO_DB_MIGRATIONS;
 
 #[tokio::test]
 async fn test_generate_upsert() {
@@ -262,7 +263,7 @@ fn saved_pdf_message(file_type: FileType, version: &str) -> SearchExtractorMessa
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -303,8 +304,51 @@ async fn a_pdf_is_indexed_from_the_version_it_is_served_from(pool: sqlx::PgPool)
 type Requests = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
 /// Stands in for both S3 and OpenSearch: every object read returns `object`,
-/// and each request is recorded as `METHOD path` with its body.
+/// and each request is recorded as `METHOD path` with its body. The index holds
+/// a parent for every document it is asked about.
 async fn fake_storage(object: &'static [u8]) -> (String, Requests) {
+    fake_storage_holding(Stored::File(object), Parents::All).await
+}
+
+/// What a fake bucket answers every object read with.
+#[derive(Clone, Copy)]
+enum Stored {
+    /// This object.
+    File(&'static [u8]),
+    /// `NoSuchKey`: the bucket holds no such object.
+    Missing,
+    /// This S3 error, which is not the object's absence.
+    Failing(u16, &'static str),
+}
+
+/// An S3 error response with `code`.
+fn s3_error(status: u16, code: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    (
+        axum::http::StatusCode::from_u16(status).unwrap(),
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>{code}</Code><Message>{code}</Message></Error>"
+        ),
+    )
+        .into_response()
+}
+
+/// Which parents a fake documents index holds.
+#[derive(Clone, Copy)]
+enum Parents {
+    /// One for every document it is asked about.
+    All,
+    /// None.
+    #[cfg(all(feature = "pdf", not(feature = "no_pdf")))]
+    None,
+    /// It cannot say: every search fails.
+    Unreadable,
+}
+
+/// [`fake_storage`], with a bucket that answers with `stored` and an index
+/// that holds `parents`.
+async fn fake_storage_holding(stored: Stored, parents: Parents) -> (String, Requests) {
     use axum::{
         Json,
         body::Bytes,
@@ -330,7 +374,32 @@ async fn fake_storage(object: &'static [u8]) -> (String, Requests) {
                     String::from_utf8_lossy(&body).into_owned(),
                 ));
                 if method == Method::GET {
-                    object.into_response()
+                    match stored {
+                        Stored::File(object) => object.into_response(),
+                        Stored::Missing => s3_error(404, "NoSuchKey"),
+                        Stored::Failing(status, code) => s3_error(status, code),
+                    }
+                } else if path.ends_with("/_search") {
+                    let asked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let hits: Vec<serde_json::Value> = match parents {
+                        Parents::All => asked["query"]["bool"]["filter"][0]["ids"]["values"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|id| serde_json::json!({ "_id": id }))
+                            .collect(),
+                        #[cfg(all(feature = "pdf", not(feature = "no_pdf")))]
+                        Parents::None => Vec::new(),
+                        Parents::Unreadable => {
+                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        }
+                    };
+                    Json(serde_json::json!({
+                        "timed_out": false,
+                        "_shards": { "total": 1, "successful": 1, "failed": 0 },
+                        "hits": { "hits": hits },
+                    }))
+                    .into_response()
                 } else if path.ends_with("/_delete_by_query") {
                     Json(serde_json::json!({ "deleted": 1 })).into_response()
                 } else if path.ends_with("/_bulk") {
@@ -404,7 +473,7 @@ fn fake_opensearch(endpoint: &str) -> OpensearchClient {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -424,12 +493,85 @@ async fn a_message_for_a_version_the_pdf_is_not_served_from_changes_nothing(pool
     .await
     .unwrap();
 
-    assert_eq!(*requests.lock().unwrap(), Vec::new());
+    let requests = requests.lock().unwrap().clone();
+    let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(lines, ["POST /documents/_search"]);
+}
+
+/// A PDF whose first index never landed gets no later chance from its own
+/// version, so its new version indexes the version it is served from.
+#[cfg(all(feature = "pdf", not(feature = "no_pdf")))]
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
+        scripts("basic_versioned_document")
+    )
+)]
+async fn a_new_version_of_a_pdf_missing_from_the_index_indexes_its_served_version(
+    pool: sqlx::PgPool,
+) {
+    let (endpoint, requests) =
+        fake_storage_holding(Stored::File(b"not a pdf"), Parents::None).await;
+
+    update_search_with_raw_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &no_live_word(),
+        &saved_pdf_message(FileType::Pdf, "2"),
+    )
+    .await
+    .unwrap();
+
+    let requests = requests.lock().unwrap().clone();
+    let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(lines[0], "POST /documents/_search");
+    assert!(
+        lines[1].starts_with(&format!("GET /{BUCKET}/")) && lines[1].ends_with("/document-one/1"),
+        "{lines:?}"
+    );
+    assert_eq!(lines[3], "POST /documents/_bulk");
+}
+
+/// A repair that cannot tell whether the PDF is indexed leaves it to the
+/// backfill: the version event itself changes nothing, so it does not fail.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
+        scripts("basic_versioned_document")
+    )
+)]
+async fn a_new_pdf_version_whose_index_cannot_answer_still_succeeds(pool: sqlx::PgPool) {
+    let (endpoint, requests) =
+        fake_storage_holding(Stored::File(b"not a pdf"), Parents::Unreadable).await;
+
+    update_search_with_raw_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &no_live_word(),
+        &saved_pdf_message(FileType::Pdf, "2"),
+    )
+    .await
+    .expect("a failed repair is not the event's failure");
+
+    let requests = requests.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .all(|(line, _)| line == "POST /documents/_search"),
+        "{requests:?}"
+    );
 }
 
 #[cfg(all(feature = "pdf", not(feature = "no_pdf")))]
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -515,7 +657,7 @@ fn indexed_content(bulk: &[serde_json::Value]) -> Vec<&str> {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn html_in_a_legacy_charset_is_indexed_by_its_text(pool: sqlx::PgPool) {
@@ -541,7 +683,7 @@ async fn html_in_a_legacy_charset_is_indexed_by_its_text(pool: sqlx::PgPool) {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn html_with_invalid_utf8_is_indexed_instead_of_failing(pool: sqlx::PgPool) {
@@ -565,7 +707,7 @@ async fn html_with_invalid_utf8_is_indexed_instead_of_failing(pool: sqlx::PgPool
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn valid_utf8_html_is_indexed_unchanged(pool: sqlx::PgPool) {
@@ -583,7 +725,7 @@ async fn valid_utf8_html_is_indexed_unchanged(pool: sqlx::PgPool) {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_binary_file_named_as_html_is_indexed_by_name_only(pool: sqlx::PgPool) {
@@ -606,7 +748,7 @@ async fn a_binary_file_named_as_html_is_indexed_by_name_only(pool: sqlx::PgPool)
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn legacy_markdown_with_invalid_utf8_is_indexed(pool: sqlx::PgPool) {
@@ -634,7 +776,7 @@ fn indexed_parent(bulk: &[serde_json::Value]) -> &serde_json::Value {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("email_attachment_documents"))
 )]
 async fn a_full_index_marks_only_email_attachments(pool: sqlx::PgPool) {
@@ -709,7 +851,7 @@ const STORED_MARKDOWN: &[u8] =
     b"{\"root\":{\"children\":[{\"$\":{\"id\":\"n1\",\"searchText\":\"older notes\"}}]}}";
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_document_the_parser_fails_on_is_not_indexed_from_stored_content(pool: sqlx::PgPool) {
@@ -749,7 +891,7 @@ async fn a_document_the_parser_fails_on_is_not_indexed_from_stored_content(pool:
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_document_the_sync_service_does_not_hold_is_indexed_from_stored_content(
@@ -783,8 +925,137 @@ async fn a_document_the_sync_service_does_not_hold_is_indexed_from_stored_conten
     assert_eq!(indexed_content(&bulk), ["older notes"]);
 }
 
+/// Stored content with no text writes no chunk, so the document is indexed by
+/// name only: it stays findable, and an edit finds its parent.
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../../fixtures", scripts("text_documents"))
+)]
+async fn stored_content_without_text_is_indexed_by_name_only(pool: sqlx::PgPool) {
+    let (endpoint, requests) = fake_storage(b"{\"root\":{\"children\":[]}}").await;
+    let (lexical, _) = fake_lexical(
+        axum::http::StatusCode::NOT_FOUND,
+        r#"{"error":true,"message":"Document not found"}"#,
+    )
+    .await;
+
+    update_search_with_sync_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &lexical,
+        &no_live_word(),
+        &md_message(),
+    )
+    .await
+    .expect("a document with no text is indexed by name");
+
+    let requests = requests.lock().unwrap().clone();
+    let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(
+        lines[1..],
+        ["POST /documents/_delete_by_query", "POST /documents/_bulk"],
+        "{lines:?}"
+    );
+    let bulk: Vec<serde_json::Value> = requests
+        .iter()
+        .filter(|(line, _)| line.ends_with("/_bulk"))
+        .flat_map(|(_, body)| body.lines().map(|line| serde_json::from_str(line).unwrap()))
+        .collect();
+    assert_eq!(bulk.len(), 2, "{bulk:?}");
+    assert_eq!(bulk[0]["index"]["_id"], "md-document");
+    assert_eq!(bulk[1]["document_relation"], "document");
+    assert_eq!(bulk[1]["document_name"], "notes");
+}
+
+/// An empty stored file writes only the name-only parent and deletes no
+/// chunk: a document edited in the app keeps its body in the sync service, so
+/// an empty file does not mean the body is empty.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../../fixtures", scripts("text_documents"))
+)]
+async fn an_empty_stored_file_is_indexed_by_name_and_keeps_its_chunks(pool: sqlx::PgPool) {
+    let (endpoint, requests) = fake_storage(b"").await;
+    let (lexical, _) = fake_lexical(
+        axum::http::StatusCode::NOT_FOUND,
+        r#"{"error":true,"message":"Document not found"}"#,
+    )
+    .await;
+
+    update_search_with_sync_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &lexical,
+        &no_live_word(),
+        &md_message(),
+    )
+    .await
+    .expect("an empty document is indexed by name");
+
+    let requests = requests.lock().unwrap().clone();
+    let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+    assert_eq!(lines[1..], ["POST /documents/_bulk"], "{lines:?}");
+    let bulk: Vec<serde_json::Value> = requests[1]
+        .1
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(bulk.len(), 2, "{bulk:?}");
+    assert_eq!(bulk[1]["document_relation"], "document");
+    assert_eq!(bulk[1]["document_name"], "notes");
+}
+
+/// A document the sync service holds no copy of and whose stored file is gone
+/// is indexed by name and keeps its chunks.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../../fixtures", scripts("text_documents"))
+)]
+async fn a_document_neither_the_sync_service_nor_storage_holds_is_indexed_by_name(
+    pool: sqlx::PgPool,
+) {
+    let (endpoint, requests) = fake_storage_holding(Stored::Missing, Parents::All).await;
+    let (lexical, _) = fake_lexical(
+        axum::http::StatusCode::NOT_FOUND,
+        r#"{"error":true,"message":"Document not found"}"#,
+    )
+    .await;
+
+    update_search_with_sync_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &lexical,
+        &no_live_word(),
+        &md_message(),
+    )
+    .await
+    .expect("a document whose file is gone is indexed by name");
+
+    let requests = requests.lock().unwrap().clone();
+    let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+    assert!(
+        lines[0].starts_with(&format!("GET /{BUCKET}/")),
+        "{lines:?}"
+    );
+    assert_eq!(lines[1..], ["POST /documents/_bulk"], "{lines:?}");
+    let bulk: Vec<serde_json::Value> = requests[1]
+        .1
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(bulk.len(), 2, "{bulk:?}");
+    assert_eq!(bulk[1]["document_relation"], "document");
+    assert_eq!(bulk[1]["document_name"], "notes");
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_404_that_is_not_lexicals_answer_is_not_indexed_from_stored_content(pool: sqlx::PgPool) {
@@ -810,7 +1081,7 @@ async fn a_404_that_is_not_lexicals_answer_is_not_indexed_from_stored_content(po
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_rebuild_indexes_a_document_the_parser_fails_on_from_stored_content(pool: sqlx::PgPool) {
@@ -846,6 +1117,48 @@ async fn a_rebuild_indexes_a_document_the_parser_fails_on_from_stored_content(po
     assert_eq!(indexed_content(&bulk), ["older notes"], "{requests:?}");
 }
 
+/// A rebuild reads the stored file only in place of a parse that failed, so
+/// when that file is gone the parse is retried instead of the document being
+/// written into the rebuild by name.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(path = "../../../../fixtures", scripts("text_documents"))
+)]
+async fn a_rebuild_retries_a_failed_parse_whose_stored_file_is_gone(pool: sqlx::PgPool) {
+    let (endpoint, requests) = fake_storage_holding(Stored::Missing, Parents::All).await;
+    let (lexical, _) = fake_lexical(
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        r#"{"error":true,"message":"Internal server error"}"#,
+    )
+    .await;
+    let message = SearchExtractorMessage {
+        index_override: Some("documents_rebuild".to_string()),
+        ..md_message()
+    };
+
+    let result = update_search_with_sync_document(
+        &fake_opensearch(&endpoint),
+        &pool,
+        &fake_s3(&endpoint),
+        BUCKET,
+        &lexical,
+        &no_live_word(),
+        &message,
+    )
+    .await;
+
+    let error = result.expect_err("the failed parse is retried");
+    assert!(
+        format!("{error:#}").contains("failed to parse markdown with lexical"),
+        "{error:#}"
+    );
+    let requests = requests.lock().unwrap().clone();
+    assert!(
+        !requests.iter().any(|(line, _)| line.ends_with("/_bulk")),
+        "nothing is written into the rebuild: {requests:?}"
+    );
+}
+
 /// The ids a stale-chunk delete keeps, and the document it is limited to.
 fn kept_by_delete(body: &str) -> (String, Vec<String>) {
     let body: serde_json::Value = serde_json::from_str(body).unwrap();
@@ -865,7 +1178,7 @@ fn kept_by_delete(body: &str) -> (String, Vec<String>) {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(path = "../../../../fixtures", scripts("text_documents"))
 )]
 async fn a_reindexed_text_file_deletes_every_chunk_but_the_one_it_wrote(pool: sqlx::PgPool) {
@@ -1057,7 +1370,7 @@ fn live_paragraphs_chunk_in_order_from_their_first_block() {
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -1118,7 +1431,7 @@ async fn a_word_room_change_indexes_the_live_paragraphs_by_block(pool: sqlx::PgP
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -1146,7 +1459,7 @@ async fn a_word_room_change_without_a_live_copy_leaves_the_index_alone(pool: sql
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -1180,7 +1493,7 @@ async fn a_late_conversion_of_a_word_document_with_a_live_copy_indexes_the_live_
 }
 
 #[sqlx::test(
-    migrations = "../../crates/macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
         scripts("basic_versioned_document")
@@ -1206,5 +1519,155 @@ async fn a_conversion_of_a_word_document_without_a_live_copy_indexes_its_pdf(poo
     assert!(
         requests.iter().any(|(line, _)| line.starts_with("GET ")),
         "the converted PDF is read: {requests:?}"
+    );
+}
+
+/// A document whose stored file is gone (a Word document whose conversion
+/// never wrote its PDF) is indexed by name, as the app lists it, and keeps its
+/// chunks.
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
+        scripts("basic_versioned_document")
+    )
+)]
+async fn a_document_whose_stored_file_is_gone_is_indexed_by_name(pool: sqlx::PgPool) {
+    for (file_type, version, file) in [
+        (FileType::Pdf, "1", "/document-one/1"),
+        (
+            FileType::Docx,
+            CONVERTED_DOCUMENT_FILE_NAME,
+            "/document-one/converted.pdf",
+        ),
+    ] {
+        let (endpoint, requests) = fake_storage_holding(Stored::Missing, Parents::All).await;
+        let (live_word, _) = fake_live_word(axum::http::StatusCode::NOT_FOUND, "{}").await;
+
+        update_search_with_raw_document(
+            &fake_opensearch(&endpoint),
+            &pool,
+            &fake_s3(&endpoint),
+            BUCKET,
+            &live_word,
+            &saved_pdf_message(file_type, version),
+        )
+        .await
+        .expect("a missing file is not an error to retry");
+
+        let requests = requests.lock().unwrap().clone();
+        let lines: Vec<&str> = requests.iter().map(|(line, _)| line.as_str()).collect();
+        assert_eq!(lines.len(), 2, "{file_type}: {lines:?}");
+        assert!(
+            lines[0].starts_with(&format!("GET /{BUCKET}/")) && lines[0].ends_with(file),
+            "{file_type}: {lines:?}"
+        );
+        assert_eq!(lines[1], "POST /documents/_bulk", "{file_type}: {lines:?}");
+        let bulk: Vec<serde_json::Value> = requests[1]
+            .1
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(bulk.len(), 2, "{file_type}: only the parent is written");
+        assert_eq!(bulk[1]["document_name"], "test_document_name");
+        assert_eq!(bulk[1]["document_relation"], "document");
+    }
+}
+
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
+        scripts("basic_versioned_document")
+    )
+)]
+async fn a_stored_file_storage_cannot_read_is_an_error_to_retry(pool: sqlx::PgPool) {
+    for (status, code) in [
+        (403, "AccessDenied"),
+        (404, "NoSuchBucket"),
+        (503, "SlowDown"),
+    ] {
+        let (endpoint, requests) =
+            fake_storage_holding(Stored::Failing(status, code), Parents::All).await;
+
+        let result = update_search_with_raw_document(
+            &fake_opensearch(&endpoint),
+            &pool,
+            &fake_s3(&endpoint),
+            BUCKET,
+            &no_live_word(),
+            &saved_pdf_message(FileType::Pdf, "1"),
+        )
+        .await;
+
+        assert!(
+            result.is_err(),
+            "{code}: only a missing file is indexed by name"
+        );
+        let requests = requests.lock().unwrap().clone();
+        assert!(
+            !requests.iter().any(|(line, _)| line.ends_with("/_bulk")),
+            "{code}: the index is untouched: {requests:?}"
+        );
+    }
+}
+
+/// A Word document indexed by name while its converted PDF is missing gets the
+/// PDF's pages once the conversion writes it: that upload sends this message.
+#[cfg(all(feature = "pdf", not(feature = "no_pdf")))]
+#[sqlx::test(
+    migrator = "MACRO_DB_MIGRATIONS",
+    fixtures(
+        path = "../../../../../../crates/macro_db/macro_db_client/fixtures",
+        scripts("basic_versioned_document")
+    )
+)]
+async fn a_word_document_indexed_by_name_gets_its_pages_when_its_conversion_lands(
+    pool: sqlx::PgPool,
+) {
+    let converted: &'static [u8] = Box::leak(
+        std::fs::read("fixtures/example.pdf")
+            .expect("the fixture exists")
+            .into_boxed_slice(),
+    );
+    let message = saved_pdf_message(FileType::Docx, CONVERTED_DOCUMENT_FILE_NAME);
+
+    let mut written = Vec::new();
+    for stored in [Stored::Missing, Stored::File(converted)] {
+        let (endpoint, requests) = fake_storage_holding(stored, Parents::All).await;
+        let (live_word, _) = fake_live_word(axum::http::StatusCode::NOT_FOUND, "{}").await;
+
+        update_search_with_raw_document(
+            &fake_opensearch(&endpoint),
+            &pool,
+            &fake_s3(&endpoint),
+            BUCKET,
+            &live_word,
+            &message,
+        )
+        .await
+        .unwrap();
+
+        let requests = requests.lock().unwrap().clone();
+        let bulk: Vec<serde_json::Value> = requests
+            .iter()
+            .filter(|(line, _)| line.ends_with("/_bulk"))
+            .flat_map(|(_, body)| body.lines().map(|line| serde_json::from_str(line).unwrap()))
+            .collect();
+        written.push(bulk);
+    }
+
+    assert!(indexed_content(&written[0]).is_empty(), "{:?}", written[0]);
+    assert!(
+        written[0]
+            .iter()
+            .any(|line| line["document_relation"] == "document"),
+        "the missing file leaves a name-only parent: {:?}",
+        written[0]
+    );
+    assert!(
+        !indexed_content(&written[1]).is_empty(),
+        "the conversion's upload indexes the PDF's pages: {:?}",
+        written[1]
     );
 }

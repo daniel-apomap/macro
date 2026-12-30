@@ -29,6 +29,12 @@ const BASE_NAME = pulumi.getProject();
 /** Must match `ENCRYPTION_PURPOSE` in `mcp_auth_proxy::outbound::postgres`. */
 const MCP_OAUTH_KMS_PURPOSE = 'mcp-oauth-authorization-code';
 const MCP_OAUTH_KMS_ACTIONS = ['kms:Encrypt', 'kms:Decrypt'];
+/**
+ * Must match `ENCRYPTION_PURPOSE` in `webhook::outbound::kms_mcp_secret_cipher`.
+ * The harness encrypts MCP Events subscribers' signing secrets with the same
+ * key; the document storage service, which delivers, only decrypts them.
+ */
+const MCP_EVENT_SECRET_KMS_PURPOSE = 'mcp-event-subscription-secret';
 const REPO_ROOT = '../../..';
 
 /** Where the service reads `REPO_STORAGE_ROOT`; set to this path in Doppler. */
@@ -61,6 +67,8 @@ type Args = {
   projectionQueueArn: pulumi.Input<string>;
   /** S3 buckets the service needs access to. */
   bucketArns: (pulumi.Output<string> | string)[];
+  /** The document storage service's task role, which decrypts MCP Events signing secrets. */
+  mcpEventSecretDecryptorRoleArn: pulumi.Input<string>;
   /**
    * The bucket of teammate runtime releases (`TEAMMATE_RUNTIME_BUCKET`): the
    * service reads its release records and presigns bundle downloads under
@@ -88,12 +96,12 @@ type Args = {
 
 /**
  * The agent harness service. Replicated in every environment: each replica
- * claims the sessions whose live actors it holds through Postgres ownership,
- * and commands are broadcast through the shared Redis deployment so the
- * responsible replica can execute them. The Kafka consumer group splits
- * partitions across live tasks; ownership plus Redis routing is what makes
- * that split correct.
- *
+ * claims the sessions whose live actors it holds through Postgres ownership
+ * (`harness_replica.address`) and forwards session commands directly to peer
+ * tasks over private VPC mTLS gRPC on TCP `:8449` (no NLB or extra target
+ * group). The Kafka consumer group splits partitions across live tasks;
+ * ownership plus direct replica-addressed mTLS gRPC routing makes that split
+ * correct.
  */
 export class AgentHarnessService extends pulumi.ComponentResource {
   public role: aws.iam.Role;
@@ -403,7 +411,10 @@ export class AgentHarnessService extends pulumi.ComponentResource {
       { parent: this }
     );
 
-    const mcpOauthKms = this.createMcpOauthKmsKey(tags);
+    const mcpOauthKms = this.createMcpOauthKmsKey(
+      tags,
+      args.mcpEventSecretDecryptorRoleArn
+    );
     const connectorClientJwks = this.allowConnectorClientJwks(
       args.connectorClientJwksKmsKeyArns
     );
@@ -627,7 +638,6 @@ export class AgentHarnessService extends pulumi.ComponentResource {
               // Daytona cleanup can make two 30-second stop attempts. Give the
               // draining replica time to release capacity before ECS kills it.
               stopTimeout: 120,
-              // Shared by the harness and up to eight restricted Deno children.
               cpu: 4096,
               memory: 8192,
               environment: [
@@ -660,6 +670,7 @@ export class AgentHarnessService extends pulumi.ComponentResource {
               portMappings: [
                 { containerPort: 8111, hostPort: 8111, protocol: 'tcp' },
                 { containerPort: 2222, hostPort: 2222, protocol: 'tcp' },
+                { containerPort: 8449, hostPort: 8449, protocol: 'tcp' },
                 {
                   appProtocol: 'http',
                   name: `${BASE_NAME}-tcp-${stack}`,
@@ -713,7 +724,10 @@ export class AgentHarnessService extends pulumi.ComponentResource {
    * upstream tokens with, and the Doppler value naming it. Returns what the
    * ECS service must wait for, so no task starts unable to issue a code.
    */
-  private createMcpOauthKmsKey(tags: { [key: string]: string }) {
+  private createMcpOauthKmsKey(
+    tags: { [key: string]: string },
+    mcpEventSecretDecryptorRoleArn: pulumi.Input<string>
+  ) {
     const accountRootArn = pulumi.interpolate`arn:aws:iam::${aws.getCallerIdentityOutput().accountId}:root`;
     const key = new aws.kms.Key(
       `${BASE_NAME}-mcp-oauth-key`,
@@ -759,6 +773,36 @@ export class AgentHarnessService extends pulumi.ComponentResource {
                 },
               ],
             },
+            {
+              sid: 'AllowMcpEventSecretEncryption',
+              effect: 'Allow',
+              principals: [{ type: 'AWS', identifiers: [this.role.arn] }],
+              actions: ['kms:Encrypt'],
+              resources: ['*'],
+              conditions: [
+                {
+                  test: 'StringEquals',
+                  variable: 'kms:EncryptionContext:macro:purpose',
+                  values: [MCP_EVENT_SECRET_KMS_PURPOSE],
+                },
+              ],
+            },
+            {
+              sid: 'AllowMcpEventSecretDecryption',
+              effect: 'Allow',
+              principals: [
+                { type: 'AWS', identifiers: [mcpEventSecretDecryptorRoleArn] },
+              ],
+              actions: ['kms:Decrypt'],
+              resources: ['*'],
+              conditions: [
+                {
+                  test: 'StringEquals',
+                  variable: 'kms:EncryptionContext:macro:purpose',
+                  values: [MCP_EVENT_SECRET_KMS_PURPOSE],
+                },
+              ],
+            },
           ],
         }).json,
         tags,
@@ -784,6 +828,17 @@ export class AgentHarnessService extends pulumi.ComponentResource {
               Condition: {
                 StringEquals: {
                   'kms:EncryptionContext:macro:purpose': MCP_OAUTH_KMS_PURPOSE,
+                },
+              },
+            },
+            {
+              Action: ['kms:Encrypt'],
+              Resource: key.arn,
+              Effect: 'Allow',
+              Condition: {
+                StringEquals: {
+                  'kms:EncryptionContext:macro:purpose':
+                    MCP_EVENT_SECRET_KMS_PURPOSE,
                 },
               },
             },
@@ -861,6 +916,20 @@ export class AgentHarnessService extends pulumi.ComponentResource {
         description: 'Allow all outbound traffic',
         cidrIpv4: '0.0.0.0/0',
         ipProtocol: '-1',
+        tags: this.tags,
+      },
+      { parent: this }
+    );
+
+    new aws.vpc.SecurityGroupIngressRule(
+      `${BASE_NAME}-internal-rpc-in`,
+      {
+        securityGroupId: serviceSg.id,
+        description: 'Internal replica-to-replica mTLS gRPC command forwarding',
+        referencedSecurityGroupId: serviceSg.id,
+        ipProtocol: 'tcp',
+        fromPort: 8449,
+        toPort: 8449,
         tags: this.tags,
       },
       { parent: this }

@@ -1,3 +1,4 @@
+import type { ColumnLayout } from '@app/components/list/columns/column-layout';
 import type { FacetSelection, SortSelection } from '@app/features/soup';
 import type { TaskComposerContext } from '../task-composer/core/context';
 import type {
@@ -68,7 +69,19 @@ export type TasksViewState = {
   collapsedGroupIds: string[];
   /** Parent tasks whose subtasks the tree layout hides. */
   collapsedTaskIds: string[];
+  /**
+   * Parent tasks a person opened in the tree layout, deeper than
+   * `treeDepth` opens on its own (`core/task-tree-expansion.ts`).
+   */
+  expandedTaskIds?: string[];
+  /** How many levels of the tree show open; unset is 1. */
+  treeDepth?: number;
   collapsedSidebarSectionIds: string[];
+  /**
+   * The columns a person chose for the list and tree on this device; unset
+   * shows the defaults. A saved view has its own layout, outside this state.
+   */
+  columns?: ColumnLayout;
   /** Transient marker: never persist saved-view filter drafts in entry history. */
   savedViewActive?: boolean;
 };

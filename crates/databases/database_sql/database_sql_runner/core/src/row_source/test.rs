@@ -90,6 +90,10 @@ fn soup_row(row: &Row) -> SoupItem<SoupPropertiesField> {
         id: row.id.into_uuid(),
         table_id: Uuid::nil(),
         database_id: Uuid::nil(),
+        title: None,
+        table_name: None,
+        database_name: None,
+        database_appearance: None,
         position: row
             .position
             .as_ref()
@@ -143,6 +147,7 @@ fn soup_row(row: &Row) -> SoupItem<SoupPropertiesField> {
                         ),
                         Cell::Row(_) => unreachable!("a stored row holds no row_id cell"),
                     }),
+                    selected_options: Vec::new(),
                 })
                 .collect(),
         ),
@@ -368,6 +373,7 @@ async fn replay(name: &str) -> Vec<EntityFilterAst> {
         contacts: &NoContacts,
         viewer: &viewer,
         catalog: &transcript.catalog,
+        entity_property_hydrator: None,
     };
     let outcome = database_sql_engine::run(
         &transcript.catalog,

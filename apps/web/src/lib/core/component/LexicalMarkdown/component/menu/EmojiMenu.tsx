@@ -1,6 +1,7 @@
 import { resolveEmoji, useEmojiData } from '@core/component/Emoji/emojis';
 import { recordEmojiUsage } from '@core/component/Emoji/emojiUsage';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
+import { MenuScrollArea } from '@core/component/ScrollArea';
 import clickOutside from '@core/directive/clickOutside';
 import { useIsKeyPressActive } from '@core/util/useIsKeyPressActive';
 import { InlineSearchNode } from '@macro-inc/lexical-core';
@@ -15,7 +16,7 @@ import {
   Show,
   untrack,
 } from 'solid-js';
-import { type VirtualizerHandle, VList } from 'virtua/solid';
+import { Virtualizer, type VirtualizerHandle } from 'virtua/solid';
 import { floatWithSelection } from '../../directive/floatWithSelection';
 import {
   CLOSE_EMOJI_SEARCH_COMMAND,
@@ -23,6 +24,7 @@ import {
   REMOVE_EMOJI_SEARCH_COMMAND,
 } from '../../plugins';
 import type { MenuOperations } from '../../shared/inlineMenu';
+import { pointerMoved } from './pointerMoved';
 import { useMenuKeyboardNavigation } from './useMenuKeyboardNavigation';
 
 false && clickOutside;
@@ -53,7 +55,9 @@ function EmojiItem(props: {
 }) {
   return (
     <div
-      on:mouseover={() => props.setIndex(props.index)}
+      on:mousemove={(e) => {
+        if (pointerMoved(e)) props.setIndex(props.index);
+      }}
       class={cn('group flex items-center px-1.5 py-1 rounded-md', {
         'bg-ink/5': props.selected,
       })}
@@ -88,6 +92,7 @@ export function EmojiMenu(props: EmojiMenuProps) {
     'start' | 'single' | null
   >('start');
   const [virtualHandle, setVirtualHandle] = createSignal<VirtualizerHandle>();
+  const [scrollElement, setScrollElement] = createSignal<HTMLDivElement>();
   const [menuAvailableHeight, setMenuAvailableHeight] = createSignal<
     number | undefined
   >(undefined);
@@ -284,32 +289,36 @@ export function EmojiMenu(props: EmojiMenuProps) {
                   <div class="px-2 text text-ink-muted">No results</div>
                 }
               >
-                <VList
-                  data={emojiOptions()}
-                  ref={setVirtualHandle}
-                  itemSize={EMOJI_ITEM_HEIGHT}
-                  class="scrollbar-hidden"
+                <MenuScrollArea
+                  ref={setScrollElement}
                   style={{
                     height: `${contentHeight()}px`,
                     'max-height': '100%',
                     width: '100%',
                   }}
                 >
-                  {(emojiItem, index) => (
-                    <EmojiItem
-                      emoji={emojiItem.emoji}
-                      name={emojiItem.slug}
-                      selected={selectedIndex() === index()}
-                      onSelect={() => {
-                        insertEmoji(emojiItem.emoji);
-                        props.menu.setIsOpen(false);
-                      }}
-                      setIndex={setSelectedIndexFromMouse}
-                      setOpen={props.menu.setIsOpen}
-                      index={index()}
-                    />
-                  )}
-                </VList>
+                  <Virtualizer
+                    data={emojiOptions()}
+                    ref={setVirtualHandle}
+                    scrollRef={scrollElement()}
+                    itemSize={EMOJI_ITEM_HEIGHT}
+                  >
+                    {(emojiItem, index) => (
+                      <EmojiItem
+                        emoji={emojiItem.emoji}
+                        name={emojiItem.slug}
+                        selected={selectedIndex() === index()}
+                        onSelect={() => {
+                          insertEmoji(emojiItem.emoji);
+                          props.menu.setIsOpen(false);
+                        }}
+                        setIndex={setSelectedIndexFromMouse}
+                        setOpen={props.menu.setIsOpen}
+                        index={index()}
+                      />
+                    )}
+                  </Virtualizer>
+                </MenuScrollArea>
               </Show>
             </div>
           </Surface>

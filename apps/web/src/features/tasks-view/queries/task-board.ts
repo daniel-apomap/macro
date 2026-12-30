@@ -1,10 +1,12 @@
 import type { FacetSelection } from '@app/features/soup';
+import { t } from '@app/lib/i18n';
 import { TZDate } from '@date-fns/tz';
 import type { TaskEntityWithProperties } from '@entity/types/entity';
 import {
   getTaskDueDate,
   getTaskPriorityOptionId,
   getTaskReferencedEntityIds,
+  getTaskStatus,
   getTaskStatusOptionId,
   isTaskClosed,
   isTaskCompleted,
@@ -14,6 +16,8 @@ import {
 import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
 import type { PropertyApiValues } from '@property/types';
 import type { DateField } from '@property/utils/start-due';
+import { systemOptionLabel } from '@property/utils/system-labels';
+import { systemTaskStatusId } from '@property/utils/task-status';
 import { readStoredDate } from '@property/utils/whole-day';
 import {
   moveTaskAssignees,
@@ -64,7 +68,9 @@ export function toBoardTask(
     deadline: calendar
       ? taskDueDateBucket(getTaskDueDate(task), calendar)
       : undefined,
-    statusId: getTaskStatusOptionId(task),
+    // A catalog option joins the lane of the system status it presents as.
+    statusId:
+      systemTaskStatusId(getTaskStatus(task)) ?? getTaskStatusOptionId(task),
     priorityId: getTaskPriorityOptionId(task),
     // Include both people and agent assignees. Their original reference types are retained on writes.
     assigneeIds: getTaskReferencedEntityIds(
@@ -162,7 +168,7 @@ export function taskBoardColumns(
     assignee: [],
     project: [],
     due_date: [
-      { value: 'no_due_date', label: 'No due date' },
+      { value: 'no_due_date', label: t('tasksView.noDueDate') },
       ...TASK_DUE_DATE_BUCKETS.filter(
         (bucket) => bucket.id !== 'no_due_date'
       ).map((bucket) => ({ value: bucket.id, label: bucket.label })),
@@ -170,18 +176,17 @@ export function taskBoardColumns(
   }[grouping];
 
   for (const option of options) {
-    addColumn(option.value, option.label);
+    addColumn(option.value, systemOptionLabel(option.value) ?? option.label);
   }
 
   if (grouping !== 'due_date') {
     addColumn(
       '',
       {
-        status: 'No status',
-        priority: 'No priority',
-        assignee: 'Unassigned',
-        project: 'No Project',
-        due_date: 'No due date',
+        status: t('tasksView.noStatus'),
+        priority: t('tasksView.noPriority'),
+        assignee: t('viewMenus.unassigned'),
+        project: t('tasksView.noProject'),
       }[grouping]
     );
   }
@@ -219,7 +224,7 @@ export function taskBoardColumns(
         : [row.groupId];
 
     for (const key of keys) {
-      const column = addColumn(key, key || 'Not set');
+      const column = addColumn(key, key || t('tasksView.notSet'));
 
       const ids = seen.get(key) ?? new Set<string>();
       seen.set(key, ids);

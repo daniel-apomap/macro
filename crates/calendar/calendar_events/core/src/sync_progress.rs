@@ -68,9 +68,15 @@ pub fn nearest_first(members: &[PageMember], now: chrono::DateTime<chrono::Utc>)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncCheckpoint {
     /// A step inside a round, or the end of one of its pages.
-    Step,
+    Step {
+        /// Whether progress cleared a visible retry warning.
+        cleared_sync_error: bool,
+    },
     /// A first import's near window is in; the whole window is listed next.
-    NearWindowImported,
+    NearWindowImported {
+        /// Whether progress cleared a visible retry warning.
+        cleared_sync_error: bool,
+    },
     /// The round finished and the calendar is synced.
     RoundFinished {
         /// Whether this was the calendar's first sync.

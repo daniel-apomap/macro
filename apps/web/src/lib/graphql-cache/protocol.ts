@@ -140,10 +140,17 @@ export type SearchDocumentWire = {
   sourceHash: string;
 };
 
+/** How each query word must occur in a name (cache_core's `TokenMatch`):
+ * its characters in order anywhere (the default), or whole or run on across
+ * words from a word's start. Native engines older than the field ignore it and
+ * match the looser way. */
+export type CacheSearchTokenMatch = 'subsequence' | 'unbrokenRun';
+
 export type SearchCacheArgs = {
   profile: SearchProfile;
   buckets?: string[];
   query?: string;
+  tokenMatch?: CacheSearchTokenMatch;
   cursor?: SearchCursor;
   limit: number;
   /** Injected for deterministic freshness scoring. Defaults to Date.now(). */
@@ -156,6 +163,9 @@ export type SearchCachePage = {
   projectionVersion?: number;
   documents: SearchDocumentWire[];
   nextCursor: SearchCursor | null;
+  /** Stored documents the search read, matching or not: what its time grows
+   * with. Absent on older native binaries. */
+  scannedRows?: number;
 };
 
 /** The live-view row names a host with `liveQueryRows` shapes. */
@@ -430,6 +440,13 @@ export function isValidCacheSearchBucket(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z_]{1,64}$/.test(value);
 }
 
+/** Non-throwing cache-search token match validation for wire ingress. */
+export function isValidCacheSearchTokenMatch(
+  value: unknown
+): value is CacheSearchTokenMatch {
+  return value === 'subsequence' || value === 'unbrokenRun';
+}
+
 /** Non-throwing cache-search clock validation for wire ingress. */
 export function isValidCacheSearchNowMs(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
@@ -649,6 +666,12 @@ export function validateCacheSearchArgs(
     buckets.some((bucket) => !isValidCacheSearchBucket(bucket))
   ) {
     throw new RangeError('invalid cache search bucket');
+  }
+  if (
+    args.tokenMatch !== undefined &&
+    !isValidCacheSearchTokenMatch(args.tokenMatch)
+  ) {
+    throw new RangeError('invalid cache search token match');
   }
   const nowMs = args.nowMs === undefined ? Date.now() : args.nowMs;
   if (!isValidCacheSearchNowMs(nowMs)) {
@@ -951,6 +974,7 @@ export type CacheRequest = {
       identity: string;
       expected: string;
       policy: string;
+      visibilityRevision?: number | null;
     }
   | { kind: 'inspect-mutations' }
   | {
@@ -1236,6 +1260,23 @@ const hasOnlyWireKeys = (
 const isWireStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+/** An absent proof permits no skips. A malformed list is never partially trusted. */
+export function validViewProofs(value: unknown): value is string[] | undefined {
+  return value === undefined || isWireStringArray(value);
+}
+
+/** Keep the notification even when its optional proof is corrupt. The caller
+ * must still validate the revision, authority and the rest of the envelope. */
+export function discardInvalidViewProofs(value: unknown): unknown {
+  if (
+    !isWireRecord(value) ||
+    (value.kind !== 'cache-changed' && value.kind !== 'cache-hydrated') ||
+    validViewProofs(value.unchangedViews)
+  )
+    return value;
+  const { unchangedViews: _, ...notification } = value;
+  return notification;
+}
 /** Strictly validates a machine-readable cache response error code. */
 export const isCacheResponseErrorCode = (
   value: unknown
@@ -1403,8 +1444,7 @@ export function isCachePush(value: unknown): value is CachePush {
         ]) &&
         isCacheRevision(value.revision) &&
         (value.reset === undefined || typeof value.reset === 'boolean') &&
-        (value.unchangedViews === undefined ||
-          isWireStringArray(value.unchangedViews)) &&
+        validViewProofs(value.unchangedViews) &&
         (value.searchChangedBuckets === undefined ||
           isWireStringArray(value.searchChangedBuckets))
       );
@@ -1417,8 +1457,7 @@ export function isCachePush(value: unknown): value is CachePush {
           'unchangedViews',
         ]) &&
         isCacheRevision(value.revision) &&
-        (value.unchangedViews === undefined ||
-          isWireStringArray(value.unchangedViews)) &&
+        validViewProofs(value.unchangedViews) &&
         (value.searchChangedBuckets === undefined ||
           isWireStringArray(value.searchChangedBuckets))
       );

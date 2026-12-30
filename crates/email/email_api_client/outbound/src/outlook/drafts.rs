@@ -165,11 +165,18 @@ impl TryFrom<Attachment> for DraftAttachment {
     }
 }
 
+/// An upload session or a range's reply. Session creation answers in Graph's
+/// camelCase, but ranges are answered by the Outlook host the upload URL points
+/// at, which documents `ExpirationDateTime` beside `nextExpectedRanges`, so each
+/// property is read in either casing.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Upload {
+    #[serde(alias = "UploadUrl")]
     upload_url: Option<String>,
+    #[serde(alias = "ExpirationDateTime")]
     expiration_date_time: DateTime<Utc>,
+    #[serde(alias = "NextExpectedRanges")]
     next_expected_ranges: Vec<String>,
 }
 
@@ -485,17 +492,6 @@ impl MailboxDraftClient for OutlookApiClientRepository {
             .map_err(uncertain_write)
     }
 
-    async fn inspect_upload(
-        &self,
-        url: &UploadUrl,
-    ) -> Result<AttachmentUploadSession, EmailApiError> {
-        let response = self
-            .gated_request(self.client.get(self.upload_url(url)?))
-            .await?;
-        let value = read_json(response).await?;
-        self.upload_checkpoint(value, Some(url))
-    }
-
     async fn upload_range(
         &self,
         url: &UploadUrl,
@@ -527,7 +523,7 @@ impl MailboxDraftClient for OutlookApiClientRepository {
                 format!("bytes {offset}-{}/{total}", end - 1),
             )
             .body(bytes.to_vec());
-        let response = self.gated_request(request).await?;
+        let response = self.upload_request(request).await?;
         if response.status() == StatusCode::CREATED {
             return Ok(UploadProgress::Complete);
         }
@@ -630,8 +626,15 @@ async fn written_json<T: serde::de::DeserializeOwned>(
     read_json(response).await.map_err(uncertain_write)
 }
 
-fn uncertain_write(_: EmailApiError) -> EmailApiError {
+/// The write may have happened, so it is returned as Transient for the caller
+/// to confirm before writing again, with the sanitized reason its response
+/// could not be read.
+fn uncertain_write(error: EmailApiError) -> EmailApiError {
+    let reason = match error {
+        EmailApiError::Permanent { message } | EmailApiError::Transient { message } => message,
+        other => other.to_string(),
+    };
     EmailApiError::Transient {
-        message: "Microsoft write response could not be confirmed".into(),
+        message: format!("Microsoft write response could not be confirmed: {reason}"),
     }
 }

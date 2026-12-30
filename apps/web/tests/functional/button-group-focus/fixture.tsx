@@ -1,8 +1,16 @@
 import '../../../src/index.css';
 import { DEFAULT_DARK_THEME } from '@app/features/theme/constants';
 import { applyTheme } from '@app/features/theme/utils/themeUtils';
+import { trackInputModality } from '@core/mobile/inputModality';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
-import { ButtonGroup, Dropdown, InputGroup, Tooltip } from '@ui';
+import {
+  Button,
+  ButtonGroup,
+  badgeTriggerClasses,
+  Dropdown,
+  InputGroup,
+  Tooltip,
+} from '@ui';
 import { render } from 'solid-js/web';
 
 function Fixture() {
@@ -127,6 +135,40 @@ function Fixture() {
         <ButtonGroup.Button>Top</ButtonGroup.Button>
         <ButtonGroup.Button>Bottom</ButtonGroup.Button>
       </ButtonGroup>
+
+      {/* Standalone Buttons and badge triggers for modality gating */}
+      <div class="flex flex-wrap items-center gap-3">
+        <Button variant="primary">Standalone primary</Button>
+        <Button variant="secondary">Standalone secondary</Button>
+        <Button variant="ghost">Standalone ghost</Button>
+        <Button variant="outline">Standalone outline</Button>
+        <Button variant="danger">Standalone danger</Button>
+        <Button variant="value">Standalone value</Button>
+        <Button variant="row" class="keyboard:focus-visible:outline-none">
+          Row without outline
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Accent outline override"
+          class="keyboard:focus-visible:outline-2 keyboard:focus-visible:outline-accent"
+        >
+          A
+        </Button>
+        <span data-testid="accent-swatch" class="text-accent" />
+        <button
+          type="button"
+          class={badgeTriggerClasses({ variant: 'secondary', size: 'xs' })}
+        >
+          Property pill trigger
+        </button>
+        <button
+          type="button"
+          class={badgeTriggerClasses({ variant: 'violet', size: 'xs' })}
+        >
+          Violet badge trigger
+        </button>
+      </div>
     </div>
   );
 }
@@ -134,6 +176,7 @@ function Fixture() {
 const root = document.getElementById('root');
 if (root) {
   document.documentElement.dataset.touchDevice = String(isTouchDevice());
+  trackInputModality();
   applyTheme(
     new URLSearchParams(location.search).get('theme') ?? DEFAULT_DARK_THEME
   );

@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type {
   EmailComposeContext,
   EmailDraftLifecycleState,
+  EmailUnscheduled,
 } from '../context/compose-capabilities';
 /** Fake capabilities: no production modules or app providers are needed by a controller. */
 export function createComposeContext(): EmailComposeContext & {
@@ -49,10 +50,7 @@ export function createComposeContext(): EmailComposeContext & {
     connectivity: { looksOffline: vi.fn(() => false) },
     recipients: () => [],
     createRecipientSource: undefined,
-    hasPaidAccess: () => true,
     presentation: {
-      viewerLoading: () => false,
-      onUpgrade: vi.fn(),
       prepareSignatureLinks: vi.fn(),
       isTouch: () => false,
       isMobile: () => false,
@@ -96,7 +94,7 @@ export function createComposeContext(): EmailComposeContext & {
         threadId: 'thread',
         inboxId: 'inbox',
       })),
-      unschedule: vi.fn(async () => {}),
+      unschedule: vi.fn(async (): Promise<EmailUnscheduled> => undefined),
       schedule: vi.fn(async () => {}),
       archive: vi.fn(async () => {}),
       undoSend: vi.fn(async () => {}),

@@ -35,20 +35,20 @@ use gh_workflow::{
 use xtask_paths::RepoGlob;
 
 use crate::workflows::actions::{
-    CallCargoDeny, CallCargoWorkspaceDependencyCheck, CallCheckDeployNixSources,
-    CallCheckGenerated, CallCheckNodeModulesNix, CallCheckTauriLockfiles,
-    CallCheckTeammateRuntimeVersion, CallCodeCheckAnalyticsProxy, CallCodeCheckCloudStorage,
-    CallCodeCheckConventions, CallCodeCheckInfra, CallCodeCheckRepository,
-    CallCodeCheckTranscription, CallDesktopCheck, CallObservabilityAws, CallObservabilityCluster,
-    CallObservabilityImage, CallSdkCheck, CallTestMacroBoxVm, CallTestMacrodUpdate,
-    CallWebAppCheckMain, DornyPathsFilter,
+    CallAgentLanguageCheck, CallCargoDeny, CallCargoWorkspaceDependencyCheck,
+    CallCheckDeployNixSources, CallCheckGenerated, CallCheckNodeModulesNix,
+    CallCheckTauriLockfiles, CallCheckTeammateRuntimeVersion, CallCodeCheckAnalyticsProxy,
+    CallCodeCheckCloudStorage, CallCodeCheckConventions, CallCodeCheckInfra, CallCodeCheckProto,
+    CallCodeCheckRepository, CallCodeCheckTranscription, CallDesktopCheck, CallObservabilityAws,
+    CallObservabilityCluster, CallObservabilityImage, CallSdkCheck, CallTestMacroBoxVm,
+    CallTestMacrodUpdate, CallWebAppCheckMain, DornyPathsFilter,
 };
 use crate::workflows::{
-    cargo_deny, cargo_workspace_dependency_check, check_deploy_nix_sources, check_generated,
-    check_node_modules_nix, check_tauri_lockfiles, check_teammate_runtime_version,
-    code_check_analytics_proxy, code_check_conventions, code_check_infra, code_check_transcription,
-    desktop_check, observability_aws, observability_cluster, observability_image, runners,
-    sdk_check, steps, test_macro_box_vm, test_macrod_update,
+    agent_language_check, cargo_deny, cargo_workspace_dependency_check, check_deploy_nix_sources,
+    check_generated, check_node_modules_nix, check_tauri_lockfiles, check_teammate_runtime_version,
+    code_check_analytics_proxy, code_check_conventions, code_check_infra, code_check_proto,
+    code_check_transcription, desktop_check, observability_aws, observability_cluster,
+    observability_image, runners, sdk_check, steps, test_macro_box_vm, test_macrod_update, vars,
 };
 
 #[cfg(test)]
@@ -62,7 +62,7 @@ pub const GATE_CONTEXT: &str = "CI gate";
 
 /// Where the status links before CI has run: how to run it and wait on it.
 pub const GATE_DOCS_URL: &str =
-    "https://github.com/macro-inc/macro/blob/main/.agents/skills/run-ci/SKILL.md";
+    "https://github.com/macro-inc/macro-internal/blob/main/.agents/skills/run-ci/SKILL.md";
 
 fn requested() -> Expr<Bool> {
     github().event::<Str>("label.name").eq(RUN_LABEL)
@@ -111,14 +111,22 @@ const CALLS: &[Call] = &[
     Call {
         id: "cloud-storage",
         name: "Cloud Storage",
-        workflow: || CallCodeCheckCloudStorage::new().job().inherit_secrets(),
+        workflow: || {
+            CallCodeCheckCloudStorage::new()
+                .secret_doppler_token(vars::DOPPLER_TOKEN)
+                .job()
+        },
         paths: None,
         gating: true,
     },
     Call {
         id: "web-app",
         name: "Web App",
-        workflow: || CallWebAppCheckMain::new().job().inherit_secrets(),
+        workflow: || {
+            CallWebAppCheckMain::new()
+                .secret_ios_release_doppler_token(vars::IOS_RELEASE_DOPPLER_TOKEN)
+                .job()
+        },
         paths: None,
         gating: true,
     },
@@ -139,67 +147,74 @@ const CALLS: &[Call] = &[
     Call {
         id: "infra",
         name: "Infra",
-        workflow: || CallCodeCheckInfra::new().job().inherit_secrets(),
+        workflow: || CallCodeCheckInfra::new().job(),
         paths: Some(code_check_infra::PATHS),
         gating: true,
     },
     Call {
         id: "repository-checks",
         name: "Repository checks",
-        workflow: || CallCodeCheckRepository::new().job(),
+        workflow: || {
+            CallCodeCheckRepository::new()
+                .secret_doppler_token(vars::DOPPLER_TOKEN)
+                .job()
+        },
         paths: None,
         gating: true,
     },
     Call {
         id: "conventions",
         name: "Conventions",
-        workflow: || CallCodeCheckConventions::new().job().inherit_secrets(),
+        workflow: || CallCodeCheckConventions::new().job(),
         paths: Some(code_check_conventions::PATHS),
+        gating: true,
+    },
+    Call {
+        id: "proto",
+        name: "Proto",
+        workflow: || CallCodeCheckProto::new().job(),
+        paths: Some(code_check_proto::PATHS),
         gating: true,
     },
     Call {
         id: "cargo-deny",
         name: "cargo deny",
-        workflow: || CallCargoDeny::new().job().inherit_secrets(),
+        workflow: || CallCargoDeny::new().job(),
         paths: Some(cargo_deny::PATHS),
         gating: true,
     },
     Call {
         id: "workspace-dependencies",
         name: "Workspace dependencies",
-        workflow: || {
-            CallCargoWorkspaceDependencyCheck::new()
-                .job()
-                .inherit_secrets()
-        },
+        workflow: || CallCargoWorkspaceDependencyCheck::new().job(),
         paths: Some(cargo_workspace_dependency_check::PATHS),
         gating: true,
     },
     Call {
         id: "generated-workflows",
         name: "Generated workflows",
-        workflow: || CallCheckGenerated::new().job().inherit_secrets(),
+        workflow: || CallCheckGenerated::new().job(),
         paths: Some(check_generated::PATHS),
         gating: true,
     },
     Call {
         id: "node-modules-nix",
         name: "node_modules nix",
-        workflow: || CallCheckNodeModulesNix::new().job().inherit_secrets(),
+        workflow: || CallCheckNodeModulesNix::new().job(),
         paths: Some(check_node_modules_nix::PATHS),
         gating: true,
     },
     Call {
         id: "deploy-nix-sources",
         name: "Deploy nix sources",
-        workflow: || CallCheckDeployNixSources::new().job().inherit_secrets(),
+        workflow: || CallCheckDeployNixSources::new().job(),
         paths: Some(check_deploy_nix_sources::PATHS),
         gating: true,
     },
     Call {
         id: "tauri-lockfiles",
         name: "Tauri lockfiles",
-        workflow: || CallCheckTauriLockfiles::new().job().inherit_secrets(),
+        workflow: || CallCheckTauriLockfiles::new().job(),
         paths: Some(check_tauri_lockfiles::PATHS),
         gating: true,
     },
@@ -213,36 +228,43 @@ const CALLS: &[Call] = &[
     Call {
         id: "desktop",
         name: "Desktop app",
-        workflow: || CallDesktopCheck::new().job().inherit_secrets(),
+        workflow: || CallDesktopCheck::new().job(),
         paths: Some(desktop_check::PATHS),
         gating: true,
     },
     Call {
         id: "sdk",
         name: "SDK",
-        workflow: || CallSdkCheck::new().job().inherit_secrets(),
+        workflow: || CallSdkCheck::new().job(),
         paths: Some(sdk_check::PATHS),
         gating: true,
     },
     Call {
         id: "observability-aws",
         name: "Observability AWS layer",
-        workflow: || CallObservabilityAws::new().job().inherit_secrets(),
+        workflow: || CallObservabilityAws::new().job(),
         paths: Some(observability_aws::PATHS),
         gating: true,
     },
     Call {
         id: "observability-image",
         name: "Observability image",
-        workflow: || CallObservabilityImage::new().job().inherit_secrets(),
+        workflow: || CallObservabilityImage::new().job(),
         paths: Some(observability_image::PATHS),
         gating: true,
     },
     Call {
         id: "observability-cluster",
         name: "Observability cluster",
-        workflow: || CallObservabilityCluster::new().job().inherit_secrets(),
+        workflow: || CallObservabilityCluster::new().job(),
         paths: Some(observability_cluster::PATHS),
+        gating: true,
+    },
+    Call {
+        id: "agent-language",
+        name: "Agent language",
+        workflow: || CallAgentLanguageCheck::new().job().inherit_secrets(),
+        paths: Some(agent_language_check::PATHS),
         gating: true,
     },
     Call {
@@ -255,7 +277,12 @@ const CALLS: &[Call] = &[
     Call {
         id: "macrod-update",
         name: "macrod update",
-        workflow: || CallTestMacrodUpdate::new().job().inherit_secrets(),
+        workflow: || {
+            CallTestMacrodUpdate::new()
+                .secret_aws_access_key(vars::AWS_ACCESS_KEY)
+                .secret_aws_secret_access_key(vars::AWS_SECRET_ACCESS_KEY)
+                .job()
+        },
         paths: Some(test_macrod_update::PATHS),
         gating: true,
     },

@@ -84,7 +84,17 @@ fragment GraphqlDocumentQuickAccessProperties on GraphqlSoupDocument {
 		isMetadata
 		value {
 			__typename
-			... on GraphqlSelectOptionPropertyValue { optionIds }
+			... on GraphqlSelectOptionPropertyValue {
+				optionIds
+				selectedOptions {
+					__typename
+					id
+					group
+					sourceOptionId
+					displayOrder
+					color
+				}
+			}
 		}
 	}
 }
@@ -105,6 +115,17 @@ fragment GraphqlProjectQuickAccessName on GraphqlSoupProject {
 	createdAt
 	updatedAt
 	viewedAt
+}
+
+# Read apart from GraphqlChannelQuickAccessFields: a record synced before the
+# server sent this field lacks it, and a read selecting it would drop the row.
+fragment GraphqlChannelOutsideMembers on GraphqlSoupChannel {
+	__typename
+	outsideMembers {
+		name
+		email
+		domain
+	}
 }
 
 fragment GraphqlChannelQuickAccessFields on GraphqlSoupChannel {

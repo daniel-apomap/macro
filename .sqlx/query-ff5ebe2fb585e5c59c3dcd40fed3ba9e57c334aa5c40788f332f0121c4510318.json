@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO property_options (\n                id, property_definition_id, display_order, string_value, color,\n                option_group, owner_user_id, owner_team_id\n            )\n            SELECT $1, $2, COALESCE(MAX(display_order) + 1, 0), $3, $4, $5, $6, $7\n            FROM property_options\n            WHERE property_definition_id = $2\n                AND COALESCE(owner_user_id, '') = COALESCE($6, '')\n                AND COALESCE(owner_team_id, '00000000-0000-0000-0000-000000000000'::uuid)\n                    = COALESCE($7, '00000000-0000-0000-0000-000000000000'::uuid)\n            RETURNING id, property_definition_id, display_order, number_value, string_value,\n                color, option_group, owner_user_id, owner_team_id, source_option_id,\n                archived_at, created_at, updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "property_definition_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_order",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "number_value",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "string_value",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "color",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "option_group",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "owner_user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "owner_team_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "source_option_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "archived_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ff5ebe2fb585e5c59c3dcd40fed3ba9e57c334aa5c40788f332f0121c4510318"
+}

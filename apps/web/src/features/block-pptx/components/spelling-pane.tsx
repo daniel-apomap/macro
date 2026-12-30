@@ -4,12 +4,11 @@
  * out like PowerPoint's; ends with "Spell check complete".
  */
 
-import { t } from '@app/lib/i18n';
+import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Button } from '@ui/components/Button';
 import { For, Show } from 'solid-js';
 import type { SpellingPaneState } from '../primitives/create-spelling-pane';
-import { PaneShell } from './pane-controls';
 
 export function SpellingPane(props: {
   pane: SpellingPaneState;

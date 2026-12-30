@@ -26,21 +26,19 @@ export function RecoverTaskDrafts(props: {
         <p>{t('workspaceTasks.unconfirmedTaskDrafts')}</p>
         <For each={props.drafts}>
           {(draft) => {
-            const title = () =>
-              draft.draft.title || t('workspaceTasks.untitledTask');
-            const creating = () => pending().includes(draft.id);
+            let text: HTMLSpanElement | undefined;
+            const label = () =>
+              `${pending().includes(draft.id) ? 'Creating: ' : 'Recover: '}${draft.draft.title || 'Untitled task'}`;
             return (
               <Button
                 variant="secondary"
                 class="mt-2 max-w-full"
-                tooltip={title()}
-                disabled={creating()}
+                tooltip={{ content: label(), measureTarget: () => text }}
+                disabled={pending().includes(draft.id)}
                 onClick={() => props.onOpen(draft.id)}
               >
-                <span class="truncate">
-                  {creating()
-                    ? t('workspaceTasks.creatingTaskDraft', { title: title() })
-                    : t('workspaceTasks.recoverTaskDraft', { title: title() })}
+                <span ref={text} class="truncate">
+                  {label()}
                 </span>
               </Button>
             );

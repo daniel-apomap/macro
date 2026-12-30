@@ -35,6 +35,7 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $isElementNode,
   $isLineBreakNode,
   $setSelection,
   COMMAND_PRIORITY_EDITOR,
@@ -281,6 +282,29 @@ function removeAppendedThread(
   );
 }
 
+/**
+ * The caret at the end of what the user wrote: before the appended thread
+ * when there is one, which may be folded out of sight, else at the body's end.
+ */
+export function $selectEndOfNote(replyingToId: string | undefined) {
+  for (const node of $findPreviousEmailNode(replyingToId)) {
+    if (!node) break;
+    const quote = node.getTopLevelElement() ?? node;
+    const note = quote.getPreviousSibling();
+    if ($isElementNode(note)) {
+      note.selectEnd();
+    } else {
+      // Nothing above the quote yet, or a block such as an image whose end
+      // is the quote's start: give the note a line of its own.
+      const line = $createParagraphNode();
+      quote.insertBefore(line);
+      line.select();
+    }
+    return;
+  }
+  $getRoot().selectEnd();
+}
+
 /** Whether the appended thread forwards or quotes, read from its header. */
 export function appendedThreadKind(
   editor: LexicalEditor,
@@ -475,6 +499,20 @@ export function prepareEmailBody(
   return prepareEmailBodyFromHtml(generatedHtml, appendReply);
 }
 
+/** Editor HTML with the thread a saved draft appends, marked to reopen as it. */
+export function appendThreadToEditorHtml(
+  html: string,
+  { replyingTo, replyType }: Omit<AppendedReply, 'reopenable'>
+) {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  if (!parsed.body.querySelector('.macro_quote')) {
+    parsed.body.appendChild(
+      getAppendedReplyElement(replyingTo, replyType, true)
+    );
+  }
+  return parsed.body.innerHTML;
+}
+
 /**
  * Same pipeline as {@link prepareEmailBody}, but starting from
  * editor-generated HTML instead of a live editor — for callers holding a
@@ -547,9 +585,7 @@ const STANDALONE_MEDIA_SELECTOR = 'img, video, audio, iframe, svg';
 /**
  * Whether any block outside the quoted thread holds text or media. Every
  * block counts, not just the first: a reply can open with an image, an empty
- * line before a list, or a heading. The free plan's watermark, which Send
- * Later saves with the draft and a reopened draft wraps in a block, is not
- * the user's writing either.
+ * line before a list, or a heading.
  */
 function bodyHasWrittenContent(body: HTMLElement): boolean {
   return Array.from(body.childNodes).some((block) => {
@@ -562,14 +598,8 @@ function bodyHasWrittenContent(body: HTMLElement): boolean {
       if (isMedia) return true;
     }
 
-    return textWithoutWatermark(block).trim() !== '';
+    return (block.textContent ?? '').trim() !== '';
   });
-}
-
-function textWithoutWatermark(node: Node): string {
-  if (!(node instanceof Element)) return node.textContent ?? '';
-  if (node.classList.contains('macro-watermark-node')) return '';
-  return Array.from(node.childNodes).map(textWithoutWatermark).join('');
 }
 
 /**

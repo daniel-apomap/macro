@@ -112,6 +112,81 @@ fn rfc3339_timestamps_use_validated_dates_offsets_and_fractional_seconds() {
     assert_eq!(parse_rfc3339_millis("not-a-timestamp"), None);
 }
 
+fn channel_named(search_text: &str) -> SearchDocument {
+    SearchDocument {
+        profile: SearchProfile::QuickAccessV1,
+        record_key: EntityKey::entity("GraphqlSoupChannel", &["1"]),
+        bucket: "channel".into(),
+        search_text: normalize_search_text(search_text),
+        timestamp_ms: 990,
+        source_hash: "a".into(),
+    }
+}
+
+const MODES: [TokenMatch; 2] = [TokenMatch::Subsequence, TokenMatch::UnbrokenRun];
+
+fn score(document: &SearchDocument, query: &str, token_match: TokenMatch) -> Option<f64> {
+    fuzzy_freshness_score(
+        document,
+        &SearchQuery::with_match(query, token_match),
+        1_000,
+    )
+}
+
+#[test]
+fn a_word_matches_as_an_unbroken_run_only_when_the_request_asks() {
+    // Each query's letters occur in order in the first name, spread across words.
+    for (query, scattered, holds_it) in [
+        ("acme", "Macro Support x campus events", "Acme renewal"),
+        ("team", "The contract amendment", "Support team"),
+        ("copper", "Macro Support x cold paper", "north-copper"),
+    ] {
+        let scattered = channel_named(scattered);
+        let holds_it = channel_named(holds_it);
+        for token_match in MODES {
+            let request = SearchQuery::with_match(query, token_match);
+            let loose = token_match == TokenMatch::Subsequence;
+            assert_eq!(request.matches(&scattered.search_text), loose, "{query}");
+            assert_eq!(
+                score(&scattered, query, token_match).is_some(),
+                loose,
+                "{query}"
+            );
+            assert!(request.matches(&holds_it.search_text), "{query}");
+            assert!(score(&holds_it, query, token_match).is_some(), "{query}");
+        }
+    }
+}
+
+#[test]
+fn a_request_without_a_token_match_gets_the_looser_one() {
+    let request: SearchRequest = serde_json::from_value(serde_json::json!({
+        "profile": "quick-access-v1",
+        "query": "qtr",
+        "limit": 20,
+        "nowMs": 1_000,
+    }))
+    .unwrap();
+    assert_eq!(request.token_match, TokenMatch::Subsequence);
+    let strict: SearchRequest = serde_json::from_value(serde_json::json!({
+        "profile": "quick-access-v1",
+        "query": "qtr",
+        "tokenMatch": "unbrokenRun",
+        "limit": 20,
+        "nowMs": 1_000,
+    }))
+    .unwrap();
+    assert_eq!(strict.token_match, TokenMatch::UnbrokenRun);
+}
+
+#[test]
+fn query_words_split_at_unicode_white_space_as_the_browser_splits_them() {
+    for token_match in MODES {
+        assert!(SearchQuery::with_match("weekly\u{85}plan", token_match).matches("weekly plan"));
+        assert!(!SearchQuery::with_match("weekly\u{feff}plan", token_match).matches("weekly plan"));
+    }
+}
+
 #[test]
 fn subsequence_scoring_measures_spans_in_characters() {
     assert_eq!(subsequence_score("aéxb", "ab"), Some(0.5));
@@ -127,8 +202,19 @@ fn fuzzy_matching_rewards_prefix_and_freshness() {
         timestamp_ms: 990,
         source_hash: "a".into(),
     };
-    assert!(fuzzy_freshness_score(&recent, "qtr plan", 1_000).is_some());
-    assert!(fuzzy_freshness_score(&recent, "missing", 1_000).is_none());
+    assert!(score(&recent, "qtr plan", TokenMatch::Subsequence).is_some());
+    assert!(score(&recent, "qtr plan", TokenMatch::UnbrokenRun).is_none());
+    let run = TokenMatch::UnbrokenRun;
+    let word_start = score(&recent, "quart plan", run).unwrap();
+    assert!(word_start > score(&recent, "arter plan", run).unwrap());
+    let stale = SearchDocument {
+        timestamp_ms: 0,
+        ..recent.clone()
+    };
+    assert!(word_start > score(&stale, "quart plan", run).unwrap());
+    for token_match in MODES {
+        assert!(score(&recent, "missing", token_match).is_none());
+    }
 }
 
 #[test]
@@ -141,15 +227,17 @@ fn commas_separate_query_tokens_in_any_order() {
         timestamp_ms: 990,
         source_hash: "a".into(),
     };
-    for query in ["avery, blair", "blair, avery", "blair,avery", "blair, ave"] {
-        assert!(
-            fuzzy_freshness_score(&group, query, 1_000).is_some(),
-            "{query} must match"
-        );
-        assert!(SearchQuery::new(query).matches(&group.search_text));
+    for token_match in MODES {
+        for query in ["avery, blair", "blair, avery", "blair,avery", "blair, ave"] {
+            assert!(
+                score(&group, query, token_match).is_some(),
+                "{query} must match"
+            );
+            assert!(SearchQuery::with_match(query, token_match).matches(&group.search_text));
+        }
+        assert!(score(&group, "blair, casey", token_match).is_none());
+        assert!(score(&group, " , ", token_match).is_none());
     }
-    assert!(fuzzy_freshness_score(&group, "blair, casey", 1_000).is_none());
-    assert!(fuzzy_freshness_score(&group, " , ", 1_000).is_none());
 }
 
 #[test]
@@ -256,6 +344,62 @@ fn crm_contact_projection_indexes_name_email_and_removes_hidden_records() {
 }
 
 #[test]
+fn a_channel_is_found_by_its_outside_members_but_never_by_their_whole_address() {
+    let key = EntityKey::entity("GraphqlSoupChannel", &["support"]);
+    let mut record = string_record(&[
+        ("__typename", "GraphqlSoupChannel"),
+        ("name", "Support x north"),
+        ("channelType", "private"),
+    ]);
+    let member = |fields: &[(&str, &str)]| CacheValue::Object(string_record(fields).fields);
+    let mut free_mail = string_record(&[("name", "Fay Fernsby"), ("email", "fay@free.example")]);
+    free_mail.fields.insert("domain".into(), CacheValue::Null);
+    let mut unnamed = string_record(&[("email", "ivo@north.example")]);
+    unnamed.fields.insert("name".into(), CacheValue::Null);
+    record.fields.insert(
+        "outsideMembers".into(),
+        CacheValue::List(vec![
+            member(&[
+                ("name", "Ana Customer"),
+                ("email", "ana@copper.example"),
+                ("domain", "copper.example"),
+            ]),
+            CacheValue::Object(free_mail.fields),
+            CacheValue::Object(unnamed.fields),
+        ]),
+    );
+    let documents = project_search_documents(&key, &record);
+    assert_eq!(documents.len(), 1);
+    let text = &documents[0].search_text;
+    for found in [
+        "copper",
+        "ana",
+        "customer",
+        "fay",
+        "ivo",
+        "north",
+        "copper.example",
+    ] {
+        assert!(
+            SearchQuery::with_match(found, TokenMatch::UnbrokenRun).matches(text),
+            "{found} in {text}"
+        );
+    }
+    for missed in ["free", "fay@free", "ana@copper.example", "example", "exa"] {
+        assert!(
+            !SearchQuery::with_match(missed, TokenMatch::UnbrokenRun).matches(text),
+            "{missed} in {text}"
+        );
+    }
+
+    record.fields.remove("outsideMembers");
+    assert_eq!(
+        project_search_documents(&key, &record)[0].search_text,
+        normalize_search_text("Support x north")
+    );
+}
+
+#[test]
 fn email_projection_matches_subject_and_all_senders_but_never_bodies() {
     let key = EntityKey::entity("GraphqlSoupEmailThread", &["thread"]);
     let mut record = string_record(&[
@@ -291,13 +435,14 @@ fn email_projection_matches_subject_and_all_senders_but_never_bodies() {
             cursor: None,
             limit: 50,
             now_ms: 0,
+            token_match: Default::default(),
         };
         let normalized = SearchQuery::new(query);
         let mut ranker = SearchRanker::new(&request, &normalized);
         for document in &documents {
             ranker.push(document.as_borrowed());
         }
-        let page = ranker.finish();
+        let page = ranker.finish(0);
         assert_eq!(page.documents.len(), 1, "{query}");
     }
     record.fields.insert("name".into(), CacheValue::Null);

@@ -1,7 +1,7 @@
 # The observability EKS cluster in Ohio. Argo CD syncs main from this path.
 {
   nixidy.target = {
-    repository = "https://github.com/macro-inc/macro.git";
+    repository = "git@github.com:macro-inc/macro-internal.git";
     branch = "main";
     rootPath = "./infra/k8s/observability/cluster/manifests/prod";
   };
@@ -53,11 +53,10 @@
       "10.88.1.0/24"
     ];
     # ../aws settings `privateIngest`: the internal NLB behind the
-    # PrivateLink endpoint service. Off until the AWS layer has made its
-    # target group: a binding to a missing one holds every new edge pod
-    # unready. Flip `enable` in a change of its own after that apply.
+    # PrivateLink endpoint service. On since the AWS layer made its target
+    # group; a binding to a missing one would hold every new edge pod unready.
     privateIngest = {
-      enable = false;
+      enable = true;
       targetGroup = "obs-k8s-otlp-private";
       sourceCidrs = [
         "10.88.48.0/27"
@@ -110,6 +109,9 @@
     ssh = {
       hostname = "ssh.git.macro-internal.com";
       targetGroup = "obs-k8s-forgejo-ssh";
+      # Its node's tag in the tailnet (`macro.tailscale`), which the policy
+      # lets members reach on tcp:22 and the operator's tag owns.
+      tailnet.tag = "tag:forgejo";
     };
     # ../aws outputs forgejo_db_address and forgejo_db_secret_arn
     # (`nix run .#tofu -- main output`), as `{ host; secretArn; }`. Forgejo
@@ -118,6 +120,12 @@
       host = "observability-forgejo.c7laebw90i5d.us-east-2.rds.amazonaws.com";
       secretArn = "arn:aws:secretsmanager:us-east-2:569036502058:secret:rds!db-15fe1783-35cf-42c0-9f09-cec4d93e7506-cAIFqn";
     };
+  };
+  # ../aws settings `tailnet` (README "Tailnet"): the tailnet Forgejo's SSH
+  # is on, through the operator's OAuth client in `oauthSecret`.
+  macro.tailscale = {
+    tailnet = "tail41eab0.ts.net";
+    oauthSecret = "observability/k8s/tailscale-operator";
   };
   macro.forgejoRunners.privateCidrs = [
     # The VPC (../aws), the cluster's Service range

@@ -1,6 +1,6 @@
 # notification_outbound
 
-Part of Notifications: adapters behind the `notification_core` ports, one file per channel or concern: `fanout_realtime.rs` + `kafka_realtime.rs` (live WebSocket fan-out), `mobile.rs` + `sns_endpoint.rs` (push), `email.rs` + `digest_batcher.rs` (digest emails; `email.rs`'s `SignedUnsubscribeLinks` signs the domain's `models/signing.rs` unsubscribe placeholders per recipient), `repository.rs` (owned Postgres queries), `withdrawal.rs` (durable suppression), `item_preferences.rs` (owner-scoped single and atomic bulk snooze/mute, and a channel's mentions-only level), `retention.rs` (bounded 30-day cleanup). Family guide: [`notification`](../AGENTS.md).
+Part of Notifications: adapters behind the `notification_core` ports, one file per concern: `fanout_realtime.rs` + `kafka_realtime.rs` (live WebSocket fan-out), `mobile.rs` + `sns_endpoint.rs` (push), `email.rs` + `digest_batcher.rs` (digest emails; `email.rs`'s `SignedUnsubscribeLinks` signs the domain's `models/signing.rs` unsubscribe placeholders per recipient), `repository.rs` (owned Postgres queries), `withdrawal.rs` (durable suppression), `item_preferences.rs` (owner-scoped single and atomic bulk snooze/mute, and a channel's mentions-only level), `retention.rs` (bounded 30-day cleanup). Family guide: [`notification`](../AGENTS.md).
 
 ## Map
 
@@ -18,8 +18,8 @@ Part of Notifications: adapters behind the `notification_core` ports, one file p
 - `kafka_realtime`: Kafka-backed realtime notification delivery.
 - `websocket`: Uses `connection_gateway_client`.
 - `last_online_checker`: Implementation of [LastOnlineChecker] that delegates to [LastOnlineService].
-- `merge`: Notifications follow a merged entity to the one that stays.
-- also: `message_receipt_repository`, `mobile`, `notification_events`, `push_notification_checker`, `push_notification_event_queue`, `queue`, `rate_limit`, `repository`, `retention`, `section_settings`, `sns_endpoint`, `user_existence_checker`, `withdrawal`
+- `merge`: Notifications follow a merged entity to the kept one.
+- also: `message_receipt_repository`, `mobile`, `notification_events`, `opt_out`, `push_notification_checker`, `push_notification_event_queue`, `queue`, `rate_limit`, `removal`, `repository`, `retention`, `section_settings`, `sns_endpoint`, `user_existence_checker`, `withdrawal`
 
 ## Start here
 
@@ -37,9 +37,9 @@ Part of Notifications: adapters behind the `notification_core` ports, one file p
 
 ## Checks
 
-- `cargo test -p notification_outbound --all-features` (`SQLX_OFFLINE` unset;
+- `just rust-test -p notification_outbound --all-features` (`SQLX_OFFLINE` unset;
   needs local MacroDB and Redis).
-- For test edits, also run `RUSTFLAGS=-Dwarnings cargo check -p
+- For test edits, also run `just rust-check -p
   notification_outbound --all-features --tests` against the live schema.
   Ordinary clippy does not compile test-only code, while CI rejects its
   warnings.

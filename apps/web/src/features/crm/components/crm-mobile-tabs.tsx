@@ -16,6 +16,8 @@ export function CrmMobileTabs(props: {
   sales: readonly PillTabItem[];
   leading?: JSX.Element;
   onNavigate(id: string): void;
+  /** A long press on a pipeline opens its actions. */
+  onPipelineMenu?(pipelineId: string): void;
 }) {
   const items = (): PillTabItem[] => [
     ...[
@@ -25,10 +27,14 @@ export function CrmMobileTabs(props: {
       value: record.id,
       label: record.label,
     })),
-    ...props.pipelines.map((pipeline) => ({
-      value: pipelineTab(pipeline.id),
-      label: pipeline.name,
-    })),
+    ...props.pipelines.map((pipeline) => {
+      const openMenu = props.onPipelineMenu;
+      return {
+        value: pipelineTab(pipeline.id),
+        label: pipeline.name,
+        onContextMenu: openMenu ? () => openMenu(pipeline.id) : undefined,
+      };
+    }),
     ...props.sales,
     ...(props.canAccess ? props.lists : []).map((list) => ({
       value: `list:${list.id}`,

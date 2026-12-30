@@ -1,13 +1,16 @@
 import type { IUser } from '@core/user';
-import type { TaskStatusCategories } from '@property/utils/task-status';
+import type { SelectedOption } from '@property/utils/task-status';
 import type { EntityType } from '@service-properties/generated/schemas/entityType';
 import type { Accessor } from 'solid-js';
+import type { CombinedEntity } from './entityUtils';
 
 export type SelectableOption = {
   id: string;
   label: string;
   disabled?: boolean;
   disabledReason?: string;
+  /** A Status option's group and source, so its icon shows its category. */
+  status?: SelectedOption;
 };
 
 export type OptionSelectorConfig = {
@@ -70,10 +73,10 @@ export type EntitySelectorConfig = {
   requireTaskEdit?: boolean;
   /** Hide new finished task choices for dependency properties only. */
   filterClosedTasks?: boolean;
-  /** Authorized status catalog snapshot, when available. */
-  statusCategories?: Accessor<TaskStatusCategories>;
   /** Entities already linked to the destination are not selectable again. */
   excludedIds?: Accessor<ReadonlySet<string>>;
+  /** Rows not offered, judged by what the row itself says. */
+  excludeEntity?: (entity: CombinedEntity) => boolean;
   /**
    * The listed people outside the viewer's team, whom the list heads as a
    * section between the team and the agents while nothing is typed.
@@ -87,6 +90,8 @@ export type EntitySelectorConfig = {
   /** When the query is a valid email that is not already in the pool,
    * offer it as an "Add {email}" row (calendar guests, share sheets). */
   allowCustomEmail?: boolean;
+  /** Hide automated mailboxes from suggestions unless their full address is typed. */
+  hideAutomatedAddresses?: boolean;
   /** A complete typed address names that exact person, also outside
    * `users`: one with a Macro account is offered to pick, and one without is
    * offered to `invite` when given (Share's invite) and never picked. */

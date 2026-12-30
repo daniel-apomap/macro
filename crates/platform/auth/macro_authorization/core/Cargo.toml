@@ -6,7 +6,9 @@ version = "0.1.0"
 
 [dependencies]
 workspace-hack = { version = "0.1", path = "../../../../workspace_hack" }
+account_manager_scope = { workspace = true, default-features = false }
 bot_id = { workspace = true }
+chrono = { workspace = true }
 constant_time_eq = { workspace = true }
 harness_id = { workspace = true }
 macro_user_id = { workspace = true }
@@ -18,4 +20,8 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 harness_id = { workspace = true, features = ["test-utils"] }
+opentelemetry = { workspace = true, features = ["trace"] }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
+tracing-opentelemetry = { workspace = true }
+tracing-subscriber = { workspace = true }

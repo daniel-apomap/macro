@@ -96,7 +96,7 @@ its own (a CRM email sharing notice, a vault request, a runtime's access
 notice) opens in place instead, and is marked seen as it opens. With a preview open, `j`/`k` move it along the
 list and through unfolded notifications; `l` or the right arrow unfolds the focused
 stack and the left arrow folds it from anywhere inside it. Opening a notification
-marks its whole row seen. Each unfolded notification has its own **Mark done** on hover, or `e` while it is focused, or a left swipe on touch: it completes that notification and the ones about the same message, the stack counts one less, and the stack's last one completes the row; a preview of it, and the list's focus, move to the stack's next notification (to the row when one is left). Undo works as for a row. Choosing what's
+marks its whole row seen. Each unfolded notification has its own **Mark done** on hover, or `e` while it is focused, or a left swipe on touch: it completes that notification and the ones about the same message, the stack counts one less, and the stack's last one completes the row; a preview of it, and the list's focus when it was on it, move to the stack's next notification (to the row when one is left). Undo works as for a row. Choosing what's
 shown again with a click or Enter re-aims it; Home on the first row or End on the last
 leaves an item's preview as it is, so a key pressed in it next, such as `n` from a
 thread's Reply, stays in it (a calendar event is re-aimed either way, as on Home). A calendar event or join request opens the Calendar
@@ -115,9 +115,13 @@ preview says **Content already open**.
 Shift-click or the
 alternate key opens a new split, a project's at that message, or moves a split
 already showing the project there. Hover a row and choose **Mark done**, or press `e`, to complete that row
-only: the channel thread stays when the channel's top-level row is done, and an
-open preview and the list's focus move to the next row, so `e` again completes
-that one and the arrows go on from it. A previewed email's checkmark, and `e` inside
+only: the channel thread stays when the channel's top-level row is done. An
+open preview moves to the next row, and so does the list's focus when it was on
+the row, so `e` again completes that one and the arrows go on from it. One row
+at a time looks focused, and `e` acts on it: the list's focused row, or the
+shown row while nothing in the list is focused (a row opened from the address).
+The keyboard, a click on a row, its menu and a done move the focus; hovering a
+row only tints it, lighter than the focused row, and never moves it. A previewed email's checkmark, and `e` inside
 the thread, are the row's Mark done: they archive the thread and move on the
 same way. A toast offers **Undo**, as does
 `⌘Z`/`Ctrl+Z`. A new notification in a done row brings it back. An empty inbox
@@ -191,17 +195,20 @@ isolates a kind; the isolated kind offers **All** to restore everything. These
 shortcuts appear on row hover or keyboard focus on desktop and stay visible
 on touch. Space toggles a desktop row, Shift+Enter activates its Only/All
 shortcut, and Enter selects it and closes the menu. **Select all** and **None**
-sit above the choices. None shows no results, disables Clear notifications,
-and stays empty after reload. Select all includes future server kinds too.
+sit above the choices as buttons; on desktop, Tab moves between the rows, Select
+all and None, and returns to the row it left. None shows no results, disables
+Clear notifications, and stays empty after reload. Select all includes future server kinds too.
 
 Mentions covers channel and comment mentions; Replies covers channel and comment
 threads. A row listed under multiple kinds appears once if any selected kind
 matches. Clearing any matching kind takes that row whole. The trigger counts
-excluded kinds. **Reset filters** restores all kinds without changing All/Unread.
+excluded kinds. **Clear filters** (**Clear all** on touch) restores all kinds
+without changing All/Unread.
 Choices persist per user; legacy empty selections migrate to all, preserving
-what was visible. The touch sheet keeps Reset and **Show notifications** in its
+what was visible. The touch sheet keeps Clear all and **Show notifications** in its
 footer; Show notifications dismisses the sheet, since changes apply immediately.
-Selections without matching rows show **No notifications match these filters**.
+Selections without matching rows show **No notifications match these filters**
+with **Clear filters**.
 
 **Display options** (sliders, beside the filter and Clear, desktop only) offers
 **Condensed** and **Notification settings…**. Condensed (kept per user) shows
@@ -570,9 +577,8 @@ Agent pings** turns them off; a muted or snoozed entity stays quiet).
 Sending is behind the `enable-agent-notifications` flag, read for the sender:
 with it off the call answers 403 "agent notifications are not enabled for this
 account", and 503 when the flag cannot be read. The same flag shows the Agent
-pings setting, and its entry in settings search, in the web app. On a local
-stack both sides are on for everyone; `VITE_ENABLE_AGENT_NOTIFICATIONS=false`
-turns the web side off there. A deployment asks PostHog, and the notification
+pings setting, and its entry in settings search, in the web app. A local stack
+reads both sides from its flagPig. A deployment asks PostHog, and the notification
 service needs `POSTHOG_API_KEY` to do so: without it nobody can send.
 
 `body` is the whole message: required, at most 280 characters once trimmed

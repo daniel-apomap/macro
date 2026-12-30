@@ -95,8 +95,8 @@ export function TagEditorDialog(props: {
 
   const title = () =>
     props.mode?.type === 'create'
-      ? t('settingsTags.createTag')
-      : t('settingsTags.editTag');
+      ? t('taskProperties.createTag')
+      : t('taskProperties.editTag');
   const pending = () =>
     createTag.isPending || updateTag.isPending || deleteTag.isPending;
   const trimmedLabel = () => label().trim();
@@ -209,7 +209,7 @@ export function TagEditorDialog(props: {
         </CommandMenuShell.Header>
         <CommandMenuShell.Body>
           <div class="bg-surface">
-            <EditorRow label={t('settingsTags.name')}>
+            <EditorRow label={t('taskProperties.fieldName')}>
               <input
                 ref={nameInputRef}
                 value={label()}
@@ -218,11 +218,11 @@ export function TagEditorDialog(props: {
                   if (event.key === 'Enter' && canSubmit()) submit();
                 }}
                 class="h-9 w-full rounded-md border border-edge-muted bg-surface px-3 text-sm text-ink outline-none placeholder:text-ink-placeholder focus:border-accent"
-                placeholder={t('settingsTags.tagName')}
+                placeholder={t('taskProperties.tagNamePlaceholder')}
               />
             </EditorRow>
 
-            <EditorRow label={t('settingsTags.color')}>
+            <EditorRow label={t('taskProperties.fieldColor')}>
               <ColorSwatches
                 value={color()}
                 onChange={(option) => setColor(option.color)}
@@ -230,18 +230,18 @@ export function TagEditorDialog(props: {
             </EditorRow>
 
             <Show when={props.mode?.type === 'create'}>
-              <EditorRow label={t('settingsTags.sharing')}>
+              <EditorRow label={t('taskProperties.fieldSharing')}>
                 <Tabs
-                  aria-label={t('settingsTags.sharing')}
+                  aria-label={t('taskProperties.fieldSharing')}
                   size="sm"
                   touch="inset"
                   options={[
                     {
                       value: 'team',
-                      label: t('settingsTags.team'),
+                      label: t('taskProperties.ownerTeam'),
                       disabled: !props.teamAvailable,
                     },
-                    { value: 'user', label: t('settingsTags.personal') },
+                    { value: 'user', label: t('taskProperties.ownerPersonal') },
                   ]}
                   value={scope()}
                   onChange={setScope}
@@ -277,7 +277,7 @@ export function TagEditorDialog(props: {
               disabled={!canSubmit() || pending()}
               onClick={submit}
             >
-              {t('workspaceComms.save')}
+              {t('taskProperties.save')}
               <Hotkey shortcut="cmd+enter" theme="current" />
             </Button>
           </div>

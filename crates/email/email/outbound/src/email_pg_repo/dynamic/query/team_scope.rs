@@ -9,7 +9,9 @@
 //! it is full:
 //!
 //! - A *stream* lists threads in `(effective_ts, id)` order after applying
-//!   the inbox, the filter's thread-level terms and the cursor. The *superset*
+//!   the inbox, the filter's thread-level terms and the cursor, and skips
+//!   threads a system rule withholds from every team read
+//!   (`NOT_WITHHELD`). The *superset*
 //!   stream fetches each distinct address-index match by primary key, then
 //!   filters and sorts those rows (`matching_threads`, without mailbox facts),
 //!   which is cheap when the record is rare in the team's mail. The *inbox*
@@ -224,6 +226,12 @@ const ALLOWED_HEAD: &str = r#"
                         AND NOT crm_email_thread_excluded(cb.team_id, cb.macro_id, cb.link_id, t.id)
 "#;
 const ALLOWED: &str = include_str!("team_scope/allowed.sql");
+
+/// Leaves out a thread `email_threads.hidden_reason` withholds from every
+/// team read, Macro's sign-in mail among them, before the message match
+/// walks it. The flag is set as its mail lands, so this reads only the row
+/// the stream already fetched.
+const NOT_WITHHELD: &str = " AND t.hidden_reason IS NULL";
 
 /// A thread whose own id is its dedupe key (it has no root Message-ID) is a
 /// copy of a conversation keyed by that id's text.
@@ -618,7 +626,13 @@ impl<'a> TeamRead<'a> {
                         ) AS t
                         WHERE TRUE"#,
         );
-        hidden_veto::push_passes(&mut builder, "t", &self.params.link_ids);
+        hidden_veto::push_passes(
+            &mut builder,
+            "t",
+            &self.params.link_ids,
+            &self.params.user_id,
+            self.team_id,
+        );
         builder.push(
             r#"
                         OFFSET 0
@@ -669,6 +683,7 @@ impl<'a> TeamRead<'a> {
         builder.push("\n                WHERE t.id <> ranked.id AND t.link_id = ANY(");
         builder.push_bind(self.inboxes.clone());
         builder.push(")");
+        builder.push(NOT_WITHHELD);
         self.thread_terms
             .clone()
             .push_into(&mut builder, &self.params.user_id);
@@ -713,7 +728,34 @@ impl<'a> TeamRead<'a> {
             SELECT consent.team_id, l.id AS link_id, l.macro_id"#,
         );
         if !self.selected_inboxes.is_empty() {
-            builder.push(",\n                   consent.mode, consent.active_rule_revision, member.team_role");
+            // A hidden record a selected rule names counts only for a reader
+            // who may see hidden records, as `crm_email_thread_allowed` takes it.
+            builder.push(
+                ",\n                   consent.mode, consent.active_rule_revision, \
+                 CASE WHEN NOT COALESCE((SELECT reader.team_role IN ('owner', 'admin') \
+                                         FROM team_user reader WHERE reader.team_id = ",
+            );
+            builder.push_bind(self.team_id);
+            builder.push(" AND reader.user_id = ");
+            builder.push_bind(self.params.user_id.clone());
+            builder.push(
+                "), FALSE) THEN 'member'::team_role \
+                 WHEN consent.owner_kind = 'shared' THEN \
+                     CASE WHEN EXISTS (\
+                         SELECT 1 FROM (\
+                             SELECT primary_macro_id FROM macro_user_links \
+                             WHERE link_id = l.id AND child_macro_id = l.macro_id OFFSET 0\
+                         ) mul \
+                         JOIN LATERAL (\
+                             SELECT 1 FROM team_user tu \
+                             WHERE tu.user_id = mul.primary_macro_id \
+                               AND tu.team_id = consent.team_id \
+                               AND tu.team_role IN ('owner', 'admin') \
+                             OFFSET 0\
+                         ) tu ON TRUE\
+                     ) THEN 'admin'::team_role ELSE 'member'::team_role END \
+                 ELSE member.team_role END AS team_role",
+            );
         }
         builder.push(
             r#"
@@ -723,8 +765,8 @@ impl<'a> TeamRead<'a> {
         );
         builder.push_bind(self.team_id);
         builder.push(
-            r#" AND consent.user_id = l.macro_id
-             AND consent.link_id = l.id AND "#,
+            r#" AND consent.link_id = l.id
+             AND consent.user_id = l.macro_id AND "#,
         );
         builder.push(if self.selected_inboxes.is_empty() {
             "consent.enabled"
@@ -733,7 +775,9 @@ impl<'a> TeamRead<'a> {
         });
         builder.push(
             r#"
-            JOIN team_user member ON member.team_id = "#,
+            LEFT JOIN team_user member
+              ON consent.owner_kind = 'member'
+             AND member.team_id = "#,
         );
         builder.push_bind(self.team_id);
         builder.push(
@@ -742,8 +786,54 @@ impl<'a> TeamRead<'a> {
         );
         builder.push_bind(self.inboxes.clone());
         builder.push(
-            r#") AND l.is_primary AND l.deleting_at IS NULL
-        ),
+            r#") AND l.deleting_at IS NULL
+              AND (
+                  (consent.owner_kind = 'member' AND member.user_id IS NOT NULL)
+                  OR (
+                      consent.owner_kind = 'shared'
+                      AND EXISTS (
+                          SELECT 1 FROM promoted_shared_mailboxes p
+                          WHERE p.macro_id = l.macro_id
+                      )
+                      AND EXISTS (
+                          SELECT 1
+                          FROM (
+                              SELECT primary_macro_id
+                              FROM macro_user_links
+                              WHERE link_id = l.id AND child_macro_id = l.macro_id
+                              OFFSET 0
+                          ) mul
+                          JOIN LATERAL (
+                              SELECT 1
+                              FROM team_user tu
+                              WHERE tu.user_id = mul.primary_macro_id AND tu.team_id = "#,
+        );
+        builder.push_bind(self.team_id);
+        builder.push(
+            r#" OFFSET 0
+                          ) tu ON TRUE
+                      )
+                  )
+              )"#,
+        );
+        if !self.selected_inboxes.is_empty() {
+            builder.push(
+                r#"
+              AND (
+                  consent.mode = 'all'
+                  OR EXISTS (
+                      SELECT 1 FROM crm_email_rule_revisions rev
+                      WHERE rev.team_id = consent.team_id
+                        AND rev.user_id = l.macro_id
+                        AND rev.revision = consent.active_rule_revision
+                        AND rev.link_id = l.id
+                  )
+              )"#,
+            );
+        }
+        builder.push("\n        ),");
+        builder.push(
+            r#"
         team_blocked AS MATERIALIZED (
             SELECT lower(domain) AS suffix FROM crm_blocked_domains WHERE team_id = "#,
         );
@@ -913,6 +1003,7 @@ impl<'a> TeamRead<'a> {
     /// The thread-level terms and, after the first page, the cursor. Inbox
     /// walks can use their index; matched threads apply them after the ID lookup.
     fn push_stream_filters(&self, builder: &mut QueryBuilder<'static, Postgres>, ts: &str) {
+        builder.push(NOT_WITHHELD);
         self.thread_terms
             .clone()
             .push_into(builder, &self.params.user_id);
@@ -929,7 +1020,13 @@ impl<'a> TeamRead<'a> {
     fn push_checks(&self, builder: &mut QueryBuilder<'static, Postgres>) {
         self.push_match_and_allowed(builder);
         builder.push("\n");
-        hidden_veto::push_passes(builder, "t", &self.params.link_ids);
+        hidden_veto::push_passes(
+            builder,
+            "t",
+            &self.params.link_ids,
+            &self.params.user_id,
+            self.team_id,
+        );
     }
 
     /// The message match and the privacy rule on `t`.
@@ -941,6 +1038,13 @@ impl<'a> TeamRead<'a> {
     }
 
     fn push_allowed(&self, builder: &mut QueryBuilder<'static, Postgres>) {
+        // Each guard's uncorrelated probe runs once per statement, including
+        // competing-copy guards, in the same snapshot as the candidate rows.
+        builder.push(" AND CASE WHEN (SELECT crm_email_team_has_private_records(");
+        builder.push_bind(self.team_id);
+        builder.push(")) THEN NOT crm_email_thread_private(");
+        builder.push_bind(self.team_id);
+        builder.push(", t.id) ELSE TRUE END");
         if !self.selected_inboxes.is_empty() {
             // Inclusion and exclusions inspect the same full thread. Share
             // its participants so long threads are not expanded twice for

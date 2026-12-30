@@ -74,11 +74,76 @@ test.each<[string, ToolCall, RegExp]>([
   ['merging a PR', bash('gh pr merge 7 --squash'), /pushes and merges/],
   ['pushing via the capability', from('git', 'push'), /doesn't land, push/],
   ['reading a secret', from('secrets', 'copySecret'), /no secret/],
+  ['filling a secret', from('browser', 'fillSecret'), /no secret/],
   ['setting a credential', from('tools', 'setCredential'), /no secret/],
   [
     'using a vault credential',
     from('vaultCredentials', 'httpRequest'),
     /no secret/,
+  ],
+  [
+    'requesting managed account access',
+    from('account-manager', 'requestAccountAccess'),
+    /managed Macro account/,
+  ],
+  [
+    'approving managed account access',
+    from('account-manager', 'approveAccountAccess'),
+    /managed Macro account/,
+  ],
+  [
+    'using a managed Macro client',
+    from('account-manager', 'managedMacro'),
+    /managed Macro account/,
+  ],
+  [
+    'reaching raw accountManager port',
+    script(
+      'export const main = async ({ context }: Script) => context.accountManager.list();'
+    ),
+    /raw ports/,
+  ],
+  [
+    'calling macro.accountManagers.askToManage via SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const m = await context.macro(); return m.accountManagers.askToManage(m.users.byId('macro|owner@example.com')); };"
+    ),
+    /raw ports|only reads Macro/,
+  ],
+  [
+    'calling macro.accountManagers.byId().approve via SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const m = await context.macro(); return m.accountManagers.byId('g1').approve(); };"
+    ),
+    /raw ports|only reads Macro/,
+  ],
+  [
+    'calling macro.accountManagers.byId().accept via SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const m = await context.macro(); return m.accountManagers.byId('g1').accept(); };"
+    ),
+    /raw ports|only reads Macro/,
+  ],
+  [
+    'calling approve on a handle via SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const m = await context.macro(); return m.harnesses.byId('h1').approve(); };"
+    ),
+    /only reads Macro/,
+  ],
+  [
+    'calling accept on a handle via SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const m = await context.macro(); return m.harnesses.byId('h1').accept(); };"
+    ),
+    /only reads Macro/,
+  ],
+  [
+    'destructuring accountManagers from SDK',
+    script(
+      "export const main = async ({ context }: Script) => { const { accountManagers } = await context.macro(); return accountManagers.between({ id: 'macro|owner@example.com' }); };"
+    ),
+    /raw ports/,
   ],
   [
     'changing a schedule',

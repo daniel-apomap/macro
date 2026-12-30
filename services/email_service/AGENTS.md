@@ -7,7 +7,7 @@ attachments, CRM). Policy lives in `crates/email`; see the
 
 ## Checks
 
-- `cargo test -p email_service` (`label_write_sim` needs Redis at `REDIS_URI`);
+- `just rust-test -p email_service` (`label_write_sim` needs Redis at `REDIS_URI`);
   races: the ignored `randomized_shard_*` tests and their `SIM_*` knobs.
 - `just check` here; boundary rules also run the
   [ast-grep tests](../../docs/development/style-guide.md#email-backend-boundary-checks).
@@ -41,9 +41,9 @@ attachments, CRM). Policy lives in `crates/email`; see the
 - Program runs read sign-in emails redacted (`rewrite_program_json`).
 - `AttachmentDeleted`: a newer draft revision owns the rows; skip it.
 - Local debug workers run on 2 MiB stacks: pass Gmail calls as a `BoxFuture`.
-- `POST /internal/admin/mail` runs the control plane's `mail` (harness only).
-- Without `POSTHOG_API_KEY` service flags read off and agent mailboxes answer
-  `not_an_agent`. `gmail_emulator` needs every `OVERRIDE_*` it lists, with
+- Internal gRPC (`email_service_rpc`, `:8448`, mTLS) requires `INTERNAL_RPC_*`.
+- `POSTHOG_API_KEY` is required; a failed flag read is off, and agent mailboxes
+  then answer `not_an_agent`. `gmail_emulator` needs every `OVERRIDE_*` it lists, with
   `OVERRIDE_GOOGLE_OAUTH_TOKEN_INFO_URL`, or calendar sync never starts.
 
 [IMAP host integration](../../docs/architecture/imap-engine.md#host-integration) (in process), [Outlook sync](../../docs/runbooks/outlook-sync.md),

@@ -1,9 +1,8 @@
 import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
-import {
-  disableAutoUpdateUi,
-  enableAutoUpdateUiOverride,
-} from '@core/constant/featureFlags';
+import { invoke } from '@app/lib/tauri/invoke';
+import { performBundleUpdate } from '@app/lib/tauri/perform-bundle-update';
+import { disableAutoUpdateUi } from '@core/constant/featureFlags';
 import { NATIVE_APP_TAB_ITEM } from '@core/constant/settingsTabsConfig';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { isPlatform } from '@core/util/platform';
@@ -13,7 +12,6 @@ import {
 } from '@macro/tauri/native-updates';
 import type { BundleUpdateStatus } from '@macro/tauri/TauriProvider';
 import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
 import { ResultAsync } from 'neverthrow';
 import { type Accessor, createResource, Show } from 'solid-js';
 import { match } from 'ts-pattern';
@@ -85,7 +83,7 @@ function runBundleUpdateAction(action: BundleUpdateAction) {
     .with('download', 'downloadAnyway', () =>
       invoke('grant_bundle_update', { approved: true })
     )
-    .with('reload', 'update', () => invoke('perform_update'))
+    .with('reload', 'update', () => performBundleUpdate('settings'))
     .exhaustive();
   fireAndForget(command, 'bundle-update');
 }
@@ -160,8 +158,7 @@ export function NativeAppPage(props: { updates?: NativeAppUpdates }) {
   const disableAutoUpdateUiFlag = useFeatureFlag(disableAutoUpdateUi);
   // The over-the-air bundle and its updates stay out of sight where the flag
   // asks; the desktop app's own updater is not over the air.
-  const showOta = () =>
-    enableAutoUpdateUiOverride ?? !disableAutoUpdateUiFlag().enabled;
+  const showOta = () => !disableAutoUpdateUiFlag().enabled;
   // Read once loaded, never while pending: a pending read would suspend the
   // settings tab's boundary and blank the page until every IPC call answers.
   const [versionResource] = createResource(installedVersion);

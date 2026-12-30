@@ -45,7 +45,7 @@ export function ProviderRow(props: {
             <CheckCircleIcon
               aria-hidden={false}
               class="size-3.5 text-success"
-              aria-label={t('settingsIntegrations.connected')}
+              aria-label={t('connectorImport.connected')}
             />
           </Show>
         </span>
@@ -65,14 +65,14 @@ export function ProviderRow(props: {
                 props.state === 'unknown' ||
                 props.state === 'connecting'
               }
-              aria-label={t('settingsIntegrations.connectNamed', {
-                app: props.provider.name,
+              aria-label={t('connectorImport.connectNamed', {
+                name: props.provider.name,
               })}
               onClick={() => props.onConnect()}
             >
               {props.state === 'connecting'
-                ? t('settingsIntegrations.connecting')
-                : t('settingsIntegrations.connect')}
+                ? t('connectorImport.connecting')
+                : t('connectorImport.connect')}
             </Button>
           </Show>
         }
@@ -81,8 +81,8 @@ export function ProviderRow(props: {
           variant="primary"
           size="sm"
           disabled={props.disabled}
-          aria-label={t('settingsIntegrations.importNamed', {
-            app: props.provider.name,
+          aria-label={t('connectorImport.importFromNamed', {
+            name: props.provider.name,
           })}
           onClick={() => props.onImport()}
         >
@@ -90,7 +90,7 @@ export function ProviderRow(props: {
             class="size-3 touch:size-6 shrink-0 pointer-events-none"
             aria-hidden="true"
           />
-          {t('settingsIntegrations.import')}
+          {t('connectorImport.import')}
         </Button>
       </Show>
     </li>

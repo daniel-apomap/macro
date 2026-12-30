@@ -3,10 +3,20 @@ import { QueryClient, QueryObserver } from '@tanstack/solid-query';
 import { expect, it } from 'vitest';
 import { crmKeys } from './keys';
 import {
+  type CrmVisibilityChange,
+  patchVisibilityDetails,
   patchVisibilitySnapshot,
-  updateVisibilityDetails,
+  refreshVisibilityDetails,
   visibilityDetailsFilter,
 } from './visibility-refresh';
+
+async function applyVisibilityChange(
+  client: QueryClient,
+  change: CrmVisibilityChange
+) {
+  const patched = await patchVisibilityDetails(client, change);
+  await refreshVisibilityDetails(client, change, patched);
+}
 
 it('updates cached suggestion pages and parent contacts without touching documents, dates, cursors or other companies', () => {
   const date = new Date('2026-10-15');
@@ -67,7 +77,7 @@ it('cancels pre-save REST reads before applying confirmed state', async () => {
         }),
     })
     .catch(() => undefined);
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'contact',
     id: 'contact-1',
     hidden: true,
@@ -121,7 +131,7 @@ it('patches company-capable search pages and cancels old responses without touch
         }),
     })
     .catch(() => undefined);
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'company',
     id: 'company-1',
     hidden: true,
@@ -142,7 +152,7 @@ it('patches company-capable search pages and cancels old responses without touch
   });
   expect(client.getQueryData(documentKey)).toEqual(page);
   expect(client.getQueryData(otherCompanyKey)).toEqual(page);
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'company',
     id: 'company-1',
     hidden: false,
@@ -185,7 +195,7 @@ it('archives a contact in place in Team lists and refreshes only the lists it ca
     team('company-2', false),
   ]);
 
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'contact',
     id: 'contact-1',
     hidden: true,
@@ -214,7 +224,7 @@ it("archives a contact detail's company summary with its company", async () => {
     hidden: false,
     company: { ...company, id: 'company-2' },
   });
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'company',
     id: 'company-1',
     hidden: true,
@@ -245,7 +255,7 @@ it('restore refreshes copied deal values and the team pipeline catalog while lea
   client.setQueryData(properties, ['legacy owner']);
   client.setQueryData(pipelines, []);
   client.setQueryData(unrelated, ['existing pipeline']);
-  await updateVisibilityDetails(client, {
+  await applyVisibilityChange(client, {
     kind: 'company',
     id: 'company-1',
     hidden: false,
@@ -301,7 +311,7 @@ it('reports a failed active Properties read after the pipeline refresh settles',
   });
   const stopProperties = propertyObserver.subscribe(() => {});
   const stopPipelines = pipelineObserver.subscribe(() => {});
-  const updating = updateVisibilityDetails(client, {
+  const updating = applyVisibilityChange(client, {
     kind: 'company',
     id: 'company-1',
     teamId: 'team-1',
@@ -316,5 +326,72 @@ it('reports a failed active Properties read after the pipeline refresh settles',
   expect(client.getQueryData(pipelines)).toEqual(['copied deal pipeline']);
   stopProperties();
   stopPipelines();
+  client.clear();
+});
+
+it('archiving a company or contact invalidates pipeline rows and affected record previews without touching pipeline schemas or catalogs', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  const pipelineRows = [
+    'crm',
+    'pipeline',
+    'pipe-1',
+    'database-editor',
+    'table-1',
+    'rows',
+    { filter: null, sort: [{ column: 'col-1', direction: 'ascending' }] },
+  ] as const;
+  const pipelineSchema = [
+    'crm',
+    'pipeline',
+    'pipe-1',
+    'database-editor',
+    'table-1',
+    'schema',
+  ] as const;
+  const companyPreview = crmKeys.pipelineRecordPreview(
+    'pipe-1',
+    'company-1'
+  ).queryKey;
+  const cascadedContactPreview = crmKeys.pipelineRecordPreview(
+    'pipe-1',
+    'contact-1'
+  ).queryKey;
+  const otherPreview = crmKeys.pipelineRecordPreview(
+    'pipe-1',
+    'company-2'
+  ).queryKey;
+  const pipelineCatalog = crmKeys.pipelines('team-1').queryKey;
+
+  client.setQueryData(crmKeys.company('company-1').queryKey, {
+    id: 'company-1',
+    name: 'Acme',
+    hidden: false,
+    emailSync: true,
+    contacts: [{ id: 'contact-1', companyId: 'company-1', hidden: false }],
+  });
+  client.setQueryData(pipelineRows, { rows: [], version: 1 });
+  client.setQueryData(pipelineSchema, { id: 'table-1' });
+  client.setQueryData(companyPreview, { id: 'company-1', name: 'Acme' });
+  client.setQueryData(cascadedContactPreview, { id: 'contact-1', name: 'Ada' });
+  client.setQueryData(otherPreview, { id: 'company-2', name: 'Globex' });
+  client.setQueryData(pipelineCatalog, ['pipe-1']);
+
+  await applyVisibilityChange(client, {
+    kind: 'company',
+    id: 'company-1',
+    hidden: true,
+    teamId: 'team-1',
+  });
+
+  expect(client.getQueryState(pipelineRows)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(companyPreview)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(cascadedContactPreview)?.isInvalidated).toBe(
+    true
+  );
+  expect(client.getQueryState(pipelineSchema)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(otherPreview)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(pipelineCatalog)?.isInvalidated).toBe(false);
   client.clear();
 });

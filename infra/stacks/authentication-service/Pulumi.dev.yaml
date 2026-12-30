@@ -1,6 +1,4 @@
 config:
-  # Enable after this environment runs the authentication image with RPC on 8445.
-  authentication-service:register_rpc_targets: false
   aws-native:region: us-east-1
   aws:region: us-east-1
   authentication-service:macro_db_secret_key: macro-db-dev
@@ -33,5 +31,3 @@ config:
   authentication-service:ga_api_secret: ga-api-secret
   authentication-service:meta_pixel_id: 639142540393286
   authentication-service:meta_access_token: meta-access-token
-  authentication-service:posthog_host: https://us.i.posthog.com
-  authentication-service:posthog_api_key: posthog-api-key

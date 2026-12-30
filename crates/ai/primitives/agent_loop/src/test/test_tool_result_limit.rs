@@ -1,5 +1,5 @@
 use crate::convert::to_rig_messages_limited;
-use crate::hook::{BridgeInputs, StreamBridge, ToolLoads};
+use crate::hook::{BridgeInputs, StreamBridge};
 use crate::stream::{StreamPart, ToolResponse};
 use crate::tool_result_limit::ToolResultLimit;
 use crate::types::{AssistantMessagePart, ChatMessage, ChatMessageContent, Role};
@@ -29,11 +29,11 @@ fn limited_bridge(
             register_loaded: Arc::new(|_| {
                 Box::pin(async {}) as Pin<Box<dyn Future<Output = ()> + Send>>
             }),
-            tool_loads: ToolLoads::default(),
             user_tool_finisher: None,
             stream_tool_calls: false,
             result_limit: Some(limit.clone()),
             gemini_replay: None,
+            round_model: None,
         },
         Arc::new(vec![]),
         CancellationToken::new(),

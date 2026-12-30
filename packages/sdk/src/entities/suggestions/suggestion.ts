@@ -299,6 +299,9 @@ export class Suggestion {
    * done, so do what it suggests yourself. Fails with 409 when the suggestion
    * changed since it was read: read it again. For the user's own agent; a
    * generation session gets a 403.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async accept(): Promise<void> {
     unwrap(
@@ -313,6 +316,9 @@ export class Suggestion {
    * The user doesn't want this open suggestion; a routine suggestion's routine
    * suggestion is dismissed with it. For the user's own agent; a generation
    * session gets a 403.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async dismiss(): Promise<void> {
     unwrap(
@@ -330,6 +336,9 @@ export class Suggestion {
    * dismissal stopped stays stopped: the suggestion shows `running` until it
    * has, then the user runs it again from the app. For the user's own agent; a
    * generation session gets a 403.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async restore(): Promise<void> {
     unwrap(
@@ -344,6 +353,9 @@ export class Suggestion {
    * shows `running` until the run has stopped, then `open`, with nothing made,
    * for the user to run again from the app. With no run under way nothing
    * changes. For the user's own agent; a generation session gets a 403.
+   *
+   * @experimental enable-suggestions
+   * @destructive
    */
   async stopRun(): Promise<void> {
     unwrap(
@@ -357,6 +369,9 @@ export class Suggestion {
    * Rewrite this open suggestion's title, summary, prompt, importance, categories,
    * topic or items, with a `reason`. Only a suggestions generation session may; its kind,
    * run mode and action never change. Routine suggestions aren't rewritten.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async rewrite(changes: SuggestionChanges): Promise<SuggestionWriteOutcome> {
     const { about, ...rest } = changes;
@@ -377,6 +392,9 @@ export class Suggestion {
    * the user's own unsent draft in the thread the suggestion is about, from
    * `macro.email.createDraft({thread, replyingTo, ...}, await thread.link())`.
    * Nothing is sent.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async attachDraft(
     draft: EmailDraft,
@@ -397,6 +415,9 @@ export class Suggestion {
    * Retire this open suggestion because it no longer matters, with a `reason`. Only
    * a suggestions generation session may. Suggesting its `dedupKey` again brings
    * it back.
+   *
+   * @experimental enable-suggestions
+   * @write
    */
   async retire(reason: string): Promise<SuggestionWriteOutcome> {
     return outcome(

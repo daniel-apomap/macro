@@ -91,6 +91,7 @@ export function mapCalendarEvent(
       reminders: mapReminders(source.reminders),
       creatorEmail: source.creatorEmail,
       creatorName: source.creatorName,
+      colorId: source.colorId,
     })),
     title: event.title,
     description: event.description,
@@ -105,6 +106,7 @@ export function mapCalendarEvent(
     organizerName: event.organizerName,
     creatorEmail: event.creatorEmail,
     creatorName: event.creatorName,
+    colorId: event.colorId,
     conferenceUrl: event.conferenceUrl,
     conferenceProvider:
       event.conferenceProvider === null
@@ -133,21 +135,59 @@ export function mapCalendarEvent(
   };
 }
 
+function occurrenceViewerCapabilities(
+  viewerCan: CalendarEvent['viewerCan'],
+  status: EventStatus,
+  attendees: readonly CalendarAttendee[]
+): CalendarEvent['viewerCan'] {
+  if (status === 'cancelled') {
+    return {
+      editDetails: false,
+      inviteGuests: false,
+      removeGuests: false,
+      setGuestPolicy: false,
+      rsvp: false,
+      organize: false,
+    };
+  }
+
+  const hasSelf = attendees.some((attendee) => attendee.isSelf);
+  const hasOtherGuests = attendees.some((attendee) => !attendee.isSelf);
+  const selfIsOrganizer =
+    viewerCan.organize ||
+    attendees.some((attendee) => attendee.isSelf && attendee.isOrganizer);
+  const rsvp = viewerCan.organize
+    ? viewerCan.setGuestPolicy && hasSelf && hasOtherGuests
+    : selfIsOrganizer
+      ? viewerCan.rsvp && hasSelf && hasOtherGuests
+      : viewerCan.rsvp && hasSelf;
+
+  return { ...viewerCan, rsvp };
+}
+
 /**
  * Maps an occurrence to the REST item. Like the REST listing, `event` is the
  * series event with this occurrence's exception applied: an overridden
  * title, description, or location replaces the event's and every copy's,
  * an overridden status replaces the status, and instance attendees replace
- * the attendee list.
+ * the attendee list and re-resolve RSVP capability.
  */
 export function mapCalendarOccurrence(
   occurrence: CalendarOccurrenceItemFieldsFragment
 ): CalendarOccurrenceItem {
   const event = mapCalendarEvent(occurrence.event);
-  const { overrideTitle, overrideDescription, overrideLocation } = occurrence;
+  const {
+    overrideTitle,
+    overrideDescription,
+    overrideLocation,
+    overrideColorId,
+  } = occurrence;
+  const nextColorId =
+    overrideColorId !== null ? overrideColorId || null : undefined;
   if (overrideTitle !== null) event.title = overrideTitle;
   if (overrideDescription !== null) event.description = overrideDescription;
   if (overrideLocation !== null) event.location = overrideLocation;
+  if (nextColorId !== undefined) event.colorId = nextColorId;
   event.sources = event.sources?.map((source) => ({
     ...source,
     ...(overrideTitle !== null ? { title: overrideTitle } : {}),
@@ -155,12 +195,23 @@ export function mapCalendarOccurrence(
       ? { description: overrideDescription }
       : {}),
     ...(overrideLocation !== null ? { location: overrideLocation } : {}),
+    ...(nextColorId !== undefined ? { colorId: nextColorId } : {}),
   }));
   if (occurrence.overrideStatus !== null) {
     event.status = restEnum<EventStatus>(occurrence.overrideStatus);
   }
   if (occurrence.overrideAttendees !== null) {
     event.attendees = occurrence.overrideAttendees.map(mapAttendee);
+  }
+  if (
+    occurrence.overrideStatus !== null ||
+    occurrence.overrideAttendees !== null
+  ) {
+    event.viewerCan = occurrenceViewerCapabilities(
+      event.viewerCan,
+      event.status,
+      event.attendees
+    );
   }
   return {
     event,

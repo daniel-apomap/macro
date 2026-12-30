@@ -4,14 +4,22 @@ import {
   PEOPLE_POLICY_VERSION,
 } from '@graphql-cache/people/generated';
 import type { PeopleCache } from '@graphql-cache/people/host';
-import { unsupportedContactSync } from '@graphql-cache/people/test-support';
+import {
+  NATIVE_LEGACY_POLICIES,
+  readByNativeHost,
+  unsupportedContactSync,
+} from '@graphql-cache/people/test-support';
+import { INITIAL_CACHE_REVISION } from '@graphql-cache/protocol';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { contactRecordKey } from './contact-key';
 import {
   type ContactDirectoryHost,
   ContactDirectoryScopeError,
   ContactDirectoryUnavailableError,
+  type ContactPeoplePolicy,
   readContactDirectory,
 } from './directory';
+import { MENTION_LIST_PRIORITY } from './list-priority';
 
 const checkpoint = vi.hoisted(() => vi.fn());
 const remote = vi.hoisted(() =>
@@ -1107,4 +1115,558 @@ it('does not hide errors or exceed bounded transport input/output', async () => 
     readContactDirectory(VIEWER, cache, { query: '', limit: 1 }, signal())
   ).rejects.toThrow('Contact response exceeds its window');
   expect(remote).not.toHaveBeenCalled();
+});
+
+it('upgrades unified policy-9 search options once a host answers policy 9', async () => {
+  const emailPolicy = {
+    mode: 'recipient' as const,
+    excluded: [],
+    affinityProfile: 'email' as const,
+    matchLocalPart: true,
+    excludeAutomated: true,
+  };
+  const host9 = host();
+  await readContactDirectory(
+    VIEWER,
+    host9,
+    { query: 'sam', policy: emailPolicy },
+    signal()
+  );
+  expect(host9.people.search).toHaveBeenCalledTimes(2);
+  expect(host9.people.search.mock.calls[0][0].mode).toBe('recipient');
+  expect('affinityProfile' in host9.people.search.mock.calls[0][0]).toBe(false);
+  expect('matchLocalPart' in host9.people.search.mock.calls[0][0]).toBe(false);
+  expect('excludeAutomated' in host9.people.search.mock.calls[0][0]).toBe(
+    false
+  );
+  expect(host9.people.search.mock.calls[1][0]).toMatchObject({
+    mode: 'recipient',
+    affinityProfile: 'email',
+    matchLocalPart: true,
+    excludeAutomated: true,
+  });
+
+  // Policy 9 is now cached on this host, so subsequent reads send policy-9 options directly.
+  await readContactDirectory(
+    VIEWER,
+    host9,
+    {
+      query: 'jdo',
+      policy: { ...emailPolicy, excludeAutomated: false },
+    },
+    signal()
+  );
+  expect(host9.people.search).toHaveBeenCalledTimes(3);
+  expect(host9.people.search.mock.calls[2][0]).toMatchObject({
+    mode: 'recipient',
+    affinityProfile: 'email',
+    matchLocalPart: true,
+    excludeAutomated: false,
+  });
+  // A policy 9 search is one an installed native app cannot read.
+  expect(() =>
+    readByNativeHost(8, 'search', host9.people.search.mock.calls[2][0])
+  ).toThrow('affinityProfile');
+});
+
+it('sends installed native hosts (policy 5-8) only searches they read, on first and later pages', async () => {
+  const policies: ContactPeoplePolicy[] = [
+    // Email composer, reply/forward and Universal Input drafts.
+    {
+      mode: 'recipient',
+      excluded: [VIEWER],
+      affinityProfile: 'email',
+      matchLocalPart: true,
+      excludeAutomated: true,
+    },
+    // Mail search `from:`/`to:`/`cc:`/`bcc:` suggestions.
+    {
+      mode: 'recipient',
+      excluded: [],
+      affinityProfile: 'email',
+      matchLocalPart: true,
+      excludeAutomated: false,
+    },
+    {
+      mode: 'mention',
+      excluded: [VIEWER],
+      listPriority: MENTION_LIST_PRIORITY,
+      onlyListed: true,
+      affinityProfile: 'general',
+      matchLocalPart: true,
+    },
+  ];
+  for (const nativePolicy of NATIVE_LEGACY_POLICIES) {
+    for (const policy of policies) {
+      // A fresh host each time, so every first page meets an unknown policy.
+      const cache = host();
+      cache.people.search.mockImplementation(async (request) => {
+        readByNativeHost(nativePolicy, 'search', request);
+        return {
+          kind: 'page',
+          policyVersion: nativePolicy,
+          people: [person],
+          truncated: true,
+          nextCursor: 'position',
+        };
+      });
+      const first = await readContactDirectory(
+        VIEWER,
+        cache,
+        { query: 'sam', policy },
+        signal()
+      );
+      const next = await readContactDirectory(
+        VIEWER,
+        cache,
+        { query: 'sam', policy, cursor: first.nextCursor ?? undefined },
+        signal()
+      );
+      expect([first.source, next.source]).toEqual(['cache', 'cache']);
+      // Only a list order is resent, to a host that reads one.
+      const resendsLists = nativePolicy >= 7 && !!policy.listPriority;
+      expect(
+        cache.people.search.mock.calls.map(
+          ([request]) => request.listPriority !== undefined
+        )
+      ).toEqual(resendsLists ? [false, true, true] : [false, false]);
+    }
+  }
+});
+
+it('classifies exact local part and local-part prefix on server fallback when matchLocalPart is enabled', async () => {
+  const nodes = [
+    {
+      id: '1',
+      userId: 'macro|sam@example.com',
+      email: 'sam@example.com',
+      name: 'River Brooks',
+    },
+    {
+      id: '2',
+      userId: 'macro|sam+alt@example.com',
+      email: 'sam+alt@example.com',
+      name: 'Sam Alt',
+    },
+    {
+      id: '3',
+      userId: 'macro|jdoe@example.com',
+      email: 'jdoe@example.com',
+      name: 'Jordan Doe',
+    },
+  ];
+  remote.mockResolvedValue({
+    user: { id: VIEWER, contacts: { nodes, nextCursor: null } },
+  });
+  named.mockResolvedValue({
+    user: { id: VIEWER, contacts: { nodes: [], nextCursor: null } },
+  });
+  lookedUp.mockResolvedValue({
+    user: { id: VIEWER, contactsByUserIds: [] },
+  });
+
+  const localPartPolicy = {
+    mode: 'recipient' as const,
+    excluded: [],
+    affinityProfile: 'email' as const,
+    matchLocalPart: true,
+  };
+  const emailPage = await readContactDirectory(
+    VIEWER,
+    undefined,
+    { query: 'sam', policy: localPartPolicy },
+    signal()
+  );
+  expect(emailPage.named?.exactLocalPart).toEqual(['macro|sam@example.com']);
+  expect(emailPage.named?.exact).toEqual(['macro|sam+alt@example.com']);
+
+  const legacyPage = await readContactDirectory(
+    VIEWER,
+    undefined,
+    { query: 'sam', policy: { mode: 'recipient', excluded: [] } },
+    signal()
+  );
+  expect(legacyPage.named?.exactLocalPart).toBeUndefined();
+  expect(legacyPage.named?.exact).toEqual(['macro|sam+alt@example.com']);
+  expect(legacyPage.named?.wordStart).toEqual([]);
+
+  const prefixPage = await readContactDirectory(
+    VIEWER,
+    undefined,
+    { query: 'jdo', policy: localPartPolicy },
+    signal()
+  );
+  expect(prefixPage.named?.wordStart).toEqual(['macro|jdoe@example.com']);
+});
+
+it('reserves teammate lookup capacity when 500 scored email recipients are passed and preserves contains matches', async () => {
+  const scored = Array.from(
+    { length: 500 },
+    (_, i) => `macro|scored${i}@example.com`
+  );
+  scored[499] = 'macro|ann.local@example.com';
+  const teammates = ['macro|ann.teammate@example.com'];
+  remote.mockResolvedValue({
+    user: {
+      id: VIEWER,
+      contacts: {
+        nodes: [
+          {
+            id: '10',
+            userId: 'macro|joann@example.com',
+            email: 'joann@example.com',
+            name: 'Robert Smith',
+          },
+          {
+            id: '11',
+            userId: 'macro|jane@example.com',
+            email: 'jane@example.com',
+            name: 'Joanne Smith',
+          },
+        ],
+        nextCursor: null,
+      },
+    },
+  });
+  named.mockResolvedValue({
+    user: { id: VIEWER, contacts: { nodes: [], nextCursor: null } },
+  });
+  lookedUp.mockResolvedValue({
+    user: { id: VIEWER, contactsByUserIds: [] },
+  });
+
+  const page = await readContactDirectory(
+    VIEWER,
+    undefined,
+    {
+      query: 'ann',
+      policy: {
+        mode: 'recipient',
+        excluded: [],
+        affinityProfile: 'email',
+        matchLocalPart: true,
+      },
+      emailRecipients: scored,
+      teammates,
+    },
+    signal()
+  );
+  const lookedUpIds = lookedUp.mock.calls.at(-1)?.[0] as string[];
+  expect(lookedUpIds.length).toBeLessThanOrEqual(500);
+  expect(lookedUpIds).toContain('macro|ann.local@example.com');
+  expect(lookedUpIds).toContain('macro|ann.teammate@example.com');
+  expect(page.named?.contains).toEqual(['macro|jane@example.com']);
+});
+
+it('classifies exact local-part matches returned only in the ANY_NAME exact response when matchLocalPart is enabled', async () => {
+  const nameOnlyExact = {
+    id: '20',
+    userId: 'macro|other@example.com',
+    email: 'other@example.com',
+    name: 'Ann',
+  };
+  const localPartExact = {
+    id: '21',
+    userId: 'macro|ann@example.com',
+    email: 'ann@example.com',
+    name: 'Ann Jones',
+  };
+  // Neither contact is in the general page or lookedUp — both arrive solely via ANY_NAME (`people.exact`).
+  remote.mockResolvedValue({
+    user: { id: VIEWER, contacts: { nodes: [], nextCursor: null } },
+  });
+  named.mockResolvedValue({
+    user: {
+      id: VIEWER,
+      contacts: { nodes: [nameOnlyExact, localPartExact], nextCursor: null },
+    },
+  });
+  lookedUp.mockResolvedValue({
+    user: { id: VIEWER, contactsByUserIds: [] },
+  });
+
+  const emailPage = await readContactDirectory(
+    VIEWER,
+    undefined,
+    {
+      query: 'ann',
+      policy: {
+        mode: 'recipient',
+        excluded: [],
+        affinityProfile: 'email',
+        matchLocalPart: true,
+      },
+    },
+    signal()
+  );
+  expect(emailPage.named?.exactLocalPart).toEqual(['macro|ann@example.com']);
+  expect(emailPage.named?.exact).toEqual(['macro|other@example.com']);
+  expect(emailPage.users.map((u) => u.id)).toEqual([
+    'macro|ann@example.com',
+    'macro|other@example.com',
+  ]);
+
+  const legacyPage = await readContactDirectory(
+    VIEWER,
+    undefined,
+    { query: 'ann', policy: { mode: 'recipient', excluded: [] } },
+    signal()
+  );
+  expect(legacyPage.named?.exactLocalPart).toBeUndefined();
+  expect(legacyPage.named?.exact).toEqual([
+    'macro|other@example.com',
+    'macro|ann@example.com',
+  ]);
+});
+
+it('names the people a typed Mail search emails on a native host before policy 9, read from its cache by ID', async () => {
+  const principal = 'macro|wyates@newco.example.com';
+  const elsewhere = 'macro|w.yates@olderco.example.com';
+  const strangerHit = (email: string, name: string) => ({
+    ...person,
+    recordKey: contactRecordKey(VIEWER, `macro|${email}`),
+    userId: `macro|${email}`,
+    name,
+    email,
+    lastInteractionMs: null,
+  });
+  // What a policy 5-8 host answers: name tier, then address, no local parts.
+  const hostPage = [
+    strangerHit('aaron.wyatt@example.com', 'Aaron Wyatt'),
+    strangerHit('abby.wylie@example.com', 'Abby Wylie'),
+  ];
+  const cached = (id: string, name: string) => {
+    const recordKey = contactRecordKey(VIEWER, id);
+    return {
+      ...contact(id.replace('macro|', ''), name),
+      id: recordKey.replace('GraphqlContact:', ''),
+    };
+  };
+  const directory = new Map(
+    [principal, elsewhere].map((id) => [
+      contactRecordKey(VIEWER, id),
+      cached(id, 'Walter Yates'),
+    ])
+  );
+  const emailPolicy: ContactPeoplePolicy = {
+    mode: 'recipient',
+    excluded: [VIEWER],
+    affinityProfile: 'email',
+    matchLocalPart: true,
+    excludeAutomated: true,
+  };
+  for (const nativePolicy of NATIVE_LEGACY_POLICIES) {
+    const cache = host();
+    cache.people.search.mockImplementation(async (request) => {
+      readByNativeHost(nativePolicy, 'search', request);
+      return {
+        kind: 'page',
+        policyVersion: nativePolicy,
+        people: hostPage,
+        truncated: true,
+        nextCursor: 'position',
+      };
+    });
+    cache.readRecordsByKeys.mockImplementation(async ({ keys }) => ({
+      revision: INITIAL_CACHE_REVISION,
+      records: [
+        ...keys.flatMap((recordKey) => {
+          const record = directory.get(recordKey);
+          return record ? [{ recordKey, record }] : [];
+        }),
+        // A context-only stub or a record keyed for someone else is no contact.
+        {
+          recordKey: contactRecordKey(VIEWER, 'macro|ghost@example.com'),
+          record: cached('macro|stub@example.com', 'Wyn Stub'),
+        },
+      ],
+    }));
+    const request = {
+      query: 'wy',
+      policy: emailPolicy,
+      emailRecipients: [principal, 'macro|ghost@example.com'],
+    };
+    const first = await readContactDirectory(VIEWER, cache, request, signal());
+    expect(first.source).toBe('cache');
+    expect(cache.readRecordsByKeys).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        keys: [
+          contactRecordKey(VIEWER, principal),
+          contactRecordKey(VIEWER, 'macro|ghost@example.com'),
+        ],
+        priority: 'typed-search',
+      })
+    );
+    // Named by the local part his address starts with, which this host
+    // cannot match, and listed with the host's own rows.
+    expect(first.named?.wordStart).toEqual([
+      principal,
+      'macro|aaron.wyatt@example.com',
+      'macro|abby.wylie@example.com',
+    ]);
+    expect(first.users.map((user) => user.id)).toEqual([
+      principal,
+      'macro|aaron.wyatt@example.com',
+      'macro|abby.wylie@example.com',
+    ]);
+    const next = await readContactDirectory(
+      VIEWER,
+      cache,
+      { ...request, cursor: first.nextCursor ?? undefined },
+      signal()
+    );
+    expect(next.named).toBeUndefined();
+    expect(cache.readRecordsByKeys).toHaveBeenCalledOnce();
+  }
+  expect(remote).not.toHaveBeenCalled();
+  expect(lookedUp).not.toHaveBeenCalled();
+
+  // A policy 9 host ranks by correspondence itself: its page is left as it comes.
+  const current = host();
+  const page = await readContactDirectory(
+    VIEWER,
+    current,
+    {
+      query: 'wy',
+      policy: emailPolicy,
+      emailRecipients: [principal],
+    },
+    signal()
+  );
+  expect(page.named).toBeUndefined();
+  expect(page.users.map((user) => user.id)).toEqual([person.userId]);
+  expect(current.readRecordsByKeys).not.toHaveBeenCalled();
+});
+
+it("keeps an older native host's Mail page when the read by ID fails", async () => {
+  const cache = host();
+  cache.people.search.mockResolvedValue(pageAt(8));
+  cache.readRecordsByKeys.mockRejectedValue(new Error('engine busy'));
+  const page = await readContactDirectory(
+    VIEWER,
+    cache,
+    {
+      query: 'jo',
+      policy: {
+        mode: 'recipient',
+        excluded: [],
+        affinityProfile: 'email',
+        matchLocalPart: true,
+      },
+      emailRecipients: ['macro|joan@example.com'],
+    },
+    signal()
+  );
+  expect(page.source).toBe('cache');
+  expect(page.users.map((user) => user.id)).toEqual([person.userId]);
+  expect(page.named?.wordStart).toEqual([person.userId]);
+  expect(remote).not.toHaveBeenCalled();
+});
+
+const mailPolicy: ContactPeoplePolicy = {
+  mode: 'recipient',
+  excluded: [],
+  affinityProfile: 'email',
+  matchLocalPart: true,
+};
+function cachedContact(id: string, name: string) {
+  const recordKey = contactRecordKey(VIEWER, id);
+  return {
+    recordKey,
+    record: {
+      ...contact(id.replace('macro|', ''), name),
+      id: recordKey.replace('GraphqlContact:', ''),
+    },
+  };
+}
+
+it("lists an older native host's Mail page without the people read by ID once they are late", async () => {
+  vi.useFakeTimers();
+  try {
+    const cache = host();
+    cache.people.search.mockResolvedValue(pageAt(8));
+    cache.readRecordsByKeys.mockReturnValue(new Promise(() => {}));
+    const reading = readContactDirectory(
+      VIEWER,
+      cache,
+      {
+        query: 'jo',
+        policy: mailPolicy,
+        emailRecipients: ['macro|joan@example.com'],
+      },
+      signal()
+    );
+    await vi.advanceTimersByTimeAsync(2_000);
+    const page = await reading;
+    expect(page.source).toBe('cache');
+    expect(page.users.map((user) => user.id)).toEqual([person.userId]);
+    expect(page.named?.wordStart).toEqual([person.userId]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads by ID the people an older native host leaves out past the teammate share of one read', async () => {
+  const scored = Array.from(
+    { length: 500 },
+    (_, index) => `macro|scored${index}@example.com`
+  );
+  const teammates = Array.from(
+    { length: 300 },
+    (_, index) => `macro|mate${index}@example.com`
+  );
+  // The 400th person the viewer emails, named only by name.
+  const principal = scored[400];
+  const cache = host();
+  cache.people.search.mockResolvedValue(pageAt(8));
+  cache.readRecordsByKeys.mockImplementation(async ({ keys }) => ({
+    revision: INITIAL_CACHE_REVISION,
+    records: keys.includes(contactRecordKey(VIEWER, principal))
+      ? [cachedContact(principal, 'Zed Yates')]
+      : [],
+  }));
+  const page = await readContactDirectory(
+    VIEWER,
+    cache,
+    {
+      query: 'yates',
+      policy: mailPolicy,
+      emailRecipients: scored,
+      teammates,
+    },
+    signal()
+  );
+  expect(
+    cache.readRecordsByKeys.mock.calls.map(([read]) => read.keys.length)
+  ).toEqual([500, 300]);
+  expect(page.users.map((user) => user.id)).toContain(principal);
+  expect(page.named?.wordStart).toEqual([principal]);
+});
+
+it("starts reading by ID beside the search once an older native host's policy is known", async () => {
+  const cache = host();
+  const events: string[] = [];
+  cache.people.search.mockImplementation(async () => {
+    events.push('search');
+    return pageAt(8);
+  });
+  cache.readRecordsByKeys.mockImplementation(async () => {
+    events.push('read by ID');
+    return { revision: INITIAL_CACHE_REVISION, records: [] };
+  });
+  const request = {
+    query: 'jo',
+    policy: mailPolicy,
+    emailRecipients: ['macro|joan@example.com'],
+  };
+  await readContactDirectory(VIEWER, cache, request, signal());
+  events.push('next keystroke');
+  await readContactDirectory(VIEWER, cache, request, signal());
+  expect(events).toEqual([
+    'search',
+    'read by ID',
+    'next keystroke',
+    'read by ID',
+    'search',
+  ]);
 });

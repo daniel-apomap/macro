@@ -1021,6 +1021,14 @@ async fn rediscovery_refreshes_viewers_only_when_a_calendar_changed(pool: PgPool
 
 #[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn viewers_hear_when_a_sync_error_badge_shows_and_when_it_clears(pool: PgPool) {
+    use crate::outlook::transport::test::Spans;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    let spans = Spans::default();
+    let _subscriber =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(spans.clone()));
+    tracing::callsite::rebuild_interest_cache();
+
     let (server, api) = setup().await;
     let repo = linked_mailbox(
         &pool,
@@ -1038,7 +1046,9 @@ async fn viewers_hear_when_a_sync_error_badge_shows_and_when_it_clears(pool: PgP
     // takes to show the badge.
     Mock::given(method("GET"))
         .and(path("/v1.0/me/calendars/AAMkCalendar/calendarView"))
-        .respond_with(ResponseTemplate::new(503))
+        .respond_with(ResponseTemplate::new(503).set_body_json(json!({
+            "error": {"code":"ErrorServerBusy", "message":"untrusted response content"}
+        })))
         .mount(&server)
         .await;
     for _ in 0..=CALENDAR_SYNC_FAILURE_BADGE_THRESHOLD {
@@ -1051,16 +1061,164 @@ async fn viewers_hear_when_a_sync_error_badge_shows_and_when_it_clears(pool: PgP
         "only the failure that shows the badge refreshes viewers"
     );
 
+    let state = || async {
+        sqlx::query!(
+            "SELECT last_sync_http_status,last_sync_graph_error_code,last_sync_error,
+                    last_sync_error_kind,last_sync_error_at,consecutive_sync_failures,synced_at
+             FROM calendars"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let failed = state().await;
+    let failures = spans.named("calendar.outlook_sync_failure");
+    let latest = failures.last().unwrap();
+    assert_eq!(
+        latest["attempts"],
+        failed.consecutive_sync_failures.to_string()
+    );
+    assert_eq!(latest["http.response.status_code"], "503");
+    assert_eq!(latest["graph.error_code"], "ErrorServerBusy");
+    assert!(!latest.values().any(|value| value.contains("untrusted")));
+    assert_eq!(failed.last_sync_http_status, Some(503));
+    assert_eq!(
+        failed.last_sync_graph_error_code.as_deref(),
+        Some("ErrorServerBusy")
+    );
+    assert!(!failed.last_sync_error.unwrap().contains("untrusted"));
+    assert_eq!(
+        failed.consecutive_sync_failures,
+        CALENDAR_SYNC_FAILURE_BADGE_THRESHOLD + 1
+    );
+
     server.reset().await;
     serve_near_window(&server, &[]).await;
     serve_delta(&server, None, &[], "complete").await;
     next_round(&pool).await;
-    // The near window, the whole window's page and the finish.
+    assert!(sync.run_once().await.unwrap(), "the first page succeeds");
+    let recovered = state().await;
+    assert!(recovered.synced_at.is_none(), "the round is still running");
+    assert_eq!(recovered.consecutive_sync_failures, 0);
+    assert!(recovered.last_sync_error.is_none());
+    assert!(recovered.last_sync_error_kind.is_none());
+    assert!(recovered.last_sync_error_at.is_none());
+    assert!(recovered.last_sync_http_status.is_none());
+    assert!(recovered.last_sync_graph_error_code.is_none());
+    assert_eq!(*hints.0.lock().unwrap(), vec![true, true]);
+
     while sync.run_once().await.unwrap() {}
     assert_synced(&pool).await;
     assert_eq!(
         *hints.0.lock().unwrap(),
         vec![true, true],
-        "the round that clears the badge refreshes them again"
+        "finishing the round does not refresh them again"
     );
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn page_four_timeout_restarts_the_same_view_and_keeps_smaller_pages(pool: PgPool) {
+    let (server, api) = setup().await;
+    let repo = connected_mailbox(
+        &pool,
+        &server,
+        &api,
+        json!([{"id":"AAMkCalendar","name":"Calendar","canEdit":true,"isDefaultCalendar":false}]),
+    )
+    .await;
+    let sync = OutlookCalendarSync::new(repo, api, IssuedToken, NoOpenClients);
+    serve_near_window(&server, &[]).await;
+    assert!(sync.run_once().await.unwrap());
+    assert!(sync.run_once().await.unwrap());
+    server.reset().await;
+
+    let state = || async {
+        sqlx::query!(
+            "SELECT scan_id, whole_window_scan_id, view_page_size, page_cursor, visited_pages, attempts
+             FROM calendar_outlook_work WHERE calendar_id IS NOT NULL"
+        ).fetch_one(&pool).await.unwrap()
+    };
+    let original = state().await;
+    assert_eq!(original.whole_window_scan_id, Some(original.scan_id));
+    let path_view = "/v1.0/me/calendars/AAMkCalendar/calendarView";
+    let start = |size: &str| {
+        Mock::given(method("GET"))
+            .and(path(path_view))
+            .and(query_param("$top", size))
+            .and(query_param("$select", "id,seriesMasterId,start,end"))
+            .and(query_param_is_missing("$skip"))
+    };
+    let continuation = |skip: usize| {
+        Mock::given(method("GET"))
+            .and(path(path_view))
+            .and(query_param("$skip", skip.to_string()))
+    };
+    let next = |skip: usize| format!("{}{path_view}?$skip={skip}", server.uri());
+    for (i, id) in ["one", "two", "three"].into_iter().enumerate() {
+        serve_event(&server, upcoming(id)).await;
+        let page = if i == 0 {
+            start("1000")
+        } else {
+            continuation(i * 1000)
+        };
+        page.respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "value":[single(id)], "@odata.nextLink":next((i+1)*1000)
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+        for _ in 0..3 {
+            assert!(sync.run_once().await.unwrap(), "page, event, finish");
+        }
+    }
+    continuation(3000)
+        .respond_with(ResponseTemplate::new(504).set_body_json(json!({
+            "error":{"code":"UnknownError"}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert!(sync.run_once().await.is_err());
+    let retry = state().await;
+    assert_eq!(retry.attempts, 1);
+    assert_eq!(retry.view_page_size, 500);
+    assert_ne!(retry.scan_id, original.scan_id);
+    assert_eq!(retry.whole_window_scan_id, Some(retry.scan_id));
+    assert!(retry.page_cursor.is_none() && retry.visited_pages.is_empty());
+    assert_eq!(imported(&pool).await, ["one", "three", "two"]);
+
+    // The new page boundary moves two previously seen events to the last
+    // page. Neither may disappear while the first page is processed.
+    serve_event(&server, upcoming("four")).await;
+    start("500")
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "value":[single("one")],"@odata.nextLink":next(500)
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    continuation(500)
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "value":[single("two"),single("three"),single("four")]
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    for round in 0..2 {
+        next_round(&pool).await;
+        for _ in 0..3 {
+            assert!(sync.run_once().await.unwrap());
+        }
+        if round == 0 {
+            assert_eq!(imported(&pool).await, ["one", "three", "two"]);
+        }
+        for _ in 0..5 {
+            assert!(sync.run_once().await.unwrap(), "page, three events, finish");
+        }
+        assert!(!sync.run_once().await.unwrap());
+        assert_synced(&pool).await;
+        assert_eq!(imported(&pool).await, ["four", "one", "three", "two"]);
+        assert_eq!(state().await.view_page_size, 500);
+    }
+    server.verify().await;
 }

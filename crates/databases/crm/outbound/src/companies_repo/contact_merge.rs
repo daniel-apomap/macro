@@ -33,6 +33,8 @@ pub(crate) struct MergeContact {
     pub(crate) name: String,
     /// The company it is filed under, with that company's name.
     pub(crate) company: Option<(Uuid, String)>,
+    /// That company's domains, lowercased.
+    pub(crate) company_domains: Vec<String>,
     /// Whether its company syncs mail; `true` without a company.
     pub(crate) syncs: bool,
     /// Every address it holds, lowercased: the primary first, then oldest.
@@ -41,6 +43,8 @@ pub(crate) struct MergeContact {
     pub(crate) added: Vec<(DateTime<Utc>, String)>,
     /// Its LinkedIn profile, when it has one.
     pub(crate) linkedin_url: Option<String>,
+    /// Its role, when it has one.
+    pub(crate) role: Option<String>,
     pub(crate) phones: Vec<String>,
 }
 
@@ -90,8 +94,10 @@ impl ContactMergeState {
             contact_id: contact.id,
             name: contact.own_name.clone(),
             company: contact.company.clone(),
+            company_domains: contact.company_domains.clone(),
             addresses: contact.addresses.clone(),
             linkedin_url: contact.linkedin_url.clone(),
+            role: contact.role.clone(),
         };
         (
             merging(&self.survivor),
@@ -109,12 +115,14 @@ impl CompaniesRepositoryImpl {
     pub(crate) async fn lock_contact_merge(
         conn: &mut PgConnection,
         team: Uuid,
+        actor: &str,
         targets: &MergeTargets,
     ) -> Result<ContactMergeState, MergeError> {
         Self::lock_email_privacy(&mut *conn, team, true).await?;
-        // Address and archive writers hold the privacy lock, so these
-        // addresses and flags stay as read until commit.
-        let state = Self::contact_merge_state(&mut *conn, team, targets).await?;
+        Self::lock_private_records(&mut *conn, team, true).await?;
+        // Address, archive, and visibility writers hold the privacy locks, so
+        // these addresses, ownerships, and flags stay as read until commit.
+        let state = Self::contact_merge_state(&mut *conn, team, actor, targets).await?;
         let mut domains: Vec<&str> = std::iter::once(&state.survivor)
             .chain(&state.sources)
             .flat_map(|contact| contact.addresses.iter())
@@ -146,29 +154,34 @@ impl CompaniesRepositoryImpl {
         if locked.len() != ids.len() {
             return Err(MergeError::RecordUnavailable);
         }
-        Self::contact_merge_state(conn, team, targets).await
+        Self::contact_merge_state(conn, team, actor, targets).await
     }
 
     /// The contacts of a merge as they are now. A contact merged away earlier
-    /// is named by its current one; anything else missing, in another team,
-    /// archived, or under an archived company is refused.
+    /// is named by its current one when visible to `actor`; anything else
+    /// missing, in another team, private to another member, archived, or under
+    /// an archived or other-member-private company is refused, as is mixing
+    /// private and team targets.
     pub(crate) async fn contact_merge_state(
         conn: &mut PgConnection,
         team: Uuid,
+        actor: &str,
         targets: &MergeTargets,
     ) -> Result<ContactMergeState, MergeError> {
         let ids = targets.all_sorted();
         // Probe each id by its key before the team filter, so stale
         // statistics can't turn this into a team scan.
         let rows = sqlx::query!(
-            r#"SELECT ct.id AS "id!", ct.name, ct.email, ct.company_id, ct.linkedin_url,
+            r#"SELECT ct.id AS "id!", ct.name, ct.email, ct.company_id, ct.linkedin_url, ct.role,
                       ARRAY(SELECT p.phone FROM crm_contact_phones p WHERE p.contact_id = ct.id ORDER BY p.created_at, p.phone) AS "phones!",
                       ct.hidden OR COALESCE(co.hidden, FALSE) AS "hidden!",
+                      (ct.visibility = 'private' OR COALESCE(co.visibility = 'private', FALSE)) AS "is_private!",
                       COALESCE(co.email_sync, TRUE) AS "syncs!",
-                      COALESCE(co.custom_name, primary_domain.name, primary_domain.domain, 'Unnamed company') AS "company_name!"
+                      COALESCE(co.custom_name, primary_domain.name, primary_domain.domain, 'Unnamed company') AS "company_name!",
+                      ARRAY(SELECT LOWER(d.domain) FROM crm_domains d WHERE d.company_id = ct.company_id ORDER BY d.created_at, d.id) AS "company_domains!"
                FROM UNNEST($1::uuid[]) AS wanted(id)
                CROSS JOIN LATERAL (
-                   SELECT id, team_id, company_id, name, email, linkedin_url, hidden FROM crm_contacts
+                   SELECT id, team_id, company_id, name, email, linkedin_url, role, hidden, visibility, user_id FROM crm_contacts
                    WHERE id = wanted.id OFFSET 0
                ) ct
                LEFT JOIN crm_companies co ON co.id = ct.company_id
@@ -180,9 +193,12 @@ impl CompaniesRepositoryImpl {
                    ORDER BY pd.created_at, pd.id
                    LIMIT 1
                ) primary_domain ON TRUE
-               WHERE ct.team_id = $2"#,
+               WHERE ct.team_id = $2
+                 AND (ct.visibility = 'team' OR ct.user_id = $3)
+                 AND (ct.company_id IS NULL OR (co.team_id = $2 AND (co.visibility = 'team' OR co.user_id = $3)))"#,
             &ids,
             team,
+            actor,
         )
         .fetch_all(&mut *conn)
         .await
@@ -195,10 +211,14 @@ impl CompaniesRepositoryImpl {
                 r#"SELECT a.retired_id, a.contact_id
                    FROM crm_contact_aliases a
                    JOIN crm_contacts ct ON ct.id = a.contact_id
+                   LEFT JOIN crm_companies co ON co.id = ct.company_id
                    WHERE a.retired_id = ANY($1) AND ct.team_id = $2
+                     AND (ct.visibility = 'team' OR ct.user_id = $3)
+                     AND (ct.company_id IS NULL OR (co.team_id = $2 AND (co.visibility = 'team' OR co.user_id = $3)))
                    ORDER BY a.retired_id LIMIT 1"#,
                 &missing,
                 team,
+                actor,
             )
             .fetch_optional(&mut *conn)
             .await
@@ -213,6 +233,14 @@ impl CompaniesRepositoryImpl {
         }
         if let Some(hidden) = rows.iter().find(|row| row.hidden) {
             return Err(MergeError::RecordHidden(hidden.id));
+        }
+        let any_private = rows.iter().any(|row| row.is_private);
+        let any_team = rows.iter().any(|row| !row.is_private);
+        if any_private && any_team {
+            return Err(MergeError::Invalid(
+                "private and team contacts can't be merged together; change visibility first"
+                    .into(),
+            ));
         }
 
         let addresses = sqlx::query!(
@@ -255,10 +283,12 @@ impl CompaniesRepositoryImpl {
                 company: row
                     .company_id
                     .map(|company| (company, row.company_name.clone())),
+                company_domains: row.company_domains.clone(),
                 syncs: row.syncs,
                 addresses: held,
                 added,
                 linkedin_url: row.linkedin_url.clone(),
+                role: row.role.clone(),
                 phones: row.phones.clone(),
             })
         };
@@ -441,12 +471,13 @@ impl CompaniesRepositoryImpl {
 
         // Its interaction dates span all of them, email cleanup must not
         // delete the person the team chose to keep together, and it takes a
-        // merged person's LinkedIn profile when it has none.
+        // merged person's LinkedIn profile and role when it has none.
         let (merging_survivor, merging_sources) = state.merging();
         let linkedin = plan::plan_linkedin(&merging_survivor, &merging_sources);
+        let role = plan::plan_role(&merging_survivor, &merging_sources);
         let previous = sqlx::query!(
             r#"WITH previous AS MATERIALIZED (
-                   SELECT manually_created, first_interaction, last_interaction, linkedin_url
+                   SELECT manually_created, first_interaction, last_interaction, linkedin_url, role
                    FROM crm_contacts WHERE id = $1
                ), span AS (
                    SELECT MIN(first_interaction) AS first_at, MAX(last_interaction) AS last_at
@@ -456,14 +487,16 @@ impl CompaniesRepositoryImpl {
                        first_interaction = (SELECT first_at FROM span),
                        last_interaction = (SELECT last_at FROM span),
                        linkedin_url = $3,
+                       role = $4,
                        updated_at = NOW()
                    WHERE id = $1
                )
-               SELECT manually_created, first_interaction, last_interaction, linkedin_url
+               SELECT manually_created, first_interaction, last_interaction, linkedin_url, role
                FROM previous"#,
             survivor,
             &sources,
             linkedin.kept,
+            role.kept,
         )
         .fetch_one(&mut *conn)
         .await
@@ -477,6 +510,7 @@ impl CompaniesRepositoryImpl {
                 "first_interaction": previous.first_interaction,
                 "last_interaction": previous.last_interaction,
                 "linkedin_url": previous.linkedin_url,
+                "role": previous.role,
             }),
         ));
 

@@ -40,6 +40,7 @@ export type ActivityReports = {
  * Adding a server by URL.
  */
 export type AddServerRequest = {
+    auth?: null | ServerAuthInput;
     /**
      * Its display name; its tools are listed under it.
      */
@@ -54,7 +55,7 @@ export type AddServerRequest = {
  * Everything we use AI for. The wire / DB form of each variant is its
  * `snake_case` name.
  */
-export type AiFeature = 'chat' | 'memory' | 'automation' | 'dynamic_completions_api' | 'chat_rename' | 'call_summary' | 'channel_bot' | 'ai_projection' | 'ai_editing' | 'import' | 'agent_session' | 'agent_repository_choice' | 'agent_mode_choice' | 'agent_activity_summary' | 'dictation' | 'image_generation' | 'email_focus' | 'web_search' | 'non_billable_agent_session' | 'routine_condition' | 'routine_code_upgrade' | 'email_draft_reply' | 'email_draft_reply_free';
+export type AiFeature = 'chat' | 'memory' | 'automation' | 'dynamic_completions_api' | 'chat_rename' | 'call_summary' | 'channel_bot' | 'ai_projection' | 'ai_editing' | 'import' | 'agent_session' | 'agent_repository_choice' | 'agent_mode_choice' | 'agent_activity_summary' | 'dictation' | 'image_generation' | 'email_focus' | 'web_search' | 'message_translation' | 'non_billable_agent_session' | 'routine_condition' | 'routine_code_upgrade' | 'email_draft_reply' | 'email_draft_reply_free';
 
 /**
  * A structured part within an assistant message.
@@ -244,6 +245,10 @@ export type CallToolResponse = {
  */
 export type CatalogApp = {
     /**
+     * Whether it can be connected now.
+     */
+    availability: CatalogAvailability;
+    /**
      * The directory's categories for it.
      */
     categories: Array<string>;
@@ -264,10 +269,50 @@ export type CatalogApp = {
      */
     name: string;
     /**
+     * What the catalog tells users about it: an outage (still connectable)
+     * or why it can't be connected. Absent when there is none.
+     */
+    notices?: Array<CatalogNotice>;
+    /**
+     * Always empty: products are folded into their integrations, which
+     * say what they reach in `description`. Kept for clients that read it.
+     */
+    products: Array<string>;
+    /**
      * Its canonical slug.
      */
     slug: string;
+    /**
+     * Who connecting it would go through.
+     */
+    source: ConnectorSource;
+    surfaces?: null | CatalogSurfaces;
 };
+
+/**
+ * Whether a catalog app can be connected now.
+ */
+export type CatalogAvailability = 'available' | 'unavailable';
+
+/**
+ * A notice on a catalog app. Its text never names a source.
+ */
+export type CatalogNotice = {
+    /**
+     * What it says.
+     */
+    kind: CatalogNoticeKind;
+    /**
+     * The catalog's text for it; absent means the client's default text for
+     * the kind.
+     */
+    message?: string | null;
+};
+
+/**
+ * What a notice on a catalog app says.
+ */
+export type CatalogNoticeKind = 'outage' | 'unavailable';
 
 /**
  * A page of the catalog, most popular first.
@@ -278,9 +323,28 @@ export type CatalogPage = {
      */
     apps: Array<CatalogApp>;
     /**
+     * Whether some apps are left out because part of the catalog can't be
+     * read right now; browsing again later may list them.
+     */
+    incomplete: boolean;
+    /**
      * The cursor for the next page; absent on the last.
      */
     nextCursor?: string | null;
+};
+
+/**
+ * What connecting a catalog app provides.
+ */
+export type CatalogSurfaces = {
+    /**
+     * The app's REST API.
+     */
+    api: boolean;
+    /**
+     * MCP tools agents call.
+     */
+    mcp: boolean;
 };
 
 /**
@@ -572,7 +636,28 @@ export type ConfirmedNotionWrites = {
 };
 
 /**
- * What the user must do next to connect. It never says whose flow it is.
+ * What a failed connect means for the user, for clients that branch on it.
+ * A provider outage is an `UpstreamErrorResponse` instead.
+ */
+export type ConnectErrorCode = 'connect_misconfigured' | 'reconnect_required' | 'oauth_not_supported';
+
+/**
+ * The body of a connect that failed for a reason the client can explain.
+ */
+export type ConnectErrorResponse = {
+    /**
+     * What it means for the user.
+     */
+    code: ConnectErrorCode;
+    /**
+     * What went wrong, in plain words.
+     */
+    message: string;
+};
+
+/**
+ * What the user must do next to connect. It names the dialog the web opens,
+ * never which source counts.
  */
 export type ConnectStep = {
     type: 'openUrl';
@@ -594,6 +679,20 @@ export type ConnectStep = {
      */
     token: string;
     type: 'embeddedDialog';
+} | {
+    /**
+     * RFC 3339 expiry of the token.
+     */
+    expiresAt: string;
+    /**
+     * Nango's hosted page that opens the same flow in a browser tab.
+     */
+    link: string;
+    /**
+     * The connect-session token the Connect UI opens with.
+     */
+    token: string;
+    type: 'nangoConnect';
 };
 
 /**
@@ -617,18 +716,23 @@ export type ConnectedServer = {
 };
 
 /**
- * One app or server and where the user stands with it. It never says
- * which provider holds the connection.
+ * One app or server and where the user stands with it, and who serves it.
  */
 export type Connector = {
     /**
      * Whether its connection provides the app's REST API.
      */
     api: boolean;
+    auth?: null | ServerAuth;
     /**
      * Whether the user can connect it from here.
      */
     connectable: boolean;
+    /**
+     * Its icon, an absolute `https:` or `data:image/` URL; absent for a
+     * server added by URL or an app whose source has none.
+     */
+    iconUrl?: string | null;
     /**
      * Whether Macro can import from it through its connection.
      */
@@ -652,6 +756,16 @@ export type Connector = {
      */
     needsMoreAccess?: boolean;
     /**
+     * What the catalog tells the user about this connection: an outage, a
+     * nudge to reconnect, or a forced reconnect. Absent when there is none.
+     */
+    notices?: Array<ConnectorNotice>;
+    /**
+     * Who serves the connection: who keeps its credentials and handles its
+     * calls. For one not connected, who connecting it would go through.
+     */
+    source: ConnectorSource;
+    /**
      * Where the user stands with it.
      */
     status: ConnectorStatus;
@@ -665,6 +779,35 @@ export type Connector = {
  * Which kind of connector a key names.
  */
 export type ConnectorKind = 'app' | 'server';
+
+/**
+ * A notice on a connection. Its text never names a source.
+ */
+export type ConnectorNotice = {
+    /**
+     * What it says.
+     */
+    kind: ConnectorNoticeKind;
+    /**
+     * The catalog's text for it; absent means the client's default text for
+     * the kind.
+     */
+    message?: string | null;
+};
+
+/**
+ * What a notice on a connection says.
+ */
+export type ConnectorNoticeKind = 'outage' | 'upgradeAvailable' | 'mustReconnect';
+
+/**
+ * Who provides a connection, for display: Macro (anything Macro runs the
+ * sign-in for: its own integrations, its built-in directory of vendors' MCP
+ * servers, and Macro Connect), a third party (Nango, Pipedream, Composio),
+ * which settings tells the user about, or a custom server the user added by
+ * URL. Stable on the wire.
+ */
+export type ConnectorSource = 'macro' | 'nango' | 'pipedream' | 'composio' | 'custom';
 
 /**
  * Where a user stands with an app or server.
@@ -687,6 +830,11 @@ export type ConnectorTarget = {
      */
     url: string;
 };
+
+/**
+ * The stored representation a message is translated from and rendered as.
+ */
+export type ContentFormat = 'markdown' | 'html';
 
 export type ConversationRecord = {
     chat_id: string;
@@ -1066,7 +1214,7 @@ export type FeatureUsage = {
  * - ContentType::mime_type() - Gets MIME type for ContentType
  *
  */
-export type FileType = 'docx' | 'pdf' | 'md' | 'spreadsheet' | 'canvas' | 'coffee' | 'cson' | 'iced' | 'c' | 'i' | 'cpp' | 'cppm' | 'cc' | 'ccm' | 'cxx' | 'cxxm' | 'cplusplus' | 'cplusplusm' | 'hpp' | 'hh' | 'hxx' | 'hplusplus' | 'h' | 'ii' | 'ino' | 'inl' | 'ipp' | 'ixx' | 'tpp' | 'txx' | 'hppin' | 'hin' | 'cu' | 'cuh' | 'cs' | 'csx' | 'cake' | 'css' | 'dart' | 'diff' | 'patch' | 'rej' | 'dockerfile' | 'containerfile' | 'go' | 'handlebars' | 'hbs' | 'hjs' | 'hlsl' | 'hlsli' | 'fx' | 'fxh' | 'vsh' | 'psh' | 'cginc' | 'compute' | 'html' | 'htm' | 'shtml' | 'xhtml' | 'xht' | 'mdoc' | 'jsp' | 'asp' | 'aspx' | 'jshtm' | 'volt' | 'ejs' | 'rhtml' | 'ini' | 'conf' | 'properties' | 'cfg' | 'directory' | 'gitattributes' | 'gitconfig' | 'gitmodules' | 'editorconfig' | 'repo' | 'java' | 'jav' | 'jsx' | 'js' | 'es6' | 'mjs' | 'cjs' | 'pac' | 'json' | 'bowerrc' | 'jscsrc' | 'webmanifest' | 'jsmap' | 'cssmap' | 'tsmap' | 'har' | 'jslintrc' | 'jsonld' | 'geojson' | 'ipynb' | 'vuerc' | 'jsonc' | 'eslintrc' | 'eslintrcjson' | 'jsfmtrc' | 'jshintrc' | 'swcrc' | 'hintrc' | 'babelrc' | 'jsonl' | 'ndjson' | 'codesnippets' | 'jl' | 'jmd' | 'sty' | 'cls' | 'bbx' | 'cbx' | 'tex' | 'ltx' | 'ctx' | 'bib' | 'less' | 'log' | 'lua' | 'mak' | 'mk' | 'mkd' | 'mdwn' | 'mdown' | 'markdown' | 'markdn' | 'mdtxt' | 'mdtext' | 'workbook' | 'm' | 'mm' | 'pl' | 'pm' | 'pod' | 't' | 'psgi' | 'raku' | 'rakumod' | 'rakutest' | 'rakudoc' | 'nqp' | 'p6' | 'pl6' | 'pm6' | 'php' | 'php4' | 'php5' | 'phtml' | 'ctp' | 'ps1' | 'psm1' | 'psd1' | 'pssc' | 'psrc' | 'py' | 'rpy' | 'pyw' | 'cpy' | 'gyp' | 'gypi' | 'pyi' | 'ipy' | 'pyt' | 'r' | 'rhistory' | 'rprofile' | 'rt' | 'cshtml' | 'razor' | 'rb' | 'rbx' | 'rjs' | 'gemspec' | 'rake' | 'ru' | 'erb' | 'podspec' | 'rbi' | 'rs' | 'scss' | 'sass' | 'shader' | 'sh' | 'bash' | 'bashrc' | 'bashaliases' | 'bashprofile' | 'bashlogin' | 'ebuild' | 'eclass' | 'profile' | 'bashlogout' | 'xprofile' | 'xsession' | 'xsessionrc' | 'zsh' | 'zshrc' | 'zprofile' | 'zlogin' | 'zlogout' | 'zshenv' | 'zshtheme' | 'fish' | 'ksh' | 'csh' | 'cshrc' | 'tcshrc' | 'yashrc' | 'yashprofile' | 'sql' | 'dsql' | 'swift' | 'ts' | 'cts' | 'mts' | 'tsx' | 'tsbuildinfo' | 'xml' | 'xsd' | 'ascx' | 'atom' | 'axml' | 'axaml' | 'bpmn' | 'cpt' | 'csl' | 'csproj' | 'csprojuser' | 'dita' | 'ditamap' | 'dtd' | 'ent' | 'mod' | 'dtml' | 'fsproj' | 'fxml' | 'iml' | 'isml' | 'jmx' | 'launch' | 'menu' | 'mxml' | 'nuspec' | 'opml' | 'owl' | 'proj' | 'props' | 'pt' | 'publishsettings' | 'pubxml' | 'pubxmluser' | 'rbxlx' | 'rbxmx' | 'rdf' | 'rng' | 'rss' | 'shproj' | 'storyboard' | 'targets' | 'tld' | 'tmx' | 'vbproj' | 'vbprojuser' | 'vcxproj' | 'vcxprojfilters' | 'wsdl' | 'wxi' | 'wxl' | 'wxs' | 'xaml' | 'xbl' | 'xib' | 'xlf' | 'xliff' | 'xpdl' | 'xul' | 'xoml' | 'xsl' | 'xslt' | 'yaml' | 'yml' | 'eyaml' | 'eyml' | 'cff' | 'yamltmlanguage' | 'yamltmpreferences' | 'yamltmtheme' | 'winget' | 'txt' | 'csv' | 'tsv' | 'jpeg' | 'jpg' | 'png' | 'gif' | 'svg' | 'webp' | 'avif' | 'bmp' | 'ico' | 'tiff' | 'tif' | 'heic' | 'heif' | 'tar' | 'targz' | 'tgz' | 'gz' | 'bz2' | 'tarbz2' | 'tbz2' | 'z' | 'tarz' | 'lz' | 'tarlz' | 'xz' | 'tarxz' | 'txz' | 'lzma' | 'tarlzma' | 'rar' | 'sevenz' | 'zst' | 'tarzst' | 'tzst' | 'zip' | 'exe' | 'msi' | 'dll' | 'bat' | 'cmd' | 'com' | 'appimage' | 'app' | 'bin' | 'deb' | 'rpm' | 'apk' | 'dmg' | 'pkg' | 'crx' | 'xpi' | 'mp3' | 'wav' | 'ogg' | 'flac' | 'aac' | 'm4a' | 'wma' | 'mid' | 'midi' | 'mp4' | 'mkv' | 'webm' | 'avi' | 'mov' | 'wmv' | 'mpg' | 'mpeg' | 'm4v' | 'flv' | 'f4v' | 'threegp' | 'ttf' | 'otf' | 'woff' | 'woff2' | 'eot' | 'rtf' | 'odt' | 'ods' | 'odp' | 'odg' | 'odf' | 'epub' | 'mobi' | 'azw' | 'azw3' | 'djvu' | 'xls' | 'xlsm' | 'ppt' | 'doc' | 'pptx' | 'xlsx' | 'db' | 'sqlite' | 'sqlite3' | 'mdb' | 'accdb' | 'dbf' | 'plist' | 'toml' | 'env' | 'dot' | 'gv' | 'torrent' | 'ics' | 'vcf' | 'ai' | 'eps' | 'ps' | 'dxf' | 'dwg' | 'fig' | 'psd' | 'psb' | 'stl' | 'obj' | 'fbx' | 'blend' | 'dae' | 'threeds' | 'gltf' | 'glb' | 'vhd' | 'vhdx' | 'vmdk' | 'ova' | 'ovf' | 'iso' | 'img' | 'swf';
+export type FileType = 'docx' | 'pdf' | 'md' | 'spreadsheet' | 'canvas' | 'artifact' | 'coffee' | 'cson' | 'iced' | 'c' | 'i' | 'cpp' | 'cppm' | 'cc' | 'ccm' | 'cxx' | 'cxxm' | 'cplusplus' | 'cplusplusm' | 'hpp' | 'hh' | 'hxx' | 'hplusplus' | 'h' | 'ii' | 'ino' | 'inl' | 'ipp' | 'ixx' | 'tpp' | 'txx' | 'hppin' | 'hin' | 'cu' | 'cuh' | 'cs' | 'csx' | 'cake' | 'css' | 'dart' | 'diff' | 'patch' | 'rej' | 'dockerfile' | 'containerfile' | 'go' | 'handlebars' | 'hbs' | 'hjs' | 'hlsl' | 'hlsli' | 'fx' | 'fxh' | 'vsh' | 'psh' | 'cginc' | 'compute' | 'html' | 'htm' | 'shtml' | 'xhtml' | 'xht' | 'mdoc' | 'jsp' | 'asp' | 'aspx' | 'jshtm' | 'volt' | 'ejs' | 'rhtml' | 'ini' | 'conf' | 'properties' | 'cfg' | 'directory' | 'gitattributes' | 'gitconfig' | 'gitmodules' | 'editorconfig' | 'repo' | 'java' | 'jav' | 'jsx' | 'js' | 'es6' | 'mjs' | 'cjs' | 'pac' | 'json' | 'bowerrc' | 'jscsrc' | 'webmanifest' | 'jsmap' | 'cssmap' | 'tsmap' | 'har' | 'jslintrc' | 'jsonld' | 'geojson' | 'ipynb' | 'vuerc' | 'jsonc' | 'eslintrc' | 'eslintrcjson' | 'jsfmtrc' | 'jshintrc' | 'swcrc' | 'hintrc' | 'babelrc' | 'jsonl' | 'ndjson' | 'codesnippets' | 'jl' | 'jmd' | 'sty' | 'cls' | 'bbx' | 'cbx' | 'tex' | 'ltx' | 'ctx' | 'bib' | 'less' | 'log' | 'lua' | 'mak' | 'mk' | 'mkd' | 'mdwn' | 'mdown' | 'markdown' | 'markdn' | 'mdtxt' | 'mdtext' | 'workbook' | 'm' | 'mm' | 'pl' | 'pm' | 'pod' | 't' | 'psgi' | 'raku' | 'rakumod' | 'rakutest' | 'rakudoc' | 'nqp' | 'p6' | 'pl6' | 'pm6' | 'php' | 'php4' | 'php5' | 'phtml' | 'ctp' | 'ps1' | 'psm1' | 'psd1' | 'pssc' | 'psrc' | 'py' | 'rpy' | 'pyw' | 'cpy' | 'gyp' | 'gypi' | 'pyi' | 'ipy' | 'pyt' | 'r' | 'rhistory' | 'rprofile' | 'rt' | 'cshtml' | 'razor' | 'rb' | 'rbx' | 'rjs' | 'gemspec' | 'rake' | 'ru' | 'erb' | 'podspec' | 'rbi' | 'rs' | 'scss' | 'sass' | 'shader' | 'sh' | 'bash' | 'bashrc' | 'bashaliases' | 'bashprofile' | 'bashlogin' | 'ebuild' | 'eclass' | 'profile' | 'bashlogout' | 'xprofile' | 'xsession' | 'xsessionrc' | 'zsh' | 'zshrc' | 'zprofile' | 'zlogin' | 'zlogout' | 'zshenv' | 'zshtheme' | 'fish' | 'ksh' | 'csh' | 'cshrc' | 'tcshrc' | 'yashrc' | 'yashprofile' | 'sql' | 'dsql' | 'swift' | 'ts' | 'cts' | 'mts' | 'tsx' | 'tsbuildinfo' | 'xml' | 'xsd' | 'ascx' | 'atom' | 'axml' | 'axaml' | 'bpmn' | 'cpt' | 'csl' | 'csproj' | 'csprojuser' | 'dita' | 'ditamap' | 'dtd' | 'ent' | 'mod' | 'dtml' | 'fsproj' | 'fxml' | 'iml' | 'isml' | 'jmx' | 'launch' | 'menu' | 'mxml' | 'nuspec' | 'opml' | 'owl' | 'proj' | 'props' | 'pt' | 'publishsettings' | 'pubxml' | 'pubxmluser' | 'rbxlx' | 'rbxmx' | 'rdf' | 'rng' | 'rss' | 'shproj' | 'storyboard' | 'targets' | 'tld' | 'tmx' | 'vbproj' | 'vbprojuser' | 'vcxproj' | 'vcxprojfilters' | 'wsdl' | 'wxi' | 'wxl' | 'wxs' | 'xaml' | 'xbl' | 'xib' | 'xlf' | 'xliff' | 'xpdl' | 'xul' | 'xoml' | 'xsl' | 'xslt' | 'yaml' | 'yml' | 'eyaml' | 'eyml' | 'cff' | 'yamltmlanguage' | 'yamltmpreferences' | 'yamltmtheme' | 'winget' | 'txt' | 'csv' | 'tsv' | 'jpeg' | 'jpg' | 'png' | 'gif' | 'svg' | 'webp' | 'avif' | 'bmp' | 'ico' | 'tiff' | 'tif' | 'heic' | 'heif' | 'tar' | 'targz' | 'tgz' | 'gz' | 'bz2' | 'tarbz2' | 'tbz2' | 'z' | 'tarz' | 'lz' | 'tarlz' | 'xz' | 'tarxz' | 'txz' | 'lzma' | 'tarlzma' | 'rar' | 'sevenz' | 'zst' | 'tarzst' | 'tzst' | 'zip' | 'exe' | 'msi' | 'dll' | 'bat' | 'cmd' | 'com' | 'appimage' | 'app' | 'bin' | 'deb' | 'rpm' | 'apk' | 'dmg' | 'pkg' | 'crx' | 'xpi' | 'mp3' | 'wav' | 'ogg' | 'flac' | 'aac' | 'm4a' | 'wma' | 'mid' | 'midi' | 'mp4' | 'mkv' | 'webm' | 'avi' | 'mov' | 'wmv' | 'mpg' | 'mpeg' | 'm4v' | 'flv' | 'f4v' | 'threegp' | 'ttf' | 'otf' | 'woff' | 'woff2' | 'eot' | 'rtf' | 'odt' | 'ods' | 'odp' | 'odg' | 'odf' | 'epub' | 'mobi' | 'azw' | 'azw3' | 'djvu' | 'xls' | 'xlsm' | 'ppt' | 'doc' | 'pptx' | 'xlsx' | 'db' | 'sqlite' | 'sqlite3' | 'mdb' | 'accdb' | 'dbf' | 'plist' | 'toml' | 'env' | 'dot' | 'gv' | 'torrent' | 'ics' | 'vcf' | 'ai' | 'eps' | 'ps' | 'dxf' | 'dwg' | 'fig' | 'psd' | 'psb' | 'stl' | 'obj' | 'fbx' | 'blend' | 'dae' | 'threeds' | 'gltf' | 'glb' | 'vhd' | 'vhdx' | 'vmdk' | 'ova' | 'ovf' | 'iso' | 'img' | 'swf';
 
 /**
  * Where the connector sent the browser back after a connect, as the web
@@ -2147,6 +2295,31 @@ export type PatchChatRequest = {
 };
 
 /**
+ * An app the user connected through a setup Macro no longer runs, to
+ * connect again; it never says which source held it.
+ */
+export type PreviousApp = {
+    /**
+     * Whether connecting it goes anywhere now; false when Macro no longer
+     * offers the app.
+     */
+    connectable: boolean;
+    /**
+     * Its icon, if any.
+     */
+    iconUrl?: string | null;
+    /**
+     * What users call it.
+     */
+    name: string;
+    /**
+     * The integration to connect (`google` for Google Drive), keyed
+     * `app/{slug}` as a connector.
+     */
+    slug: string;
+};
+
+/**
  * Rates applied to an invocation and its resolved dollar cost.
  */
 export type Price = {
@@ -2323,6 +2496,38 @@ export type SendChatMessageResponse = {
      * The stream ID that will receive the response chunks (same as message_id)
      */
     stream_id: string;
+};
+
+/**
+ * Non-secret authentication metadata for a custom MCP server.
+ */
+export type ServerAuth = {
+    type: 'oauth';
+} | {
+    /**
+     * Custom HTTP header name when not using `Authorization: Bearer`.
+     */
+    headerName?: string | null;
+    type: 'apiKey';
+};
+
+/**
+ * Authentication configuration supplied when adding or updating a custom MCP
+ * server.
+ */
+export type ServerAuthInput = {
+    type: 'oauth';
+} | {
+    /**
+     * API key or bearer token (encrypted at rest, never returned).
+     */
+    apiKey: string;
+    /**
+     * Optional custom HTTP header name (e.g. `X-API-Key`). Omit to send
+     * `Authorization: Bearer <apiKey>`.
+     */
+    headerName?: string | null;
+    type: 'apiKey';
 };
 
 /**
@@ -2783,6 +2988,65 @@ export type TrackImportOutcome = 'staged' | 'recorded_imported' | 'already_impor
  */
 export type TrackImportStatus = 'staged' | 'imported';
 
+/**
+ * Translate one stored message; the client sends no content.
+ */
+export type TranslateRequest = {
+    /**
+     * Source message, authorized afresh even when cached.
+     */
+    message: TranslationMessage;
+    /**
+     * App locale code, such as `fr` or `zh-Hant`.
+     */
+    targetLanguage: string;
+};
+
+/**
+ * The translated message, in the format it is stored and rendered in.
+ */
+export type TranslateResponse = {
+    /**
+     * True when nothing needed translating; `content` is then null.
+     */
+    alreadyInTarget: boolean;
+    /**
+     * The translated Markdown or sanitized HTML.
+     */
+    content?: string | null;
+    /**
+     * The format of `content`.
+     */
+    format: ContentFormat;
+};
+
+/**
+ * Stable error code with no input or model response content.
+ */
+export type TranslationErrorBody = {
+    /**
+     * Stable machine-readable error.
+     */
+    code: string;
+};
+
+/**
+ * The message whose currently accessible content is being translated.
+ */
+export type TranslationMessage = {
+    /**
+     * Persisted message identifier.
+     */
+    id: string;
+    type: 'channel';
+} | {
+    /**
+     * Persisted email identifier.
+     */
+    id: string;
+    type: 'email';
+};
+
 export type UpdateChannelSharePermission = {
     accessLevel?: null | AccessLevel;
     /**
@@ -2800,6 +3064,7 @@ export type UpdateChannelSharePermission = {
  * Changing a connection. Each field present is applied.
  */
 export type UpdateConnectorRequest = {
+    auth?: null | ServerAuthInput;
     /**
      * Turn it on or off.
      */
@@ -2873,6 +3138,26 @@ export type UpdateToolResponseRequest = {
 };
 
 /**
+ * What kind of upstream failure a 502 or 503 reports, for clients that
+ * branch on it.
+ */
+export type UpstreamErrorCode = 'upstream_unavailable' | 'upstream_rate_limited' | 'upstream_invalid_response';
+
+/**
+ * The body of a 502 or 503 caused by a third-party service.
+ */
+export type UpstreamErrorResponse = {
+    /**
+     * The kind of failure.
+     */
+    code: UpstreamErrorCode;
+    /**
+     * What failed and what to do about it, written for the user.
+     */
+    message: string;
+};
+
+/**
  * Measured usage for one invocation.
  */
 export type Usage = {
@@ -2909,6 +3194,107 @@ export type Usage = {
      * Vendor credits consumed, absent for token and audio billing.
      */
     provider_credits?: number | null;
+};
+
+/**
+ * Unambiguous kind of entity referenced by [`UsageLedgerEntry::entity`].
+ */
+export type UsageEntityType = 'document' | 'chat' | 'email_thread' | 'agent_session' | 'scheduled_action';
+
+/**
+ * One row from the caller's AI usage ledger, with attribution and cost.
+ */
+export type UsageLedgerEntry = {
+    /**
+     * Agent session whose work made the invocation, if any.
+     */
+    agent_session_id?: string | null;
+    agent_user_id?: null | MacroUserIdStr;
+    /**
+     * Audio duration in seconds, absent for token and credit billing.
+     */
+    audio_seconds?: number | null;
+    /**
+     * Input tokens read from a prompt cache; zero for audio and credit billing.
+     */
+    cache_read_input_tokens: number;
+    /**
+     * Input tokens written to a prompt cache; zero for audio and credit billing.
+     */
+    cache_write_input_tokens: number;
+    /**
+     * Whether this invocation counted toward quota.
+     */
+    count_usage: boolean;
+    /**
+     * Recording timestamp.
+     */
+    created_at: string;
+    /**
+     * Related entity id, if any.
+     */
+    entity_id?: string | null;
+    entity_type?: null | UsageEntityType;
+    /**
+     * Feature that performed the invocation.
+     */
+    feature: AiFeature;
+    /**
+     * Unique row identifier.
+     */
+    id: string;
+    /**
+     * Uncached input tokens; zero for audio and credit billing.
+     */
+    input_tokens: number;
+    /**
+     * Provider model identifier.
+     */
+    model: string;
+    /**
+     * Output tokens; zero for audio and credit billing.
+     */
+    output_tokens: number;
+    /**
+     * Whether this row currently references an agent's own API key (cleared if
+     * the key is later deleted).
+     */
+    paid_by_agent_api_key: boolean;
+    price?: null | Price;
+    /**
+     * Vendor credits consumed, absent for token and audio billing.
+     */
+    provider_credits?: number | null;
+    /**
+     * Routine that made the invocation, if any.
+     */
+    routine_id?: string | null;
+    /**
+     * Top-level routine the invocation rolls up to, if any.
+     */
+    routine_root_id?: string | null;
+    /**
+     * Routine run that made the invocation, if any.
+     */
+    routine_run_id?: string | null;
+    /**
+     * Program step index within the routine run, if any.
+     */
+    routine_step?: number | null;
+};
+
+/**
+ * Paginated response for the caller's AI usage ledger.
+ */
+export type UsageLedgerResponse = {
+    /**
+     * Ledger rows ordered newest first.
+     */
+    entries: Array<UsageLedgerEntry>;
+    /**
+     * Opaque cursor for fetching the next older page, or null when exhausted.
+     */
+    next_cursor?: string | null;
 };
 
 /**
@@ -3228,6 +3614,68 @@ export type GetUsageHandlerResponses = {
 };
 
 export type GetUsageHandlerResponse = GetUsageHandlerResponses[keyof GetUsageHandlerResponses];
+
+export type ListAiUsageLedgerData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Inclusive lower bound on `created_at` (microsecond-aligned RFC 3339 UTC, `1970-01-01T00:00:00Z..=9999-12-31T23:59:59.999999Z`).
+         */
+        from?: string;
+        /**
+         * Exclusive upper bound on `created_at` (microsecond-aligned RFC 3339 UTC, `1970-01-01T00:00:00Z..=9999-12-31T23:59:59.999999Z`).
+         */
+        until?: string;
+        /**
+         * Optional filter to caller's usage rows attributed to one agent session.
+         */
+        agent_session_id?: string;
+        /**
+         * When true, return only rows counted toward quota (`count_usage = true`).
+         */
+        counted_only?: boolean;
+        /**
+         * Opaque cursor returned by a previous page.
+         */
+        cursor?: string;
+        /**
+         * Page size (`1..=500`, default `100`).
+         */
+        limit?: number;
+    };
+    url: '/ai-usage/ledger';
+};
+
+export type ListAiUsageLedgerErrors = {
+    /**
+     * Invalid query parameter, cursor, or authorization headers
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden (delegated bot or harness credentials are not permitted)
+     */
+    403: ErrorResponse;
+    /**
+     * Internal server error
+     */
+    500: ErrorResponse;
+};
+
+export type ListAiUsageLedgerError = ListAiUsageLedgerErrors[keyof ListAiUsageLedgerErrors];
+
+export type ListAiUsageLedgerResponses = {
+    /**
+     * Page of the caller's AI usage ledger
+     */
+    200: UsageLedgerResponse;
+};
+
+export type ListAiUsageLedgerResponse = ListAiUsageLedgerResponses[keyof ListAiUsageLedgerResponses];
 
 export type GetChatsForAttachmentHandlerData = {
     body?: never;
@@ -3707,6 +4155,10 @@ export type ListConnectorsData = {
 export type ListConnectorsErrors = {
     401: string;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type ListConnectorsError = ListConnectorsErrors[keyof ListConnectorsErrors];
@@ -3732,6 +4184,10 @@ export type AddConnectorServerErrors = {
      */
     403: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type AddConnectorServerError = AddConnectorServerErrors[keyof AddConnectorServerErrors];
@@ -3759,7 +4215,19 @@ export type FinishConnectorCallbackErrors = {
      * No connect flow of the caller's has this state
      */
     404: ErrorResponse;
+    /**
+     * The user must connect the app again (`reconnect_required`)
+     */
+    409: ConnectErrorResponse;
     500: ErrorResponse;
+    /**
+     * The connection service refused how Macro asked to connect (`connect_misconfigured`)
+     */
+    502: ConnectErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type FinishConnectorCallbackError = FinishConnectorCallbackErrors[keyof FinishConnectorCallbackErrors];
@@ -3793,6 +4261,10 @@ export type BrowseConnectorCatalogData = {
 export type BrowseConnectorCatalogErrors = {
     401: string;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type BrowseConnectorCatalogError = BrowseConnectorCatalogErrors[keyof BrowseConnectorCatalogErrors];
@@ -3802,6 +4274,46 @@ export type BrowseConnectorCatalogResponses = {
 };
 
 export type BrowseConnectorCatalogResponse = BrowseConnectorCatalogResponses[keyof BrowseConnectorCatalogResponses];
+
+export type ForgetPreviousAppsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/connectors/previous';
+};
+
+export type ForgetPreviousAppsErrors = {
+    401: string;
+    500: ErrorResponse;
+};
+
+export type ForgetPreviousAppsError = ForgetPreviousAppsErrors[keyof ForgetPreviousAppsErrors];
+
+export type ForgetPreviousAppsResponses = {
+    204: void;
+};
+
+export type ForgetPreviousAppsResponse = ForgetPreviousAppsResponses[keyof ForgetPreviousAppsResponses];
+
+export type ListPreviousAppsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/connectors/previous';
+};
+
+export type ListPreviousAppsErrors = {
+    401: string;
+    500: ErrorResponse;
+};
+
+export type ListPreviousAppsError = ListPreviousAppsErrors[keyof ListPreviousAppsErrors];
+
+export type ListPreviousAppsResponses = {
+    200: Array<PreviousApp>;
+};
+
+export type ListPreviousAppsResponse = ListPreviousAppsResponses[keyof ListPreviousAppsResponses];
 
 export type RemoveConnectorData = {
     body?: never;
@@ -3828,6 +4340,10 @@ export type RemoveConnectorErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type RemoveConnectorError = RemoveConnectorErrors[keyof RemoveConnectorErrors];
@@ -3863,6 +4379,10 @@ export type UpdateConnectorErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type UpdateConnectorError = UpdateConnectorErrors[keyof UpdateConnectorErrors];
@@ -3900,7 +4420,19 @@ export type CompleteConnectorConnectErrors = {
      * Not connected yet; poll again while the connect page is open
      */
     404: ErrorResponse;
+    /**
+     * The user must connect the app again (`reconnect_required`)
+     */
+    409: ConnectErrorResponse;
     500: ErrorResponse;
+    /**
+     * The connection service refused how Macro asked to connect (`connect_misconfigured`)
+     */
+    502: ConnectErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type CompleteConnectorConnectError = CompleteConnectorConnectErrors[keyof CompleteConnectorConnectErrors];
@@ -3935,7 +4467,19 @@ export type StartConnectorConnectErrors = {
      */
     403: ErrorResponse;
     404: ErrorResponse;
+    /**
+     * The user must connect the app again (`reconnect_required`)
+     */
+    409: ConnectErrorResponse;
     500: ErrorResponse;
+    /**
+     * The connection service refused how Macro asked to connect (`connect_misconfigured`)
+     */
+    502: ConnectErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type StartConnectorConnectError = StartConnectorConnectErrors[keyof StartConnectorConnectErrors];
@@ -4765,6 +5309,10 @@ export type GetBatchPreviewData = {
 };
 
 export type GetBatchPreviewErrors = {
+    /**
+     * chat_ids exceeds MAX_PREVIEW_IDS
+     */
+    400: string;
     401: string;
     500: string;
 };
@@ -5001,6 +5549,10 @@ export type ListManagedConnectorsErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type ListManagedConnectorsError = ListManagedConnectorsErrors[keyof ListManagedConnectorsErrors];
@@ -5032,6 +5584,10 @@ export type AddManagedConnectorServerErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type AddManagedConnectorServerError = AddManagedConnectorServerErrors[keyof AddManagedConnectorServerErrors];
@@ -5071,6 +5627,10 @@ export type RemoveManagedConnectorErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type RemoveManagedConnectorError = RemoveManagedConnectorErrors[keyof RemoveManagedConnectorErrors];
@@ -5110,6 +5670,10 @@ export type UpdateManagedConnectorErrors = {
     403: ErrorResponse;
     404: ErrorResponse;
     500: ErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type UpdateManagedConnectorError = UpdateManagedConnectorErrors[keyof UpdateManagedConnectorErrors];
@@ -5151,7 +5715,19 @@ export type CompleteManagedConnectorConnectErrors = {
      * Not connected yet; poll again while the connect page is open
      */
     404: ErrorResponse;
+    /**
+     * The user must connect the app again (`reconnect_required`)
+     */
+    409: ConnectErrorResponse;
     500: ErrorResponse;
+    /**
+     * The connection service refused how Macro asked to connect (`connect_misconfigured`)
+     */
+    502: ConnectErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type CompleteManagedConnectorConnectError = CompleteManagedConnectorConnectErrors[keyof CompleteManagedConnectorConnectErrors];
@@ -5190,7 +5766,19 @@ export type StartManagedConnectorConnectErrors = {
      */
     403: ErrorResponse;
     404: ErrorResponse;
+    /**
+     * The user must connect the app again (`reconnect_required`)
+     */
+    409: ConnectErrorResponse;
     500: ErrorResponse;
+    /**
+     * The connection service refused how Macro asked to connect (`connect_misconfigured`)
+     */
+    502: ConnectErrorResponse;
+    /**
+     * A provider the connections go through is down; try again in a few minutes
+     */
+    503: UpstreamErrorResponse;
 };
 
 export type StartManagedConnectorConnectError = StartManagedConnectorConnectErrors[keyof StartManagedConnectorConnectErrors];
@@ -5200,6 +5788,50 @@ export type StartManagedConnectorConnectResponses = {
 };
 
 export type StartManagedConnectorConnectResponse = StartManagedConnectorConnectResponses[keyof StartManagedConnectorConnectResponses];
+
+export type TranslateMessageData = {
+    body: TranslateRequest;
+    path?: never;
+    query?: never;
+    url: '/translate';
+};
+
+export type TranslateMessageErrors = {
+    400: TranslationErrorBody;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Translation is off for the caller, or the source message is missing, deleted, or inaccessible
+     */
+    404: TranslationErrorBody;
+    /**
+     * Request body too large, or message too long to translate
+     */
+    413: TranslationErrorBody;
+    /**
+     * Per-user hourly rate limit exceeded
+     */
+    429: unknown;
+    /**
+     * Rate limiter unavailable
+     */
+    500: unknown;
+    502: TranslationErrorBody;
+    503: TranslationErrorBody;
+};
+
+export type TranslateMessageError = TranslateMessageErrors[keyof TranslateMessageErrors];
+
+export type TranslateMessageResponses = {
+    /**
+     * The translated message, or already in the target language
+     */
+    200: TranslateResponse;
+};
+
+export type TranslateMessageResponse = TranslateMessageResponses[keyof TranslateMessageResponses];
 
 export type FetchWebPageData = {
     body: WebFetch;

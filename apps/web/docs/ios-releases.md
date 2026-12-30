@@ -230,6 +230,48 @@ new web bundles work with installed binaries, which retain selective retirement
 until a store release includes the shared engine change. Web workers receive the
 full clear with the bundle. See [CRM email privacy](../../../docs/CRM_EMAIL_PRIVACY.md#member-access).
 
+### CRM visibility revision compatibility
+
+The optional `visibilityRevision` field on `CacheAuthority` and the opt-in
+`includeVisibilityRevision` argument on `graphql_cache_current_authority` and
+`graphql_cache_transition_authority` preserve OTA compatibility in both
+directions:
+
+- Older web bundles validate `CacheAuthority` with a strict 5-field schema and
+  omit `includeVisibilityRevision`, so newer native hosts strip
+  `visibilityRevision` from those replies and from cross-window
+  `graphql-cache://authority-changed` broadcasts.
+- Newer web bundles pass `includeVisibilityRevision: true` and accept a missing
+  `visibilityRevision`: older installed binaries ignore the extra Tauri command
+  argument and keep downloaded rows until their next full clear or store
+  upgrade. Binaries that still clear on a higher revision in the same team
+  reload their cache-backed views once per change until they update; current hosts and
+  browser WASM workers record it and keep their rows, which Soup deletions
+  prune.
+
+This does not raise `min-native-build.json` or require an App Store or Google
+Play release; use `skip-ios-update` and `skip-android-update` for this
+compatible change.
+
+### People ranking policy 9 compatibility
+
+People policy 9 adds optional `affinityProfile`, `matchLocalPart` and
+`excludeAutomated` fields to the cache's people search, and optional
+`macroFrecencyMs` and `emailFrecencyMs` facts to its context updates. Installed
+iOS, Android and desktop apps compile policy 5 to 8, whose request structs
+deny unknown fields, so one of these fields would fail the whole call. The web
+bundle sends them only to a host that has answered a search with policy 9 or
+later (`searchWithHostPolicy` in `src/lib/queries/contacts/directory.ts`; the
+context publisher probes first, `host-policy.ts`), so older hosts keep their
+current ranking until a store release ships the new cache. A newer host reads an older
+bundle's requests unchanged; that bundle reads people from the server instead,
+as after every policy bump. `readByNativeHost`
+(`src/lib/graphql-cache/people/test-support.ts`) freezes the policy 5 to 8
+request contracts, and the directory and context publisher tests fail if an
+older host is sent a request it cannot read. The cache wasm version is not
+bumped. This does not raise the native floor or require an App Store release;
+use `skip-ios-update` for this compatible change.
+
 ## What counts as native code
 
 Two things:
@@ -365,6 +407,11 @@ version for release; `publish` releases only the committed version + build,
 so a held version whose build number was moved by a hand release must be
 released from App Store Connect.
 
+To check the signed release build without uploading it, run the `iOS App Store
+Release` workflow by hand (`workflow_dispatch`) from any branch: its
+`build-only` job runs `just ios-release --no-bump --no-upload` and keeps the
+IPA as a workflow artifact.
+
 `just ios-build` and `just ios-release` export frontend traces and logs to the
 production OTLP proxy
 (`ios_production_telemetry` in `scripts/ios-native-env.sh`); set
@@ -386,7 +433,7 @@ with the installed list if the image lacks it. Inside `nix develop`,
 `DEVELOPER_DIR` points at Nix's macOS SDK, so the iOS toolchain split reads
 the `xcode-select` choice instead. To move to a newer Xcode,
 check Namespace's image feed for an image that ships it, then change the
-constant (and the runner, if needed) and run `cargo x workflows`.
+constant (and the runner, if needed) and run `just x workflows`.
 
 ## One-time repository setup
 

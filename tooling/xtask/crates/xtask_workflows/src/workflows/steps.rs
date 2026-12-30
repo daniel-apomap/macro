@@ -20,7 +20,7 @@ use crate::workflows::actions::{
 use crate::workflows::{runners, vars};
 
 #[cfg(test)]
-mod test;
+pub(crate) mod test;
 
 /// Namespace's sccache setup mints a short-lived workspace credential. GitHub
 /// withholds repository secrets from fork PRs, but this runner-minted token is
@@ -407,6 +407,9 @@ if nsc cache sccache setup --cache_name {cache_name} > "$env_file"; then
     esac
   done < "$env_file"
   cat "$env_file" >> "$GITHUB_ENV"
+  # This endpoint accepts direct PUTs to nested keys, just like the
+  # code-mode assets. Skip WebDAV's per-directory PROPFIND and MKCOL.
+  echo "SCCACHE_WEBDAV_DISABLE_CREATE_DIR=true" >> "$GITHUB_ENV"
   # The server checks the WebDAV backend before it reports ready, and the
   # client's default 10s wait can run out. This limit has no env var.
   sccache_conf="$RUNNER_TEMP/sccache.toml"
@@ -467,6 +470,20 @@ pub fn mount_web_codegen_cache_volume() -> Step<Use> {
     let paths = [
         vars::BUN_CACHE_VOLUME_DIR.to_string(),
         vars::node_modules_volume_dir(),
+        "/home/runner/.cargo/registry".to_string(),
+        "/home/runner/.cargo/git".to_string(),
+        vars::cargo_target_volume_dir(),
+    ];
+    nscloud_cache_action("Mount Namespace cache volume", |cache| {
+        cache.cache("nix").path(paths.join("\n"))
+    })
+}
+
+/// [`mount_web_codegen_cache_volume`] without the PR-writable `node_modules`
+/// volume, for `train_static`'s isolated main codegen check.
+pub fn mount_web_codegen_cache_volume_main() -> Step<Use> {
+    let paths = [
+        vars::BUN_CACHE_VOLUME_DIR.to_string(),
         "/home/runner/.cargo/registry".to_string(),
         "/home/runner/.cargo/git".to_string(),
         vars::cargo_target_volume_dir(),

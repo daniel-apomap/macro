@@ -1,8 +1,7 @@
-import {
-  PROPERTY_OPTION_IDS,
-  SYSTEM_PROPERTY_IDS,
-} from '@property/identifiers';
-import type { SoupProperty } from '@service-storage/generated/schemas/soupProperty';
+import type { SoupPropertyWithOptions } from '@entity/types/entity';
+import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
+import { isCompletedStatus, selectedOption } from '@property/utils/task-status';
+import type { SoupSelectedOption } from '@service-storage/generated/schemas';
 import type {
   SoupAgentSessionFieldsFragment,
   SoupPropertyFieldsFragment,
@@ -80,11 +79,25 @@ function mapGraphqlPropertyValue(
     .exhaustive(() => null);
 }
 
+/** The options the server described with a select value. */
+export function mapSelectedOptions(
+  value: GraphqlPropertyValue | null | undefined
+): SoupSelectedOption[] | undefined {
+  if (value?.__typename !== 'GraphqlSelectOptionPropertyValue') return;
+  return value.selectedOptions?.map((option) => ({
+    id: option.id,
+    group: option.group,
+    source_option_id: option.sourceOptionId,
+    display_order: option.displayOrder,
+    color: option.color,
+  }));
+}
+
 /** Maps GraphQL property fragments to the shared Soup property shape. */
 export function mapGraphqlProperties(
   properties: SoupPropertyFieldsFragment[],
   taskProperties?: SoupPropertyFieldsFragment[]
-): SoupProperty[] {
+): SoupPropertyWithOptions[] {
   const overrides = new Set(
     taskProperties?.map((property) => property.propertyDefinitionId)
   );
@@ -94,22 +107,26 @@ export function mapGraphqlProperties(
     ),
     ...(taskProperties ?? []),
   ];
-  return merged.map((property) => ({
-    id: property.id,
-    definition: {
-      id: property.propertyDefinitionId,
-      display_name: property.displayName,
-      data_type: property.dataType,
-      is_multi_select: property.isMultiSelect,
-      specific_entity_type: property.specificEntityType ?? null,
-      is_system: property.isSystem,
-      is_metadata: property.isMetadata,
-      owner: { scope: 'system' as const },
-      created_at: '',
-      updated_at: '',
-    },
-    value: mapGraphqlPropertyValue(property.value),
-  }));
+  return merged.map((property) => {
+    const selected = mapSelectedOptions(property.value);
+    return {
+      id: property.id,
+      definition: {
+        id: property.propertyDefinitionId,
+        display_name: property.displayName,
+        data_type: property.dataType,
+        is_multi_select: property.isMultiSelect,
+        specific_entity_type: property.specificEntityType ?? null,
+        is_system: property.isSystem,
+        is_metadata: property.isMetadata,
+        owner: { scope: 'system' as const },
+        created_at: '',
+        updated_at: '',
+      },
+      value: mapGraphqlPropertyValue(property.value),
+      ...(selected ? { selected_options: selected } : {}),
+    };
+  });
 }
 
 export function mapDocumentSubType(
@@ -129,7 +146,9 @@ export function mapDocumentSubType(
         type: 'task' as const,
         is_completed:
           status?.__typename === 'GraphqlSelectOptionPropertyValue' &&
-          status.optionIds.includes(PROPERTY_OPTION_IDS.STATUS.COMPLETED),
+          status.optionIds.some((id) =>
+            isCompletedStatus(selectedOption(mapSelectedOptions(status), id))
+          ),
       };
     })
     .with({ __typename: 'GraphqlSnippetSubType' }, () => ({

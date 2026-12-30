@@ -3,6 +3,8 @@ use crate::outbound::inbox_source::inbox_source;
 use crate::pubsub::util::publish_email_event;
 use anyhow::{Context, anyhow};
 use email_api_client_core::models::EmailApiError;
+use email_inbox_state_core::SyncTokenStore;
+use email_inbox_state_outbound::PgInboxState;
 use email_types::service::contact::{Contact, ContactList};
 use email_types::service::link::Link;
 use email_types::service::pubsub::SFSUploaderMessage;
@@ -65,26 +67,24 @@ pub async fn sync_contacts<B: MacroEventBroker, I: ContactsIngress + ContactList
     }
 
     // 4. Store the new sync tokens in our DB
-    email_db_client::sync_tokens::insert::insert_sync_tokens(db, new_tokens)
+    PgInboxState::new(db.clone())
+        .insert_sync_tokens(new_tokens)
         .await
         .with_context(|| format!("Unable to insert new sync tokens for link_id: {}", link.id))?;
 
     Ok(())
 }
 
-/// Each distinct, non-automated address in `contacts` other than the link's own.
-fn address_book_contacts(link: &Link, contacts: &[Contact]) -> Vec<MacroUserIdStr<'static>> {
-    let own_email = link.email_address.0.as_ref().to_ascii_lowercase();
+/// Each distinct, non-automated address in `contacts`, as written and
+/// lowercased. The owner's own addresses are contacts like anyone else's.
+fn address_book_contacts(contacts: &[Contact]) -> Vec<MacroUserIdStr<'static>> {
     let mut seen: HashSet<String> = HashSet::new();
     contacts
         .iter()
         .filter_map(|contact| contact.email_address.as_deref())
         .map(|email| email.trim().to_ascii_lowercase())
         .filter(|email| {
-            !email.is_empty()
-                && *email != own_email
-                && !email_utils::is_generic_email(email)
-                && seen.insert(email.clone())
+            !email.is_empty() && !email_utils::is_generic_email(email) && seen.insert(email.clone())
         })
         .filter_map(|email| match MacroUserIdStr::try_from_email(&email) {
             Ok(contact) => Some(contact),
@@ -110,7 +110,7 @@ async fn connect_address_book<I: ContactsIngress + ContactListIngress>(
     if cfg!(not(feature = "contacts_sync")) {
         return Ok(());
     }
-    let contacts = address_book_contacts(link, contacts);
+    let contacts = address_book_contacts(contacts);
     if contacts.is_empty() {
         return Ok(());
     }
@@ -139,7 +139,8 @@ async fn fetch_existing_sync_tokens(
     db: &PgPool,
     link: &Link,
 ) -> anyhow::Result<(Option<String>, Option<String>)> {
-    let sync_tokens = email_db_client::sync_tokens::get::get_sync_tokens_by_link_id(db, link.id)
+    let sync_tokens = PgInboxState::new(db.clone())
+        .get_sync_tokens_by_link_id(link.id)
         .await
         .with_context(|| "Unable to fetch sync tokens for link")?;
 
@@ -304,11 +305,15 @@ async fn process_and_store_contacts<B: MacroEventBroker>(
         }
     }
     let contacts = deduplicated_contacts;
+    let db_contacts: Vec<_> = contacts
+        .iter()
+        .map(email_types::parse::service_to_db::map_new_contact_to_db)
+        .collect();
 
     let db_start = Instant::now();
     // Insert the processed contacts into the database without sfs_urls
     let (_rows_affected, changed_contact_ids) =
-        email_db_client::contacts::upsert_sync::upsert_contacts(db, &contacts)
+        email_contacts_outbound::upsert_sync::upsert_contacts(db, &db_contacts)
             .await
             .map_err(|e| {
                 let error_message = "Unable to upsert contacts into DB";
@@ -370,7 +375,7 @@ async fn reindex_threads_for_changed_contacts<B: MacroEventBroker>(
     link: &Link,
     changed_contact_ids: &[Uuid],
 ) {
-    let thread_ids = match email_db_client::threads::get::get_thread_ids_by_contact_ids(
+    let thread_ids = match email_threads_outbound::get::get_thread_ids_by_contact_ids(
         db,
         changed_contact_ids,
     )

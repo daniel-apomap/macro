@@ -52,8 +52,9 @@ use documents_core::{
     ports::create::DocumentCreationService,
     ports::editing::{EditingWorkerService, EditorName},
     ports::mentions::NoOpDocumentMentionTracker,
+    ports::{LivePresentationStore, NoLivePresentations},
     presentation::{NoPresentationFiles, PresentationFiles, PresentationService},
-    word_document::WordDocumentFiles,
+    word_document::WordDocumentUpgrader,
 };
 use lexical_client::LexicalClient;
 use macro_user_id::user_id::MacroUserIdStr;
@@ -114,16 +115,13 @@ pub struct DocumentToolContext<
     pub spreadsheet: Arc<documents_core::spreadsheet::SpreadsheetService<DSvc, EDSvc>>,
 
     /// Reading and editing uploaded Word documents through their live copy.
-    /// Hosts without a file store keep the default, which cannot seed a
-    /// document nobody has opened yet; wire one with
-    /// [`Self::with_word_document_files`].
-    pub word_documents: Arc<
-        documents_core::word_document::WordDocumentService<DSvc, EDSvc, Adapters::SyncDocuments>,
-    >,
+    /// Hosts without an `office_runtime` upgrader keep the default; wire one with
+    /// [`Self::with_word_document_upgrader`].
+    pub word_documents: Arc<documents_core::word_document::WordDocumentService<DSvc, EDSvc>>,
 
     /// Reading and editing PowerPoint presentations. Hosts without a file
-    /// store keep the default, whose calls fail with a clear message; wire
-    /// one with [`Self::with_presentation_files`].
+    /// store and live rooms keep the default, whose calls fail with a clear
+    /// message; wire them with [`Self::with_presentation_files`].
     pub presentations: Arc<PresentationService>,
 
     /// Reading Figma designs. Hosts without a file store keep the default,
@@ -257,8 +255,7 @@ impl<
         let word_documents = Arc::new(documents_core::word_document::WordDocumentService::new(
             service.clone(),
             editing.clone(),
-            std::sync::Arc::new(adapters.sync_documents()),
-            Arc::new(documents_core::word_document::NoWordDocumentFiles),
+            Arc::new(documents_core::word_document::NoWordDocumentUpgrader),
             document_permission_jwt_secret.clone(),
         ));
 
@@ -273,7 +270,10 @@ impl<
             messages,
             spreadsheet,
             word_documents,
-            presentations: Arc::new(PresentationService::new(Arc::new(NoPresentationFiles))),
+            presentations: Arc::new(PresentationService::new(
+                Arc::new(NoPresentationFiles),
+                Arc::new(NoLivePresentations),
+            )),
             designs: Arc::new(DesignService::new(Arc::new(NoDesignFiles))),
             photoshop_documents: Arc::new(PhotoshopService::new(Arc::new(NoPhotoshopFiles))),
             illustrator_documents: Arc::new(IllustratorService::new(Arc::new(NoIllustratorFiles))),
@@ -305,25 +305,25 @@ impl<
         )
     }
 
-    /// Store presentations the presentation tools read and edit through
-    /// `files`, and keep their slide renders in `images`.
+    /// Read and edit presentations through their live rooms in `live`
+    /// (decks without one are read from the uploaded file in `files`), and
+    /// keep their slide renders in `images`.
     pub fn with_presentation_files(
         mut self,
         files: Arc<dyn PresentationFiles>,
+        live: Arc<dyn LivePresentationStore>,
         images: Arc<dyn RenderedImageStore>,
     ) -> Self {
-        self.presentations = Arc::new(PresentationService::new(files).with_images(images));
+        self.presentations = Arc::new(PresentationService::new(files, live).with_images(images));
         self
     }
 
-    /// Read uploaded Word files through `files`, so the Word tools can seed a
-    /// document nobody has opened yet.
-    pub fn with_word_document_files(mut self, files: Arc<dyn WordDocumentFiles>) -> Self {
+    /// Upgrade/migrate uploaded Word documents through `upgrader` (`office_runtime.ensure_upgraded`).
+    pub fn with_word_document_upgrader(mut self, upgrader: Arc<dyn WordDocumentUpgrader>) -> Self {
         self.word_documents = Arc::new(documents_core::word_document::WordDocumentService::new(
             self.service.clone(),
             self.editing.clone(),
-            std::sync::Arc::new(self.adapters.sync_documents()),
-            files,
+            upgrader,
             self.document_permission_jwt_secret.clone(),
         ));
         self

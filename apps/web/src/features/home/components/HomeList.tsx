@@ -25,6 +25,7 @@ import {
 import { DEBUG_SETTING_KEYS, useDebugSetting } from '@app/lib/debugSettings';
 import { t } from '@app/lib/i18n';
 import { makePersistedState } from '@app/lib/persistence';
+import { tryOpenGithubPullRequestExternally } from '@app/preferences/github-pull-request-open';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import { PullToRefresh } from '@components/app/mobile/PullToRefresh';
 import { holdRowPress } from '@components/app/mobile/rowPress';
@@ -46,6 +47,7 @@ import { fireAndForget } from '@core/util/fireAndForget';
 import {
   type EntityData,
   EntitySelectionToolbar,
+  isGithubPrEntity,
   isNonMemberChannelEntity,
   ListLayoutProvider,
   type WithNotification,
@@ -59,6 +61,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   Match,
   onCleanup,
   type Setter,
@@ -193,6 +196,16 @@ export function HomeList(props: HomeListProps) {
       onActivate,
     })
   );
+  const listId = createUniqueId();
+  /**
+   * A row's element id. The key alone repeats in another split's Home,
+   * where `aria-activedescendant` would name that split's row.
+   */
+  const rowElementId = (key: string) => `${listId}-${key}`;
+  const focusedRowElementId = () => {
+    const key = list.focus.key();
+    return key ? rowElementId(key) : undefined;
+  };
 
   withSplitPanelOwner(listOwnedSlotName('navigation-hotkeys'), () => {
     useSoupListNavigationHotkeys({
@@ -235,6 +248,14 @@ export function HomeList(props: HomeListProps) {
     if (sourceRow?.kind !== 'entity') return;
 
     cancelPreviewAfterNavigation();
+
+    if (
+      isGithubPrEntity(sourceRow.entity) &&
+      tryOpenGithubPullRequestExternally(sourceRow.entity.metadata.url)
+    ) {
+      markEntitySeen(sourceRow.entity);
+      return;
+    }
 
     const newSplit =
       metadata?.newSplit === true || metadata?.event?.shiftKey === true;
@@ -681,7 +702,7 @@ export function HomeList(props: HomeListProps) {
         aria-label={t(isTouchDevice() ? 'nav.notifications' : 'nav.home')}
         aria-busy={source.isLoading() || source.isLoadingMore()}
         aria-multiselectable="true"
-        aria-activedescendant={list.focus.key()}
+        aria-activedescendant={focusedRowElementId()}
         tabIndex={0}
         class="soup-list relative mt-3 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none touch:mt-0"
       >
@@ -815,6 +836,7 @@ export function HomeList(props: HomeListProps) {
                         >
                           {(group) => (
                             <HomeDateGroupHeader
+                              id={rowElementId(group().id)}
                               row={group()}
                               isFirst={rows()[0]?.id === group().id}
                             />
@@ -840,7 +862,7 @@ export function HomeList(props: HomeListProps) {
                               }}
                             >
                               <div
-                                id={entityRow().id}
+                                id={rowElementId(entityRow().id)}
                                 role="row"
                                 data-soup-entity
                               >

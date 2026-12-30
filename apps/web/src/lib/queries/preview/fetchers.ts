@@ -12,16 +12,24 @@ import { emailClient } from '@service-email/client';
 import { scheduledActionClient } from '@service-scheduled-action/client';
 import { storageServiceClient } from '@service-storage/client';
 import type { FileType } from '@service-storage/generated/schemas/fileType';
+import {
+  ItemPreviewDocument,
+  type ItemPreviewQuery,
+  type ItemPreviewQueryVariables,
+} from '@service-storage/graphql/generated/graphql';
+import { getGraphqlSoupClient } from '@service-storage/graphql-soup';
 import { entityMessagesClient } from '@service-storage/messages';
 import { formatDocumentName } from '@service-storage/util/filename';
 import { ResultAsync } from 'neverthrow';
 import { fetchAgentSessionMentionPreviews } from '../agent-session/mention-fetchers';
 import { representativeThreadMessage } from '../email/thread-subject';
 import { normalizeMessageSender } from '../messages/message-sender';
+import { buildGraphqlEntitiesSoupInput } from '../soup/graphql/entity-input';
 import { fetchGraphqlSoupEntities } from '../soup/graphql/fetch-page';
 import { graphqlSoupEntity } from '../soup/graphql/soup-entity';
 import { fetchCachedDatabaseDetail } from '../storage/databases';
 import { failedReadAccess } from './failed-read';
+import { graphqlRecordToPreview } from './graphql';
 import type { ItemEntity, MessageContext, PreviewItem } from './types';
 
 async function fetchSessionPreviews(ids: string[]): Promise<PreviewItem[]> {
@@ -176,6 +184,7 @@ async function fetchCallPreviews(ids: string[]): Promise<PreviewItem[]> {
           updatedAt: call.startedAt,
         };
       }
+      case 'no_access':
       case 'does_not_exist':
         return {
           ...base,
@@ -285,6 +294,34 @@ async function fetchInitiativePreviews(
         updatedAt: entity.updatedAt,
       },
     ];
+  });
+}
+
+/** Database rows through the authorized Soup list; absent ids have no access. */
+async function fetchDatabaseRowPreviews(
+  rowIds: string[]
+): Promise<PreviewItem[]> {
+  const input = buildGraphqlEntitiesSoupInput(
+    rowIds.map((entityId) => ({ entityType: 'DATABASE_ROW', entityId }))
+  );
+  if (!input) return [];
+  const result = await getGraphqlSoupClient()
+    .query<ItemPreviewQuery, ItemPreviewQueryVariables>(
+      ItemPreviewDocument,
+      { input },
+      { requestPolicy: 'network-only' }
+    )
+    .toPromise();
+
+  if (result.error) {
+    console.error('Failed to fetch database row previews');
+    return [];
+  }
+
+  return (result.data?.user?.soup?.items ?? []).flatMap((record) => {
+    if (record.__typename !== 'GraphqlSoupDatabaseRow') return [];
+    const preview = graphqlRecordToPreview(record);
+    return preview ? [preview] : [];
   });
 }
 
@@ -510,6 +547,7 @@ export async function fetchRestPreviewBatch(
     doFetch(fetchCrmPipelinePreviews, filterMapToId(items, 'crm_pipeline')),
     doFetch(fetchCalendarEventPreviews, filterMapToId(items, 'calendar_event')),
     doFetch(fetchDatabasePreviews, filterMapToId(items, 'database')),
+    doFetch(fetchDatabaseRowPreviews, filterMapToId(items, 'database_row')),
     doFetch(fetchFormPreviews, filterMapToId(items, 'form')),
     doFetch(fetchRoutinePreviews, filterMapToId(items, 'routine')),
   ]);
@@ -523,6 +561,9 @@ export async function fetchRestPreviewBatch(
 export function defaultNameTransform(item: PreviewItem): PreviewItem {
   if (item.loading) return item;
   if (item.access !== 'access') return item;
+  if (item.type === 'database_row') {
+    return { ...item, name: item.rawName || 'Untitled row' };
+  }
   const rawName = item.rawName === '' ? itemToSafeName(item) : item.rawName;
   const fileType = 'fileType' in item ? item.fileType : undefined;
   const name = formatDocumentName(rawName, fileType, {

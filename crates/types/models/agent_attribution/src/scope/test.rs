@@ -428,6 +428,14 @@ fn a_page_that_can_view_reads_as_a_dry_run_does() {
     assert!(!SessionScope::ArtifactView.allows_sharing());
 }
 
+#[test]
+fn read_only_scopes_can_query_through_the_read_route() {
+    for scope in [SessionScope::DryRun, SessionScope::ArtifactView] {
+        assert!(scope.allows("POST", "/dss/v1/databases/query/read"));
+        assert!(!scope.allows("POST", "/dss/v1/databases/query"));
+    }
+}
+
 /// A page at "Can use" changes what a run that sends nothing may, and may
 /// move things to the trash, but is refused every send and every delete that
 /// can't be undone, under any service prefix and API version.
@@ -437,6 +445,7 @@ fn a_page_that_can_use_deletes_nothing_for_good() {
     for (method, template) in SessionScope::permanent_deletes()
         .iter()
         .chain(SessionScope::team_membership_changes())
+        .chain(SessionScope::artifact_code_changes())
         .chain(SessionScope::sends())
         .chain(ANY_WRITE)
     {
@@ -468,6 +477,16 @@ fn a_page_that_can_use_deletes_nothing_for_good() {
     assert!(SessionScope::NoSend.allows("DELETE", "/auth/team/remove/01a1"));
     assert!(SessionScope::NoSend.allows("DELETE", "/connectors/github/01a1"));
     assert!(SessionScope::NoSend.allows("POST", "/crm/mailbox-removals"));
+    assert!(SessionScope::NoSend.allows("POST", "/crm/record-deletions"));
+    assert!(!scope.allows("POST", "/dss/crm/record-deletions"));
+    // A page never writes the code another artifact runs; agents do.
+    for path in [
+        "/dss/artifacts/01a1/versions",
+        "/dss/artifacts/01a1/versions/2/restore",
+    ] {
+        assert!(!scope.allows("POST", path), "{path}");
+        assert!(SessionScope::NoSend.allows("POST", path), "{path}");
+    }
     assert!(!scope.allows_sharing());
 }
 

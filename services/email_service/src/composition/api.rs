@@ -50,6 +50,8 @@ use {
 
 /// Environment-derived dependencies of the production HTTP context.
 pub(crate) struct ApiDependencies {
+    /// The service's one flag reader.
+    pub flags: feature_flags_outbound::FeatureFlagsClient,
     pub read_receipts: crate::composition::ReadReceipts,
     pub agent_mailboxes: Arc<crate::composition::agent_mailboxes::AgentMailboxSvc>,
     pub agent_mail_arrivals: Arc<crate::composition::agent_mailboxes::MailArrivalsSvc>,
@@ -60,7 +62,7 @@ pub(crate) struct ApiDependencies {
     pub s3_client: s3_client::S3,
     pub gmail_client: gmail_client::GmailClient,
     pub redis_client: crate::util::redis::RedisClient,
-    pub auth_service_client: authentication_service_client::AuthServiceClient,
+    pub auth_service_client: authentication_service_rpc::client::AuthRpcClient,
     pub sfs_client: StaticFileServiceClient,
     pub dss_client: DocumentStorageServiceClient,
     pub connection_gateway_client: connection_gateway_client::client::ConnectionGatewayClient,
@@ -83,6 +85,7 @@ pub(crate) struct ApiDependencies {
 /// Wires the services for the production listener.
 pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiContext> {
     let ApiDependencies {
+        flags,
         imap_engine: engine,
         read_receipts,
         agent_mailboxes,
@@ -171,10 +174,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             config.internal_api_key.as_ref(),
         )?,
         email_service.service(),
-        crate::outbound::draft_reply::FlagDraftReplyRollout::new(
-            crate::outlook_flags::posthog(&config)?,
-            config.environment,
-        )
+        crate::outbound::draft_reply::FlagDraftReplyRollout::new(flags.clone())
         .with_workspace_writer(config.workspace_employee_mail && config.workspace_draft_reply),
     ));
     let entity_access_service = Arc::new(EntityAccessServiceImpl::new(PgAccessRepository::new(
@@ -216,7 +216,10 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
         redis_conn.clone(),
         auth_service_client.clone(),
     ));
-    let calendar_service = Arc::new(CalendarService::new(PgCalendarRepository::new(db.clone())));
+    let calendar_service = Arc::new(
+        CalendarService::new(PgCalendarRepository::new(db.clone()))
+            .with_event_broker(macro_event_broker.clone()),
+    );
     let calendar_mutation_service = Arc::new(
         CalendarMutationServiceImpl::new(
             PgCalendarRepository::new(db.clone()),
@@ -352,7 +355,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                 engine.clone(),
                 crate::composition::imap_provider_hints(),
             ),
-            enrollment: crate::composition::imap_enrollment(&config)?,
+            enrollment: crate::composition::imap_enrollment(flags.clone()),
         },
     );
     let selfhost = crate::selfhost::compose(&config, db.clone(), engine.clone()).await?;
@@ -384,10 +387,6 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             inboxes: crate::outbound::gmail_push::PgPushInboxes(db.clone()),
             queue: crate::outbound::gmail_push::GmailPushNotifications(sqs_client.as_ref().clone()),
         }),
-        user_inbox_deletion: Arc::new(email_core::mailbox::lifecycle::InboxLifecycleService::new(
-            crate::outbound::user_deletion::PgDeletedUserInboxes(db.clone()),
-            crate::outbound::user_deletion::DeletedUserNotifications(sqs_client.as_ref().clone()),
-        )),
         inbox_connection,
         backfill_jobs,
         calendar_disconnect: Arc::new(
@@ -458,6 +457,14 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             sqs_client.as_ref().clone(),
             connection_gateway_client.clone(),
         )),
+        label_rename: Arc::new(crate::composition::label_rename(
+            db.clone(),
+            email_api.clone(),
+            sqs_client.as_ref().clone(),
+        )),
+        label_management: Arc::new(crate::outbound::label_rename::LabelManagementRollout::new(
+            flags,
+        )),
         mailbox_settings: Arc::new(email_core::mailbox::settings::MailboxSettingsService::new(
             email_outbound::mailbox_pg::PgMailboxSync::new(
                 db.clone(),
@@ -492,6 +499,22 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             macro_event_broker.clone(),
             contacts_ingress,
         )),
+        label_catalog_look: Arc::new(
+            email_core::mailbox::label_catalog_look::LabelCatalogLookService {
+                inboxes: crate::outbound::label_catalog_look::LookedAtGmailInboxes(
+                    EmailPgRepo::new(
+                        db.clone(),
+                        Arc::new(entity_access_outbound::PgAccessRepository::new(db.clone())),
+                    ),
+                ),
+                window: crate::outbound::label_catalog_look::LabelCatalogLookWindow(
+                    redis_client.clone(),
+                ),
+                requests: crate::outbound::label_catalog_look::LabelCatalogLookQueue(
+                    sqs_client.as_ref().clone(),
+                ),
+            },
+        ),
         recent_inbox: Arc::new(email_core::recent_inbox::RecentInboxService::new(
             crate::outbound::recent_inbox::PgRecentInboxes(db.clone()),
             crate::outbound::recent_inbox::ProviderRecentInbox {

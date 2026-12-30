@@ -73,7 +73,10 @@ export const REST: readonly Operation[] = [
   { id: 'PUT /email/email/filters', kind: 'rest', scope: 'email' },
   { id: 'DELETE /email/email/filters/{}', kind: 'rest', scope: 'email' },
   { id: 'POST /email/email/init', kind: 'rest', scope: 'email' },
-  { id: 'GET /email/email/labels', kind: 'rest', scope: 'email' },
+  { id: 'POST /email/email/labels', kind: 'rest', scope: 'email' },
+  { id: 'DELETE /email/email/labels/{}', kind: 'rest', scope: 'email' },
+  { id: 'PATCH /email/email/labels/{}', kind: 'rest', scope: 'email' },
+  { id: 'POST /email/email/labels/refresh', kind: 'rest', scope: 'email' },
   ...IMAP_OPERATIONS.map(
     (id): Operation => ({
       id,
@@ -98,6 +101,7 @@ export const REST: readonly Operation[] = [
   { id: 'GET /email/email/messages/{}', kind: 'rest', scope: 'email' },
   { id: 'GET /email/email/messages/{}/eml', kind: 'rest', scope: 'email' },
   { id: 'PATCH /email/email/messages/labels', kind: 'rest', scope: 'email' },
+  { id: 'GET /email/email/read-receipts', kind: 'rest', scope: 'email' },
   { id: 'PATCH /email/email/settings', kind: 'rest', scope: 'email' },
   {
     id: 'POST /email/email/settings/import-signature',
@@ -141,6 +145,16 @@ export const REST: readonly Operation[] = [
     scope: 'email',
   },
   {
+    id: 'GET /email/email/threads/{}/read-receipts/{}',
+    kind: 'rest',
+    scope: 'email',
+  },
+  {
+    id: 'POST /email/email/threads/{}/read-receipts/{}/open',
+    kind: 'rest',
+    scope: 'email',
+  },
+  {
     id: 'GET /email/email/threads/previews/cursor/{}',
     kind: 'rest',
     scope: 'email',
@@ -161,9 +175,11 @@ export const GRAPHQL: readonly Operation[] = [
   { id: 'DeleteEntityProperty', kind: 'mutation', scope: 'shared' },
   { id: 'DeleteSavedView', kind: 'mutation', scope: 'shared' },
   { id: 'EmailFocus', kind: 'query', scope: 'email' },
+  { id: 'EmailRecipientScores', kind: 'query', scope: 'email' },
   { id: 'EmailSendAttempt', kind: 'query', scope: 'email' },
   { id: 'EmailThreadLabels', kind: 'query', scope: 'email' },
   { id: 'EmailThreadPage', kind: 'query', scope: 'email' },
+  { id: 'EmailUserLabels', kind: 'query', scope: 'email' },
   { id: 'EntityProperties', kind: 'query', scope: 'shared' },
   { id: 'Favorites', kind: 'query', scope: 'shared' },
   { id: 'GroupEntityProperties', kind: 'query', scope: 'shared' },
@@ -215,6 +231,7 @@ export const GRAPHQL: readonly Operation[] = [
   { id: 'SoupSharedMailBackfill', kind: 'query', scope: 'email' },
   { id: 'SoupUpdates', kind: 'subscription', scope: 'shared' },
   { id: 'UndoNotificationInboxRowsDone', kind: 'mutation', scope: 'shared' },
+  { id: 'UpdateEmailThreadLabel', kind: 'mutation', scope: 'email' },
   { id: 'UpdateEntityPropertyOptions', kind: 'mutation', scope: 'shared' },
   { id: 'UpdateEntitySharePolicies', kind: 'mutation', scope: 'shared' },
   { id: 'UpdateNotifications', kind: 'mutation', scope: 'shared' },

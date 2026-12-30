@@ -23,7 +23,7 @@ ship `Preview`. Access-changing events return an `Invalidation`
 
 ## Checks
 
-- `cargo nextest run --all-features -p 'event_stream_*'`, and `-p 'webhook_*'` when
+- `just rust-nextest --all-features -p 'event_stream_*'`, and `-p 'webhook_*'` when
   filters, catalog or normalization change.
 
 ## Gotchas
@@ -33,7 +33,7 @@ ship `Preview`. Access-changing events return an `Invalidation`
   2 minutes (`core/src/feed.rs`; a fresh process fills them from before
   it started, delivering none live) and is never refused;
   `x-macro-stream-heartbeat` + `event: heartbeat`, an `: open` comment,
-  lag-close for resuming streams, `traceparent` for agent teammates. Change
+  lag-close when a stream falls behind, `traceparent` for agent teammates. Change
   none of it without the client side. Webhooks are the durable path.
 - The email family streams live only once the default-off service flag
   `public-event-stream-email` is on (`core/src/switches.rs`); the feed's
@@ -45,3 +45,6 @@ ship `Preview`. Access-changing events return an `Invalidation`
 - Link-share viewers are never in an audience; a bot listens as its acting
   user. A transient lookup failure is retried, then closes the streams it may
   reach as `lagged`; a missing entity or permanent error admits nobody.
+- Internal credentials are refused except on `POST /events/stream`, which
+  streams as the user `x-internal-macro-user-id` names (never a default
+  identity) for the MCP server's MCP Events stream mode.

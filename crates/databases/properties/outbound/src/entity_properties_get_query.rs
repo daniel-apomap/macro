@@ -7,13 +7,12 @@ use chrono::{DateTime, Utc};
 use properties_types::service::entity_property::EntityProperty;
 use properties_types::service::entity_property_with_definition::EntityPropertyWithDefinition;
 use properties_types::service::property_definition::PropertyDefinition;
-use properties_types::service::property_option::PropertyOptionValue;
 use properties_types::service::property_value::PropertyValue;
 use properties_types::{DataType, EntityPropertyReference, EntityReference, EntityType};
 use sqlx::{Pool, Postgres};
 use uuid::Uuid;
 
-use super::property_option_queries;
+use super::{property_option_queries, status_catalogs};
 use properties_core::model::{EntityPropertyInfo, PropertyOptionInfo};
 
 /// Database row from the joined query.
@@ -29,15 +28,6 @@ struct PropertyRow {
     values: Option<serde_json::Value>,
 }
 
-/// Database row for property options.
-struct OptionRow {
-    id: Uuid,
-    property_definition_id: Uuid,
-    display_order: i32,
-    string_value: Option<String>,
-    number_value: Option<f64>,
-}
-
 /// Get all properties attached to an entity, with their definitions, values, and options.
 /// Tag properties are restricted to definitions the viewer can see: their own
 /// and their teams'. Results are sorted by display_name (case-insensitive).
@@ -49,7 +39,7 @@ pub async fn get_entity_properties(
     tag_viewer_user_id: &str,
 ) -> anyhow::Result<Vec<EntityPropertyInfo>> {
     // Fetch all entity properties with their definitions
-    let rows = sqlx::query_as!(
+    let mut rows = sqlx::query_as!(
         PropertyRow,
         r#"
         SELECT
@@ -80,6 +70,17 @@ pub async fn get_entity_properties(
     )
     .fetch_all(pool)
     .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| Some((entity_id, row.values.as_mut()?, None))),
+    )
+    .await?;
 
     if rows.is_empty() {
         return Ok(Vec::new());
@@ -97,59 +98,41 @@ pub async fn get_entity_properties(
         .map(|r| r.property_definition_id)
         .collect();
 
-    // Fetch options for all select-type properties in one query
-    let option_rows = if select_prop_ids.is_empty() {
-        Vec::new()
-    } else {
-        sqlx::query_as!(
-            OptionRow,
-            r#"
-            SELECT
-                id,
-                property_definition_id,
-                display_order,
-                string_value,
-                number_value
-            FROM property_options
-            WHERE property_definition_id = ANY($1)
-            ORDER BY display_order
-            "#,
-            &select_prop_ids,
-        )
-        .fetch_all(pool)
-        .await?
-    };
+    let values = rows
+        .iter_mut()
+        .map(|row| match row.values.take() {
+            None => Ok(None),
+            Some(v) if v.is_null() => Ok(None),
+            Some(v) => serde_json::from_value::<PropertyValue>(v).map(Some),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
 
-    // Group options by property_definition_id
-    let mut options_map: std::collections::HashMap<Uuid, Vec<PropertyOptionInfo>> =
-        std::collections::HashMap::new();
-    for opt in option_rows {
-        let value = if let Some(s) = opt.string_value {
-            PropertyOptionValue::String(s)
-        } else if let Some(n) = opt.number_value {
-            PropertyOptionValue::Number(n)
-        } else {
-            continue;
-        };
-        options_map
-            .entry(opt.property_definition_id)
-            .or_default()
-            .push(PropertyOptionInfo {
-                id: opt.id,
-                display_order: opt.display_order,
-                value,
-            });
-    }
+    // Fetch options for all select-type properties in one query
+    let mut options_map: HashMap<Uuid, Vec<PropertyOptionInfo>> =
+        property_option_queries::get_entity_read_options_batch(
+            pool,
+            &select_prop_ids,
+            &selected_option_ids(values.iter().flatten()),
+            Some(tag_viewer_user_id).filter(|viewer| !viewer.is_empty()),
+        )
+        .await?
+        .into_iter()
+        .map(|(definition, options)| {
+            let options = options
+                .into_iter()
+                .map(|option| PropertyOptionInfo {
+                    id: option.id,
+                    display_order: option.display_order,
+                    value: option.value,
+                })
+                .collect();
+            (definition, options)
+        })
+        .collect();
 
     // Build result
     let mut result = Vec::with_capacity(rows.len());
-    for row in rows {
-        let value = match row.values {
-            None => None,
-            Some(v) if v.is_null() => None,
-            Some(v) => Some(serde_json::from_value::<PropertyValue>(v)?),
-        };
-
+    for (row, value) in rows.into_iter().zip(values) {
         let options = options_map
             .remove(&row.property_definition_id)
             .unwrap_or_default();
@@ -341,12 +324,25 @@ fn clear_stale_select_data(property: &mut EntityPropertyWithDefinition) {
     }
 }
 
+/// The option ids the read values select, so their options are attached
+/// whichever catalog they belong to.
+fn selected_option_ids<'a>(values: impl Iterator<Item = &'a PropertyValue>) -> Vec<Uuid> {
+    let mut ids = HashSet::new();
+    for value in values {
+        if let PropertyValue::SelectOption(selected) = value {
+            ids.extend(selected.iter().copied());
+        }
+    }
+    ids.into_iter().collect()
+}
+
 /// Helper to fetch and attach property options to properties.
 /// Also validates and deduplicates option IDs in property values.
 /// Defensively clears stale options/values on non-select properties.
 async fn attach_property_options(
     pool: &Pool<Postgres>,
     properties: &mut [EntityPropertyWithDefinition],
+    viewer: Option<&str>,
 ) -> anyhow::Result<()> {
     // Collect select-type property IDs for batch fetch
     let property_ids_needing_options: Vec<Uuid> = properties
@@ -362,8 +358,13 @@ async fn attach_property_options(
 
     // Fetch all options in one query (empty if no select properties)
     let options_map = if !property_ids_needing_options.is_empty() {
-        property_option_queries::get_property_options_batch(pool, &property_ids_needing_options)
-            .await?
+        property_option_queries::get_entity_read_options_batch(
+            pool,
+            &property_ids_needing_options,
+            &selected_option_ids(properties.iter().filter_map(|p| p.value.as_ref())),
+            viewer,
+        )
+        .await?
     } else {
         HashMap::new()
     };
@@ -397,6 +398,7 @@ async fn attach_property_options(
 async fn attach_property_options_bulk(
     pool: &Pool<Postgres>,
     entity_properties_map: &mut HashMap<String, Vec<EntityPropertyWithDefinition>>,
+    viewer: Option<&str>,
 ) -> anyhow::Result<()> {
     let property_ids_needing_options: HashSet<Uuid> = entity_properties_map
         .values()
@@ -412,7 +414,19 @@ async fn attach_property_options_bulk(
 
     let options_map = if !property_ids_needing_options.is_empty() {
         let property_ids_vec: Vec<Uuid> = property_ids_needing_options.into_iter().collect();
-        property_option_queries::get_property_options_batch(pool, &property_ids_vec).await?
+        let selected = selected_option_ids(
+            entity_properties_map
+                .values()
+                .flatten()
+                .filter_map(|p| p.value.as_ref()),
+        );
+        property_option_queries::get_entity_read_options_batch(
+            pool,
+            &property_ids_vec,
+            &selected,
+            viewer,
+        )
+        .await?
     } else {
         HashMap::new()
     };
@@ -474,8 +488,9 @@ pub async fn get_entity_properties_values(
     pool: &Pool<Postgres>,
     entity_id: &str,
     entity_type: EntityType,
+    viewer: Option<&str>,
 ) -> anyhow::Result<Vec<EntityPropertyWithDefinition>> {
-    let rows = sqlx::query!(
+    let mut rows = sqlx::query!(
         r#"
 SELECT
     ep.id as entity_property_id,
@@ -503,6 +518,17 @@ WHERE ep.entity_id = $1 AND ep.entity_type = $2
         entity_type as EntityType
     )
     .fetch_all(pool)
+    .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| Some((row.entity_id.as_str(), row.values.as_mut()?, None))),
+    )
     .await?;
 
     let mut result: Vec<EntityPropertyWithDefinition> = rows
@@ -534,7 +560,7 @@ WHERE ep.entity_id = $1 AND ep.entity_type = $2
     sort_properties_by_display_name(&mut result);
 
     // Fetch and attach property options
-    attach_property_options(pool, &mut result).await?;
+    attach_property_options(pool, &mut result, viewer).await?;
 
     Ok(result)
 }
@@ -546,6 +572,7 @@ WHERE ep.entity_id = $1 AND ep.entity_type = $2
 pub async fn get_bulk_entity_properties_values(
     pool: &Pool<Postgres>,
     entity_refs: &[EntityReference],
+    viewer: Option<&str>,
 ) -> anyhow::Result<HashMap<String, Vec<EntityPropertyWithDefinition>>> {
     if entity_refs.is_empty() {
         return Ok(HashMap::new());
@@ -555,7 +582,7 @@ pub async fn get_bulk_entity_properties_values(
     let entity_ids: Vec<String> = entity_refs.iter().map(|r| r.entity_id.clone()).collect();
     let entity_types: Vec<EntityType> = entity_refs.iter().map(|r| r.entity_type).collect();
 
-    let rows = sqlx::query!(
+    let mut rows = sqlx::query!(
         r#"
 SELECT
     ep.id as entity_property_id,
@@ -585,6 +612,17 @@ WHERE (ep.entity_id, ep.entity_type) IN (
         &entity_types as &[EntityType]
     )
     .fetch_all(pool)
+    .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| Some((row.entity_id.as_str(), row.values.as_mut()?, None))),
+    )
     .await?;
 
     // Group by entity_id
@@ -624,7 +662,7 @@ WHERE (ep.entity_id, ep.entity_type) IN (
         sort_properties_by_display_name(properties);
     }
 
-    attach_property_options_bulk(pool, &mut entity_properties_map).await?;
+    attach_property_options_bulk(pool, &mut entity_properties_map, viewer).await?;
 
     // Ensure all requested entity_ids are present in the result, even if they have no properties
     for entity_ref in entity_refs {
@@ -660,7 +698,7 @@ pub async fn get_bulk_entity_properties_values_filtered(
     let entity_ids: Vec<String> = entity_refs.iter().map(|r| r.entity_id.clone()).collect();
     let entity_types: Vec<EntityType> = entity_refs.iter().map(|r| r.entity_type).collect();
 
-    let rows = sqlx::query!(
+    let mut rows = sqlx::query!(
         r#"
 SELECT
     ep.id as entity_property_id,
@@ -705,6 +743,17 @@ AND (
     )
     .fetch_all(pool)
     .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| Some((row.entity_id.as_str(), row.values.as_mut()?, None))),
+    )
+    .await?;
 
     let mut entity_properties_map: HashMap<String, Vec<EntityPropertyWithDefinition>> =
         HashMap::new();
@@ -741,7 +790,7 @@ AND (
         sort_properties_by_display_name(properties);
     }
 
-    attach_property_options_bulk(pool, &mut entity_properties_map).await?;
+    attach_property_options_bulk(pool, &mut entity_properties_map, viewer_user_id).await?;
 
     for entity_ref in entity_refs {
         entity_properties_map
@@ -759,13 +808,16 @@ AND (
 pub struct IndexedEntityProperty {
     /// The property definition id this value belongs to.
     pub definition_id: String,
-    /// Every equality-filterable value as a string: select-option UUIDs,
-    /// entity-reference ids, links, text, bool as "true"/"false".
+    /// Every equality-filterable value as a string: select-option UUIDs (and
+    /// the system options copied Status options came from), entity-reference
+    /// ids, links, text, bool as "true"/"false".
     pub values: Vec<String>,
     /// Numeric value (range + sort).
     pub number_value: Option<f64>,
     /// Date value as epoch milliseconds (range + sort).
     pub date_value: Option<i64>,
+    /// Categories of the selected Status options; empty for every other property.
+    pub status_categories: Vec<String>,
 }
 
 impl IndexedEntityProperty {
@@ -780,6 +832,8 @@ impl IndexedEntityProperty {
 fn flatten_property_for_index(
     property_definition_id: Uuid,
     values: Option<serde_json::Value>,
+    status_option_group: Option<String>,
+    status_source_option_id: Option<Uuid>,
 ) -> Option<IndexedEntityProperty> {
     let value = values?;
     if value.is_null() {
@@ -798,11 +852,18 @@ fn flatten_property_for_index(
     };
     let mut property = IndexedEntityProperty {
         definition_id: property_definition_id.to_string(),
+        status_categories: status_option_group.into_iter().collect(),
         ..Default::default()
     };
     match parsed {
+        // A copied Status option is also indexed under its system option, so a
+        // filter on the system option finds it.
         PropertyValue::SelectOption(ids) => {
-            property.values = ids.into_iter().map(|id| id.to_string()).collect();
+            property.values = ids
+                .into_iter()
+                .chain(status_source_option_id)
+                .map(|id| id.to_string())
+                .collect();
         }
         PropertyValue::EntityRef(refs) => {
             property.values = refs.into_iter().map(|r| r.entity_id).collect();
@@ -832,11 +893,13 @@ pub async fn get_entity_properties_for_index(
     entity_id: &str,
     entity_type: EntityType,
 ) -> anyhow::Result<Vec<IndexedEntityProperty>> {
-    let rows = sqlx::query!(
+    let mut rows = sqlx::query!(
         r#"
         SELECT
             property_definition_id,
-            values as "values: serde_json::Value"
+            values as "values: serde_json::Value",
+            status_option_group,
+            status_source_option_id
         FROM entity_properties
         WHERE entity_id = $1
           AND entity_type = $2
@@ -846,10 +909,34 @@ pub async fn get_entity_properties_for_index(
     )
     .fetch_all(pool)
     .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| {
+                Some((
+                    entity_id,
+                    row.values.as_mut()?,
+                    Some(&mut row.status_source_option_id),
+                ))
+            }),
+    )
+    .await?;
 
     Ok(rows
         .into_iter()
-        .filter_map(|row| flatten_property_for_index(row.property_definition_id, row.values))
+        .filter_map(|row| {
+            flatten_property_for_index(
+                row.property_definition_id,
+                row.values,
+                row.status_option_group,
+                row.status_source_option_id,
+            )
+        })
         .collect())
 }
 
@@ -944,12 +1031,14 @@ pub async fn get_entity_properties_for_index_batch(
     if entity_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query!(
+    let mut rows = sqlx::query!(
         r#"
         SELECT
             entity_id,
             property_definition_id,
-            values as "values: serde_json::Value"
+            values as "values: serde_json::Value",
+            status_option_group,
+            status_source_option_id
         FROM entity_properties
         WHERE entity_id = ANY($1)
           AND entity_type = $2
@@ -959,11 +1048,32 @@ pub async fn get_entity_properties_for_index_batch(
     )
     .fetch_all(pool)
     .await?;
+    // A task's built-in Status reads as its catalog's copy.
+    status_catalogs::show_catalog_copies(
+        pool,
+        rows.iter_mut()
+            .filter(|row| {
+                row.property_definition_id
+                    == system_properties_core::model::SystemPropertyKey::STATUS_UUID
+            })
+            .filter_map(|row| {
+                Some((
+                    row.entity_id.as_str(),
+                    row.values.as_mut()?,
+                    Some(&mut row.status_source_option_id),
+                ))
+            }),
+    )
+    .await?;
 
     let mut result: HashMap<String, Vec<IndexedEntityProperty>> = HashMap::new();
     for row in rows {
-        let Some(property) = flatten_property_for_index(row.property_definition_id, row.values)
-        else {
+        let Some(property) = flatten_property_for_index(
+            row.property_definition_id,
+            row.values,
+            row.status_option_group,
+            row.status_source_option_id,
+        ) else {
             continue;
         };
         result.entry(row.entity_id).or_default().push(property);

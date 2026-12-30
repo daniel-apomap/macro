@@ -1,3 +1,4 @@
+import { type PluralKey, t } from '@app/lib/i18n';
 import type { CellWrite } from '@core/database-sql/generated/types';
 import { emailToMacroId, isMacroId, macroIdToEmail } from '@core/user/macroId';
 import { err, ok, type Result } from 'neverthrow';
@@ -12,7 +13,8 @@ import type {
   DatabaseCellValue,
   DatabaseViewColumn,
 } from '../../database/core/database-view';
-import { importedDomain, importedText } from './import-companies';
+import { companyDomainOf } from './company';
+import { importedText } from './import-companies';
 import type { Pipeline, PipelineRecordType } from './pipeline';
 import { runConcurrently } from './run-concurrently';
 
@@ -45,6 +47,10 @@ export type PipelineImportPlan = {
   invalidSystemRows: number;
   /** Values left empty in accepted rows because they do not fit their column. */
   invalidCells: number;
+  /** Phone numbers in accepted rows that are not valid numbers. */
+  invalidPhones: number;
+  /** Valid phone numbers past the most a person can hold. */
+  extraPhones: number;
 };
 
 export type PipelineImportFailure =
@@ -53,7 +59,7 @@ export type PipelineImportFailure =
   | { kind: 'invalid-system-values' };
 
 /** The record columns of a pipeline CSV, before the pipeline's own columns. */
-export function pipelineRecordHeaders(
+function pipelineRecordHeaders(
   recordType: PipelineRecordType
 ): [name: string, key: string] {
   return recordType === 'company'
@@ -69,6 +75,7 @@ const KEY_HEADERS = {
   company: ['domain', 'domains', 'website'],
   contact: ['email', 'email address'],
 };
+const MAX_CONTACT_PHONES = 10;
 const PHONE_HEADERS = new Set([
   'phone',
   'phone number',
@@ -78,37 +85,40 @@ const PHONE_HEADERS = new Set([
   'telephone',
 ]);
 
-/** Mirror the server's structural validation for the CSV preview; writes validate again. */
-function importedPhones(values: string[]): {
+/** Mirror the server's validation (shape, then the phone field's validity rule) for the CSV preview; writes validate again. */
+function importedPhones(
+  values: string[],
+  isValidPhoneNumber: (e164: string) => boolean
+): {
   phones: string[];
-  invalidCells: number;
+  invalidPhones: number;
+  extraPhones: number;
 } {
   const phones = new Set<string>();
-  let invalidCells = 0;
+  let invalidPhones = 0;
+  let extraPhones = 0;
   for (const cell of values) {
-    let invalid = false;
     for (const part of cell.split(/[;,]/)) {
       const text = importedText(part);
       if (!text) continue;
       const match =
         text.length <= 128 && /^(?:\+|00)([0-9 \u00a0().-]+)$/.exec(text);
-      if (!match) {
-        invalid = true;
-        continue;
-      }
-      const digits = match[1].replace(/[^0-9]/g, '');
+      const digits = match ? match[1].replace(/[^0-9]/g, '') : '';
       if (
         !/^[1-9][0-9]{6,14}$/.test(digits) ||
-        (phones.size === 10 && !phones.has(`+${digits}`))
+        !isValidPhoneNumber(`+${digits}`)
       ) {
-        invalid = true;
+        invalidPhones++;
+        continue;
+      }
+      if (phones.size === MAX_CONTACT_PHONES && !phones.has(`+${digits}`)) {
+        extraPhones++;
         continue;
       }
       phones.add(`+${digits}`);
     }
-    if (invalid) invalidCells++;
   }
-  return { phones: [...phones], invalidCells };
+  return { phones: [...phones], invalidPhones, extraPhones };
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -225,7 +235,7 @@ function recordKey(recordType: PipelineRecordType, text: string) {
   if (recordType === 'company')
     return text
       .split(/[;,\s]+/)
-      .map(importedDomain)
+      .map(companyDomainOf)
       .find((domain) => domain !== undefined);
   const email = text.toLowerCase();
   return EMAIL.test(email) ? email : undefined;
@@ -242,7 +252,12 @@ export function planPipelineImport(
     recordType: PipelineRecordType;
     columns: readonly DatabaseViewColumn[];
     primaryColumnId: string;
-    phoneNumbersEnabled?: boolean;
+    /**
+     * The phone field's rule, given while phone numbers are on: phone headers
+     * then fill the person's numbers. Callers load it for an import, keeping
+     * libphonenumber-js out of the chunks that bundle this module.
+     */
+    isValidPhoneNumber?: (e164: string) => boolean;
   }
 ): Result<PipelineImportPlan, PipelineImportFailure> {
   const { recordType, primaryColumnId } = pipeline;
@@ -251,9 +266,10 @@ export function planPipelineImport(
   const keyIndex = header(KEY_HEADERS[recordType]);
   if (keyIndex < 0) return err({ kind: 'no-record-column', recordType });
   const nameIndex = header(NAME_HEADERS[recordType]);
+  const { isValidPhoneNumber } = pipeline;
   const phoneColumns = new Set(
     (csv.originalColumns ?? csv.columns).flatMap((name, index) =>
-      pipeline.phoneNumbersEnabled &&
+      isValidPhoneNumber &&
       recordType === 'contact' &&
       PHONE_HEADERS.has(name.trim().toLowerCase())
         ? [index]
@@ -272,6 +288,8 @@ export function planPipelineImport(
   let skipped = 0;
   let refusedSystemRows = 0;
   let invalidCells = 0;
+  let invalidPhones = 0;
+  let extraPhones = 0;
   const rows: PipelineImportRow[] = [];
   for (const values of csv.rows) {
     const key = recordKey(recordType, importedText(values[keyIndex]));
@@ -279,11 +297,14 @@ export function planPipelineImport(
       skipped++;
       continue;
     }
-    const imported = importedPhones(
-      [...phoneColumns].map((index) => values[index] ?? '')
-    );
+    const imported = isValidPhoneNumber
+      ? importedPhones(
+          [...phoneColumns].map((index) => values[index] ?? ''),
+          isValidPhoneNumber
+        )
+      : { phones: [], invalidPhones: 0, extraPhones: 0 };
     const cells: CellWrite[] = [];
-    let rowInvalidCells = imported.invalidCells;
+    let rowInvalidCells = 0;
     let invalidSystemField = false;
     targets.forEach((column, index) => {
       const text = importedText(values[index]);
@@ -312,6 +333,8 @@ export function planPipelineImport(
       continue;
     }
     invalidCells += rowInvalidCells;
+    invalidPhones += imported.invalidPhones;
+    extraPhones += imported.extraPhones;
     rows.push({
       record: {
         name: (nameIndex >= 0 && importedText(values[nameIndex])) || key,
@@ -338,26 +361,58 @@ export function planPipelineImport(
     skipped,
     invalidSystemRows: refusedSystemRows,
     invalidCells,
+    invalidPhones,
+    extraPhones,
   });
 }
 
 export function pipelineImportMessage(failure: PipelineImportFailure): string {
   return match(failure)
-    .with(
-      { kind: 'no-record-column', recordType: 'company' },
-      () => 'Include a Domain column, with domains like acme.com.'
+    .with({ kind: 'no-record-column', recordType: 'company' }, () =>
+      t('crm.pipelineImportNoDomainColumn')
     )
-    .with(
-      { kind: 'no-record-column', recordType: 'contact' },
-      () => 'Include an Email column, with addresses like jane@acme.com.'
+    .with({ kind: 'no-record-column', recordType: 'contact' }, () =>
+      t('crm.pipelineImportNoEmailColumn')
     )
-    .with({ kind: 'no-rows' }, () => 'No rows name a company or contact.')
-    .with(
-      { kind: 'invalid-system-values' },
-      () =>
-        'Rows contain unsupported Outcome or currency values. Use the options shown in the pipeline.'
+    .with({ kind: 'no-rows' }, () => t('crm.pipelineImportNoRows'))
+    .with({ kind: 'invalid-system-values' }, () =>
+      t('crm.pipelineImportUnsupportedValues')
     )
     .exhaustive();
+}
+
+/** The import preview: how many entries are ready, then what it fills and leaves out. */
+export function pipelineImportSummary(
+  plan: PipelineImportPlan,
+  recordType: PipelineRecordType
+): { ready: string; notes: string[] } {
+  const counted = (key: PluralKey, count: number) =>
+    count ? [t(key, { count })] : [];
+  return {
+    ready: t('crm.pipelineImportReady', { count: plan.rows.length }),
+    notes: [
+      ...(plan.columns.length
+        ? [t('crm.pipelineImportFills', { columns: plan.columns.join(', ') })]
+        : []),
+      ...(plan.ignored.length
+        ? [
+            t('crm.pipelineImportIgnored', {
+              columns: plan.ignored.join(', '),
+            }),
+          ]
+        : []),
+      ...counted(
+        recordType === 'company'
+          ? 'crm.pipelineImportNoDomain'
+          : 'crm.pipelineImportNoEmail',
+        plan.skipped
+      ),
+      ...counted('crm.pipelineImportInvalidCells', plan.invalidCells),
+      ...counted('crm.pipelineImportInvalidPhones', plan.invalidPhones),
+      ...counted('crm.pipelineImportExtraPhones', plan.extraPhones),
+      ...counted('crm.pipelineImportUnsupportedRows', plan.invalidSystemRows),
+    ],
+  };
 }
 
 /** The cell naming the company or contact a new pipeline row is for. */

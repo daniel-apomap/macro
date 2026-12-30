@@ -10,14 +10,16 @@ import {
   type TagFacetContext,
   tagFacetOption,
 } from '@app/features/soup/filters/facets';
+import { t } from '@app/lib/i18n';
 import type { TaskEntityWithProperties } from '@entity/types/entity';
 import {
   getTaskAssigneeIds,
   getTaskPriorityOptionId,
   getTaskReferencedEntityIds,
-  getTaskStatusOptionId,
+  getTaskStatus,
 } from '@entity/utils/task-properties';
 import { PROPERTY_OPTION_IDS, SYSTEM_PROPERTY_IDS } from '@property/constants';
+import { sourceTaskStatusId } from '@property/utils/task-status';
 import { z } from 'zod';
 
 export const TASK_VIEWER = '@viewer';
@@ -74,7 +76,8 @@ const statusOption = (
     'select',
     propertyOptionId
   ),
-  predicate: (task) => getTaskStatusOptionId(task) === propertyOptionId,
+  predicate: (task) =>
+    sourceTaskStatusId(getTaskStatus(task)) === propertyOptionId,
 });
 
 const priorityOption = (
@@ -124,6 +127,7 @@ const tagOption = (
   tagFacetOption<TaskEntityWithProperties>(id, context);
 
 export const TASK_STATUS_OPTIONS = [
+  statusOption('backlog', 'Backlog', PROPERTY_OPTION_IDS.STATUS.BACKLOG),
   statusOption(
     'not-started',
     'Not started',
@@ -137,6 +141,7 @@ export const TASK_STATUS_OPTIONS = [
   statusOption('in-review', 'In review', PROPERTY_OPTION_IDS.STATUS.IN_REVIEW),
   statusOption('completed', 'Completed', PROPERTY_OPTION_IDS.STATUS.COMPLETED),
   statusOption('canceled', 'Canceled', PROPERTY_OPTION_IDS.STATUS.CANCELED),
+  statusOption('duplicate', 'Duplicate', PROPERTY_OPTION_IDS.STATUS.DUPLICATE),
 ];
 
 export const TASK_PRIORITY_OPTIONS = [
@@ -145,6 +150,39 @@ export const TASK_PRIORITY_OPTIONS = [
   priorityOption('medium', 'Medium', PROPERTY_OPTION_IDS.PRIORITY.MEDIUM),
   priorityOption('low', 'Low', PROPERTY_OPTION_IDS.PRIORITY.LOW),
 ];
+
+const FILTER_OPTION_LABELS: Record<string, () => string> = {
+  [PROPERTY_OPTION_IDS.STATUS.BACKLOG]: () =>
+    t('entityActions.taskStatusBacklog'),
+  [PROPERTY_OPTION_IDS.STATUS.NOT_STARTED]: () =>
+    t('entityActions.taskStatusNotStarted'),
+  [PROPERTY_OPTION_IDS.STATUS.IN_PROGRESS]: () =>
+    t('entityActions.taskStatusInProgress'),
+  [PROPERTY_OPTION_IDS.STATUS.IN_REVIEW]: () =>
+    t('entityActions.taskStatusInReview'),
+  [PROPERTY_OPTION_IDS.STATUS.COMPLETED]: () =>
+    t('entityActions.taskStatusCompleted'),
+  [PROPERTY_OPTION_IDS.STATUS.CANCELED]: () =>
+    t('entityActions.taskStatusCanceled'),
+  [PROPERTY_OPTION_IDS.STATUS.DUPLICATE]: () =>
+    t('entityActions.taskStatusDuplicate'),
+  [PROPERTY_OPTION_IDS.PRIORITY.URGENT]: () => t('viewMenus.urgent'),
+  [PROPERTY_OPTION_IDS.PRIORITY.HIGH]: () => t('taskProperties.priorityHigh'),
+  [PROPERTY_OPTION_IDS.PRIORITY.MEDIUM]: () =>
+    t('taskProperties.priorityMedium'),
+  [PROPERTY_OPTION_IDS.PRIORITY.LOW]: () => t('taskProperties.priorityLow'),
+};
+
+/**
+ * A status or priority filter option's label in the interface language.
+ * The options' own labels stay English: the AI filter plans with them.
+ */
+export function taskFilterOptionLabel(option: {
+  propertyOptionId: string;
+  label: string;
+}): string {
+  return FILTER_OPTION_LABELS[option.propertyOptionId]?.() ?? option.label;
+}
 
 export const TASK_FACETS: Facet<
   TaskEntityWithProperties,
@@ -157,7 +195,7 @@ export const TASK_FACETS: Facet<
     options: (id) =>
       TASK_STATUS_OPTIONS.find((option) => option.id === id) ??
       (z.string().guid().safeParse(id).success
-        ? statusOption(id, 'Unavailable status', id)
+        ? statusOption(id, t('tasksView.unavailableStatus'), id)
         : undefined),
   },
   {
@@ -166,7 +204,7 @@ export const TASK_FACETS: Facet<
     options: (id) =>
       TASK_PRIORITY_OPTIONS.find((option) => option.id === id) ??
       (z.string().guid().safeParse(id).success
-        ? priorityOption(id, 'Unavailable priority', id)
+        ? priorityOption(id, t('tasksView.unavailablePriority'), id)
         : undefined),
   },
   {

@@ -8,6 +8,7 @@ import type { EmailThreadListNavigation } from '@app/features/email-thread/conte
 import { useEmailThreadState } from '@app/features/email-thread/context/email-thread-state-context';
 import { useEmailThreadViewContext } from '@app/features/email-thread/context/email-thread-view-context';
 import { selectEmlMessage } from '@app/features/email-thread/core/thread-messages';
+import { useEmailLabelsDialog } from '@app/features/email-view/email-labels';
 import {
   emailSenderBucket,
   makeMoveToProjectAction,
@@ -20,6 +21,7 @@ import {
   undoTrashWithNotice,
 } from '@app/features/next-soup/utils';
 import { EmailReminderStatus } from '@app/features/reminders/email-reminder-status';
+import { useFeatureFlag } from '@app/lib/analytics/posthog';
 import { t } from '@app/lib/i18n';
 import type { BlockTool } from '@components/app/block-tool';
 import { useMaybePreviewPanel } from '@components/app/PreviewPanel';
@@ -30,7 +32,10 @@ import {
   ShareTrigger,
 } from '@core/component/TopBar/ShareButton';
 import { useShareModal } from '@core/component/TopBar/shareModal';
-import { ENABLE_EMAIL_SHARING } from '@core/constant/featureFlags';
+import {
+  ENABLE_EMAIL_SHARING,
+  enableEmailLabelManagement,
+} from '@core/constant/featureFlags';
 import { useUserId } from '@core/context/user';
 import { TOKENS } from '@core/hotkey/tokens';
 import { getActiveCommandByToken, runCommand } from '@core/hotkey/utils';
@@ -51,6 +56,7 @@ import SparkleIcon from '@icon/system/regular/sparkle.svg';
 import TrashIcon from '@icon/system/regular/trash-simple.svg';
 import SignalIcon from '@icon/system/regular/wave-sine.svg';
 import NoiseIcon from '@icon/system/regular/waveform.svg';
+import { LabelIcon } from '@property/tags/LabelPill';
 import { useEmailLinksQuery } from '@queries/email/link';
 import { queryReadyGate } from '@queries/gate';
 import type { JSX } from 'solid-js';
@@ -87,6 +93,9 @@ export type EmailThreadMenuActions = ReturnType<
 
 export function useEmailThreadTools(props: EmailThreadToolsOptions) {
   const emailCtx = useEmailThreadState();
+  const labelDialog = useEmailLabelsDialog();
+  const labelManagement = useFeatureFlag(enableEmailLabelManagement);
+  const canManageLabels = () => labelManagement().enabled && isOwnThread();
   const openShare = useShareModal(() => {
     const thread = emailCtx.thread();
     if (!thread) return;
@@ -101,8 +110,9 @@ export function useEmailThreadTools(props: EmailThreadToolsOptions) {
   const soup = useMaybeSoup();
   const preview = useMaybePreviewPanel();
   const linksQuery = useEmailLinksQuery();
+  const userId = useUserId();
   const moveToProjectAction = makeMoveToProjectAction({
-    userId: useUserId(),
+    userId,
   });
 
   const isInvite = () => {
@@ -116,9 +126,19 @@ export function useEmailThreadTools(props: EmailThreadToolsOptions) {
     if (!thread || !queryReadyGate(linksQuery)) return false;
     return linksQuery.data.links.some((link) => link.id === thread.link_id);
   };
+  // Per-thread CRM exclusions apply to a member's own primary or secondary
+  // mailboxes, not promoted shared inboxes whose macro_id is dedicated.
+  const isOwnPersonalMailbox = () => {
+    const thread = emailCtx.thread();
+    const uid = userId();
+    if (!thread || !uid || !queryReadyGate(linksQuery)) return false;
+    return linksQuery.data.links.some(
+      (link) => link.id === thread.link_id && link.macro_id === uid
+    );
+  };
   const crmPrivacy = useThreadExclusionAction(
     () => props.id,
-    isOwnThread,
+    isOwnPersonalMailbox,
     () => emailCtx.thread()?.link_id
   );
 
@@ -296,6 +316,19 @@ export function useEmailThreadTools(props: EmailThreadToolsOptions) {
   };
 
   const actions = {
+    labels: {
+      group: 'file',
+      get label() {
+        return t('emailViews.labels');
+      },
+      icon: LabelIcon,
+      condition: canManageLabels,
+      action: () => {
+        const thread = emailCtx.thread();
+        if (thread && canManageLabels())
+          labelDialog.open({ threadId: thread.db_id, linkId: thread.link_id });
+      },
+    },
     markDone: {
       label: 'Mark Done',
       icon: CheckCircleIcon,

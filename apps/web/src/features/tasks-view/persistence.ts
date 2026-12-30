@@ -1,3 +1,4 @@
+import { columnLayoutSchema } from '@app/components/list/columns/column-layout';
 import { createCollapsedSidebarSectionsStorage } from '@app/components/view-shell';
 import { normalizeFacetSelection } from '@app/features/soup';
 import type {
@@ -8,6 +9,7 @@ import {
   createEntryPersistenceStorage,
   type EntryPersistenceHandle,
 } from '@components/app/split-layout/entry-persistence';
+import { createUserScopedStorage } from '@core/util/userScopedStorage';
 import type { Accessor } from 'solid-js';
 import { z } from 'zod';
 import { TASK_TAB_IDS } from './core/task-navigation';
@@ -109,6 +111,8 @@ const tasksEntryStateSchemaWithDefaults = z.object({
   startDate: taskStartDateFilterSchema.optional().catch(undefined),
   collapsedGroupIds: z.array(z.string()).default([]),
   collapsedTaskIds: z.array(z.string()).default([]),
+  expandedTaskIds: z.array(z.string()).default([]),
+  treeDepth: z.number().int().min(1).max(99).optional().catch(undefined),
 });
 
 type TasksEntryState = z.infer<typeof tasksEntryStateSchemaWithDefaults>;
@@ -123,6 +127,8 @@ const DEFAULT_TASKS_ENTRY_STATE = {
   facets: normalizeFacetSelection(DEFAULT_TASK_FACET_SELECTION),
   collapsedGroupIds: [],
   collapsedTaskIds: [],
+  expandedTaskIds: [],
+  treeDepth: undefined,
   dueDate: undefined,
   startDate: undefined,
 } satisfies TasksEntryState;
@@ -158,6 +164,8 @@ function selectEntryState(state: TasksViewState): TasksEntryState {
     ),
     collapsedGroupIds: [...state.collapsedGroupIds],
     collapsedTaskIds: [...state.collapsedTaskIds],
+    expandedTaskIds: [...(state.expandedTaskIds ?? [])],
+    treeDepth: state.treeDepth,
     dueDate:
       !state.savedViewActive && state.dueDate
         ? { ...state.dueDate }
@@ -196,10 +204,64 @@ function createTasksEntryStorage(options: {
         startDate: restored.startDate,
         collapsedGroupIds: [...restored.collapsedGroupIds],
         collapsedTaskIds: [...restored.collapsedTaskIds],
+        expandedTaskIds: [...restored.expandedTaskIds],
+        treeDepth: restored.treeDepth,
       };
     },
     select: selectEntryState,
   });
+}
+
+/**
+ * Persists the column layout per user on this device. Every task list shares
+ * it. It is a preference, so it stays out of the entry snapshot. A missing or
+ * invalid value restores as no layout.
+ */
+function createTaskColumnsStorage(
+  userId: Accessor<string | undefined>
+): PersistenceStorage<TasksViewState> {
+  const storage = createUserScopedStorage('macro:tasks:columns:v1');
+  let previous: string | undefined;
+
+  const serialize = (state: TasksViewState): string | undefined =>
+    state.columns && JSON.stringify(state.columns);
+
+  const parse = (raw: string): TasksViewState['columns'] => {
+    try {
+      return columnLayoutSchema.safeParse(JSON.parse(raw)).data;
+    } catch {
+      return undefined;
+    }
+  };
+
+  return {
+    restore: (current) => {
+      const id = userId();
+      if (!id) return undefined;
+
+      const raw = storage.read(id);
+      if (raw === null) return undefined;
+
+      const columns = parse(raw);
+      return columns && { ...current, columns };
+    },
+    initialize: (current) => {
+      previous = serialize(current);
+    },
+    // Only a changed layout is written, so a list that never edits its
+    // columns does not overwrite another list's newer layout.
+    write: (current) => {
+      const id = userId();
+      if (!id) return;
+
+      const serialized = serialize(current);
+      if (serialized === previous) return;
+
+      previous = serialized;
+      if (serialized === undefined) storage.remove(id);
+      else storage.write(id, serialized);
+    },
+  };
 }
 
 export function createTasksListEntryStorage(
@@ -237,7 +299,7 @@ export type CreateTasksViewPersistenceOptions = {
   scopeKey?: string;
 };
 
-/** Persists Tasks navigation and user-level sidebar preferences. */
+/** Persists Tasks navigation and the user-level sidebar and column preferences. */
 export function createTasksViewPersistence(
   options: CreateTasksViewPersistenceOptions
 ): MakePersistedStateOptions<TasksViewState> {
@@ -248,6 +310,7 @@ export function createTasksViewPersistence(
         userId: options.userId,
         restore: options.restorePreferences ?? true,
       }),
+      createTaskColumnsStorage(options.userId),
       createTasksEntryStorage({
         handle: options.handle,
         restore: options.restoreEntryState ?? true,

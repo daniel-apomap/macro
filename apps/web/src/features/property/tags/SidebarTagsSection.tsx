@@ -93,7 +93,7 @@ export function SidebarTagsSection(props: SidebarTagsSectionProps) {
         </CollapsibleSection.Trigger>
         <CollapsibleSection.Action
           type="button"
-          aria-label={t('viewMenus.newTag')}
+          aria-label={t('taskProperties.newTag')}
           onClick={() => setCreating(true)}
         >
           <PlusIcon class="size-3.5" />
@@ -106,11 +106,15 @@ export function SidebarTagsSection(props: SidebarTagsSectionProps) {
             <Show
               when={tagsReady()}
               fallback={
-                <Skeleton.List label="Loading tags" variant="nav" count={3} />
+                <Skeleton.List
+                  label={t('taskProperties.loadingTags')}
+                  variant="nav"
+                  count={3}
+                />
               }
             >
               <p class="px-3 py-2 text-sm text-ink-extra-muted">
-                {t('viewMenus.noTagsYet')}
+                {t('taskProperties.noTagsYet')}
               </p>
             </Show>
           }

@@ -24,6 +24,7 @@ import {
   type ToolName,
 } from '@service-cognition/generated/tools/tool';
 import { createMemo, ErrorBoundary, type JSX, Show, Suspense } from 'solid-js';
+import { match } from 'ts-pattern';
 import { isToolActive, ToolCard } from '../../ui';
 import type { ToolCallCommon, ToolCallContext } from './shared';
 
@@ -78,10 +79,24 @@ export function MacroToolCall(props: {
   };
   const error = () => props.detail.error ?? responseError(response());
   const failure = () => props.common.status === 'failed' || error() != null;
+  const running = () => isToolActive(props.common.status);
+  // Until a delegation's arguments parse, its row still says what it is
+  // starting, the way it will once they do.
+  const streamingTitle = () => {
+    if (!running()) return undefined;
+    return match(props.common.label)
+      .with(
+        'Delegate',
+        () => extractPartialTitle(props.detail.input) ?? 'Starting subagent'
+      )
+      .with('StopRun', () => 'Stopping subagent')
+      .with('MessageRun', () => 'Messaging subagent')
+      .otherwise(() => undefined);
+  };
 
   const fallback = () => (
     <ToolCard
-      title={props.common.label}
+      title={streamingTitle() ?? props.common.label}
       subtitle={subtitle()}
       status={props.common.status}
       trailing={
@@ -101,7 +116,6 @@ export function MacroToolCall(props: {
   const canRenderFailure = () =>
     (props.common.status === 'completed' || props.common.status === 'failed') &&
     failure();
-  const running = () => isToolActive(props.common.status);
   const showsResult = () => !running() && !props.common.stopped && !failure();
 
   return (
@@ -176,6 +190,25 @@ function responseError(response: ToolResponse | undefined): string | undefined {
     return 'message' in data && typeof data.message === 'string'
       ? data.message || 'The tool did not succeed.'
       : 'The tool did not succeed.';
+  }
+  return undefined;
+}
+
+/** Pull a partial `title` out of streaming `Delegate` arguments before full schema parse succeeds. */
+function extractPartialTitle(input: unknown): string | undefined {
+  if (input && typeof input === 'object' && 'title' in input) {
+    const raw = (input as { title?: unknown }).title;
+    if (typeof raw === 'string') {
+      const cleaned = raw.replace(/\s+/g, ' ').trim();
+      if (cleaned.length > 0) return cleaned.slice(0, 48);
+    }
+  }
+  if (typeof input === 'string') {
+    const match = /"title"\s*:\s*"([^"\\]{2,48})/.exec(input);
+    if (match?.[1]) {
+      const cleaned = match[1].replace(/\s+/g, ' ').trim();
+      if (cleaned.length > 0) return cleaned;
+    }
   }
   return undefined;
 }

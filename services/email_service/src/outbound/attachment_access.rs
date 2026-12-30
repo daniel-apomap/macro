@@ -209,7 +209,7 @@ impl AttachmentFiles for MailAttachmentFiles {
         bytes: Vec<u8>,
     ) -> Result<String, AttachmentError> {
         let attachment_metadata =
-            email_db_client::attachments::provider::upload::fetch_attachment_upload_metadata_by_id(
+            email_attachments_outbound::provider::upload::fetch_attachment_upload_metadata_by_id(
                 &self.db,
                 record.attachment.db_id,
             )
@@ -217,7 +217,7 @@ impl AttachmentFiles for MailAttachmentFiles {
             .map_err(failed)?
             .ok_or(AttachmentError::NotFound)?;
         let recipients =
-            email_db_client::contacts::get::fetch_db_recipients(&self.db, record.message_id)
+            email_contacts_outbound::get::fetch_db_recipients(&self.db, record.message_id)
                 .await
                 .map_err(failed)?;
         let args = AttachmentUploadArgs {

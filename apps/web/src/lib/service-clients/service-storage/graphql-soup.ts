@@ -1,3 +1,4 @@
+import { t } from '@app/lib/i18n';
 import {
   captureTraceParentExchange,
   traceParentExchange,
@@ -27,6 +28,7 @@ import {
   createCacheSessionExchange,
   sessionSubscriptionExchange,
 } from '@graphql-cache/exchange/session-exchange';
+import { createDevtoolsCacheHost } from '@graphql-cache/host/devtools-host';
 import { CacheHostDisposedError } from '@graphql-cache/host/errors';
 import { isCacheNavigationCancellation } from '@graphql-cache/host/navigation-error';
 import { createRetirableCacheHost } from '@graphql-cache/host/retirable-host';
@@ -85,12 +87,12 @@ import {
   canReopenCache,
   createCacheRecovery,
 } from './cache-recovery';
+import {
+  initializeCacheSessionOwner,
+  installCacheSessionHost,
+} from './cache-session-host';
 import { channelListWitnessExchange } from './channel-list-witnesses';
 import { channelMembershipReceiptExchange } from './channel-membership';
-import {
-  initializeCrmCacheOwner,
-  installCrmCacheHost,
-} from './crm-access-cache';
 import { driveFoldersNetworkExchange } from './drive-folders-network';
 import { emailCacheDeletionKeys } from './email-cache-deletions';
 import {
@@ -140,6 +142,7 @@ import {
 } from './graphql-soup-websocket';
 import { mailCacheProfile } from './mail-cache-profile';
 import { createPresenceRequestCoalescer } from './presence-request-coalescer';
+import { isRefusedQueuedDone } from './queued-done-refusal';
 
 const dssHost = SERVER_HOSTS['document-storage-service'];
 const QUEUE_CLEAR_INSPECTION_TIMEOUT_MS = 1000;
@@ -496,7 +499,7 @@ function getUncachedRealtimeClient(): Client {
   });
   uncachedRealtimeClient = client;
   fireAndForget(
-    initializeCrmCacheOwner().then(() => {
+    initializeCacheSessionOwner().then(() => {
       if (uncachedRealtimeClient === client)
         subscriptionsLifecycle.replace(client);
     }),
@@ -737,7 +740,7 @@ function disposeSessionClients(): void {
   const cleanup = cachedCacheCleanup;
   cachedCacheCleanup = undefined;
   cachedCacheHost = undefined;
-  installCrmCacheHost(undefined);
+  installCacheSessionHost(undefined);
   cachedClient = undefined;
   browserCacheClientActivated = false;
   disposeUncachedRealtimeClient();
@@ -839,7 +842,7 @@ function fallbackAfterInitializationFailure(error: unknown): void {
   const cleanup = cachedCacheCleanup;
   cachedCacheCleanup = undefined;
   cachedCacheHost = undefined;
-  installCrmCacheHost(undefined);
+  installCacheSessionHost(undefined);
   cacheInitializationFailed = true;
   cachedClient = getUncachedRealtimeClient();
   browserCacheClientActivated = false;
@@ -886,7 +889,7 @@ export async function initializeGraphqlSoupCache(): Promise<void> {
     // Root never awaits this local handshake. Keep the host's phase deadlines:
     // an outer timer could interrupt valid asset retries or lose its proof that
     // storage stayed untouched, permanently blocking the preserved draft queue.
-    const result = await initializeCrmCacheOwner().then(
+    const result = await initializeCacheSessionOwner().then(
       () => ({ ready: true as const }),
       (error: unknown) => ({ ready: false as const, error })
     );
@@ -899,7 +902,7 @@ export async function initializeGraphqlSoupCache(): Promise<void> {
       fallbackAfterInitializationFailure(error);
     }
     // Fallback detaches the failed owner; memory initialization cannot do I/O.
-    await initializeCrmCacheOwner();
+    await initializeCacheSessionOwner();
   });
 }
 
@@ -994,7 +997,7 @@ export function getGraphqlSoupClient(): Client {
       const retired = () =>
         !cachedClient || cachedCacheHost !== target || isCacheHostGone(target);
       try {
-        await initializeCrmCacheOwner();
+        await initializeCacheSessionOwner();
       } catch (error) {
         // Signing out, or a page leaving, retires the host while its owner
         // read is pending, and that read rejects: nothing is left to start.
@@ -1050,7 +1053,7 @@ export function getGraphqlSoupClient(): Client {
     /** The client, its socket and its queue stay: the host serves again. */
     const onUnavailable = (error: Error) => {
       if (!host || cachedCacheHost !== host) return;
-      installCrmCacheHost(host);
+      installCacheSessionHost(host);
       cacheInitializationFailed = true;
       cacheRecovery.failed(error);
       logCacheUnavailable(error, 'turso-wasm-opfs');
@@ -1063,7 +1066,7 @@ export function getGraphqlSoupClient(): Client {
     const onAvailable = () => {
       const target = host;
       if (!target || cachedCacheHost !== target) return;
-      installCrmCacheHost(target);
+      installCacheSessionHost(target);
       // Lists the network answered meanwhile were not written to the cache,
       // and what changed was not heard: none may take its cached page.
       forgetSoupNetworkAnswers();
@@ -1103,8 +1106,12 @@ export function getGraphqlSoupClient(): Client {
       const scope = getOrCreateCacheScope();
       // Cleanup recovery is bound to this exact backend/scope, independent of
       // user-info boot. It never creates a client or starts its mutation queue.
+      // Devtools wraps the engine's host, inside the retirable one: the host
+      // that the app holds and keys its state on stays the retirable one.
+      const retirable = (engine: CacheHost) =>
+        createRetirableCacheHost(createDevtoolsCacheHost(engine));
       const createHost = (reportInitialization: boolean) =>
-        createRetirableCacheHost(
+        retirable(
           native
             ? createTauriCacheHost({
                 scope,
@@ -1212,6 +1219,11 @@ export function getGraphqlSoupClient(): Client {
                 ?.id,
             // Preserve optimistic intent only while transport failures retry.
             shouldRetryMutation: shouldRetryGraphqlMutation,
+            // A Done queued offline already hid its rows; say why they return.
+            onQueuedMutationRolledBack: (mutation) => {
+              if (isRefusedQueuedDone(mutation))
+                toast.failure(t('entityActions.toastMarkDoneFailed'));
+            },
             mutationQueueTelemetry,
             // Undefined where the browser has no Web Locks.
             mutationQueueLocks: navigator.locks,
@@ -1268,14 +1280,14 @@ export function getGraphqlSoupClient(): Client {
       );
       cachedCacheCleanup = cleanup;
       browserCacheClientActivated = !native;
-      installCrmCacheHost(host);
+      installCacheSessionHost(host);
       fireAndForget(startSubscriptions(host), 'graphql-cache-subscriptions');
       return client;
     } catch (error) {
       reportCacheError(error, 'initialization');
       cleanup();
       cachedCacheHost = undefined;
-      installCrmCacheHost(undefined);
+      installCacheSessionHost(undefined);
       cachedCacheCleanup = undefined;
       cacheInitializationFailed = true;
       cacheRecovery.failed(error);

@@ -385,12 +385,14 @@ impl SoupRepo for PgSoupRepo {
         &self,
         company_ids: &'a [uuid::Uuid],
         contact_ids: &'a [uuid::Uuid],
+        entity_types: &'a [properties_types::EntityType],
         custom_task_properties: bool,
     ) -> Result<Vec<CrmPropertyEdge>, Self::Err> {
         crm_association::property_edges(
             &self.pool.0,
             company_ids,
             contact_ids,
+            entity_types,
             custom_task_properties,
         )
         .await
@@ -527,7 +529,7 @@ pub(crate) async fn populate_properties(
         .map_err(|e| sqlx::Error::Decode(e.into()))?;
     properties_map.extend(
         properties_outbound::entity_properties_get_query::get_bulk_entity_properties_values(
-            db, &row_refs,
+            db, &row_refs, None,
         )
         .await
         .map_err(|e| sqlx::Error::Decode(e.into()))?,

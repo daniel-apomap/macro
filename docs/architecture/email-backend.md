@@ -11,7 +11,7 @@ composer, and rendering boundaries.
 | Inbound | [HTTP API](../../services/email_service/src/api.rs), [queue workers](../../services/email_service/src/pubsub/mod.rs), [email routes and tools](../../crates/email/email/inbound/src/lib.rs) | Extract identity and requests, decode messages, call a domain service, render errors, acknowledge or retain deliveries. |
 | Domain | [email domain](../../crates/email/email/core/src/lib.rs) | Authorization and workflow decisions, retry/disposition policy, state transitions, and ports for effects. |
 | Outbound | [service adapters](../../services/email_service/src/outbound.rs), [email adapters](../../crates/email/email/outbound/src/lib.rs) | Implement ports using PostgreSQL, provider APIs, Redis, queues, storage and notifications. |
-| SQL access | [email_db_client](../../crates/email/email_db_client/AGENTS.md) | Existing statements, relational predicates, locks, and legacy storage helpers that remain to be separated. |
+| SQL access | [email_attachments](../../crates/email/email_attachments/AGENTS.md), [email_links](../../crates/email/email_links/AGENTS.md), [email_messages](../../crates/email/email_messages/AGENTS.md), [email_threads](../../crates/email/email_threads/AGENTS.md) | Statements, relational predicates and locks per table family, on a pool or the caller's transaction; connected inboxes, their history and Gmail history cursors sit behind `email_links` ports. |
 | Composition | [API composition](../../services/email_service/src/composition/api.rs), [shared composition](../../services/email_service/src/composition.rs), [worker types](../../services/email_service/src/composition/workers.rs) | Build clients and adapters, then inject them into services. Worker-specific composition stays beside each worker in `worker::context`. |
 
 HTTP handlers obtain identity or typed access receipts at the edge. The domain
@@ -305,6 +305,21 @@ These rules came from the email crate's agent guide; the guide now links here.
 | Contact-photo upload | [mailbox/contacts/sfs_upload](../../crates/email/email/core/src/mailbox/contacts/sfs_upload.rs): mapping reuse, best-effort writes and refresh | [sfs_upload](../../services/email_service/src/outbound/sfs_upload.rs) |
 | Stored-file deletion | [attachment_cleanup/sfs_deletion](../../crates/email/email/core/src/attachment_cleanup/sfs_deletion.rs): file/row deletion order and already-missing files | [sfs_deletion](../../services/email_service/src/outbound/sfs_deletion.rs) |
 
+Gmail label renames enter `mailbox/label_rename`: the domain verifies inbox
+management and a stored user label, changes the provider name, and reconciles
+the renamed label from a fresh catalog. After provider acceptance it persists
+`email_label_refresh_work`, reserving a lease for immediate publication. The
+existing label update, projection event, and transition to reindex work commit
+together. The worker resumes failed refreshes and queues keyset pages of at most
+1,000 messages; a cursor advances only after queue acceptance. A crash retries
+the page, and a later rename supersedes older leases by revision. No incoming
+mail or history push is required. Deleting the label cascades its work. This
+request never reconciles unrelated labels or catalog deletions. Durable work
+retains the request traceparent, which parents each recovery/reindex turn. The API reports
+whether the accepted name is visible locally; a failed initial work insertion
+returns an error so an idempotent rename can be retried. Outlook category display
+names are immutable.
+
 Backfill and inbox sync share the domain's catalog, contact and pending-label
 rules; inbox sync and link manager share notification-recipient selection.
 Inbox sync, backfill and the mailbox projection ask for CRM populations through
@@ -318,12 +333,15 @@ service's `backfill_outbox` facade retaining polling and cancellation.
 ## Persistent state
 
 Pending-label folding, fallback restoration, batch validation and catalog policy
-live in `domain/message_labels/state.rs`. `PgLabelState` and `PgLabelCatalog`
-adapt the caller's transaction or pool to the existing database statements.
+live in [`email_labels_core`](../../crates/email/email_labels/AGENTS.md)
+(`state.rs`). `email_labels_outbound`'s `PgLabelState` and `PgLabelCatalog`
+run its statements on the caller's transaction or pool. Read and starred flag
+rules stay in `email_core::message_labels::flags`.
 
 Incremental mailbox purge policy lives in `core/src/mailbox/link_manager/purge.rs`.
-`outbound/src/mailbox_pg/purge.rs` supplies transaction operations; the statement text
-and relational guards remain in `email_db_client::links::delete`. Deleting the
+`outbound/src/mailbox_pg/purge.rs` supplies transaction operations over the
+statements in `purge/statements.rs`; marking and deleting the link itself go
+through `email_links`. Deleting the
 link's row also deletes its queued `delete_mailbox` lifecycle effect, which
 removal recovery keeps until then
 (`core/src/mailbox/lifecycle/recovery.rs`). The default-off service flag
@@ -374,7 +392,7 @@ clean scan does not prove that every outbound helper is free of workflow policy.
 | Address-book and photo storage | [sync_contacts.rs](../../services/email_service/src/util/sync_contacts.rs) retains cursor recovery, contact filtering, persistence and fan-out orchestration; [contact_photos.rs](../../services/email_service/src/outbound/contact_photos.rs) combines mapping reuse, upload and persistence. |
 | Attachment and projection effects | [inbox import effects](../../services/email_service/src/outbound/inbox_lifecycle/inbox_sync/import_effects.rs), [mailbox_projection.rs](../../services/email_service/src/outbound/mailbox_projection.rs) and [upload_attachment.rs](../../services/email_service/src/util/upload_attachment.rs) retain eligibility and multi-effect decisions. |
 | Invitation selection and legacy helpers | [invitation_extraction.rs](../../services/email_service/src/outbound/invitation_extraction.rs) selects inline versus attachment parts; [pubsub/util.rs](../../services/email_service/src/pubsub/util.rs) hosts legacy adapter helpers. Calendar refresh recipients are chosen by `calendar_events`' [gateway_refresh.rs](../../crates/calendar/calendar_events/outbound/src/gateway_refresh.rs). |
-| Legacy database composites | `email_db_client` retains message ingestion/savepoints, label mapping during ingestion, parsed-read assembly, contact normalization and backfill lease/completion helpers. Moving label state, purge and delivery policy did not remove these. |
+| Message storage composites | `email_messages_outbound` retains message ingestion/savepoints, label mapping during ingestion and parsed-read assembly, moved verbatim from the deleted `email_db_client`. Backfill job leases and completion live in `email_backfill`, contacts in `crates/email/email_contacts`, thread rows and their recomputed state in `crates/email/email_threads`, attachments in `crates/email/email_attachments`, and CRM cleanup storage in `email_outbound::crm_cleanup_pg`. Moving label state, purge and delivery policy did not remove these. |
 | Other persistence-adapter decisions | [draft_transfer.rs](../../crates/email/email/outbound/src/email_pg_repo/draft_transfer.rs), [scheduled.rs](../../crates/email/email/outbound/src/email_pg_repo/scheduled.rs) and [focus_pg.rs](../../crates/email/email/outbound/src/focus_pg.rs) still need review of eligibility, authorization and read selection versus atomic storage guards. |
 | Adapter composition | [inbox import repository](../../services/email_service/src/outbound/inbox_lifecycle/inbox_sync/import_repository.rs) still constructs email-crate repositories; scheduled delivery embeds a concrete read-receipt repository. Prefer host composition when separating these dependencies. |
 | Scheduled content preparation | [scheduled content](../../services/email_service/src/outbound/scheduled_delivery/content.rs) and [Gmail send helpers](../../services/email_service/src/util/gmail/send.rs) retain content selection, attachment reconciliation and provider draft cleanup. |

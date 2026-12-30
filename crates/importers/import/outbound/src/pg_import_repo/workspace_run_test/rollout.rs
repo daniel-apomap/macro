@@ -42,6 +42,7 @@ impl HubspotConnections for Counting {
     async fn inventory(
         &self,
         _: &MacroUserIdStr<'static>,
+        _: &str,
         _: &(dyn Fn(ReadProgress) + Send + Sync),
     ) -> std::result::Result<Inventory, HubspotError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
@@ -114,6 +115,7 @@ impl import_tracker_core::model::TrackerConnections for CountingTracker {
     async fn inventory(
         &self,
         _: &MacroUserIdStr<'static>,
+        _: &str,
         _: &(dyn Fn(usize, usize) + Send + Sync),
     ) -> std::result::Result<
         import_tracker_core::model::Inventory,
@@ -197,7 +199,9 @@ async fn asana_waits_on_its_rollout_and_other_trackers_do_not(pool: PgPool) {
     assert_eq!(asana.reads.load(Ordering::SeqCst), 0);
     assert_eq!(linear.reads.load(Ordering::SeqCst), 1);
     assert_eq!(
-        ImportSource::Asana.rollout_flag(),
+        ImportSource::Asana
+            .rollout_flag()
+            .map(feature_flags_core::Flag::key),
         Some("enable-asana-import")
     );
 }

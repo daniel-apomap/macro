@@ -1,3 +1,4 @@
+import { openDatabaseRow } from '@app/features/block-database/database-route';
 import { useCalendarPreferences } from '@app/features/calendar/utils/preferences';
 import { calendarMentionOpen } from '@app/features/calendar-view/mention-open-target';
 import { calendarMentionTimeLabel } from '@app/features/calendar-view/mention-time-label';
@@ -39,7 +40,7 @@ import { formatDate } from '@core/util/date';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { matches } from '@core/util/match';
 import { openInNewSplitForMention } from '@core/util/openInNewSplit';
-import { ThrownResultError } from '@core/util/result';
+import { ThrownResultError, thrownResultErrorHasCode } from '@core/util/result';
 import { useNativeSplitNavigationHandler } from '@core/util/useSplitNavigationHandler';
 import ArrowsOut from '@icon/system/regular/arrows-out-simple.svg';
 import EyeSlashDuo from '@icon/system/regular/eye-slash.svg';
@@ -58,6 +59,7 @@ import {
   type ItemEntity,
   isAccessiblePreviewItem,
   isCalendarEventPreviewItem,
+  isDatabaseRowPreviewItem,
   type PreviewCalendarEventAccess,
   type PreviewItemNoAccess,
 } from '@queries/preview';
@@ -521,6 +523,9 @@ export function DocumentMention(props: DocumentMentionProps) {
       <Match when={props.blockName === 'database'}>
         <DatabaseMention {...props} />
       </Match>
+      <Match when={props.blockName === 'database_row'}>
+        <DatabaseRowMention {...props} />
+      </Match>
       <Match when={props.blockName === 'form'}>
         <FormMention {...props} />
       </Match>
@@ -799,6 +804,15 @@ function RoutineLink(props: DocumentMentionProps & { resolvedName?: string }) {
 
 /** Databases have their own permission-checked metadata, not a document preview. */
 function DatabaseMention(props: DocumentMentionProps) {
+  const rowId = () => props.blockParams?.rowId;
+  return (
+    <Show when={rowId()} fallback={<DatabaseOnlyMention {...props} />}>
+      {(id) => <DatabaseRowLinkMention {...props} rowId={id()} />}
+    </Show>
+  );
+}
+
+function DatabaseOnlyMention(props: DocumentMentionProps) {
   const wrapper = useContext(LexicalWrapperContext);
   const [editable, setEditable] = createSignal(
     wrapper?.editor.isEditable() ?? false
@@ -811,7 +825,21 @@ function DatabaseMention(props: DocumentMentionProps) {
     );
   const detail = useDatabaseDetailQuery(() => props.documentId);
   const name = () =>
-    detail.isSuccess ? detail.data.database.name : props.documentName;
+    detail.isSuccess ? detail.data.database.name : 'Database';
+  const unavailable = (): PreviewItemNoAccess['access'] | undefined => {
+    if (!detail.isError) return;
+    const error = detail.error;
+    if (
+      thrownResultErrorHasCode(error, 'UNAUTHORIZED') ||
+      thrownResultErrorHasCode(error, 'FORBIDDEN')
+    )
+      return 'no_access';
+    if (
+      thrownResultErrorHasCode(error, 'NOT_FOUND') ||
+      thrownResultErrorHasCode(error, 'GONE')
+    )
+      return 'does_not_exist';
+  };
   const expand = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -822,10 +850,10 @@ function DatabaseMention(props: DocumentMentionProps) {
     });
   };
   return (
-    <Show
-      when={detailUnavailable(detail)}
-      fallback={
-        <span class="inline-flex items-baseline gap-1">
+    <span class="inline-flex items-baseline gap-1">
+      <Show
+        when={unavailable()}
+        fallback={
           <EntityMentionLink
             documentId={props.documentId}
             blockName="database"
@@ -850,34 +878,335 @@ function DatabaseMention(props: DocumentMentionProps) {
               if (result && result.status !== 'unavailable') props.onOpened?.();
             }}
           />
-          <Show when={editable() && wrapper?.isInteractable()}>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Expand database"
-              tooltip="Expand database"
-              on:mousedown={(event) => event.preventDefault()}
-              on:click={expand}
-            >
-              <ArrowsOut class="size-3.5" />
-            </Button>
-          </Show>
-        </span>
-      }
-    >
-      {(access) => (
-        <UnavailableMention
-          access={access()}
+        }
+      >
+        {(access) => (
+          <UnavailableMention
+            access={access()}
+            collapsed={props.collapsed}
+            documentInfo={{
+              id: props.documentId,
+              type: 'database',
+              params: props.blockParams ?? {},
+              isOpenable: true,
+            }}
+          />
+        )}
+      </Show>
+      <Show
+        when={
+          editable() &&
+          wrapper?.isInteractable() &&
+          unavailable() !== 'does_not_exist'
+        }
+      >
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Expand database"
+          tooltip="Expand database"
+          on:mousedown={(event) => event.preventDefault()}
+          on:click={expand}
+        >
+          <ArrowsOut class="size-3.5" />
+        </Button>
+      </Show>
+    </span>
+  );
+}
+
+function databaseRowContextLabel(
+  databaseName?: string | null,
+  tableName?: string | null
+): string | undefined {
+  const parts = [databaseName, tableName]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(' / ') : undefined;
+}
+
+/**
+ * A database link with a `rowId` query param (such as a pasted row URL or an
+ * agent reply): hydrates the row to show its title and opens directly to it,
+ * falling back to the database name while loading or if the row was deleted.
+ */
+function DatabaseRowLinkMention(
+  props: DocumentMentionProps & { rowId: string }
+) {
+  const { openWithSplit } = useSplitLayout();
+  const detail = useDatabaseDetailQuery(() => props.documentId);
+  const { item } = useItemPreviewData(
+    () => ({ id: props.rowId, type: 'database_row' }),
+    props.inlinePreview
+  );
+  const rowPreview = () => {
+    const current = item();
+    return isDatabaseRowPreviewItem(current) &&
+      current.databaseId === props.documentId &&
+      current.tableId
+      ? current
+      : undefined;
+  };
+  const unavailable = () => {
+    const dbDenied = detailUnavailable(detail);
+    if (dbDenied) return dbDenied;
+    const current = item();
+    if (
+      !current.loading &&
+      (current.access === 'no_access' || current.access === 'does_not_exist') &&
+      !detail.isSuccess &&
+      !detail.isPending
+    ) {
+      return current.access;
+    }
+    return undefined;
+  };
+  const isAuthorizing = () => !rowPreview() && detail.isPending;
+  const displayName = () => {
+    const row = rowPreview();
+    if (row) return row.name.replaceAll('\n', ' ').trim() || 'Untitled row';
+    const fallback = detail.isSuccess
+      ? detail.data.database.name?.replaceAll('\n', ' ').trim() ||
+        props.documentName?.replaceAll('\n', ' ').trim()
+      : '';
+    return fallback || 'Database';
+  };
+  const appearance = () =>
+    rowPreview()?.appearance ??
+    (detail.isSuccess ? detail.data.database.appearance : undefined);
+  const contextLabel = () => {
+    const row = rowPreview();
+    return databaseRowContextLabel(
+      row?.databaseName ??
+        (detail.isSuccess ? detail.data.database.name : null),
+      row?.tableName
+    );
+  };
+  const open = (event: MouseEvent | KeyboardEvent) => {
+    const newSplit = openInNewSplitForMention(event.shiftKey, true);
+    const row = rowPreview();
+    if (row && row.databaseId && row.tableId) {
+      const result = openDatabaseRow(
+        openWithSplit,
+        {
+          databaseId: row.databaseId,
+          tableId: row.tableId,
+          viewId: props.blockParams?.viewId,
+          rowId: row.id,
+        },
+        { newSplit }
+      );
+      if (result && result.status !== 'unavailable') props.onOpened?.();
+      return;
+    }
+    if (props.documentId && props.blockParams?.tableId) {
+      const result = openDatabaseRow(
+        openWithSplit,
+        {
+          databaseId: props.documentId,
+          tableId: props.blockParams.tableId,
+          viewId: props.blockParams.viewId,
+          rowId: props.rowId,
+        },
+        { newSplit }
+      );
+      if (result && result.status !== 'unavailable') props.onOpened?.();
+      return;
+    }
+    const result = openDocument(
+      'database',
+      props.documentId,
+      props.blockParams,
+      newSplit
+    );
+    if (result && result.status !== 'unavailable') props.onOpened?.();
+  };
+  return (
+    <Switch>
+      <Match when={unavailable()}>
+        {(access) => (
+          <UnavailableMention
+            access={access()}
+            collapsed={props.collapsed}
+            documentInfo={{
+              id: props.documentId,
+              type: 'database',
+              params: props.blockParams ?? {},
+              isOpenable: true,
+            }}
+          />
+        )}
+      </Match>
+      <Match when={isAuthorizing()}>
+        <MentionContainer
+          icon={<EntityIcon targetType="database_row" size="fill" />}
           collapsed={props.collapsed}
-          documentInfo={{
-            id: props.documentId,
-            type: 'database',
-            params: props.blockParams ?? {},
-            isOpenable: true,
-          }}
+          text={
+            <span
+              data-document-mention="true"
+              data-document-id={props.documentId}
+              data-block-name="database"
+              class="opacity-50"
+            >
+              <MentionNameSkeleton />
+            </span>
+          }
         />
-      )}
-    </Show>
+      </Match>
+      <Match when={true}>
+        <Tooltip
+          label={contextLabel() ?? displayName()}
+          as="span"
+          disabled={!props.collapsed && !contextLabel()}
+        >
+          <EntityMentionLink
+            documentId={props.documentId}
+            blockName="database"
+            name={displayName()}
+            icon={
+              <EntityIcon
+                targetType={rowPreview() ? 'database_row' : 'database'}
+                appearance={appearance()}
+                size="fill"
+              />
+            }
+            collapsed={props.collapsed}
+            onOpen={open}
+          />
+        </Tooltip>
+      </Match>
+    </Switch>
+  );
+}
+
+/**
+ * A direct database row mention (`blockName: "database_row"`, `documentId` = `rowId`):
+ * hydrates the row via GraphQL Soup preview, renders its title + icon, and opens the
+ * row directly in its parent database.
+ */
+function DatabaseRowMention(props: DocumentMentionProps) {
+  const { openWithSplit } = useSplitLayout();
+  const { item } = useItemPreviewData(
+    () => ({ id: props.documentId, type: 'database_row' }),
+    props.inlinePreview
+  );
+  const isRecentMention = createRecentMention(props.createdAt);
+  const editor = useContext(LexicalWrapperContext)?.editor;
+  createEffect(() => {
+    const current = item();
+    if (!isDatabaseRowPreviewItem(current)) return;
+    const label = current.rawName.trim();
+    if (!label || props.documentName) return;
+    const documentId = props.documentId;
+    setTimeout(() => {
+      editor?.dispatchCommand(UPDATE_DOCUMENT_NAME_COMMAND, {
+        [documentId]: label,
+      });
+    });
+  });
+
+  return (
+    <Switch>
+      <Match when={item().loading}>
+        <MentionContainer
+          icon={<EntityIcon targetType="database_row" size="fill" />}
+          collapsed={props.collapsed}
+          text={
+            <span
+              data-document-mention="true"
+              data-document-id={props.documentId}
+              data-block-name="database_row"
+              data-document-name={props.documentName}
+              class="opacity-50"
+            >
+              <Show
+                when={props.documentName}
+                fallback={<MentionNameSkeleton />}
+              >
+                {(name) => name().replaceAll('\n', ' ').trim()}
+              </Show>
+            </span>
+          }
+        />
+      </Match>
+      <Match when={matches(item(), isDatabaseRowPreviewItem)}>
+        {(row) => {
+          const displayName = () =>
+            row().name.replaceAll('\n', ' ').trim() || 'Untitled row';
+          const contextLabel = () =>
+            databaseRowContextLabel(row().databaseName, row().tableName);
+          return (
+            <Tooltip
+              label={contextLabel() ?? displayName()}
+              as="span"
+              disabled={!props.collapsed && !contextLabel()}
+            >
+              <EntityMentionLink
+                documentId={row().id}
+                blockName="database_row"
+                name={displayName()}
+                icon={
+                  <EntityIcon
+                    targetType="database_row"
+                    appearance={row().appearance}
+                    size="fill"
+                  />
+                }
+                collapsed={props.collapsed}
+                onOpen={(event) => {
+                  const current = row();
+                  if (!current.databaseId || !current.tableId) return;
+                  const result = openDatabaseRow(
+                    openWithSplit,
+                    {
+                      databaseId: current.databaseId,
+                      tableId: current.tableId,
+                      rowId: current.id,
+                    },
+                    { newSplit: openInNewSplitForMention(event.shiftKey, true) }
+                  );
+                  if (result && result.status !== 'unavailable')
+                    props.onOpened?.();
+                }}
+              />
+            </Tooltip>
+          );
+        }}
+      </Match>
+      <Match
+        when={
+          shouldUseFallbackForRecentMention(item(), isRecentMention()) &&
+          props.documentName
+        }
+      >
+        <MentionContainer
+          icon={<EntityIcon targetType="database_row" size="fill" />}
+          collapsed={props.collapsed}
+          text={
+            <span
+              data-document-mention="true"
+              data-document-id={props.documentId}
+              data-block-name="database_row"
+              data-document-name={props.documentName}
+            >
+              {props.documentName?.replaceAll('\n', ' ').trim()}
+            </span>
+          }
+        />
+      </Match>
+      <Match
+        when={
+          !item().loading &&
+          ((item() as PreviewItemNoAccess).access === 'no_access' ||
+            (item() as PreviewItemNoAccess).access === 'does_not_exist')
+        }
+      >
+        <UnavailableMentionChip
+          access={(item() as PreviewItemNoAccess).access}
+          collapsed={props.collapsed}
+        />
+      </Match>
+    </Switch>
   );
 }
 
@@ -1034,8 +1363,13 @@ function MentionNameSkeleton() {
   );
 }
 
-/** Lightweight mention display that skips all backend fetches. Uses only the stored name. */
+/** Lightweight mention display that skips all backend fetches. */
 export function DocumentMentionStatic(props: DocumentMentionProps) {
+  if (props.blockName === 'missing') {
+    return (
+      <MissingMention id={props.documentId} kind={props.documentName ?? ''} />
+    );
+  }
   if (props.blockName === 'skill') {
     return (
       <SkillSlashText
@@ -1046,37 +1380,47 @@ export function DocumentMentionStatic(props: DocumentMentionProps) {
       />
     );
   }
+  const name = () => {
+    if (props.blockName === 'database') return 'Database';
+    const trimmed = props.documentName?.replaceAll('\n', ' ').trim();
+    if (props.blockName === 'routine' || props.blockName === 'automation') {
+      return trimmed || 'Routine';
+    }
+    return trimmed;
+  };
   return (
-    <MentionContainer
-      icon={
-        <Show
-          when={props.blockName === 'task'}
-          fallback={
-            <EntityIcon targetType={props.blockName as any} size="fill" />
+    <span class="relative">
+      <span class="size-full py-[0.125em] cursor-default rounded-xs">
+        <MentionContainer
+          icon={
+            <Show
+              when={props.blockName === 'task'}
+              fallback={<EntityIcon targetType={props.blockName} size="fill" />}
+            >
+              <TaskStatusIcon size="fill" />
+            </Show>
           }
-        >
-          <TaskStatusIcon size="fill" />
-        </Show>
-      }
-      collapsed={props.collapsed}
-      singleLine={props.blockName === 'email'}
-      text={
-        <span
-          data-document-mention="true"
-          data-document-id={props.documentId}
-          data-block-name={props.blockName}
-          data-document-name={props.documentName}
-        >
-          <Show when={props.documentName} fallback={<MentionNameSkeleton />}>
-            {(name) => name().replaceAll('\n', ' ').trim()}
-          </Show>
-          <MentionAccessories
-            blockName={verifyBlockName(props.blockName)}
-            blockParams={props.blockParams}
-          />
-        </span>
-      }
-    />
+          collapsed={props.collapsed}
+          singleLine={props.blockName === 'email'}
+          text={
+            <span
+              data-document-mention="true"
+              data-document-id={props.documentId}
+              data-block-name={props.blockName}
+              data-document-name={name()}
+            >
+              <Show when={name()} fallback={<MentionNameSkeleton />}>
+                {(value) => value()}
+              </Show>
+              <MentionAccessories
+                blockName={verifyBlockName(props.blockName)}
+                blockParams={props.blockParams}
+              />
+            </span>
+          }
+        />
+      </span>
+    </span>
   );
 }
 

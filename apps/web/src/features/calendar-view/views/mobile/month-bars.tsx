@@ -14,6 +14,7 @@ import type {
 import { getCalendarSupportedRange } from '@app/features/calendar/utils/calendar-supported-range';
 import type { CalendarTaskItem } from '@app/features/calendar/utils/calendar-task-entity';
 import { beginInteraction } from '@app/observability/flow';
+import { formatLocalDate } from '@core/util/local-date';
 import { createElementSize } from '@solid-primitives/resize-observer';
 import { addDays } from 'date-fns';
 import { batch, createEffect, createMemo, createSignal } from 'solid-js';
@@ -47,7 +48,11 @@ export function PhoneMonthBars(props: {
   loading: boolean;
   focusTarget?: CalendarFocusTarget;
   onFocusHandled: (requestId: number) => void;
-  onSelect: (event: CalendarEvent, element: HTMLElement) => void;
+  onSelect: (
+    event: CalendarEvent,
+    element: HTMLElement,
+    keyboard?: boolean
+  ) => void;
 }) {
   const navigation = useCalendarNavigation();
   const [card, setCard] = createSignal<HTMLDivElement>();
@@ -59,7 +64,6 @@ export function PhoneMonthBars(props: {
   }>({ open: false });
   const setOpen = (open: boolean) => setSheetState('open', open);
   let handledFocus: number | undefined;
-  const [sheet, setSheet] = createSignal<HTMLDivElement>();
   const today = createLocalToday();
   const currentMonth = () =>
     props.range?.view.currentStart ?? props.initialDate;
@@ -67,7 +71,7 @@ export function PhoneMonthBars(props: {
     phoneMonthRange(currentMonth(), props.weekStartsOn)
   );
   // An absence drawn on this month that began before it opens on its first
-  // day here, in the day sheet as in the effect that opens it.
+  // day here, in the month's selected day as in the effect that opens it.
   const focusDay = (target: CalendarFocusTarget) => {
     const start = range().start;
     return target.inPlace && target.date < start ? start : target.date;
@@ -115,21 +119,43 @@ export function PhoneMonthBars(props: {
     if (!open) cancelPendingFocus();
     setOpen(open);
   };
-  const selectEvent = (event: CalendarEvent, element: HTMLElement) => {
+  const dayButton = (date: Date) =>
+    card()?.querySelector<HTMLElement>(
+      `[data-date="${formatLocalDate(date)}"]`
+    ) ?? undefined;
+  // The sheet gives the day button the keyboard back only when it is
+  // dismissed: what it hands over to (an event's details, the composer, a
+  // task) has the keyboard by the time it finishes closing.
+  let handedOver = false;
+  const keepHandedOverFocus = (event: Event) => {
+    if (handedOver) event.preventDefault();
+  };
+  const selectEvent = (
+    event: CalendarEvent,
+    element: HTMLElement,
+    keyboard?: boolean
+  ) => {
+    // Closing the day sheet unmounts the tapped row; keep the connected day
+    // button as anchor so closing the event drawer can return keyboard focus.
+    const anchor = dayButton(month.selected()) ?? element;
+    handedOver = true;
     batch(() => {
       cancelPendingFocus();
       setOpen(false);
-      props.onSelect(event, element);
+      props.onSelect(event, anchor, keyboard);
     });
   };
   const openTask = (task: CalendarTaskItem) => {
+    const anchor = dayButton(month.selected());
+    handedOver = true;
     batch(() => {
       cancelPendingFocus();
       setOpen(false);
     });
-    props.tasks.open(task);
+    props.tasks.open(task, anchor);
   };
   const openDaySheet = (date: Date) => {
+    handedOver = false;
     month.pick(date);
     setOpen(true);
   };
@@ -160,31 +186,31 @@ export function PhoneMonthBars(props: {
       }
       return;
     }
-    openDaySheet(date);
-    const root = sheet();
+    month.pick(date);
     const event = month
       .events()
       .find(
         (item): item is CalendarEvent =>
           !isTaskDayItem(item) && item.id === calendarFocusTargetId(target)
       );
-    const row = Array.from(
-      root?.querySelectorAll<HTMLElement>('[data-calendar-month-event]') ?? []
-    ).find((element) => element.dataset.calendarMonthEvent === event?.id);
-    if (!event || !row?.isConnected) return;
+    // The details open on the day without the day sheet: a sheet closed as
+    // soon as it mounts stays stuck mid-transition over the calendar.
+    const anchor = dayButton(date) ?? card();
+    if (!event || !anchor) return;
     handledFocus = target.requestId;
-    row.scrollIntoView({ block: 'nearest' });
-    selectEvent(event, row);
+    selectEvent(event, anchor, target.focus);
     props.onFocusHandled(target.requestId);
   });
   const createOnDay = () => {
     const date = month.selected();
+    handedOver = true;
     cancelPendingFocus();
     setOpen(false);
     const interaction = beginInteraction('calendar.month.create');
     try {
       openComposer({
         useConferencePreference: true,
+        returnFocus: () => dayButton(date),
         initialValues: calendarSelectionToEditorInitialValues(
           { start: date, end: addDays(date, 1), allDay: true },
           true
@@ -219,10 +245,10 @@ export function PhoneMonthBars(props: {
         timeFormat={props.timeFormat}
         tasks={props.tasks}
         onOpenChange={changeSheetOpen}
+        onFinalFocus={keepHandedOverFocus}
         onCreate={createOnDay}
         onSelect={selectEvent}
         onOpenTask={openTask}
-        ref={setSheet}
       />
     </div>
   );

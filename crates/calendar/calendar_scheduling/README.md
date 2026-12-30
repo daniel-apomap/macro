@@ -31,7 +31,8 @@ booking pins its calendar, so changing a link's account moves only later booking
 the host has not turned off (the Busy switch in Settings → Calendar, stored in
 `calendar_availability_preferences` and read in process, never through the
 calendar service's HTTP listing), plus meetings the host is in on any calendar
-(`calendar_events_core::labels::attends_meeting`). Invitations and Google Meet links use the existing calendar mutation service.
+(`calendar_events_core::labels::attends_meeting`), read from the rows of the host's own
+inbox addresses, never an inbox delegated to them. Invitations and Google Meet links use the existing calendar mutation service.
 Deployed invitations include the private cancellation/rescheduling URL.
 
 The web entry points are Settings → Calendar, the calendar header shortcuts,
@@ -47,7 +48,12 @@ and personal default availability (including that host's time zone and date over
 Personal profiles without an explicit default use their first schedule; hosts who have
 not configured personal availability use the team schedule.
 Round robin assigns one available host, favoring the least assigned host. Public
-slots are displayed on the visitor's local date. Existing bookings retain their
+slots are displayed on the visitor's local date. `GET /public/{profile}/{event}/days`
+answers which of the visitor's dates from `from` through `to` (at most 42, in
+`timeZone`) have a start time, plus `bookableThrough`, the horizon's last date:
+the page's month grid disables every other date. It runs the same slot rules
+as a day's times, spends one public availability unit and reads each host's busy
+time once for the whole range. Existing bookings retain their
 original event/schedule snapshots for management after a link is edited or removed.
 Replacement-slot requests accept `timeZone` with `date` to return starts on the
 visitor's local day, across host dates and daylight-saving boundaries. Requests
@@ -73,10 +79,10 @@ can be counted as completed, but this alone is not evidence of attendance.
 
 ## Verification
 
-- `cargo test -p calendar_scheduling_inbound --features postgres` with `DATABASE_URL` pointing
+- `just rust-test -p calendar_scheduling_inbound --features postgres` with `DATABASE_URL` pointing
   to a disposable PostgreSQL server and `SQLX_OFFLINE` unset. The SQLx integration
   tests create isolated test databases and apply the actual scheduling migration.
-- `SQLX_OFFLINE=true cargo check -p calendar_service` checks production composition.
+- `just rust-check -p calendar_service` checks production composition.
 - In `apps/web`, `bun --bun x vitest run --config src/features/scheduling/vitest.config.ts`
   checks client validation and request races/retries.
 
@@ -106,8 +112,9 @@ retirement. Completion-persistence failures still return the durable private rec
 accepts the update, then releases the old interval. A booking link's daily limit likewise
 counts a move whose first attempt is still waiting on the calendar on both days, so a
 refusal that returns it cannot leave its original day over the limit. Replacement times for a
-reschedule skip a day already at the limit, without counting the booking being moved. Calendar projections without a
-source time zone for all-day events conservatively block all possible UTC offsets.
+reschedule skip a day already at the limit, without counting the booking being moved. A host's all-day
+events block midnight to midnight in the host's time zone (their calendar setting, else their primary calendar's);
+when that zone is unknown or cannot be read, they conservatively block all possible UTC offsets.
 
 This change does not include payments, workflow automation, routing forms, advanced
 analytics, or webhooks. Core booking insights are derived from authorized booking records.

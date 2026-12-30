@@ -374,7 +374,7 @@ async fn attachment_gates_skip_claims_and_query_failures_stop_publication() {
     assert!(!names(&fake.calls()).contains(&"documents"));
 }
 #[tokio::test]
-async fn notifications_select_signal_partitions_and_filter_sent_or_missing_messages() {
+async fn signal_notifications_push_to_every_recipient() {
     let (mut svc, fake) = setup();
     svc.features.notifications_enabled = true;
     {
@@ -402,11 +402,10 @@ async fn notifications_select_signal_partitions_and_filter_sent_or_missing_messa
             }
         })
         .collect();
-    assert_eq!(n.len(), 2);
+    assert_eq!(n.len(), 1);
+    assert_eq!(n[0][0].as_array().unwrap().len(), 3);
     assert_eq!(n[0][1], true);
     assert_eq!(n[0][2], true);
-    assert_eq!(n[1][1], true);
-    assert_eq!(n[1][2], false);
 }
 
 fn parsed_attachment() -> email_types::service::attachment::Attachment {
@@ -459,18 +458,86 @@ fn with_attachments() -> (
     (svc, fake)
 }
 #[tokio::test]
-async fn attachment_claim_and_recipient_failures_keep_their_distinct_dispositions() {
-    for (step, terminal) in [
-        ("documents", false),
-        ("media", false),
-        ("attachment_recipients", true),
-    ] {
+async fn a_failed_claim_uploads_the_successful_sibling_before_redelivery() {
+    for (failed, uploads) in [("documents", 2), ("media", 1)] {
         let (svc, fake) = with_attachments();
-        fake.0.lock().unwrap().failures.push((step, 1));
+        fake.0.lock().unwrap().failures.push((failed, 1));
         let (delete, error) = failure(svc.process(Ok(input(operation()))).await);
-        assert_eq!(delete, terminal);
+        assert!(!delete);
         assert_eq!(error.reason, FailureReason::DatabaseQueryFailed);
-        assert!(!names(&fake.calls()).contains(&"upload"));
+        assert_eq!(
+            names(&fake.calls())
+                .iter()
+                .filter(|n| **n == "upload")
+                .count(),
+            uploads
+        );
+    }
+}
+
+#[tokio::test]
+async fn terminal_contact_failure_preserves_sibling_uploads_and_claim_redelivery() {
+    for document_failed in [false, true] {
+        let (mut svc, fake) = with_attachments();
+        svc.features.contacts_sync = true;
+        {
+            let mut state = fake.0.lock().unwrap();
+            state
+                .import
+                .fetched
+                .as_mut()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .message
+                .from = Some(email_types::service::address::ContactInfo {
+                email: "peer@example.net".into(),
+                name: None,
+                photo_url: None,
+            });
+            state.failures.push(("connect", 1));
+            if document_failed {
+                state.failures.push(("documents", 1));
+            }
+        }
+        let (delete, error) = failure(svc.process(Ok(input(operation()))).await);
+        assert_eq!(delete, !document_failed);
+        let reason = if document_failed {
+            FailureReason::DatabaseQueryFailed
+        } else {
+            FailureReason::SqsEnqueueFailed
+        };
+        assert_eq!(error.reason, reason);
+        assert_eq!(
+            names(&fake.calls())
+                .iter()
+                .filter(|n| **n == "upload")
+                .count(),
+            if document_failed { 2 } else { 3 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_recipient_lookup_releases_claims_and_preserves_a_sibling_retry() {
+    for document_failed in [false, true] {
+        let (svc, fake) = with_attachments();
+        {
+            let mut state = fake.0.lock().unwrap();
+            state.failures.push(("attachment_recipients", 1));
+            if document_failed {
+                state.failures.push(("documents", 1));
+            }
+        }
+        let (delete, error) = failure(svc.process(Ok(input(operation()))).await);
+        assert_eq!(delete, !document_failed);
+        assert_eq!(error.reason, FailureReason::DatabaseQueryFailed);
+        let calls = fake.calls();
+        assert!(!names(&calls).contains(&"upload"));
+        assert_eq!(
+            names(&calls).iter().filter(|n| **n == "release").count(),
+            if document_failed { 2 } else { 3 }
+        );
     }
 }
 #[tokio::test]
@@ -678,7 +745,7 @@ async fn crm_fanout_rejects_each_malformed_shape_and_preserves_valid_neighbours(
 
 #[tokio::test]
 async fn a_failed_crm_fanout_remains_retryable_after_the_message_was_committed() {
-    let (svc, fake) = setup();
+    let (svc, fake) = with_attachments();
     {
         let mut s = fake.0.lock().unwrap();
         s.import
@@ -693,6 +760,8 @@ async fn a_failed_crm_fanout_remains_retryable_after_the_message_was_committed()
             name: None,
             photo_url: None,
         });
+        // A terminal attachment preparation failure must not consume the CRM retry.
+        s.failures.push(("attachment_recipients", 1));
         s.failures.push(("crm_population", 1));
     }
     let (delete, error) = failure(svc.process(Ok(input(operation()))).await);
@@ -728,6 +797,60 @@ async fn contact_connections_follow_direction_and_enqueue_failure_is_terminal() 
     assert!(format!("{:#}", error.source).contains("Failed to enqueue contacts message"));
 }
 #[tokio::test]
+async fn sent_mail_connects_tagged_recipients_as_written_and_spam_connects_nobody() {
+    for spam in [false, true] {
+        let (mut svc, fake) = setup();
+        svc.features.contacts_sync = true;
+        {
+            let mut s = fake.0.lock().unwrap();
+            let message = &mut s.import.fetched.as_mut().unwrap().as_mut().unwrap().message;
+            message.is_sent = true;
+            if spam {
+                message.labels = vec![
+                    super::fakes::label(email_types::service::label::system_labels::SPAM).into(),
+                ];
+            }
+            message.to = [" Pal+News@Example.com ", "pal@example.com"]
+                .into_iter()
+                .map(|email| email_types::service::address::ContactInfo {
+                    email: email.into(),
+                    name: None,
+                    photo_url: None,
+                })
+                .collect();
+            message.cc = vec![email_types::service::address::ContactInfo {
+                email: "pal+news@example.com".into(),
+                name: None,
+                photo_url: None,
+            }];
+        }
+
+        assert!(matches!(
+            svc.process(Ok(input(operation()))).await,
+            InboxSyncDisposition::DoneDelete
+        ));
+        let connected: Vec<_> = fake
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Import("connect", value) => Some(value),
+                _ => None,
+            })
+            .collect();
+        if spam {
+            assert!(connected.is_empty());
+        } else {
+            assert_eq!(
+                connected,
+                [serde_json::json!([
+                    "macro|pal+news@example.com",
+                    "macro|pal@example.com"
+                ])]
+            );
+        }
+    }
+}
+#[tokio::test]
 async fn notification_query_failures_retry_after_the_insert_and_publication_failure_is_best_effort()
 {
     for step in [
@@ -759,7 +882,7 @@ async fn notification_query_failures_retry_after_the_insert_and_publication_fail
 }
 
 #[tokio::test]
-async fn staff_inbox_notifications_keep_both_partitions_without_realtime_or_apns() {
+async fn staff_inbox_notifications_skip_realtime_and_push() {
     let (mut svc, fake) = setup();
     svc.features.notifications_enabled = true;
     {
@@ -785,8 +908,10 @@ async fn staff_inbox_notifications_keep_both_partitions_without_realtime_or_apns
             }
         })
         .collect();
-    assert_eq!(n.len(), 2);
-    assert!(n.iter().all(|v| v[1] == false && v[2] == false));
+    assert_eq!(n.len(), 1);
+    assert_eq!(n[0][0].as_array().unwrap().len(), 2);
+    assert_eq!(n[0][1], false);
+    assert_eq!(n[0][2], false);
 }
 #[tokio::test]
 async fn sent_draft_read_old_or_missing_committed_messages_never_query_notification_tiers() {
@@ -1029,4 +1154,48 @@ async fn a_message_with_known_or_system_labels_never_reads_gmails_catalog() {
         ));
         assert!(!names(&fake.calls()).contains(&"provider_catalog"));
     }
+}
+
+#[tokio::test]
+async fn sent_message_contacts_preserve_plus_subaddresses() {
+    let address = |email: &str| email_types::service::address::ContactInfo {
+        email: email.into(),
+        name: None,
+        photo_url: None,
+    };
+    let (mut svc, fake) = setup();
+    svc.features.contacts_sync = true;
+    {
+        let mut s = fake.0.lock().unwrap();
+        let msg = &mut s.import.fetched.as_mut().unwrap().as_mut().unwrap().message;
+        msg.is_sent = true;
+        msg.is_draft = false;
+        msg.from = Some(address("Owner@example.com"));
+        msg.to = vec![address("alice@example.com")];
+        msg.cc = vec![address("  Alice+Ops@Example.com ")];
+        msg.bcc = vec![
+            address("alice+ops@example.com"),
+            address("bob+tag@example.com"),
+        ];
+    }
+    assert!(matches!(
+        svc.process(Ok(input(operation()))).await,
+        InboxSyncDisposition::DoneDelete
+    ));
+    let connected: Vec<_> = fake
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::Import("connect", value) => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        connected,
+        vec![serde_json::json!([
+            "macro|alice@example.com",
+            "macro|alice+ops@example.com",
+            "macro|bob+tag@example.com",
+        ])]
+    );
 }

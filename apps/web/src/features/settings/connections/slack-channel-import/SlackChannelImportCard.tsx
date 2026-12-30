@@ -163,7 +163,7 @@ export function SlackChannelImportCard(
   function findChannels(): void {
     discover.mutate('slack', {
       onError: () =>
-        toast.failure(t('settingsIntegrations.slackDiscoverFailed')),
+        toast.failure(t('settingsIntegrations.findSlackChannelsFailed')),
     });
   }
 
@@ -190,7 +190,7 @@ export function SlackChannelImportCard(
       {
         onSuccess: () => setSelected(new Set<string>()),
         onError: () =>
-          toast.failure(t('settingsIntegrations.slackImportFailed')),
+          toast.failure(t('settingsIntegrations.importSlackChannelsFailed')),
       }
     );
   }

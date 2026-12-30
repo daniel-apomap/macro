@@ -39,8 +39,8 @@ fn test_list_entities_schema_guides_macro_task_queries() {
         "schema should document the Assignees property id"
     );
     assert!(
-        schema_json.contains("00000001-0000-0000-0002-000000000004"),
-        "schema should document the Completed status option id"
+        schema_json.contains(r#"\"og\":\"completed\""#),
+        "schema should document the completed Status group filter"
     );
 }
 
@@ -65,7 +65,7 @@ fn test_macro_task_completed_assigned_to_me_filter_deserializes() {
                     "l": {
                         "pd": "00000001-0000-0000-0000-000000000002",
                         "et": "TASK",
-                        "v": { "so": "00000001-0000-0000-0002-000000000004" }
+                        "v": { "og": "completed" }
                     }
                 },
                 {
@@ -435,6 +435,7 @@ fn test_from_soup_item_resolves_tags_via_caller_map() {
             known_option,
             unknown_option,
         ])),
+        selected_options: Vec::new(),
     };
 
     let doc = SoupDocument {
@@ -530,4 +531,34 @@ fn print_input_schema() {
 fn print_output_schema() {
     let schema = schemars::schema_for!(ListEntitiesResponse);
     println!("{}", serde_json::to_string_pretty(&schema).unwrap());
+}
+
+#[test]
+fn test_date_range_written_as_one_map_deserializes() {
+    let input = serde_json::json!({
+        "includeTypes": ["document", "email", "project"],
+        "df": { "l": { "ua": { "gte": "2026-12-11T00:00:00Z", "lt": "2026-12-12T00:00:00Z" } } },
+        "pf": { "l": { "ca": { "gt": "2026-12-11T00:00:00Z", "lte": "2026-12-12T00:00:00Z" } } },
+        "ef": { "l": { "ua": { "gte": "2026-12-11T00:00:00Z", "lt": "2026-12-12T00:00:00Z" } } }
+    });
+
+    let list: ListEntities = serde_json::from_value(input).unwrap();
+
+    for tree in [
+        list.document_filter
+            .as_deref()
+            .map(|e| matches!(e, filter_ast::Expr::And(..))),
+        list.project_filter
+            .as_deref()
+            .map(|e| matches!(e, filter_ast::Expr::And(..))),
+        list.email_filter
+            .as_deref()
+            .map(|e| matches!(e, filter_ast::Expr::And(..))),
+    ] {
+        assert_eq!(
+            tree,
+            Some(true),
+            "a range map should become an AND of bounds"
+        );
+    }
 }

@@ -69,10 +69,24 @@ pub trait EmailMessageEnqueuer: Send + Sync + 'static {
 /// decide whether to inject the signature into the outgoing body.
 #[derive(Debug, Clone, Default)]
 pub struct LinkEmailSettings {
-    /// The saved signature HTML (already sanitized server-side), if any.
+    /// The inbox's saved signature HTML (already sanitized server-side), if any.
     pub signature: Option<String>,
     /// Whether the signature should be added on replies and forwards.
     pub signature_on_replies_forwards: bool,
+    /// The sending alias's own saved signature HTML, when the email is sent
+    /// from an alias that has one.
+    pub sender_signature: Option<String>,
+}
+
+impl LinkEmailSettings {
+    /// The signature an email from this sender carries: the alias's own, else
+    /// the inbox's. Blank HTML counts as none.
+    pub fn signature_for_sender(&self) -> Option<&str> {
+        self.sender_signature
+            .as_deref()
+            .or(self.signature.as_deref())
+            .filter(|signature| !signature.trim().is_empty())
+    }
 }
 
 /// Outbound repository capabilities for authenticated user email catalogs.
@@ -91,6 +105,13 @@ pub trait EmailUserRepo: Send + Sync + 'static {
         macro_id: MacroUserIdStr<'static>,
     ) -> impl Future<Output = Result<Vec<Link>, EmailErr>> + Send;
 
+    /// Resolve every usable (non-removing) owned or delegated inbox accessible
+    /// to `macro_id`.
+    fn user_usable_inboxes(
+        &self,
+        macro_id: MacroUserIdStr<'static>,
+    ) -> impl Future<Output = Result<Vec<Link>, EmailErr>> + Send;
+
     /// Fetch all labels belonging to one already-authorized inbox.
     fn user_labels_for_link(
         &self,
@@ -102,6 +123,20 @@ pub trait EmailUserRepo: Send + Sync + 'static {
         &self,
         macro_id: MacroUserIdStr<'static>,
     ) -> impl Future<Output = Result<Vec<EmailInboxDetails>, EmailErr>> + Send;
+
+    /// Compute bounded sent-mail recipient frecency scores across authorized
+    /// inboxes, excluding `excluded_emails` (already lowercased).
+    fn user_email_recipient_scores_for_links(
+        &self,
+        link_ids: &[Uuid],
+        excluded_emails: &[String],
+        per_link_message_limit: usize,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<super::models::RawEmailRecipientScore>, EmailErr>> + Send
+    {
+        let _ = (link_ids, excluded_emails, per_link_message_limit, limit);
+        async { Ok(Vec::new()) }
+    }
 }
 
 pub trait EmailRepo: Send + Sync + 'static {
@@ -621,12 +656,14 @@ pub trait EmailRepo: Send + Sync + 'static {
         link_id: Uuid,
     ) -> impl Future<Output = Result<Vec<EmailFilter>, Self::Err>> + Send;
 
-    /// Fetch the inbox's signature preferences. Defaults to "no signature" so
-    /// repos that don't override it (and the send path when settings are
+    /// Fetch the inbox's signature preferences, with the own signature of
+    /// `sender` when it is an alias that has one. Defaults to "no signature"
+    /// so repos that don't override it (and the send path when settings are
     /// missing) simply skip signature injection.
     fn fetch_email_settings(
         &self,
         _link_id: Uuid,
+        _sender: &str,
     ) -> impl Future<Output = Result<LinkEmailSettings, EmailErr>> + Send {
         async { Ok(LinkEmailSettings::default()) }
     }
@@ -781,6 +818,14 @@ pub trait EmailUserService: Send + Sync + 'static {
         &self,
         macro_id: MacroUserIdStr<'static>,
     ) -> impl Future<Output = Result<Vec<UserEmailLink>, EmailErr>> + Send;
+
+    /// Sent-mail recipient correspondence scores across every owned or
+    /// delegated inbox accessible to the user, ordered by descending frecency.
+    fn get_user_email_recipient_scores(
+        &self,
+        macro_id: MacroUserIdStr<'static>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<super::models::EmailRecipientScore>, EmailErr>> + Send;
 }
 
 pub trait EmailService: Send + Sync + 'static {
@@ -1379,6 +1424,14 @@ impl EmailUserService for NoOpEmailService {
         &self,
         _macro_id: MacroUserIdStr<'static>,
     ) -> Result<Vec<UserEmailLink>, EmailErr> {
+        Err(no_op_email_err())
+    }
+
+    async fn get_user_email_recipient_scores(
+        &self,
+        _macro_id: MacroUserIdStr<'static>,
+        _limit: usize,
+    ) -> Result<Vec<super::models::EmailRecipientScore>, EmailErr> {
         Err(no_op_email_err())
     }
 }

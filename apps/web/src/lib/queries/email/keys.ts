@@ -17,14 +17,33 @@ export const emailKeys = createQueryKeys('email', {
     userId: string | undefined,
     session: number | undefined
   ) => ({ queryKey: [userId, session] }),
-  userLabels: (userId: string | undefined) => ({ queryKey: [userId] }),
   linksHealthProbe: (userId: string | undefined) => ({ queryKey: [userId] }),
+  recipientScores: (userId: string | undefined, inboxScopeKey?: string) => ({
+    queryKey: inboxScopeKey === undefined ? [userId] : [userId, inboxScopeKey],
+  }),
+  correspondents: (
+    userId: string | undefined,
+    operator: 'from' | 'to',
+    query: string
+  ) => ({
+    queryKey: [userId, operator, query],
+  }),
   threads: null,
   thread: (threadId: string) => ({
     queryKey: [threadId],
   }),
-  threadReadReceipts: (threadId: string) => ({
-    queryKey: ['read-receipts', threadId],
+  threadReadReceipts: (userId: string | undefined, threadId: string) => ({
+    queryKey: [userId, threadId],
+  }),
+  messageReadReceiptEvents: (
+    userId: string | undefined,
+    threadId: string,
+    messageId: string
+  ) => ({
+    queryKey: [userId, threadId, messageId],
+  }),
+  recentReadReceipts: (userId: string | undefined, linkIds: string[]) => ({
+    queryKey: [userId, { linkIds }],
   }),
   messageInbox: (messageId: string | undefined) => ({
     queryKey: ['message-inbox', messageId],

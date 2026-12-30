@@ -160,6 +160,12 @@ Postgres repo.
   - Operations that touch two entities (assigning a task) need an edit receipt
     for both, from the same actor, and the domain checks each receipt's type.
   - Default team sharing must succeed when the creator has no team.
+  - A batch preview route names only items the caller may read: pass what it
+    found through `entity_access_core::preview::viewable_preview_ids` (caller
+    from `entity_access_inbound::preview::preview_viewer`) and answer
+    `no_access` for the rest, and for missing ids when there is no credential.
+    Refuse more than `MAX_PREVIEW_IDS` ids with a 400 before any lookup, and
+    hide trashed items from all but their owner.
 
 ## 5. Lifecycle: rename, trash, delete, favorites
 
@@ -212,7 +218,7 @@ Postgres repo.
 Required for anything people act on; Recent is built from activity.
 
 - **Topic:** add it to `topics!` in `crates/platform/events/macro_event_topics/src/lib.rs` (and its
-  test), then `cargo x kafka-topics`. Never hand-edit
+  test), then `just x kafka-topics`. Never hand-edit
   `.github/kafka-cluster-topics.json`. The topic must exist before the producer
   deploys, or events are lost.
 - **Events:** `crates/<kind>/src/domain/events.rs`, serde-tagged, with
@@ -482,6 +488,10 @@ so grep for the sibling kind.
   `GlobalShareModal.tsx`; `features/sharing/share-delivery/core/share-item.ts`
   (`ShareKind`, `KIND_POLICY`) and `share-delivery/queries/channel-access.ts`
   (`CHANNEL_GRANT_CLIENTS`) for the send policy and channel grant request;
+  `share-delivery/core/bulk-access.ts` (`ACCESS_CONTROLS`) and
+  `share-delivery/queries/item-access.ts` (`SHARE_ITEM_TYPES` and
+  `DIRECT_ACCESS_ENTITIES` to read access, `POLICY_CLIENTS` to remove it) for
+  bulk share;
   `lib/core/component/TopBar/ShareButton.tsx` for per-kind copy; and
   `linkShare.ts` if team-shareable.
 - **Optional by capability:** properties (`features/property/utils/entityConversion.ts`,
@@ -500,9 +510,9 @@ covering routes, creation, and editing, and update `ai-chat.md` for new tools.
 ## Verify locally
 
 ```sh
-cargo test -p <kind> -p entity_access_core -p entity_access_inbound -p entity_access_outbound -p soup_core -p soup_inbound -p soup_outbound -p complete_graph # SQLX_OFFLINE unset
+just rust-test -p <kind> -p entity_access_core -p entity_access_inbound -p entity_access_outbound -p soup_core -p soup_inbound -p soup_outbound -p complete_graph # SQLX_OFFLINE unset
 just rust-check && just clippy
-cargo x deps --check && cargo x kafka-topics --check
+just hakari --check && just x kafka-topics --check
 cd apps/web && bun run gen-api -- --check && bun run check
 cd packages/sdk && just check && just coverage
 just check full

@@ -1,5 +1,5 @@
 ## Verifying Changes & Debugging
-- Write and run tests incrementally for business logic using `bun run test`.
+- Write and run tests incrementally for business logic using `just test`.
 - You can use the playwright MCP to debug and verify UI changes and general app behavior.
 - Delegate to the user to run the app locally and authenticate.
 - The app will likely run on `localhost:3000/app`
@@ -7,7 +7,7 @@
 - **Before navigating with Playwright**, always generate an access token first using `bun scripts/generate-access-token.ts` or prompt the user to authenticate. Never navigate without authentication set up.
 - You can use `console.trace` to debug state and changes in the ui and logic.
 - When building out UI features, use playwright to verify UI behavior.
-- Use the `bun run test` command to use the vitest test runner. For example, `bun run test -- src/lib/core/tests/date.test.ts -c src/lib/core`
+- Use the `just test` command to use the vitest test runner. For example, `just test src/lib/core/tests/date.test.ts -c src/lib/core`
 
 ### Playwright Authentication
 The app uses cookie-based authentication (`credentials: 'include'`) since `ENABLE_BEARER_TOKEN_AUTH` is false. For Playwright testing, intercept requests and add the Authorization header.
@@ -51,7 +51,7 @@ use the shared app setup and explicit dependencies. Avoid `resolve.alias` and
 `resolveId` module substitutions.
 
 The presentation engine suite lives in `tests/engines/pptx/`. The onboarding,
-auth, database, and i18n suites live in `tests/ui/`. From `apps/web`, run the
+auth, database, i18n, and comments suites live in `tests/ui/`. From `apps/web`, run the
 corresponding `just test-*-browser` recipe or pass the suite's
 `playwright.config.ts` to `bunx playwright test --config`.
 
@@ -65,7 +65,7 @@ corresponding `just test-*-browser` recipe or pass the suite's
 - Set `data-touch-device` on the root and call `applyTheme` (setting `data-theme-light` alone does not apply theme tokens).
 - Include the app's viewport `<meta>` tag and assert CSS viewport width when verifying phone layouts (emulation can otherwise keep a desktop layout viewport).
 - Keep fixture Vite caches separate from the native preview when running servers simultaneously.
-- Cache fixtures must mount `useSyncLoginCookie`, serve fresh identity and CRM access-proof responses, preserve the source generation on direct cache writes, and include `cacheSessionExchange` in controlled urql clients.
+- Cache fixtures must mount `useSyncLoginCookie`, serve fresh identity and CRM member-access responses, preserve the source generation on direct cache writes, and include `cacheSessionExchange` in controlled urql clients.
 
 ## Instrumenting a flash, blank, or remount
 

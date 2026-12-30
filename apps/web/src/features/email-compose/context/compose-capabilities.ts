@@ -5,7 +5,7 @@ import type { MessageOperationSourceFactory } from '../../email-message/context/
 import type { EmailMessage } from '../../email-message/core/email-message';
 import type { EmailDraft } from '../core/email-draft';
 import type { EmailRecipient } from '../core/email-recipient';
-import type { SenderInbox } from '../core/email-sender';
+import type { AliasSignature, SenderInbox } from '../core/email-sender';
 import type { LocalDraft } from '../core/local-draft';
 import type { DraftFormAttachment } from '../primitives/email-form-state';
 
@@ -13,6 +13,7 @@ export interface EmailInbox extends SenderInbox {
   settings: {
     signature?: string | null;
     signature_on_replies_forwards?: boolean | null;
+    alias_signatures?: readonly AliasSignature[] | null;
   };
 }
 
@@ -62,6 +63,19 @@ export class DraftPersistRejected extends Error {
 }
 
 /**
+ * A discard refused because another tab wrote text the discarding view never
+ * showed. The draft stays; the message is for the person.
+ */
+export class DraftDiscardChangedElsewhere extends Error {
+  constructor() {
+    super(
+      'This draft changed in another tab. Reopen it to discard the latest version.'
+    );
+    this.name = 'DraftDiscardChangedElsewhere';
+  }
+}
+
+/**
  * Client-minted identity for a draft the server has not confirmed. Carried
  * apart from `draft.db_id` (a server id) because only the GraphQL save, queued
  * or foreground, resolves handles to the server's row; a REST save ignores
@@ -83,6 +97,16 @@ export interface DeleteEmailDraft {
   threadId?: string;
   inboxId?: string;
   completingThread?: boolean;
+  /**
+   * The working-copy version the discarding view showed. The discard covers
+   * only it: a newer copy refuses it with `DraftDiscardChangedElsewhere`.
+   */
+  expectedLocalVersion?: Pick<LocalDraft, 'generation' | 'revision'>;
+  /**
+   * The composer discarding: only its own edits withdraw the discard while
+   * the queue has yet to admit it. A list or card discard names none.
+   */
+  requestedBy?: string;
 }
 export interface SendEmailDraft {
   /** Frozen Send Later deadline; omitted uses the server Undo Send delay. */
@@ -140,6 +164,8 @@ export interface EmailDraftStorage {
       attachments: readonly DraftFormAttachment[];
       expectedRevision?: number;
       expectedGeneration?: string;
+      /** The composer writing, as named in its discard's `requestedBy`. */
+      writer?: string;
     }
   ): Promise<LocalDraft>;
   retryDraft?(draftId: string): Promise<void>;
@@ -187,7 +213,10 @@ export interface EmailDraftStorage {
    * lost if the page closes meanwhile; `deleteDraft` then carries it out.
    */
   requestDiscard?(
-    input: Pick<DeleteEmailDraft, 'draftId' | 'threadId'>
+    input: Pick<
+      DeleteEmailDraft,
+      'draftId' | 'threadId' | 'expectedLocalVersion' | 'requestedBy'
+    >
   ): Promise<void>;
   deleteDraft(input: DeleteEmailDraft): Promise<void>;
   restoreDraft(input: {
@@ -263,6 +292,14 @@ export type EmailSendProgress =
 /** A send the outbox holds, keyed as the server knows its attempt. */
 export type QueuedSend = { sendAttemptId: string; inboxId: string };
 
+/**
+ * Set when the service cancelled a schedule but this device could not put the
+ * draft back; the service keeps the draft, so it is in Drafts.
+ */
+export type EmailUnscheduled =
+  | { draftRestored: false; cause: unknown }
+  | undefined;
+
 export interface EmailDelivery {
   /** Whether sends can be persisted and replayed without connectivity. */
   queueActive?: (inboxId?: string) => boolean;
@@ -290,7 +327,7 @@ export interface EmailDelivery {
     draftId: string;
     threadId?: string;
     inboxId?: string;
-  }): Promise<void>;
+  }): Promise<EmailUnscheduled>;
   schedule(
     input: {
       draftId: string;
@@ -414,8 +451,6 @@ export interface EmailComposeAccounts {
 
 /** View wiring; controllers do not receive these presentation capabilities. */
 export interface EmailComposePresentation {
-  viewerLoading: Accessor<boolean>;
-  onUpgrade(): void;
   prepareSignatureLinks(root: ShadowRoot): void;
   isTouch: Accessor<boolean>;
   isMobile: Accessor<boolean>;
@@ -475,7 +510,6 @@ export interface EmailComposeContext {
   /** Each open To/Cc/Bcc selector owns its personal suggestion source. */
   createRecipientSource: EmailRecipientSourceFactory | undefined;
   recipientName(id: string): string;
-  hasPaidAccess: Accessor<boolean>;
   recordMention(sourceId: string, targetId: string): void;
 }
 

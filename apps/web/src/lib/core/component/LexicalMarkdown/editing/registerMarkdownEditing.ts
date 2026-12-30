@@ -49,6 +49,7 @@ import {
 } from '../plugins';
 import { actionsPlugin } from '../plugins/actions/actionsPlugin';
 import { blockDecoratorNavigationPlugin } from '../plugins/block-decorator-navigation';
+import { calloutPlugin } from '../plugins/callout/calloutPlugin';
 import {
   CONVERT_CHECKBOXES_TO_TASKS,
   checkboxToTaskPlugin,
@@ -62,7 +63,10 @@ import { createAccessoryStore } from '../plugins/node-accessory';
 import { normalizeEnterPlugin } from '../plugins/normalize-enter/';
 import { restoreFocusPlugin } from '../plugins/restore-focus';
 import { snippetsPlugin } from '../plugins/snippets';
+import { tableFocusedCellPlugin } from '../plugins/tables/tableFocusedCellPlugin';
+import { tableHeaderRowPlugin } from '../plugins/tables/tableHeaderRowPlugin';
 import type { MentionLinkResolver } from '../plugins/text-paste/textPastePlugin';
+import { togglePlugin } from '../plugins/toggle/togglePlugin';
 import { createMenuOperations } from '../shared/inlineMenu';
 import {
   createFilesReadyHandler,
@@ -172,6 +176,8 @@ export function registerMarkdownEditing(options: MarkdownEditingOptions) {
         hasHorizontalScroll: true,
       })
     )
+    .use(tableHeaderRowPlugin())
+    .use(tableFocusedCellPlugin())
     .use(tableCellResizerPlugin())
     .use(tableTouchSelectionPlugin())
     .use(
@@ -248,6 +254,20 @@ export function registerMarkdownEditing(options: MarkdownEditingOptions) {
         accessories: accessoryStore,
         setAccessories: setAccessoryStore,
         promptBlocks: true,
+      })
+    )
+    .use(
+      calloutPlugin({
+        accessories: accessoryStore,
+        setAccessories: setAccessoryStore,
+        isEditable: options.isContentEditable,
+      })
+    )
+    .use(
+      togglePlugin({
+        accessories: accessoryStore,
+        setAccessories: setAccessoryStore,
+        isEditable: options.isContentEditable,
       })
     )
     .use(checklistControls.plugin)

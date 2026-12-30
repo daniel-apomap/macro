@@ -1,5 +1,13 @@
+import { setImmediate } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { onlineManager, QueryClient } from '@tanstack/solid-query';
-import { createRenderEffect, createRoot, createSignal } from 'solid-js';
+import {
+  createRenderEffect,
+  createRoot,
+  createSignal,
+  getOwner,
+} from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { QueryAccount } from './account-scope';
 import { authKeys } from './keys';
@@ -11,6 +19,33 @@ import {
   type UserNameCache,
   type UserNameState,
 } from './user-name-cache';
+
+setFlagsFromString('--expose-gc');
+const collectGarbage: () => void = runInNewContext('gc');
+
+// Vitest runs Solid's development build, whose signals record the owner they
+// were made under. WeakRef targets stay alive until the task that made them ends.
+async function settleAndCollect() {
+  for (let pass = 0; pass < 3; pass += 1) {
+    await setImmediate();
+    collectGarbage();
+  }
+}
+
+/** A view whose render effect reads names; `view` is that effect. */
+function mountReader(read: () => void) {
+  let view: WeakRef<object> | undefined;
+  const dispose = createRoot((dispose) => {
+    createRenderEffect(() => {
+      const owner = getOwner();
+      if (owner) view ??= new WeakRef(owner);
+      read();
+    });
+    return dispose;
+  });
+  if (!view) throw new Error('The reader ran without an owner');
+  return { view, dispose };
+}
 
 const VIEWER = { userId: 'macro|viewer@example.com', session: 0 };
 const PERSON = 'macro|person@example.com';
@@ -435,4 +470,122 @@ it('labels the viewer from the restored identity when its own name lookup fails 
   });
   // Only the viewer has a durable label; other people keep the email fallback.
   expect(other?.name).toBeUndefined();
+});
+
+it('lets a closed reader go while a live reader and the idle history keep its names', async () => {
+  const closed = mountReader(() => cache.read(PERSON));
+  createRoot((dispose) => {
+    cleanups.push(dispose);
+    createRenderEffect(() => cache.read(PERSON));
+  });
+  await vi.advanceTimersByTimeAsync(LIMITS.batchWaitMs);
+  closed.dispose();
+  await settleAndCollect();
+
+  expect(cache.read(PERSON).name?.first_name).toBe('Resolved');
+  expect(closed.view.deref()).toBeUndefined();
+
+  const idle = mountReader(() => cache.read('macro|idle@example.com'));
+  idle.dispose();
+  await settleAndCollect();
+  expect(cache.inspect().idle).toBe(1);
+  expect(idle.view.deref()).toBeUndefined();
+});
+
+it('lets the reader that created the cache go', async () => {
+  let created: UserNameCache | undefined;
+  const first = mountReader(() => {
+    created ??= createUserNameCache({ client, account: () => VIEWER, fetch });
+  });
+  cleanups.push(() => created?.dispose());
+  first.dispose();
+  await settleAndCollect();
+
+  expect(created?.read(PERSON).loading).toBe(true);
+  expect(first.view.deref()).toBeUndefined();
+});
+
+const AWAIT_ACCOUNT = { awaitAccount: true } as const;
+const noAccount: UserNameBatchReader = async (_owner, ids) =>
+  ids.map((id) => ({ id, status: 'no_account' as const }));
+
+it('asks again about a watched id with no account until it has one', async () => {
+  fetch.mockImplementationOnce(noAccount);
+  let value: UserNameState | undefined;
+  const reader = mountReader(() => {
+    value = cache.read(PERSON, AWAIT_ACCOUNT);
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(value?.name?.status).toBe('no_account');
+
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs + 10);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(value?.name?.first_name).toBe('Resolved');
+
+  // An account is fresh for the usual time; no more asking.
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs * 4);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  reader.dispose();
+});
+
+it('never asks again about an id with no account that no reader waits on', async () => {
+  fetch.mockImplementation(noAccount);
+  const reader = mountReader(() => {
+    cache.read(PERSON);
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs * 4);
+  expect(fetch).toHaveBeenCalledOnce();
+  reader.dispose();
+});
+
+it('stops asking about an id with no account once nothing shows it', async () => {
+  fetch.mockImplementation(noAccount);
+  const reader = mountReader(() => {
+    cache.read(PERSON, AWAIT_ACCOUNT);
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs + 10);
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  reader.dispose();
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs * 4);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('asks again after a failed recheck, at the retry pace', async () => {
+  fetch.mockImplementationOnce(noAccount);
+  fetch.mockRejectedValueOnce(new Error('unavailable'));
+  let value: UserNameState | undefined;
+  const reader = mountReader(() => {
+    value = cache.read(PERSON, AWAIT_ACCOUNT);
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs + 10);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(value?.name?.status).toBe('no_account');
+
+  await vi.advanceTimersByTimeAsync(LIMITS.retryMs + 10);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(value?.name?.first_name).toBe('Resolved');
+  reader.dispose();
+});
+
+it('waits to ask about an id with no account while the tab is hidden', async () => {
+  fetch.mockImplementation(noAccount);
+  const visibility = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockReturnValue('hidden');
+  const reader = mountReader(() => {
+    cache.read(PERSON, AWAIT_ACCOUNT);
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs * 3);
+  expect(fetch).toHaveBeenCalledOnce();
+
+  visibility.mockReturnValue('visible');
+  await vi.advanceTimersByTimeAsync(LIMITS.noAccountMs + 10);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  visibility.mockRestore();
+  reader.dispose();
 });

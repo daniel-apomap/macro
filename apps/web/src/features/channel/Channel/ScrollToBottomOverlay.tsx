@@ -21,9 +21,21 @@ export function shouldShowScrollToBottomButton(
 type ScrollToBottomOverlayProps = {
   scrollState: Accessor<ThreadListScrollState | undefined>;
   onScrollToBottom: (behavior?: ScrollBehavior) => void;
+  /**
+   * The list's end inset on touch: the button sits 16px above it, level with
+   * the unread pill. Without one it sits 12px above the dock.
+   */
+  bottomInset?: number;
+  /** Desktop pill's distance from the top, below a pinned banner. */
+  desktopTop?: number;
 };
 
 export function ScrollToBottomOverlay(props: ScrollToBottomOverlayProps) {
+  const bottom = () =>
+    props.bottomInset === undefined
+      ? FloatRegions.hostHeight() + 12
+      : props.bottomInset + 16;
+
   return (
     <Show
       when={shouldShowScrollToBottomButton(
@@ -37,7 +49,8 @@ export function ScrollToBottomOverlay(props: ScrollToBottomOverlayProps) {
           fallback={
             <button
               type="button"
-              class="absolute top-4 left-1/2 -translate-x-1/2 z-10 rounded-full px-3 py-1.5 text-xs bg-surface border border-edge-muted shadow-lg not-touch:hover:overlay-hover not-touch:active:overlay-active"
+              class="absolute left-1/2 -translate-x-1/2 z-10 rounded-full px-3 py-1.5 text-xs bg-surface border border-edge-muted shadow-lg not-touch:hover:overlay-hover not-touch:active:overlay-active"
+              style={{ top: `${props.desktopTop ?? 16}px` }}
               onClick={() => {
                 props.onScrollToBottom();
               }}
@@ -49,7 +62,7 @@ export function ScrollToBottomOverlay(props: ScrollToBottomOverlayProps) {
           <div
             data-scroll-to-bottom
             class="absolute z-10 right-(--mobile-chrome-gutter)"
-            style={{ bottom: `${FloatRegions.hostHeight() + 12}px` }}
+            style={{ bottom: `${bottom()}px` }}
           >
             <MobileDockIsland>
               <MobileDockButton

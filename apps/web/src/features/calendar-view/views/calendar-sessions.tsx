@@ -3,15 +3,20 @@ import type {
   CalendarGridTaskSessions,
 } from '@app/features/calendar/components/CalendarGrid';
 import { useCalendarView } from '@app/features/calendar/components/CalendarViewContext';
-import { SessionDetails } from '@app/features/calendar/components/sessions/SessionDetails';
 import {
-  blockSpans,
+  blockDropsOnTaskClose,
+  blockShowsRunningTimer,
   type CalendarSessionBlock,
   type CalendarSessionSpan,
   calendarSessionBlocks,
   sessionBoundaries,
   sessionOfBlockId,
 } from '@app/features/calendar/core/calendar-session';
+import {
+  type SessionEditField,
+  type SessionTimeSpan,
+  sameSessionSpan,
+} from '@app/features/calendar/core/session-edit';
 import {
   type CalendarTaskSurface,
   useCalendarTaskActions,
@@ -50,6 +55,7 @@ import {
   on,
   onCleanup,
   Show,
+  untrack,
 } from 'solid-js';
 import { SessionDetailsOverlay } from '../session-details';
 
@@ -197,6 +203,9 @@ export function CalendarSessions(props: {
     get blocks() {
       return blocks();
     },
+    get selectedBlockId() {
+      return selectedBlockId();
+    },
     get canPlan() {
       return !reads.failed();
     },
@@ -205,14 +214,33 @@ export function CalendarSessions(props: {
       return task ? taskActions.canComplete(task) : false;
     },
     complete: (blockId) => {
-      const task = blocksById().get(blockId)?.task;
-      if (task && props.isActive()) taskActions.complete(task, props.surface);
+      const block = blocksById().get(blockId);
+      if (!block?.task || !props.isActive()) return;
+      const open = selectedBlock();
+      if (
+        open &&
+        open.taskId === block.taskId &&
+        blockDropsOnTaskClose(open, now())
+      ) {
+        closeDetails();
+      }
+      taskActions.complete(block.task, props.surface);
     },
     timerSeconds: (blockId) => {
       const block = blocksById().get(blockId);
-      if (!block || !timesTask(block)) return undefined;
-      const seconds = timer.seconds();
-      return blockSpans(block, timer.now()) ? seconds : undefined;
+      const running = timer.timer();
+      if (
+        !block ||
+        block.kind === 'logged' ||
+        !running ||
+        running.taskId !== block.taskId
+      ) {
+        return undefined;
+      }
+      const nowMs = running.plannedSessionId ? 0 : timer.now();
+      return blockShowsRunningTimer(block, running, nowMs)
+        ? timer.seconds()
+        : undefined;
     },
     select: (blockId, element) => {
       if (!props.isActive() || props.canSelect?.() === false) return;
@@ -251,18 +279,78 @@ export function CalendarSessions(props: {
     closeDetails();
     taskActions.open(block.task, props.surface);
   };
+  const [pendingEdit, setPendingEdit] = createSignal<{
+    sessionId: string;
+    start: Date;
+    end: Date;
+    seq: number;
+  }>();
+  let editSeq = 0;
+
+  const selectedBlock = createMemo(() => {
+    const blockId = selectedBlockId();
+    const block = blockId ? blocksById().get(blockId) : undefined;
+    if (!block) return undefined;
+    const pending = pendingEdit();
+    if (!pending || pending.sessionId !== block.id) return block;
+    return {
+      ...block,
+      start: pending.start,
+      end: pending.end,
+      kind: pending.end <= now() ? ('missed' as const) : ('planned' as const),
+    };
+  });
+
+  const editTime = (
+    block: TaskBlock,
+    next: SessionTimeSpan,
+    field: SessionEditField
+  ) => {
+    const session = sessionOf(block.blockId);
+    if (!session || !props.isActive()) return;
+    if (sameSessionSpan({ start: block.start, end: block.end }, next)) return;
+    const seq = ++editSeq;
+    setPendingEdit({
+      sessionId: session.id,
+      start: next.start,
+      end: next.end,
+      seq,
+    });
+    const save = async () => {
+      const result = await writes.move(
+        session,
+        next.start,
+        next.end,
+        'calendar.popover',
+        { 'calendar.session.edit.field': field }
+      );
+      if (result.isErr()) toast.failure(t('calendar.sessionSaveFailed'));
+      if (editSeq === seq) setPendingEdit(undefined);
+    };
+    fireAndForget(save(), 'calendar.sessions.edit');
+  };
+
+  createEffect(() => {
+    const blockId = selectedBlockId();
+    if (blockId && !reads.pending() && !blocksById().has(blockId)) {
+      closeDetails();
+    }
+  });
 
   return (
     <Show when={selectedBlockId()} keyed>
-      {(blockId) => (
-        <Show when={blocksById().get(blockId)}>
-          {(block) => (
-            <SessionDetailsOverlay
-              anchor={() => selected()?.anchor}
-              title={block().task?.title || t('calendar.untitledTask')}
-              onClose={closeDetails}
-            >
-              <SessionDetails
+      {(_blockId) => (
+        <Show when={selectedBlock()}>
+          {(initialBlock) => {
+            const block = createMemo(
+              (last: TaskBlock) => selectedBlock() ?? last,
+              untrack(initialBlock)
+            );
+            return (
+              <SessionDetailsOverlay
+                anchor={() => selected()?.anchor}
+                title={block().task?.title || t('calendar.untitledTask')}
+                onClose={closeDetails}
                 block={block()}
                 when={formatEventScheduleInEnglish(
                   {
@@ -272,6 +360,8 @@ export function CalendarSessions(props: {
                   },
                   props.timeFormat()
                 )}
+                timeFormat={props.timeFormat()}
+                weekStartsOn={calendarView.displaySettings.weekStartsOn}
                 timerSeconds={timesTask(block()) ? timer.seconds() : undefined}
                 timerDisabled={timer.busy() || timer.offline()}
                 startDisabled={
@@ -286,14 +376,25 @@ export function CalendarSessions(props: {
                       })
                     : undefined
                 }
+                canComplete={
+                  block().task ? taskActions.canComplete(block().task!) : false
+                }
+                onComplete={() => {
+                  const current = block();
+                  const task = current.task;
+                  if (!task || !props.isActive()) return;
+                  if (blockDropsOnTaskClose(current, now())) closeDetails();
+                  taskActions.complete(task, props.surface);
+                }}
                 onOpenTask={() => openTask(block())}
+                onChangeTime={(next, field) => editTime(block(), next, field)}
                 onStartTimer={() => startTimer(block())}
                 onStopTimer={stopTimer}
                 onLog={() => log(block())}
                 onRemove={() => remove(block())}
               />
-            </SessionDetailsOverlay>
-          )}
+            );
+          }}
         </Show>
       )}
     </Show>

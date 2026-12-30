@@ -5,42 +5,8 @@ use email_types::service::{attachment::AttachmentUploadMetadata, link::Link};
 use macro_user_id::user_id::MacroUserIdStr;
 use uuid::Uuid;
 
-/// Result of attempting to claim an initialization lease.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InitLeaseClaim {
-    /// This caller owns the lease token.
-    Claimed(Uuid),
-    /// Initialization already reached a later durable state.
-    Complete,
-    /// Another worker owns initialization.
-    Busy,
-    /// The job does not exist.
-    NotFound,
-}
-/// Result of renewing an initialization lease.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InitLeaseRenewal {
-    /// Lease extended.
-    Renewed,
-    /// Initialization reached a later durable state.
-    Complete,
-    /// This caller no longer owns the lease.
-    Lost,
-    /// The job does not exist.
-    NotFound,
-}
-/// Result of atomically completing a backfill job.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BackfillCompletion {
-    /// This caller completed the job and published its effects.
-    Completed,
-    /// The job was already terminal.
-    AlreadyTerminal,
-    /// The active job requires a different lease owner.
-    LeaseLost,
-    /// The job does not exist.
-    NotFound,
-}
+/// The lease and completion outcomes the backfill store reports.
+pub use email_backfill_core::{BackfillCompletion, InitLeaseClaim, InitLeaseRenewal};
 /// Thread progress returned by the existing atomic counter.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BackfillProgress {
@@ -148,10 +114,6 @@ pub trait BackfillFollowupRepository: Send + Sync {
 pub trait BackfillLifecycleEffects: Send + Sync {
     /// Run the shared contact sync implementation without changing its leaves.
     fn sync_contacts(&self, link: &Link) -> impl Future<Output = anyhow::Result<()>> + Send;
-    /// Best-effort creation of colleague conversations.
-    fn colleague_dms(&self, link: &Link) -> impl Future<Output = ()> + Send;
-    /// Best-effort creation of conversations with frequent contacts.
-    fn top_contact_dms(&self, link: &Link) -> impl Future<Output = ()> + Send;
     /// Initialize the existing progress keys.
     fn init_progress(
         &self,

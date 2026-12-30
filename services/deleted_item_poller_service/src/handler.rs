@@ -123,7 +123,7 @@ pub async fn handler(
         handle_chats(&ctx),
         handle_documents(&ctx, deadline),
         handle_projects(&ctx),
-        handle_crm_trash(&ctx)
+        handle_crm_trash(&ctx, deadline)
     );
     chats?;
     documents?;
@@ -426,19 +426,36 @@ async fn handle_projects(ctx: &context::Context) -> anyhow::Result<()> {
 
 /// The most CRM removals one run deletes for good. Removals are rare, so a
 /// run every four hours keeps up; the rest wait for the next run.
-const CRM_TRASH_PURGE_LIMIT: i64 = 20;
+const CRM_TRASH_PURGE_LIMIT: u32 = 20;
 
 /// Delete CRM removals whose 30 days in the Trash are over, with their copies
-/// of the removed records.
+/// of the removed records and what other features filed under them.
 #[tracing::instrument(skip(ctx), err)]
-async fn handle_crm_trash(ctx: &context::Context) -> anyhow::Result<()> {
-    crm_outbound::crm_trash::purge_expired_removals(
-        &ctx.db,
-        chrono::Utc::now(),
-        CRM_TRASH_PURGE_LIMIT,
-    )
-    .await
-    .context("unable to purge the CRM Trash")?;
+async fn handle_crm_trash(ctx: &context::Context, deadline: SystemTime) -> anyhow::Result<()> {
+    let left = deadline
+        .duration_since(SystemTime::now())
+        .unwrap_or_default()
+        .saturating_sub(DEADLINE_MARGIN);
+    let report = ctx
+        .crm_trash
+        .purge_expired(
+            chrono::Utc::now(),
+            CRM_TRASH_PURGE_LIMIT,
+            std::time::Instant::now() + left,
+        )
+        .await;
+    tracing::info!(
+        purged = report.purged,
+        failed = report.failed.len(),
+        deadline_reached = report.deadline_reached,
+        "CRM Trash purge run"
+    );
+    if !report.failed.is_empty() {
+        anyhow::bail!(
+            "{} CRM Trash removals could not be purged",
+            report.failed.len()
+        );
+    }
     Ok(())
 }
 

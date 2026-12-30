@@ -70,7 +70,7 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-  { id = "RUSTSEC-2023-0071", reason = "At the time of writing there is no patch for this" },
+  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 remains in Cargo.lock because cloudfront_sign (0.3.0; latest 0.4.1) still requires rsa ^0.9 with no rsa 0.10-compatible release yet, and jsonwebtoken (10.3 git fork and 10.4 via livekit-api 0.4) plus sqlx-mysql 0.8.6 (optional dep in Cargo.lock) require major-version migrations to reach rsa 0.10; workspace callers only generate/encode keys or sign/verify tokens and do not perform RSA PKCS#1 v1.5 decryption" },
   { id = "RUSTSEC-2023-0089", reason = "Dependency from heapless 0.7, showing up in Cargo.lock but not used on std platforms. " },
   { id = "RUSTSEC-2024-0384", reason = "Cannot yet switch to web-time, due to a 3rd party openai dependency" },
   { id = "RUSTSEC-2024-0436", reason = "Paste is a 'finished' crate which is heavily depended on" },
@@ -83,7 +83,7 @@ ignore = [
   { id = "RUSTSEC-2026-0248", reason = "im is unmaintained; direct dependency of loro, no upstream migration yet" },
   { id = "RUSTSEC-2026-0251", reason = "sized-chunks is unmaintained; transitive via im <- loro, pending loro moving off im" },
   { id = "RUSTSEC-2026-0253", reason = "lru 0.16.4 pinned by async-graphql; no patched release compatible yet, and the unsound path needs a panicking key Drop during pop()" },
-  { id = "RUSTSEC-2026-0258", reason = "h2 0.3 (via Stripe 0.41's hyper-0.14 client) has no patched release; the hyper 1.x line is bumped to the patched 0.4.16" },
+  { id = "RUSTSEC-2026-0258", reason = "h2 0.3 (via Stripe 0.41's hyper-0.14 client) has no patched release; the hyper 1.x line is on 0.4.20, which also has 0.4.17's fix for counting a response's last (END_STREAM) DATA frame against the small-frame budget" },
   { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 has no patched release. It comes in through elliptic-curve 0.13 (p256 and p384, for jsonwebtoken and aws-sigv4) and aws-sigv4's SigV4a signing. We never sign JWTs with EC keys, so jsonwebtoken only verifies ECDSA signatures, which involves no secret; SigV4a signs only for S3 multi-region access points and SES global endpoints, which we don't use. 0.7 is updated to the patched 0.7.11" },
   { id = "RUSTSEC-2026-0441", reason = "pin-utils is unmaintained; reached only through the aws-smithy-http, aws-smithy-runtime and aws-smithy-types versions we lock. Their latest releases drop it, so remove this after the next AWS SDK upgrade" },
   { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no vulnerability reported against it and no release to move to; about half the workspace crates and sqlx, async-graphql, oauth2 and schemars use it, so moving to jiff or time is a separate migration" },
@@ -221,7 +221,10 @@ deny = [
   ], reason = "Use macro_aws_config for AWS configuration in workspace crates" },
   { crate = "tracing-subscriber", wrappers = [
     "agent_session_cli",         # Turn-state backfill filters dependency logs and writes diagnostics to stderr
+    "agent_permissions_outbound", # Flag refresh span-linking test only (dev-dependency)
     "agent_loop",                # GenAI span tests
+    "ai_billing_core",           # User-id span tests only (dev-dependency)
+    "ai_usage_core",             # User-id span tests only (dev-dependency)
     "agent_git_integration_tests", # Repo create span tests only (dev-dependency)
     "agent_mailbox_cli",         # Standalone CLI logs to stderr and keeps credential handoff on stdout
     "ai_billing_cli",            # Standalone CLI logs to stderr to preserve result stdout
@@ -235,22 +238,28 @@ deny = [
     "calendar_service",          # HTTP server span export tests only (dev-dependency)
     "channels_inbound",          # Dev logging only
     "code_execution_outbound",   # Deno exit span field tests only (dev-dependency)
+    "code_execution_rpc",        # Harness-to-service trace parenting tests only (dev-dependency)
+    "connection_gateway",        # stale_connections CLI filters dependency logs and writes diagnostics to stderr
     "connection_gateway_client", # HTTP trace propagation wire tests only (dev-dependency)
-    "connectors_outbound",       # Pipedream proxy span redaction tests only (dev-dependency)
-    "macrod",                    # Standalone daemon logging setup
+    "connector_client",          # Refusal-log field and secret-leak tests only (dev-dependency)
+    "integrations_outbound",       # Pipedream proxy span redaction tests only (dev-dependency)
+    "macrod_cli",                # Standalone daemon logging setup
     "contacts_inbound",          # Worker-round trace and no-email span tests only (dev-dependency)
     "contacts_outbound",         # Queue trace tests only (dev-dependency)
     "convert_service",           # process_message span status tests only (dev-dependency)
+    "crm_cli",                   # Company name re-resolve filters dependency logs and writes diagnostics to stderr
     "cursor_cloud_agents_cli",   # Standalone ACP binary logging; stdout is the protocol, so macro_entrypoint cannot own it
     "databases_cli",             # Formula backfill filters dependency logs and writes diagnostics to stderr
-    "dictation_inbound",         # Metadata tracing and content-redaction tests only
+    "task_dedup_cli",            # Operator CLIs filter dependency logs and write diagnostics to stderr
+    "dictation_inbound",         # Metadata tracing, content-redaction and no-email span tests only
     "document_storage_service",  # GraphQL telemetry span and log tests only (dev-dependency)
     "documents_cli",             # Markdown backfill sends operator diagnostics to stderr
     "documents_core",            # Import-create no-user span tests only (dev-dependency)
     "email_api_client_outbound", # Outlook transport span tests only
-    "email_db_client",           # Purge phase span tests only
-    "email_service",             # CRM backfill trace propagation and HTTP server span tests only (dev-dependency)
+    "email_labels_core",         # Label-write span tests only (dev-dependency)
+    "email_service",             # backfill_contacts and cleanup_unused_sfs CLIs filter dependency logs to stderr; also test-only span checks
     "email_suppression_handler", # Notification TRACE field test only (dev-dependency)
+    "entity_access_cli",         # Standalone explain_access CLI filters dependency logs and writes diagnostics to stderr
     "entity_access_core",             # Access-check span field and user-id leak tests only (dev-dependency)
     "entity_access_outbound",    # Adapter span field and source-id count tests only (dev-dependency)
     "event_stream_core",         # Stream deliver-span parenting tests only (dev-dependency)
@@ -262,6 +271,7 @@ deny = [
     "graphql_email",             # Unavailable-thread warning field and span tests only
     "graphql_entity_mutation",   # Batch failure span field tests only
     "graphql_initiative",        # DataLoader batch span parenting tests only (dev-dependency)
+    "hosted_runtimes_cli",       # Image upgrades emit only CLI diagnostics to stderr
     "harnessd",                  # stdout is the harnessd protocol channel and the computer has no OTLP agent; standalone stderr logging, like macrod
     "imap_engine_core",          # Span tests in the engine fakes it shares with imap_engine_outbound (test-utils only)
     "imap_engine_outbound",      # SMTP outcome/attempt span tests only (dev-dependency)
@@ -272,14 +282,18 @@ deny = [
     "lexical_client",            # Refused-answer body redaction tests only (dev-dependency)
     "loom",                      # External concurrency testing dependency
     "macro_entrypoint",
+    "macro_authorization_core",  # No-email authorization span tests only (dev-dependency)
     "macro_authorization_inbound",      # Credential-redaction span tests only
+    "macro_db_client",           # Access-lookup no-email span tests only (dev-dependency)
+    "macro_db_operator",         # Operator CLIs log to stderr without AWS SDK diagnostics
+    "macro_middleware",          # Request-span parenting tests only (dev-dependency)
     "macro_tower_layers",        # OpenTelemetry layer tests
     "mcp_toolset",               # MCP trace-context propagation tests only (dev-dependency)
     "name_search",               # Search-term redaction span tests only (dev-dependency)
     "native_app_server",         # Dev tooling only
     "notification_core",              # Active-notification-id span tests only
     "notification_outbound",     # Call-push trace propagation and baggage-redaction tests only
-    "notification_sandbox",      # This is not production code its just tooling
+    "notification_sandbox",      # Local sandbox CLI filters dependency logs and writes diagnostics to stderr
     "opentelemetry-appender-tracing", # OpenTelemetry tracing-to-OTLP log bridge requires tracing-subscriber
     "folder_inbound",            # Dev logging only
     "passwords_core",                 # Provider credential-redaction tests only (dev-dependency)
@@ -287,7 +301,11 @@ deny = [
     "rootcause-tracing",         # External rootcause integration requires tracing-subscriber
     "search_processing_service", # Kafka consumer span tests only (dev-dependency)
     "search_service_inbound",            # Search-term redaction span tests only (dev-dependency)
+    "search_service_outbound",   # People-name cache span tests only (dev-dependency)
+    "seed_cli",                  # Local seed CLI routes tracing to stderr while keeping command output on stdout
     "soup_sync_stream",          # Stream wait and error-status span field tests only (dev-dependency)
+    "source_items",              # Operator CLI filters dependency logs and writes diagnostics to stderr
+    "stream_cli",                # Standalone local CLI filters dependency logs and writes diagnostics to stderr
     "sync_service_client",       # Refused-answer body redaction tests only (dev-dependency)
     "sync_service",              # Cloudflare/WASM tracing setup uses tracing-web
     "teammates_admin",           # The teammate guest daemon on a computer: OTLP to the intake and stderr logs, like macrod
@@ -304,10 +322,12 @@ deny = [
       "agent_egress_core",         # Span tests of `agent_egress` (dev-dependency)
     "agent_harness_core",        # Span tests of `agent_harness` (dev-dependency)
     "agent_inmem_core",          # Span tests of `agent_inmem` (dev-dependency)
+    "bots_inbound",              # Span tests of `bots` (dev-dependency)
     "calendar_events_outbound",  # Span tests of `calendar_events` (dev-dependency)
     "channels_outbound",         # Span tests of `channels` (dev-dependency)
     "email_core",                # Span tests of `email` (dev-dependency and its test-utils feature)
     "email_outbound",            # Span tests of `email` (dev-dependency)
+    "github_core",               # Span tests of `github` (dev-dependency)
     "granola_sync_outbound",     # Span tests of `granola_sync` (dev-dependency)
     "hosted_runtimes_core",      # Span tests of `hosted_runtimes` (dev-dependency)
     "hosted_runtimes_outbound",  # Span tests of `hosted_runtimes` (dev-dependency)

@@ -4,7 +4,9 @@
 
 Deleting a conversation from its title menu returns its split to the preceding
 page. With no preceding page, the split closes when another split is open; a
-lone split returns to Agents. The deleted conversation is removed from Back
+lone split returns to Agents. Background tabs showing the deleted conversation
+also return to their preceding page, or to Agents when nothing came before it,
+without closing or switching tabs. The deleted conversation is removed from Back
 and Forward history. The same behavior applies to standalone phone sessions.
 
 ## Add existing items by dragging
@@ -23,7 +25,7 @@ termination path.
 
 ## Agent Activity in an agent session
 
-With agent session activity enabled, the first side panel section, **Agent
+The first side panel section, **Agent
 Activity (N)**, lists items the agent changed in code mode. It appears only
 after the session has activity rows; older sessions without rows keep it
 hidden. Each row shows the item's icon, name, latest step (`Edited (xN)` for
@@ -227,7 +229,7 @@ The assistant can take the same item actions as the app's menus. Messages
 and comments: edit, delete, or react to channel messages; edit or delete
 document comments; open a DM. Items: move to trash, duplicate, rename, change
 sharing, favorite, and mute or snooze notifications. Also: create CRM companies
-and contacts, merge duplicate companies (admins, once the merge flag is on),
+and contacts, merge duplicate companies and people (admins and owners),
 rename or delete calls, create skills, and run or delete routines.
 Edits and deletes act as the message or comment's author, so the assistant
 changes its own messages as itself and the user's as the user. Reactions are
@@ -499,33 +501,33 @@ remain usable. Wait for named conversation buttons before selecting a session;
 the placeholders are decorative and cannot be focused. Reduced motion disables
 the shimmer.
 
-- On desktop the Agents sidebar lists the agent teammates the viewer owns (their
-  creator while still on the team, else the team's owner) in an
-  **Agents** section above the conversation lists (behind
-  `enable-agent-teammates`): each row shows the teammate's face with a status
-  badge (working, waiting on you, online, setting up, setup failed, offline,
-  no computer), its name, and its live status line while working or else the
-  newest DM line. The most recently active teammates lead; five show before
-  **N more**, and the sidebar search filters them by name. For owners and
+- The agent teammates the viewer owns (their creator while still on the team,
+  else the team's owner) are listed in Chat's **Macro mates** section (behind
+  `enable-agent-teammates`; see [channels.md](channels.md)); the Agents sidebar,
+  desktop and phone, shows a **Macro mates** card ("In Chat: <names>") that
+  opens Chat with that section open and on screen (its pill on phones), with
+  an invite `+` for those who can invite. A viewer with no Macro mates sees
+  neither the card nor the section: only an **Invite your first agent** row
+  (dashed circle with +) that opens the agent creator, in both views (in the
+  All pill on phones, with no Macro mates pill).
+  Each row shows the teammate's face with a status badge (working, waiting on
+  you, online, setting up, setup failed, offline, no computer), its name, and
+  its live status line while working or else the newest DM line. The most
+  recently active teammates lead; five show before **N more**. For owners and
   admins a row's ⋯ (on hover or focus; always shown on touch) holds **Remove
   agent**, with the Members confirmation; the row goes and an open DM stays,
-  read only. A row opens the
-  teammate's DM in the Agents main pane at `/app/agents/dm/<channelId>`, with
-  the teammate's right sidebar; in a narrow pane that link opens the channel
-  itself. **Invite agent** (`+`, for admins and owners) opens the agent
+  read only. A row opens the teammate's DM as Chat's conversation (a page on
+  phones). **Invite agent** (`+`, for admins and owners) opens the agent
   creator there, as a DM under a temporary `agent-draft-` id, with a row at
   the top of the section showing the agent's face and its name as it is typed
   (**New agent** until named) and "Not added yet". Add replaces the creator
-  with the agent's DM in the same pane, and the row then opens that DM until
-  the teammate's own row has it. The draft is UI state only, never saved:
-  leaving the creator without Add ends it and its row, so does the row's X
-  (**Dismiss <name>**), and a reload shows the Agents view without it.
-  Opening the creator closes a teammate's screen split left open beside the
-  last DM. The section's count leaves out agents not added yet. On a
-  phone the section heads the Agents list and its rows and `+` open the DM,
-  or the creator, as a page; for a viewer who can invite, that `+` is the
-  list's one create control (no **New agent** bubble beside it). Owned teammates' DMs are listed here,
-  while Chat's lists omit agent teammates' DMs.
+  with the agent's DM, and the row then opens that DM until the teammate's own
+  row has it. The draft is UI state only, never saved: leaving the creator
+  without Add ends it and its row, so do the creator's **Close** (`X`),
+  **Cancel**, Escape, clicking outside its card, or the row's X (**Dismiss
+  <name>**). The section's count leaves out agents not added yet. Links to
+  `/app/agents/dm/<channelId>` (the Members page's invite) still open a DM in
+  the Agents main pane, with the teammate's right sidebar.
 
 - If session creation fails, the session view shows **Unable to start this agent**
   with the service's reason. Repository access requires a GitHub connection to
@@ -546,9 +548,9 @@ the shimmer.
   Integrations page. It shows installed tools above the app catalog, with personal Gmail/GitHub account links in a separate section above.
 - Ask the agent to connect an MCP server by URL (for example "connect the MCP
   server at https://mcp.example.com/mcp"). It calls **ConnectMcpServer**, which
-  adds a public `https` server to Connections and renders a **Connected MCP
+  adds a public `https` server to Settings → Integrations and renders a **Connected MCP
   server** card; when the server needs a sign-in, the agent asks the user to
-  click Connect next to it in Connections.
+  click Connect next to it in Settings → Integrations.
 
   In a secondary desktop split, the new-conversation page and existing chats show
   one close button beside **Show navigation** while the sidebar is collapsed.
@@ -621,8 +623,9 @@ the shimmer.
   Changing the composer mode does not filter the sidebar.
   Selecting a row opens its own mode; Shift-click opens it in a new split.
   Switching conversations keeps the sidebar mounted (no reload or scroll reset)
-  and moves the selection at once; the pane shows a skeleton until the next
-  conversation has loaded. Verify by tagging the workspace and row nodes and
+  and moves the selection at once. While the next conversation loads, the
+  skeleton uses the transcript and composer widths of the session pane.
+  Verify by tagging the workspace and row nodes and
   checking they survive the click. Selecting the open conversation again does
   not remount it.
   Switching to **Agents**, **Routines**, or **Archived** changes only the destination,
@@ -932,12 +935,25 @@ the shimmer.
   **Your machines** (every machine you own, offline ones included, connected
   ones first, each with
   **Connected** or **Offline**, **Share**, **Options** and **Remove**),
-  **Teammates' machines**, **Built-in machines**, and **New machine**.
+  **Built-in machines**, and **New machine** (teammates' machines are not
+  listed).
+  On the desktop app, **Machines** opens with a **This computer** card that sets
+  up the bundled macrod daemon in one click: **Set up** detects installed agents,
+  then **Set up <agent>** starts, pairs (auto-approved, no code) and creates a
+  private `@<agent>` coding agent on it. Before this computer is paired, a
+  dismissible **Run agents on this computer** invitation appears above the
+  Agents new-conversation and active-session inputs. Clicking it runs the same
+  setup in a dialog; dismissing it affects only this desktop installation and
+  signed-in user.
   Machines is available on desktop even when the newer Agents view is still
   rolling out. Each paired computer keeps its own machine identity and appears
-  separately under Your machines. In the agent form, a machine that is away is labelled
+  separately under Your machines. The manual flow below remains for pairing
+  other machines. In the agent form, a machine that is away is labelled
   **· Offline** but stays selectable: binding an agent to a sleeping computer is
   normal.
+  On the desktop app with its bundled macrod, **New machine** opens on **This
+  computer** (the same one-click setup) with **Connect a different machine** for
+  the steps below; elsewhere it shows them directly.
   **New machine** shows three steps: install macrod with the shown `curl … |
   sh` (macOS, Linux) or `irm … | iex` (Windows) command, run `macrod` and
   configure your agent in Quickstart, then enter your pairing
@@ -953,7 +969,7 @@ the shimmer.
   This works in herdr 0.9 and in the herdr app (herdr-core, which names its `hc` in each terminal's `HC_BIN`),
   where session tabs open in macrod's space. Under herdr-core, Codex reports no
   status, so its permission prompts must be answered in Herdr; see "Herdr
-  versions" in `crates/ai/teammates/macrod/README.md`.
+  versions" in `crates/ai/macrod/README.md`.
   Native Herdr sessions offer `/compact`, `/init`, and `/fast` in the slash menu;
   Codex also offers `/ultrafast`. Macro confirms delivery of speed commands;
   check their result and any confirmation in Herdr. For Claude, use `/fast on`
@@ -1870,8 +1886,8 @@ marked done.
 
 ## Notification settings for one agent session
 
-Behind `enable-agent-session-notification-settings` (on in local development;
-`VITE_ENABLE_AGENT_SESSION_NOTIFICATION_SETTINGS` overrides it), a session's
+Behind `enable-agent-session-notification-settings` (locally, set in the
+stack's flagPig dashboard), a session's
 entity menu (right-click its row in the Agents list or Home, or the open
 session's title menu caret) has **Notification settings**, in a group of its
 own between separators, with the current choice under its name. On a phone the
@@ -1964,7 +1980,7 @@ suggestions. There is only ever one Macro entry in the mention menu.
 
 ## Agent sessions
 
-With `enableAgentSessionActivity`, an open floating details panel stays open
+An open floating details panel stays open
 when the transcript is clicked in panes at least 900px wide. The transcript and
 composer clear its width, and the panel's open state is remembered. In narrower
 panes, clicking outside the panel closes it.
@@ -2052,7 +2068,8 @@ coderabbitai** naming the sender), a pass/fail pill when the event carries a
 `conclusion` (or a pull request `action` other than created), the body, and
 chips for the repository, branch, short commit, pull request (`#N`) and check
 count, plus **Open** for the event's or comment's link (repository, commit
-and pull request chips open GitHub). Cursor's escaped XML body is decoded; a
+chips open GitHub; the pull request chip opens the PR in Macro once synced,
+otherwise GitHub). Cursor's escaped XML body is decoded; a
 GitHub body (a whole PR comment) renders as markdown, cleaned as the PR block
 cleans comments, and other sources' bodies stay plain text. A body more than
 60px past 240px starts collapsed to 240px behind **Show more**; opening a
@@ -2355,7 +2372,9 @@ stays aligned when earlier diffs finish rendering. Wheel, pointer, or keyboard
 interaction releases the anchor for manual scrolling; refreshing files does not
 jump back to an unchanged selection. Its header row
 (`[role="group"][aria-label="Changes controls"]`) has no visible Changes title.
-It shows `head → base · #N` as one plain-text GitHub link (**View pull request #N**),
+It shows `head → base · #N` as one plain-text button (**View pull request #N**) that
+opens the PR in Macro once synced, as other Macro items open (otherwise GitHub; hosts
+that open PRs only on GitHub show a GitHub link instead),
 with an underline on hover and no icon or pill background. The header Changes toggle
 has no diff totals and becomes icon-only below 28rem of header width, retaining
 its accessible name, tooltip, and pressed state. When open, accent text and a tinted
@@ -2445,7 +2464,7 @@ or failed GitHub request never falls back to estimated transcript totals.
 
 While the pane is closed and a capture has files, a **Changes ready to
 review** card sits above the composer with **Review changes**, **Pull request
-#N** (opens GitHub), and **Dismiss**. With no linked PR, the pane explains
+#N** (opens the PR in Macro once synced, otherwise GitHub), and **Dismiss**. With no linked PR, the pane explains
 that a GitHub PR is required. Ask the agent to open one and register its URL
 with `set_pull_request`, then use **Refresh changes**. An unavailable or
 oversized PR is explained in the pane; there is no branch or container fallback.
@@ -2615,7 +2634,7 @@ must stay hidden; subsequent live messages must still appear.
   shows the agent's rule text as its tooltip. `More options` holds any further
   remembered choices with their full rule text. Native Herdr sessions (Claude
   Code or Codex in herdr) offer `Always allow` for recognized approval
-  dialogs; see `crates/ai/teammates/macrod/README.md`. Channel Magic Chips expose the same
+  dialogs; see `crates/ai/macrod/README.md`. Channel Magic Chips expose the same
   approval card in place of their loading state, alongside existing questions.
   Only authenticated users with **Edit** or **Owner** session access may answer;
   bot, harness, and internal-service credentials cannot approve on their behalf.
@@ -2793,17 +2812,24 @@ permissions before inference, including after a plan downgrade. Permission
 lookup failures prevent inference. Paid users retain the full supported catalog.
 Cursor and paired external runtimes keep their own model rules.
 
-The gated dev catalog can add **Gemini 4 Neon** and **Gemini 4 Carbon** under
+The Gemini 4 catalog adds **Gemini 4 Neon** and **Gemini 4 Carbon** under
 Google for paid Macro users. Carbon becomes eligible on December 1, 2026 UTC.
-Any conversation can switch to Neon or Carbon, including one another model
-replied in or one that was compacted. If a saved Neon or Carbon selection
-becomes unavailable, choose another model before sending.
+Both are release channels, so the model selector suggests them beside
+Hydrogen and a channel pick follows the line's newest release. Any
+conversation can switch to Neon or Carbon, including one another model
+replied in or one that was compacted. Subagents on the Neon tiers (Neon Low,
+Med and High) run Neon at that reasoning effort. If a saved Neon or Carbon
+selection becomes unavailable, choose another model before sending.
 
-The catalog is off unless the `agent-harness-service` Doppler config sets
-both `ENABLE_GEMINI_4_MODELS=true` and `GOOGLE_GEMINI_FRONTIER_API_KEY`; it is
-always off locally. The service reads them only at startup, so restart it
-after changing either. When Neon or Carbon is missing from the picker, check
-those two values in that environment first.
+The catalog is on wherever the `agent-harness-service` Doppler config sets
+`GOOGLE_GEMINI_FRONTIER_API_KEY`, and always off locally. The service reads it
+only at startup, so restart it after changing it. When Neon or Carbon is
+missing from the picker, check that key in that environment, that the owner is
+on a paid plan, and that the agent doesn't run on its own provider key. A turn
+that fails with "Gemini 4 requires provider request tracing to be disabled"
+ran where rig's trace-level request dump would be recorded (`RUST_LOG` enabling
+`rig` at trace); `agent-harness-service` keeps rig's debug and trace out of
+every sink.
 
 To verify, start a Macro conversation as a free user with a previously saved
 paid-model preference: the composer should show Gemini and send that model.
@@ -3026,6 +3052,18 @@ with what happened (from the failure's kind, never the raw error) and
 expired or unusable. Dismissing it keeps that line and shows no plan rows.
 Approving a plan that is no longer ready (it failed, or a newer plan replaced
 it) is refused on the card and in chat, and nothing is written.
+A CRM deletion review (`crm_deletion`) is one card: the companies and people
+the agent named, the counts and **Block mail from** choice CRM's **Delete**
+asks with (counted as the acting account when it was presented), **Dismiss**
+and **Delete**. Only **Delete** on the card approves it; a yes in chat is
+refused, and the agent is told to point at the card. If the records changed
+since they were counted, nothing is deleted: the card shows the new counts and
+why, and waits for **Delete** again. After a deletion approved on the card, the
+splits showing what went close and CRM reads again, as after **Delete**. With
+`enable-crm-record-deletion` off, the card says deleting isn't turned on and
+offers only **Dismiss**. If the CRM didn't answer a **Delete**, the card says
+so and keeps **Block mail from** as sent until **Delete** again confirms it. A
+review kind this app doesn't know shows a one-line notice instead of a card.
 These events create no user bubble; events without an existing card use a
 quiet timeline row.
 The agent can read final drafts and confirmed outcomes through **GetReview**.
@@ -3038,7 +3076,9 @@ For browser verification, inspect email stacks without clicking Send, or dismiss
 a harmless draft to verify outcome context without sending. Confirm edits survive
 navigation and page reload,
 that a single draft has no stack controls, that a batch's picker finds drafts,
-that chat remains usable, and that another account cannot submit. Sending an email or
+that chat remains usable, and that another account cannot submit. For a CRM
+deletion card, name only throwaway records, and check that a teammate's
+private record makes the agent's request fail instead of showing. Sending an email or
 creating an event is a real action, including from a local app connected to dev.
 
 ## Agent reasoning effort

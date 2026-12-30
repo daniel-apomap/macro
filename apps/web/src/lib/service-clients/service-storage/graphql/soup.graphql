@@ -113,6 +113,20 @@ query MailAccounts {
 			...MailAccountFields
 			syncStatus
 			sendAs { emailAddress displayName }
+			aliasSignatures { emailAddress signature }
+		}
+	}
+}
+
+# MailAccounts for a server from before alias signatures, which refuses the
+# whole document: the web app can go live before the server does.
+query MailAccountsWithoutAliasSignatures {
+	user {
+		id
+		emailLinks {
+			...MailAccountFields
+			syncStatus
+			sendAs { emailAddress displayName }
 		}
 	}
 }
@@ -420,6 +434,7 @@ fragment SoupItemPreviewFields on GraphqlSoupEntity {
 	}
 	...GraphqlCrmContactFields
 	... on GraphqlSoupCrmContact {
+		contactRole: role
 		properties {
 			...SoupPropertyFields
 		}
@@ -553,6 +568,14 @@ fragment SoupPropertyValueFields on GraphqlPropertyValue {
 	}
 	... on GraphqlSelectOptionPropertyValue {
 		optionIds
+		selectedOptions {
+			__typename
+			id
+			group
+			sourceOptionId
+			displayOrder
+			color
+		}
 	}
 	... on GraphqlEntityReferencePropertyValue {
 		references {
@@ -798,6 +821,11 @@ fragment SoupNotificationNavigationMetadataFields on GraphqlNotifEvent {
 		agentSignInExpiryComputerName: computerName
 		agentSignInExpiryStage: stage
 		agentSignInExpiryExpiresAt: expiresAt
+	}
+	... on GraphqlAccountManagerNoticeMetadata {
+		accountManagerNoticeGrantId: grantId
+		accountManagerNoticeStage: stage
+		accountManagerNoticeManagerName: managerName
 	}
 	... on GraphqlComputerSetupMetadata {
 		computerSetupComputerId: computerId

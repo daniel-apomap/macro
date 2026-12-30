@@ -58,6 +58,7 @@ export function getShareItemNoun(itemType: ShareItemType): string {
       throw new Error('teams do not support entity link sharing');
     })
     .with('external_chat', () => 'chat')
+    .with('database_row', () => 'record')
     .with(
       'document',
       'chat',
@@ -185,6 +186,30 @@ export function buildLinkShareScopePayload(
   const accessLevel =
     currentScope === NO_LINK_SHARE ? null : currentAccessLevel;
   return buildLinkSharePayload(nextScope, accessLevel);
+}
+
+/**
+ * The levels the link may grant at `scope`. An item whose public link is
+ * view-only (`publicViewOnly`) offers only view on a public link.
+ */
+export function linkShareLevelsForScope(
+  scope: LinkShareScope,
+  allowed: readonly AccessLevel[] | undefined,
+  publicViewOnly: boolean
+): readonly AccessLevel[] | undefined {
+  return publicViewOnly && scope === 'PUBLIC' ? ['view'] : allowed;
+}
+
+/**
+ * Holds a public link to view on an item whose public link is view-only, so
+ * switching a team link that grants more to public doesn't carry its level.
+ */
+export function capPublicLinkLevel(
+  payload: LinkSharePayload,
+  publicViewOnly: boolean
+): LinkSharePayload {
+  if (!publicViewOnly || payload.linkShare !== 'PUBLIC') return payload;
+  return { ...payload, linkShareAccessLevel: 'view' };
 }
 
 export function getLinkShareScopeCopy(

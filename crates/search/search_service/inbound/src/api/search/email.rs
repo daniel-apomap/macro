@@ -1,20 +1,27 @@
 use crate::api::context::SearchHandlerState;
 use crate::api::search::simple::SearchError;
-use email_db_client::contacts::get::ThreadContactsMap;
+use email_contacts_core::reads::ThreadContactsMap;
+use email_links_core::ports::InboxDirectory;
+use email_thread_summary_core::ThreadSummaryError;
 use email_types::service::message::{MessageSenderInfo, ThreadHistoryInfo};
 use indexmap::IndexMap;
 use macro_user_id::user_id::{MacroUserId, MacroUserIdStr};
 use opensearch_client::search::model::SearchGotoContent;
 use properties_types::{EntityReference, EntityType};
 use search_service_core::adapters::SearchAdapters;
+use search_service_core::email_search::EmailSearchSource;
 use search_types::email::{
     EmailSearchParticipant, EmailSearchResponseItem, EmailSearchResponseItemWithMetadata,
     EmailSearchResult,
 };
 use soup_types::SoupProperty;
-use sqlx::types::Uuid;
 use std::collections::HashMap;
 use system_properties_core::model::SystemPropertyKey;
+use uuid::Uuid;
+
+fn thread_summary_error(error: ThreadSummaryError) -> SearchError {
+    SearchError::InternalError(error.into())
+}
 
 /// Enriches email search results with metadata
 #[tracing::instrument(skip(ctx, user_id, results), err)]
@@ -34,19 +41,23 @@ pub(in crate::api::search) async fn enrich_emails<Adapters: SearchAdapters>(
 
     // Resolve every inbox the user can access (their own + delegated) so hits
     // from delegated inboxes are enriched rather than dropped.
-    let inboxes = email_db_client::links::get::fetch_inboxes_for_macro_id(&ctx.db, user_id)
+    let inboxes = ctx
+        .adapters
+        .email_links()
+        .accessible_inboxes(user_id)
         .await
-        .map_err(SearchError::InternalError)?;
+        .map_err(|error| SearchError::InternalError(error.into()))?;
     let link_ids: Vec<Uuid> = inboxes.iter().map(|l| l.id).collect();
 
     // Extract thread IDs from results
     let thread_ids: Vec<Uuid> = results.iter().map(|r| r.entity_id).collect();
 
     // Fetch email thread metadata directly from DB
-    let mut thread_histories =
-        email_db_client::user_history::get_thread_summary_info(&ctx.db, &link_ids, &thread_ids)
-            .await
-            .map_err(SearchError::InternalError)?;
+    let mut thread_histories = ctx
+        .thread_summaries
+        .thread_summaries(&link_ids, &thread_ids)
+        .await
+        .map_err(thread_summary_error)?;
 
     // A shared thread lives in someone else's inbox: read it through that
     // inbox once a grant to the caller confirms it is shared with them.
@@ -72,13 +83,10 @@ pub(in crate::api::search) async fn enrich_emails<Adapters: SearchAdapters>(
         shared_link_ids.dedup();
         let shared_thread_ids: Vec<Uuid> = shared.iter().map(|thread| thread.thread_id).collect();
         thread_histories.extend(
-            email_db_client::user_history::get_thread_summary_info(
-                &ctx.db,
-                &shared_link_ids,
-                &shared_thread_ids,
-            )
-            .await
-            .map_err(SearchError::InternalError)?,
+            ctx.thread_summaries
+                .thread_summaries(&shared_link_ids, &shared_thread_ids)
+                .await
+                .map_err(thread_summary_error)?,
         );
         link_ids.extend(shared_link_ids);
     }
@@ -98,13 +106,20 @@ pub(in crate::api::search) async fn enrich_emails<Adapters: SearchAdapters>(
         })
         .collect();
 
+    let emails = ctx.adapters.emails();
     let (message_senders_map, contacts_map) = tokio::try_join!(
-        email_db_client::messages::get::get_message_sender_and_pretty_sender(
-            &ctx.db,
-            &link_ids,
-            &message_ids,
-        ),
-        email_db_client::contacts::get::fetch_contacts_by_thread_ids(&ctx.db, &thread_ids),
+        async {
+            emails
+                .message_senders(&link_ids, &message_ids)
+                .await
+                .map_err(anyhow::Error::from)
+        },
+        async {
+            emails
+                .thread_senders(&thread_ids)
+                .await
+                .map_err(anyhow::Error::from)
+        },
     )
     .map_err(SearchError::InternalError)?;
 

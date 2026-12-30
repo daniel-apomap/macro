@@ -5,6 +5,7 @@ import { throwOnErr } from '@core/util/result';
 import { Telemetry } from '@macro-inc/observability';
 import { refreshActiveGraphqlSoupQueries } from '@queries/soup/graphql/active-queries';
 import { soupKeys } from '@queries/soup/keys';
+import { prepareCrmContactEdit } from '@service-storage/crm-contact-edit';
 import { invalidateCachedCrmContacts } from '@service-storage/crm-contacts';
 import { forgetMergedCrmRecords } from '@service-storage/crm-record-merge';
 import { prepareCrmVisibilityWrite } from '@service-storage/crm-visibility';
@@ -22,12 +23,16 @@ import {
   createKeyedSerializer,
   type KeyedSerializer,
 } from '../../database/core/keyed-serializer';
-import { contactEmails } from '../core/contact';
+import { contactCompanySummary, contactEmails } from '../core/contact';
 import type { CrmRecordDependencies } from './dependencies';
 import { crmKeys } from './keys';
 import { inputCanIncludeCrmContacts } from './list-refresh';
+import { invalidatePipelineRecordQueries } from './pipeline-record-previews';
+import { readFailedRecordAgainOnOpen } from './record-ready-gate';
+import { readRecord } from './record-refusal';
 import {
-  updateVisibilityDetails,
+  refreshVisibilityDetails,
+  showVisibilityChange,
   visibilityDetailsFilter,
   visibilityQueryFilter,
 } from './visibility-refresh';
@@ -77,6 +82,47 @@ export function useCrmContactByEmailQuery(
     () => ({
       ...crmContactByEmailQueryOptions(deps, teamId(), email()),
       enabled: enabled() && !!teamId() && !!email(),
+      // A card reads its answer again each time it opens, as a record view
+      // does: a teammate's archive or restore made while no card or CRM view
+      // was open reached no reader.
+      refetchOnMount: 'always' as const,
+    }),
+    () => deps.client
+  );
+}
+
+function contactsSharingAddressesQueryOptions(
+  deps: CrmRecordDependencies,
+  contactId: string
+) {
+  return queryOptions({
+    queryKey: crmKeys.contactsSharingAddresses(contactId).queryKey,
+    queryFn: async ({ signal }) => {
+      const { contacts } = await throwOnErr(() =>
+        deps.storage.listContactsSharingAddresses({ contactId, signal })
+      );
+      return contacts;
+    },
+  });
+}
+
+/**
+ * The people who hold one of a person's addresses, read again each time a
+ * merge opens: people listings keep one person per primary address, so this
+ * is how a merge reaches the others.
+ */
+export function useCrmContactsSharingAddressesQuery(
+  deps: CrmRecordDependencies,
+  contactId: Accessor<string | undefined>,
+  enabled: Accessor<boolean>
+) {
+  return useQuery(
+    () => ({
+      ...contactsSharingAddressesQueryOptions(deps, contactId() ?? ''),
+      enabled: enabled() && !!contactId(),
+      // Forgotten once the dialog closes, so a reopened merge never lists,
+      // even briefly, someone just merged away.
+      gcTime: 0,
     }),
     () => deps.client
   );
@@ -90,8 +136,8 @@ function contactQueryOptions(deps: CrmRecordDependencies, contactId: string) {
         throw new Error('contact id is required to fetch contact');
       }
       const canCache = captureQueryAuthorization();
-      const contact = await throwOnErr(() =>
-        deps.storage.getContact({ contactId, signal })
+      const contact = await readRecord(deps, () =>
+        throwOnErr(() => deps.storage.getContact({ contactId, signal }))
       );
       // A merged contact's id answers with the contact it was merged into,
       // which its view then opens under that contact's own id.
@@ -116,6 +162,21 @@ function contactQueryOptions(deps: CrmRecordDependencies, contactId: string) {
 }
 
 /**
+ * Whether the person is archived with their company, from a fresh read of
+ * the person: restoring them alone would leave them archived.
+ */
+export async function contactArchivedWithCompany(
+  deps: CrmRecordDependencies,
+  contactId: string
+): Promise<boolean> {
+  const contact = await deps.client.fetchQuery({
+    ...contactQueryOptions(deps, contactId),
+    staleTime: 0,
+  });
+  return !!contactCompanySummary(contact)?.hidden;
+}
+
+/**
  * Fetches a single CRM contact by id via `GET /crm/contacts/{id}`.
  * The endpoint is role-aware: admins/owners see hidden contacts too,
  * non-admins get 404 on hidden rows. The frontend doesn't branch — it
@@ -125,6 +186,10 @@ export function useContactQuery(
   deps: CrmRecordDependencies,
   contactId: Accessor<string>
 ) {
+  readFailedRecordAgainOnOpen(
+    deps.client,
+    () => crmKeys.contact(contactId()).queryKey
+  );
   return useQuery(
     () => contactQueryOptions(deps, contactId()),
     () => deps.client
@@ -177,7 +242,7 @@ export function useSetContactNameMutation(deps: CrmRecordDependencies) {
           );
         }
       },
-      onSettled: async (_data, _err, { contactId, companyId }) => {
+      onSettled: async (_data, err, { contactId, companyId }, context) => {
         await invalidateCachedCrmContacts(contactId);
         return Promise.all([
           deps.client.invalidateQueries({
@@ -188,6 +253,12 @@ export function useSetContactNameMutation(deps: CrmRecordDependencies) {
               queryKey: crmKeys.companyContacts(companyId).queryKey,
             }),
           deps.client.invalidateQueries({ queryKey: soupKeys._def }),
+          !err &&
+            invalidatePipelineRecordQueries(
+              deps.client,
+              [contactId],
+              context?.canCache
+            ),
           // The rename writes no Soup row and the cache dropped the contact,
           // so the lists that held it read it again.
           refreshActiveGraphqlSoupQueries({
@@ -207,32 +278,58 @@ export function useSetContactNameMutation(deps: CrmRecordDependencies) {
  */
 export function publishContactPhones(
   client: QueryClient,
-  contact: Pick<CrmContactResponse, 'id' | 'phones'>
+  contact: Pick<CrmContactResponse, 'id' | 'phones' | 'updatedAt'>
 ) {
   const phones = contact.phones ?? [];
+  const { updatedAt } = contact;
   client.setQueryData<CrmContactResponse>(
     crmKeys.contact(contact.id).queryKey,
-    (current) => current && { ...current, phones }
+    (current) => current && { ...current, phones, updatedAt }
   );
   client.setQueriesData<CrmContactResponse | null>(
     { queryKey: crmKeys.contactByEmail._def },
-    (current) => (current?.id === contact.id ? { ...current, phones } : current)
+    (current) =>
+      current?.id === contact.id ? { ...current, phones, updatedAt } : current
   );
 }
 
 export function publishContactLinkedin(
   client: QueryClient,
-  contact: Pick<CrmContactResponse, 'id' | 'linkedinUrl'>
+  contact: Pick<CrmContactResponse, 'id' | 'linkedinUrl' | 'updatedAt'>
 ) {
   const linkedinUrl = contact.linkedinUrl ?? null;
+  const { updatedAt } = contact;
   client.setQueryData<CrmContactResponse>(
     crmKeys.contact(contact.id).queryKey,
-    (current) => current && { ...current, linkedinUrl }
+    (current) => current && { ...current, linkedinUrl, updatedAt }
   );
   client.setQueriesData<CrmContactResponse | null>(
     { queryKey: crmKeys.contactByEmail._def },
     (current) =>
-      current?.id === contact.id ? { ...current, linkedinUrl } : current
+      current?.id === contact.id
+        ? { ...current, linkedinUrl, updatedAt }
+        : current
+  );
+}
+
+/**
+ * Puts a confirmed role into the contact's detail and every address lookup
+ * that resolved to the contact. Only the role changes.
+ */
+export function publishContactRole(
+  client: QueryClient,
+  contact: Pick<CrmContactResponse, 'id' | 'role' | 'updatedAt'>
+) {
+  const role = contact.role ?? null;
+  const { updatedAt } = contact;
+  client.setQueryData<CrmContactResponse>(
+    crmKeys.contact(contact.id).queryKey,
+    (current) => current && { ...current, role, updatedAt }
+  );
+  client.setQueriesData<CrmContactResponse | null>(
+    { queryKey: crmKeys.contactByEmail._def },
+    (current) =>
+      current?.id === contact.id ? { ...current, role, updatedAt } : current
   );
 }
 
@@ -276,37 +373,84 @@ function unresolvedLookupsOf(
   };
 }
 
+/**
+ * Saves one of the contact's own fields, then shows the server's answer in
+ * the contact's detail and address lookups.
+ */
+async function saveContactField(
+  deps: CrmRecordDependencies,
+  contactId: string,
+  save: () => Promise<CrmContactResponse>,
+  publish: (client: QueryClient, contact: CrmContactResponse) => void
+): Promise<CrmContactResponse> {
+  const canCache = captureQueryAuthorization();
+  const contact = await save();
+  // A read sent before the write would put the old value back. A first
+  // address lookup is cancelled too and asked again after the write.
+  const shows = showsContactDetails(contactId);
+  const unresolved = deps.client
+    .getQueryCache()
+    .findAll({ predicate: unresolvedLookupsOf(contact) });
+  await deps.client.cancelQueries({
+    predicate: (query) => shows(query) || unresolved.includes(query),
+  });
+  if (canCache()) publish(deps.client, contact);
+  deps.client.refetchQueries({
+    predicate: (query) => unresolved.includes(query),
+    type: 'active',
+  });
+  return contact;
+}
+
 async function saveContactLinkedin(
   deps: CrmRecordDependencies,
   contactId: string,
   url: string | null
 ): Promise<CrmContactResponse> {
-  const canCache = captureQueryAuthorization();
   return Telemetry.span('crm.contact_linkedin', async (span) => {
     span.setAttr('crm.record_id', contactId);
     span.setAttr('crm.cleared', url === null);
-    // Never trace the link itself.
-    const contact = await span.span('crm.contact_linkedin.save', () =>
-      throwOnErr(() =>
-        url === null
-          ? deps.storage.removeContactLinkedin({ contactId })
-          : deps.storage.setContactLinkedin({ contactId, url })
-      )
+    return saveContactField(
+      deps,
+      contactId,
+      // Never trace the link itself.
+      () =>
+        span.span('crm.contact_linkedin.save', () =>
+          throwOnErr(() =>
+            url === null
+              ? deps.storage.removeContactLinkedin({ contactId })
+              : deps.storage.setContactLinkedin({ contactId, url })
+          )
+        ),
+      publishContactLinkedin
     );
-    // A read sent before the write would put the old link back. A first
-    // address lookup is cancelled too and asked again after the write.
-    const shows = showsContactDetails(contactId);
-    const unresolved = deps.client
-      .getQueryCache()
-      .findAll({ predicate: unresolvedLookupsOf(contact) });
-    await deps.client.cancelQueries({
-      predicate: (query) => shows(query) || unresolved.includes(query),
-    });
-    if (canCache()) publishContactLinkedin(deps.client, contact);
-    deps.client.refetchQueries({
-      predicate: (query) => unresolved.includes(query),
-      type: 'active',
-    });
+  });
+}
+
+async function saveContactRole(
+  deps: CrmRecordDependencies,
+  contactId: string,
+  role: string | null
+): Promise<CrmContactResponse> {
+  const lists = prepareCrmContactEdit();
+  return Telemetry.span('crm.contact_role', async (span) => {
+    span.setAttr('crm.record_id', contactId);
+    span.setAttr('crm.cleared', role === null);
+    const contact = await saveContactField(
+      deps,
+      contactId,
+      () =>
+        span.span('crm.contact_role.save', () =>
+          throwOnErr(() =>
+            role === null
+              ? deps.storage.removeContactRole({ contactId })
+              : deps.storage.setContactRole({ contactId, role })
+          )
+        ),
+      publishContactRole
+    );
+    // People rows read the role from the GraphQL cache's contact record.
+    await span.span('crm.contact_role.cache', () => lists.commitRole(contact));
     return contact;
   });
 }
@@ -327,6 +471,26 @@ export function useSetContactLinkedinMutation(deps: CrmRecordDependencies) {
         contactId: string;
         url: string | null;
       }) => saveContactLinkedin(deps, contactId, url),
+    }),
+    () => deps.client
+  );
+}
+
+/**
+ * Sets (`role`) or removes (`null`) a contact's role via
+ * `PUT`/`DELETE /crm/contacts/{id}/role`. The server stores the role trimmed,
+ * so the screen shows its answer; the editor stays open while it saves.
+ */
+export function useSetContactRoleMutation(deps: CrmRecordDependencies) {
+  return useMutation(
+    () => ({
+      mutationFn: ({
+        contactId,
+        role,
+      }: {
+        contactId: string;
+        role: string | null;
+      }) => saveContactRole(deps, contactId, role),
     }),
     () => deps.client
   );
@@ -427,9 +591,9 @@ export function useSetContactPhonesMutation(deps: CrmRecordDependencies) {
  * and from any soup surface that filters them. Authorized detail reads still
  * include hidden contacts for restoration.
  *
- * Awaits cache invalidation in the visibility trace so the mutation
- * stays pending until active contact, company and soup queries refetch.
- * Inactive company queries become stale and reload when revisited.
+ * Settles once the person and the normalized cache show the change; active
+ * contact, company and soup queries refetch afterwards in the visibility
+ * trace. Inactive company queries become stale and reload when revisited.
  */
 export function useSetContactHiddenMutation(deps: CrmRecordDependencies) {
   return useMutation(
@@ -451,30 +615,38 @@ export function useSetContactHiddenMutation(deps: CrmRecordDependencies) {
               deps.storage.setContactHidden({ contactId, hidden })
             );
             if (!cacheWrite.isCurrent()) return result;
-            await span.span(
+            const change = {
+              kind: 'contact' as const,
+              id: contactId,
+              hidden,
+            };
+            const patched = await showVisibilityChange(
+              span,
+              deps.client,
+              change,
+              () =>
+                // A restored contact stays hidden while its company is,
+                // which only the re-read knows.
+                cacheWrite.commit({
+                  contactIds: hidden ? [contactId] : [],
+                  hidden,
+                }),
+              cacheWrite.isCurrent
+            );
+            // The person shows the change, so the confirmation can close
+            // while the lists that hold them read again.
+            const refreshing = span.span(
               'crm.visibility_change.refresh',
               async (refresh) => {
                 try {
-                  const change = {
-                    kind: 'contact' as const,
-                    id: contactId,
-                    hidden,
-                  };
-                  await Promise.all([
-                    // A restored contact stays hidden while its company is,
-                    // which only the re-read knows.
-                    cacheWrite.commit({
-                      contactIds: hidden ? [contactId] : [],
-                      hidden,
-                    }),
-                    updateVisibilityDetails(
-                      deps.client,
-                      change,
-                      cacheWrite.isCurrent
-                    ),
-                  ]);
                   if (!cacheWrite.isCurrent()) return;
                   await Promise.all([
+                    refreshVisibilityDetails(
+                      deps.client,
+                      change,
+                      patched,
+                      cacheWrite.isCurrent
+                    ),
                     // Both ways contact lists read again: a hidden contact
                     // can hand its email to another the cache cannot vouch
                     // for, as an email edit can.
@@ -502,6 +674,7 @@ export function useSetContactHiddenMutation(deps: CrmRecordDependencies) {
                 }
               }
             );
+            fireAndForget(refreshing, 'crm.visibility_change.refresh');
             span.setAttr('crm.visibility.outcome', 'success');
             return result;
           } catch (error) {

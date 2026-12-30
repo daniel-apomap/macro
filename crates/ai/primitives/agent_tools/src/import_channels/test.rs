@@ -1,6 +1,7 @@
 //! Cross-domain composition tests: real reservations, onboarding ledger and channel persistence.
 
 use channels_outbound::pg_channels_repo::PgChannelsRepo;
+use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use macro_user_id::user_id::MacroUserIdStr;
 use pagination_types::{Query, SimpleSortMethod};
 use std::{
@@ -31,8 +32,8 @@ use {
 
 /// Connectors for a user with no connections: deterministic Slack imports
 /// never invoke MCP.
-fn no_connections() -> Arc<connectors_outbound::composition::Connectors> {
-    Arc::new(connectors_outbound::fake::FakeConnectors::new().build())
+fn no_connections() -> Arc<integrations_core::mcp_runtime::Connectors> {
+    Arc::new(integration_catalog::fake::FakeConnectors::new().build())
 }
 
 struct ReservedCreator {
@@ -172,7 +173,7 @@ async fn archive(repo: &PgImportRepo, channels: &PgChannelsRepo) -> Uuid {
 }
 
 #[sqlx::test(
-    migrations = "../../../macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../comms/channels/fixtures",
         scripts("channels_repo")
@@ -211,7 +212,7 @@ async fn concurrent_onboarding_and_archive_publish_one_canonical_ledger_target(p
 }
 
 #[sqlx::test(
-    migrations = "../../../macro_db/macro_db_client/migrations",
+    migrator = "MACRO_DB_MIGRATIONS",
     fixtures(
         path = "../../../../../comms/channels/fixtures",
         scripts("channels_repo")

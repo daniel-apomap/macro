@@ -20,7 +20,9 @@ import { NotionSnapshotEndpoint } from './endpoints/notion-snapshot';
 import { PlaintextEndpoint } from './endpoints/plaintext';
 import { SearchTextEndpoint } from './endpoints/search-text';
 import { SnapshotPlaintextEndpoint } from './endpoints/snapshot-plaintext';
+import { TextMaskEndpoint, TextUnmaskEndpoint } from './endpoints/text-mask';
 import { XmlEndpoint } from './endpoints/xml';
+import { sameSecret } from './lib/same-secret';
 
 type Bindings = {
   INTERNAL_AUTH_KEY: string;
@@ -36,7 +38,8 @@ const internalAuth: MiddlewareHandler<{ Bindings: Bindings }> = async (
   next
 ) => {
   const authKey = c.req.header('x-internal-auth-key');
-  if (!authKey || authKey !== c.env.INTERNAL_AUTH_KEY) {
+  const expected = c.env.INTERNAL_AUTH_KEY;
+  if (!authKey || !expected || !sameSecret(authKey, expected)) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   await next();
@@ -56,6 +59,7 @@ app.use('/extract-reply', internalAuth);
 app.use('/agent-announcement', internalAuth);
 app.use('/agent-context', internalAuth);
 app.use('/image-markdown', internalAuth);
+app.use('/text/*', internalAuth);
 app.use('/internal/health', internalAuth);
 
 const openapi = fromHono(app, {
@@ -89,6 +93,8 @@ openapi.post('/extract-reply', ExtractReplyEndpoint);
 openapi.post('/agent-announcement', AgentAnnouncementEndpoint);
 openapi.post('/agent-context', AgentContextEndpoint);
 openapi.post('/image-markdown', ImageMarkdownEndpoint);
+openapi.post('/text/mask', TextMaskEndpoint);
+openapi.post('/text/unmask', TextUnmaskEndpoint);
 openapi.get('/internal/health', (c) => c.json({ status: 'healthy' }));
 
 export default app;

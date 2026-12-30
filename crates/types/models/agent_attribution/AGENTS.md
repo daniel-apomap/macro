@@ -15,10 +15,13 @@ context and re-exports these modules under their old paths.
   (`current_session`), and the scope stored with it, else the one the
   credential signs (`current_scope`)); capture before spawning, scope each
   message. `may_share` says whether the request may change who can see an
-  item; `refuse_sharing` is the body check for sharing that isn't a grant.
+  item; `refuse_sharing` is the body check for sharing that isn't a grant;
+  `may_fetch_urls` is false under every scope, for a body field that has a
+  server fetch a URL the caller names (CRM logo `public_url`).
 - `src/scope.rs`: session scopes and the requests each allows (see
   `crates/platform/telemetry/agent_correlation/AGENTS.md` for the lists and the tests that
   hold them).
+  Artifact Use still forbids creating, publishing, or restoring artifact code.
 - `src/verb.rs`: closed SDK display-verb vocabulary.
 
 ## Boundaries
@@ -29,7 +32,7 @@ context and re-exports these modules under their old paths.
 
 ## Checks
 
-- `cargo test -p agent_attribution`
+- `just rust-test -p agent_attribution`
 
 ## Gotchas
 

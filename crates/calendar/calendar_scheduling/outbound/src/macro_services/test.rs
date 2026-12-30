@@ -1,8 +1,14 @@
 use super::*;
+use calendar_events_core::labels::EventLabels;
 use calendar_events_core::models::EventDetails;
+use calendar_events_core::models::OwnOrganizers;
 use calendar_scheduling_core::ports::AttachmentReadiness;
+use chrono::NaiveDate;
 use chrono::TimeZone;
+use chrono_tz::Tz;
 use rootcause::Report;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -134,6 +140,7 @@ fn copy_on(calendar_id: Uuid) -> CalendarEventSourceContent {
         reminders: EventReminders::default(),
         creator_email: None,
         creator_name: None,
+        color_id: None,
     }
 }
 
@@ -165,6 +172,7 @@ fn listing(calendar_id: Uuid) -> OccurrenceListing {
             organizer_name: None,
             creator_email: None,
             creator_name: None,
+            color_id: None,
             conference_url: None,
             conference_provider: None,
             sequence: 0,
@@ -191,9 +199,12 @@ fn listing(calendar_id: Uuid) -> OccurrenceListing {
 
 struct FakeOccurrences {
     calendars: Vec<VisibleCalendar>,
+    own_addresses: Vec<String>,
     listings: Vec<OccurrenceListing>,
     status: CalendarSyncStatus,
     health: CalendarSyncHealth,
+    zone_of: fn(&str) -> Result<Option<Tz>, ()>,
+    zone_reads: AtomicUsize,
 }
 
 impl CalendarSyncHealthReader for FakeOccurrences {
@@ -209,11 +220,23 @@ impl CalendarOccurrenceService for FakeOccurrences {
     async fn list_occurrences(
         &self,
         _requester_id: &str,
-        _range: OccurrenceRange,
+        range: OccurrenceRange,
         _cursor: Option<CalendarOccurrenceCursor>,
         _limit: u16,
     ) -> Result<Vec<OccurrenceListing>, Report> {
-        Ok(self.listings.clone())
+        // All-day rows are listed by their dates, as the calendar service lists them.
+        Ok(self
+            .listings
+            .iter()
+            .filter(|listing| match listing.occurrence.time {
+                EventTime::AllDay {
+                    start_date,
+                    end_date,
+                } => start_date < range.end_date && end_date > range.start_date,
+                EventTime::Timed { .. } => true,
+            })
+            .cloned()
+            .collect())
     }
 
     async fn sync_status(&self, _requester_id: &str) -> Result<CalendarSyncStatus, Report> {
@@ -246,9 +269,17 @@ impl CalendarOccurrenceService for FakeOccurrences {
 
     async fn time_zone(
         &self,
-        _requester_id: &str,
+        requester_id: &str,
     ) -> Result<Option<calendar_events_core::time_zone::ResolvedTimeZone>, Report> {
-        unreachable!("busy time needs no zone")
+        self.zone_reads.fetch_add(1, Ordering::SeqCst);
+        let zone = (self.zone_of)(requester_id)
+            .map_err(|()| rootcause::report!("time zone unavailable"))?;
+        Ok(zone.map(
+            |time_zone| calendar_events_core::time_zone::ResolvedTimeZone {
+                time_zone,
+                source: calendar_events_core::time_zone::TimeZoneSource::Setting,
+            },
+        ))
     }
 
     async fn meeting_copies(
@@ -265,6 +296,28 @@ impl CalendarOccurrenceService for FakeOccurrences {
         _event_id: calendar_event_id::CalendarEventId,
     ) -> Result<Option<CalendarEventIcs>, Report> {
         unreachable!("busy time exports nothing")
+    }
+}
+
+impl CalendarEventLabelReader for FakeOccurrences {
+    fn event_labels<'a>(
+        &'a self,
+        _requester_id: &'a str,
+        _event_ids: &'a [Uuid],
+    ) -> Pin<Box<dyn Future<Output = Result<HashMap<Uuid, EventLabels>, Report>> + Send + 'a>> {
+        unreachable!("busy time labels no event")
+    }
+
+    fn own_organizers<'a>(
+        &'a self,
+        _requester_id: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<OwnOrganizers, Report>> + Send + 'a>> {
+        Box::pin(async move {
+            Ok(OwnOrganizers {
+                addresses: self.own_addresses.clone(),
+                group_calendars: Vec::new(),
+            })
+        })
     }
 }
 
@@ -428,12 +481,15 @@ async fn busy_with(coworker_counts: bool, listing: OccurrenceListing) -> Vec<Bus
                 calendar(PRIMARY, "Host", true, true),
                 calendar(COWORKER, "Coworker", false, coworker_counts),
             ],
+            own_addresses: vec![HOST_EMAIL.to_owned()],
             listings: vec![listing],
             status: CalendarSyncStatus::Ready,
             health: CalendarSyncHealth {
                 calendars: vec![synced(PRIMARY, None), synced(COWORKER, None)],
                 unlisted_inboxes: Vec::new(),
             },
+            zone_of: |_| Ok(None),
+            zone_reads: AtomicUsize::new(0),
         }),
         Arc::new(FakeMutations::default()),
         None,
@@ -536,6 +592,395 @@ async fn a_snapshot_on_a_turned_off_calendar_frees_the_host() {
     assert!(busy_with(false, snapshot).await.is_empty());
 }
 
+const TEAMMATE_EMAIL: &str = "teammate@example.com";
+const DELEGATED: Uuid = Uuid::from_u128(0x4);
+const DELEGATED_LINK: Uuid = Uuid::from_u128(0x5);
+
+/// The teammate who owns the calendar a copy is on, accepted and marked
+/// `is_self`: Google marks the owner of the calendar a copy came from, and
+/// the listing marks the delegated inbox a copy synced through.
+fn teammate_self_row(status: AttendeeResponseStatus) -> CalendarAttendee {
+    CalendarAttendee {
+        email: TEAMMATE_EMAIL.to_owned(),
+        is_self: true,
+        ..host_row(status, false)
+    }
+}
+
+/// The host invited to a copy that came from someone else's calendar, where
+/// nothing marks their row `is_self`.
+fn host_guest_row() -> CalendarAttendee {
+    CalendarAttendee {
+        is_self: false,
+        ..host_row(AttendeeResponseStatus::Accepted, false)
+    }
+}
+
+/// A meeting someone else organizes on the teammate's calendar.
+fn teammate_meeting(calendar_id: Uuid) -> OccurrenceListing {
+    let mut meeting = listing(calendar_id);
+    meeting.event.attendees = vec![
+        CalendarAttendee {
+            is_organizer: true,
+            ..guest_row("organizer@example.com")
+        },
+        teammate_self_row(AttendeeResponseStatus::Accepted),
+    ];
+    meeting
+}
+
+/// The host's busy ranges with their primary calendar and the primary
+/// calendar of an inbox the teammate delegated to them, which counts toward
+/// availability as `delegated_counts`; `meeting` syncs through that inbox.
+async fn busy_delegated(delegated_counts: bool, mut meeting: OccurrenceListing) -> Vec<BusyRange> {
+    meeting.link_id = DELEGATED_LINK;
+    let calendars = MacroCalendars::new(
+        Arc::new(FakeOccurrences {
+            calendars: vec![
+                calendar(PRIMARY, "Host", true, true),
+                VisibleCalendar {
+                    email_link_id: DELEGATED_LINK,
+                    email_address: TEAMMATE_EMAIL.to_owned(),
+                    ..calendar(DELEGATED, "Teammate", true, delegated_counts)
+                },
+            ],
+            own_addresses: vec![HOST_EMAIL.to_owned()],
+            listings: vec![meeting],
+            status: CalendarSyncStatus::Ready,
+            health: CalendarSyncHealth {
+                calendars: vec![synced(PRIMARY, None), synced(DELEGATED, None)],
+                unlisted_inboxes: Vec::new(),
+            },
+            zone_of: |_| Ok(None),
+            zone_reads: AtomicUsize::new(0),
+        }),
+        Arc::new(FakeMutations::default()),
+        None,
+    );
+    calendars
+        .busy(
+            &[HOST.to_owned()],
+            starts_at() - Duration::hours(1),
+            starts_at() + Duration::hours(2),
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_teammates_meeting_on_a_turned_off_shared_calendar_frees_the_host() {
+    assert!(
+        busy_with(false, teammate_meeting(COWORKER))
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_teammates_meeting_the_host_is_also_invited_to_blocks_time() {
+    let mut meeting = teammate_meeting(COWORKER);
+    meeting.event.attendees.push(host_guest_row());
+    assert_eq!(busy_with(false, meeting).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_delegators_meeting_on_a_turned_off_delegated_calendar_frees_the_host() {
+    let mut meeting = teammate_meeting(DELEGATED);
+    meeting.event.is_read_only = false;
+    assert!(busy_delegated(false, meeting).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_delegators_meeting_the_host_is_also_invited_to_blocks_time() {
+    let mut meeting = teammate_meeting(DELEGATED);
+    meeting.event.is_read_only = false;
+    meeting.event.attendees.push(host_guest_row());
+    assert_eq!(busy_delegated(false, meeting).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_delegators_decline_leaves_a_counted_calendar_busy() {
+    let mut meeting = teammate_meeting(DELEGATED);
+    meeting.event.is_read_only = false;
+    meeting.event.attendees[1] = teammate_self_row(AttendeeResponseStatus::Declined);
+    assert_eq!(busy_delegated(true, meeting).await.len(), 1);
+}
+
+#[tokio::test]
+async fn the_hosts_decline_on_a_delegated_copy_frees_a_counted_calendar() {
+    let mut meeting = teammate_meeting(DELEGATED);
+    meeting.event.is_read_only = false;
+    meeting.event.attendees.push(CalendarAttendee {
+        response_status: AttendeeResponseStatus::Declined,
+        ..host_guest_row()
+    });
+    assert!(busy_delegated(true, meeting).await.is_empty());
+}
+
+/// A meeting on a teammate's Outlook calendar as Microsoft Graph lists it:
+/// Graph marks no row as the calendar's own, so `is_self` is only what the
+/// listing marks, and on a read-only calendar it names the mailbox the copy
+/// synced through as organizer.
+fn outlook_teammate_meeting(calendar_id: Uuid, mailbox: &str) -> OccurrenceListing {
+    let mut meeting = listing(calendar_id);
+    meeting.event.attendees = vec![
+        CalendarAttendee {
+            email: mailbox.to_owned(),
+            is_organizer: true,
+            ..guest_row(mailbox)
+        },
+        guest_row(TEAMMATE_EMAIL),
+    ];
+    meeting
+}
+
+#[tokio::test]
+async fn an_outlook_meeting_on_a_turned_off_shared_calendar_frees_the_host() {
+    let mut meeting = outlook_teammate_meeting(COWORKER, HOST_EMAIL);
+    meeting.event.attendees[0].is_self = true;
+    assert!(busy_with(false, meeting).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_outlook_meeting_on_a_turned_off_delegated_calendar_frees_the_host() {
+    let mut meeting = outlook_teammate_meeting(DELEGATED, "organizer@example.com");
+    meeting.event.is_read_only = false;
+    meeting.event.attendees[1].is_self = true;
+    assert!(busy_delegated(false, meeting).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_outlook_meeting_the_host_is_invited_to_on_a_delegated_calendar_blocks_time() {
+    let mut meeting = outlook_teammate_meeting(DELEGATED, "organizer@example.com");
+    meeting.event.is_read_only = false;
+    meeting.event.attendees[1].is_self = true;
+    meeting.event.attendees.push(host_guest_row());
+    assert_eq!(busy_delegated(false, meeting).await.len(), 1);
+}
+
+/// The host's all-day event on `date` alone, on their primary calendar.
+fn all_day(date: NaiveDate) -> OccurrenceListing {
+    let mut day = listing(PRIMARY);
+    let time = EventTime::AllDay {
+        start_date: date,
+        end_date: date.succ_opt().unwrap(),
+    };
+    day.event.time = time.clone();
+    day.occurrence.occurrence_key = time.occurrence_key();
+    day.occurrence.time = time;
+    day
+}
+
+const OTHER_HOST: &str = "macro|other@example.com";
+
+/// Busy ranges of `hosts`, each listing `listings`, over `window`, with each
+/// host's zone from `zone_of`, and how often busy time read a zone.
+async fn busy_in(
+    zone_of: fn(&str) -> Result<Option<Tz>, ()>,
+    hosts: &[&str],
+    window: (DateTime<Utc>, DateTime<Utc>),
+    listings: Vec<OccurrenceListing>,
+) -> (Vec<BusyRange>, usize) {
+    let occurrences = Arc::new(FakeOccurrences {
+        calendars: vec![calendar(PRIMARY, "Host", true, true)],
+        own_addresses: vec![HOST_EMAIL.to_owned()],
+        listings,
+        status: CalendarSyncStatus::Ready,
+        health: CalendarSyncHealth {
+            calendars: vec![synced(PRIMARY, None)],
+            unlisted_inboxes: Vec::new(),
+        },
+        zone_of,
+        zone_reads: AtomicUsize::new(0),
+    });
+    let hosts: Vec<String> = hosts.iter().map(|host| (*host).to_owned()).collect();
+    let busy = MacroCalendars::new(
+        occurrences.clone(),
+        Arc::new(FakeMutations::default()),
+        None,
+    )
+    .busy(&hosts, window.0, window.1, None, None)
+    .await
+    .unwrap();
+    (busy, occurrences.zone_reads.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn an_all_day_event_blocks_only_its_own_day_in_the_hosts_zone() {
+    let (busy, _) = busy_in(
+        |_| Ok(Some(chrono_tz::America::Los_Angeles)),
+        &[HOST],
+        (
+            Utc.with_ymd_and_hms(2026, 12, 15, 8, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+        ),
+        vec![all_day(NaiveDate::from_ymd_opt(2026, 12, 16).unwrap())],
+    )
+    .await;
+    assert_eq!(busy.len(), 1);
+    assert_eq!(
+        (busy[0].start, busy[0].end),
+        (
+            Utc.with_ymd_and_hms(2026, 12, 16, 8, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+        )
+    );
+}
+
+#[tokio::test]
+async fn all_day_events_block_the_day_in_each_hosts_own_zone() {
+    let (busy, _) = busy_in(
+        |host| {
+            Ok(Some(if host == HOST {
+                chrono_tz::America::Los_Angeles
+            } else {
+                chrono_tz::Asia::Tokyo
+            }))
+        },
+        &[HOST, OTHER_HOST],
+        (
+            Utc.with_ymd_and_hms(2026, 12, 15, 8, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+        ),
+        vec![all_day(NaiveDate::from_ymd_opt(2026, 12, 16).unwrap())],
+    )
+    .await;
+    let ranges: Vec<_> = busy
+        .iter()
+        .map(|range| (range.host.as_str(), range.start, range.end))
+        .collect();
+    assert_eq!(
+        ranges,
+        vec![
+            (
+                HOST,
+                Utc.with_ymd_and_hms(2026, 12, 16, 8, 0, 0).unwrap(),
+                Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+            ),
+            (
+                OTHER_HOST,
+                Utc.with_ymd_and_hms(2026, 12, 15, 15, 0, 0).unwrap(),
+                Utc.with_ymd_and_hms(2026, 12, 16, 15, 0, 0).unwrap(),
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_all_day_event_on_the_next_utc_date_blocks_a_host_ahead_of_utc() {
+    // Tokyo's Dec 17 begins at 15:00 UTC on Dec 16, inside this window.
+    let (busy, _) = busy_in(
+        |_| Ok(Some(chrono_tz::Asia::Tokyo)),
+        &[HOST],
+        (
+            Utc.with_ymd_and_hms(2026, 12, 15, 23, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 16, 23, 0, 0).unwrap(),
+        ),
+        vec![all_day(NaiveDate::from_ymd_opt(2026, 12, 17).unwrap())],
+    )
+    .await;
+    assert_eq!(busy.len(), 1);
+    assert_eq!(
+        (busy[0].start, busy[0].end),
+        (
+            Utc.with_ymd_and_hms(2026, 12, 16, 15, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 17, 15, 0, 0).unwrap(),
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_all_day_event_covers_every_offset_when_the_hosts_zone_is_unknown_or_unreadable() {
+    for zone_of in [(|_| Ok(None)) as fn(&str) -> Result<Option<Tz>, ()>, |_| {
+        Err(())
+    }] {
+        let (busy, _) = busy_in(
+            zone_of,
+            &[HOST],
+            (
+                Utc.with_ymd_and_hms(2026, 12, 15, 8, 0, 0).unwrap(),
+                Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+            ),
+            vec![all_day(NaiveDate::from_ymd_opt(2026, 12, 16).unwrap())],
+        )
+        .await;
+        assert_eq!(busy.len(), 1);
+        assert_eq!(
+            (busy[0].start, busy[0].end),
+            (
+                Utc.with_ymd_and_hms(2026, 12, 15, 10, 0, 0).unwrap(),
+                Utc.with_ymd_and_hms(2026, 12, 17, 12, 0, 0).unwrap(),
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_all_day_event_starts_after_a_skipped_midnight() {
+    // Clocks in Santiago jump from midnight to 1 AM on 2026-09-06.
+    let (busy, _) = busy_in(
+        |_| Ok(Some(chrono_tz::America::Santiago)),
+        &[HOST],
+        (
+            Utc.with_ymd_and_hms(2026, 9, 5, 4, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 9, 7, 4, 0, 0).unwrap(),
+        ),
+        vec![all_day(NaiveDate::from_ymd_opt(2026, 9, 6).unwrap())],
+    )
+    .await;
+    assert_eq!(busy.len(), 1);
+    assert_eq!(
+        (busy[0].start, busy[0].end),
+        (
+            Utc.with_ymd_and_hms(2026, 9, 6, 4, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 9, 7, 3, 0, 0).unwrap(),
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_all_day_event_starts_at_the_first_of_a_repeated_midnight() {
+    // Clocks in Havana fell back from 1 AM to midnight on 2023-11-05.
+    let (busy, _) = busy_in(
+        |_| Ok(Some(chrono_tz::America::Havana)),
+        &[HOST],
+        (
+            Utc.with_ymd_and_hms(2023, 11, 4, 4, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2023, 11, 6, 5, 0, 0).unwrap(),
+        ),
+        vec![all_day(NaiveDate::from_ymd_opt(2023, 11, 5).unwrap())],
+    )
+    .await;
+    assert_eq!(busy.len(), 1);
+    assert_eq!(
+        (busy[0].start, busy[0].end),
+        (
+            Utc.with_ymd_and_hms(2023, 11, 5, 4, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2023, 11, 6, 5, 0, 0).unwrap(),
+        )
+    );
+}
+
+#[tokio::test]
+async fn timed_and_free_all_day_events_never_read_the_hosts_zone() {
+    let mut free_day = all_day(NaiveDate::from_ymd_opt(2026, 12, 16).unwrap());
+    free_day.event.transparency = EventTransparency::Transparent;
+    let (busy, zone_reads) = busy_in(
+        |_| Ok(Some(chrono_tz::America::Los_Angeles)),
+        &[HOST],
+        (
+            Utc.with_ymd_and_hms(2026, 11, 16, 8, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 17, 8, 0, 0).unwrap(),
+        ),
+        vec![listing(PRIMARY), free_day],
+    )
+    .await;
+    assert_eq!(busy.len(), 1);
+    assert_eq!(zone_reads, 0);
+}
+
 /// What a calendar that retries after a transient failure shows in Settings.
 const RETRYING: &str = "Microsoft calendar synchronization will retry";
 
@@ -579,9 +1024,12 @@ fn host(
     MacroCalendars::new(
         Arc::new(FakeOccurrences {
             calendars: calendars.clone(),
+            own_addresses: vec![HOST_EMAIL.to_owned()],
             listings: vec![listing(COWORKER)],
             status,
             health,
+            zone_of: |_| Ok(None),
+            zone_reads: AtomicUsize::new(0),
         }),
         Arc::new(FakeMutations {
             calendars: Some(calendars),

@@ -26,6 +26,7 @@ function connector(
     mcp: true,
     api: false,
     importAvailable: false,
+    source: 'macro',
     ...overrides,
   };
 }

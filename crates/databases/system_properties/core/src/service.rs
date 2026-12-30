@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 
 use properties_types::EntityType;
+use tracing::Instrument as _;
 use uuid::Uuid;
 
 #[cfg(test)]
 mod test;
 
-use crate::model::StatusOption;
+use crate::legacy_status_write::{LegacyStatusCaller, legacy_status_write_span};
 use crate::{
     model::{
         CrmRecordLink, EmailAttachmentInput, EmailAttachmentProperty, PropertyRow,
@@ -66,11 +67,13 @@ pub trait SystemPropertiesService: Clone + Send + Sync + 'static {
         to_task_id: &str,
     ) -> impl Future<Output = Result<(), SystemPropertyError>> + Send;
 
-    /// Updates the task to have the provided status
+    /// Sets the task's Status to the option of its catalog named `status`
+    /// (case-insensitive; see `task_catalog_status_option_by_name`).
+    /// [`SystemPropertyError::Validation`] when nothing has the name.
     fn update_task_status(
         &self,
         task_id: &str,
-        status: StatusOption,
+        status: &str,
     ) -> impl Future<Output = Result<(), SystemPropertyError>> + Send;
 
     /// Tasks whose Project property names `project_id`, in id order: the
@@ -176,9 +179,14 @@ where
     async fn update_task_status(
         &self,
         task_id: &str,
-        status: StatusOption,
+        status: &str,
     ) -> Result<(), SystemPropertyError> {
-        self.repository.update_task_status(task_id, status).await
+        // Imports name a status; the repository stores the task's own option.
+        let span = legacy_status_write_span(LegacyStatusCaller::Import);
+        self.repository
+            .update_task_status(task_id, status)
+            .instrument(span)
+            .await
     }
 
     #[tracing::instrument(err, skip(self))]

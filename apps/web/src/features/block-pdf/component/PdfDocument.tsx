@@ -4,7 +4,7 @@ import type { PortalScope } from '@core/component/ScopedPortal';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { useTauri } from '@macro/tauri';
 import { Telemetry } from '@macro-inc/observability';
-import type { GetDocumentResponseDataViewLocation } from '@service-storage/generated/schemas/getDocumentResponseDataViewLocation';
+import type { GetDocumentResponseData } from '@service-storage/generated/schemas/getDocumentResponseData';
 import { debounce, leading } from '@solid-primitives/scheduled';
 import { type BeforeLeaveEventArgs, useBeforeLeave } from '@solidjs/router';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
@@ -18,7 +18,10 @@ import {
   Show,
 } from 'solid-js';
 import { fromZodError } from 'zod-validation-error';
-import { PdfCommentsProvider } from '../context/pdf-comments-context';
+import {
+  type PdfCommentPresentation,
+  PdfCommentsProvider,
+} from '../context/pdf-comments-context';
 import {
   type PdfDocumentPermissions,
   PdfDocumentProvider,
@@ -37,6 +40,7 @@ import { usePdfCommentProjection } from '../store/comments/commentStore';
 import { useSyncActivePlaceableWithCommentThread } from '../store/placeables';
 import { IModificationDataOnServerSchema } from '../type/coParse';
 import { preprocess } from '../websocket/preprocess';
+import { CommentThreadDrawer } from './CommentThreadDrawer';
 import { Document } from './Document';
 
 function preventNativePdfShortcuts(event: KeyboardEvent) {
@@ -63,11 +67,12 @@ export type PdfDocumentProps = {
   documentVersionId?: number;
   documentName: string;
   documentProxy?: PDFDocumentProxy;
-  viewLocation?: GetDocumentResponseDataViewLocation;
+  viewLocation?: GetDocumentResponseData['viewLocation'];
   modificationData?: unknown;
   isNested?: boolean;
   portalScope?: PortalScope;
   permissions: PdfDocumentPermissions;
+  commentPresentation: PdfCommentPresentation;
   locationParams?: LocationSearchParams;
   navigationTarget?: LocationBlockParams;
   registerMethods?: (methods: Partial<PdfDocumentMethods>) => void;
@@ -246,7 +251,10 @@ function PdfDocumentBehavior(props: PdfDocumentProps) {
   });
 
   return (
-    <PdfCommentsProvider comments={comments}>
+    <PdfCommentsProvider
+      comments={comments}
+      presentation={props.commentPresentation}
+    >
       <div
         ref={pdfViewer.setRootElement}
         class="size-full select-none overscroll-none overflow-hidden flex flex-col"
@@ -255,6 +263,9 @@ function PdfDocumentBehavior(props: PdfDocumentProps) {
       >
         {props.children}
       </div>
+      <Show when={props.commentPresentation === 'drawer'}>
+        <CommentThreadDrawer />
+      </Show>
     </PdfCommentsProvider>
   );
 }

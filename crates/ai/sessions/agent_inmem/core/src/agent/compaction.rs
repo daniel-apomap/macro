@@ -144,6 +144,7 @@ fn tokens(entries: &[HistoryEntry]) -> u64 {
             }
             HistoryEntry::Summary(text) => bytes_to_tokens(SUMMARY_PREAMBLE.len() + text.len()),
             HistoryEntry::GeminiReplay(_) => 0,
+            HistoryEntry::Rounds(rounds) => bytes_to_tokens(rounds.opaque_reasoning_bytes()),
         })
         .sum()
 }
@@ -180,9 +181,10 @@ fn covered_until(history: &[HistoryEntry], retain: u64) -> usize {
 fn last_prompt(entries: &[HistoryEntry]) -> Option<RequestId> {
     entries.iter().rev().find_map(|entry| match entry {
         HistoryEntry::User { request_id, .. } => Some(request_id.clone()),
-        HistoryEntry::Assistant(_) | HistoryEntry::Summary(_) | HistoryEntry::GeminiReplay(_) => {
-            None
-        }
+        HistoryEntry::Assistant(_)
+        | HistoryEntry::Summary(_)
+        | HistoryEntry::GeminiReplay(_)
+        | HistoryEntry::Rounds(_) => None,
     })
 }
 
@@ -421,6 +423,7 @@ async fn summarize(
     }
     let session = &mut *session;
     splice_summary(&mut session.history, summary, end);
+    session.history_generation = session.history_generation.wrapping_add(1);
     // What it covered is summarized, images and all, so nothing an attempt
     // before it left is wanted any more.
     session.summarizing.failed_at = None;
@@ -601,7 +604,7 @@ fn transcript(covered: &[HistoryEntry], descriptions: &HashMap<String, String>) 
                     &serde_json::to_string(&visible).expect("conversation parts serialize"),
                 );
             }
-            HistoryEntry::GeminiReplay(_) => {}
+            HistoryEntry::GeminiReplay(_) | HistoryEntry::Rounds(_) => {}
         }
     }
     result
@@ -645,6 +648,9 @@ async fn complete(
     let _stop = call.clone().drop_guard();
     let mut parts = state.engine.run_turn(TurnRequest {
         gemini: None,
+        rounds: Vec::new(),
+        history_generation: 0,
+        action_id: None,
         purpose: TurnPurpose::Summary,
         delivery: state.delivery,
         session_id: state.session_id,
@@ -662,6 +668,8 @@ async fn complete(
         user_input: None,
         reviewer: None,
         funding: funding.clone(),
+        // A summary offers no tools and reads no code-mode prompt.
+        code_mode_kind: agent_code_mode_core::CodeModeKind::TypeScript,
     });
     let mut text = String::new();
     loop {

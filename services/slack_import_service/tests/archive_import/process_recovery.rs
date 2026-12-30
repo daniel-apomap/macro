@@ -1,8 +1,10 @@
 //! SIGKILL the actual worker binary, not an in-process future or mock importer.
 //! PostgreSQL triggers in this isolated database make the kill boundaries exact.
 
+use macro_db_migrator::MACRO_DB_MIGRATIONS;
 use std::process::{Child, Stdio};
 
+use macro_rpc::test_support::InternalRpcAuthority;
 use sqlx::ConnectOptions;
 
 use super::*;
@@ -18,6 +20,12 @@ struct WorkerProcess(Child);
 
 impl WorkerProcess {
     fn start(config: &ProcessConfig, pool: &PgPool, boundary: &str, search_url: &str) -> Self {
+        // Startup validates PEM. The reserved search port has no peer
+        // because the test completes via the controlled receipt gate below.
+        let credentials = InternalRpcAuthority::generate()
+            .unwrap()
+            .issue("spiffe://macro.com/local/slack-import-worker")
+            .unwrap();
         let mut database = pool.connect_options().to_url_lossy();
         database
             .query_pairs_mut()
@@ -30,8 +38,14 @@ impl WorkerProcess {
                 .env("UPLOAD_STAGING_BUCKET", &config.bucket)
                 .env("OVERRIDE_SLACK_IMPORT_QUEUE", &config.main)
                 .env("OVERRIDE_SLACK_IMPORT_DLQ", &config.dlq)
-                .env("OVERRIDE_SEARCH_PROCESSING_SERVICE_URL", search_url)
-                .env("INTERNAL_API_KEY", "isolated-process-test")
+                .env("ENVIRONMENT", "local")
+                .env("OVERRIDE_SEARCH_PROCESSING_SERVICE_RPC_URL", search_url)
+                .env("INTERNAL_RPC_CERTIFICATE", &credentials.certificate_pem)
+                .env(
+                    "INTERNAL_RPC_PRIVATE_KEY",
+                    credentials.private_key_pem.as_str(),
+                )
+                .env("INTERNAL_RPC_CA_BUNDLE", &credentials.ca_bundle_pem)
                 .env("SLACK_IMPORT_ENABLED", "true")
                 .env("SLACK_IMPORT_CONCURRENCY", "1")
                 .env("RUST_LOG", "off")
@@ -110,7 +124,7 @@ async fn recover(pool: PgPool, boundary: &str) {
     // Reserve an unused local port so search cannot accidentally hit a real service.
     // Completion is verified below through the explicitly controlled receipt gate.
     let search_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let search_url = format!("http://{}", search_listener.local_addr().unwrap());
+    let search_url = format!("https://{}", search_listener.local_addr().unwrap());
     let mut process = WorkerProcess::start(&config, &pool, boundary, &search_url);
     timeout(Duration::from_secs(60), async {
         loop {
@@ -250,19 +264,19 @@ async fn recover(pool: PgPool, boundary: &str) {
 }
 
 #[ignore = "requires local PostgreSQL and preloaded localstack/localstack:4"]
-#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn process_death_after_lease(pool: PgPool) {
     recover(pool, "kill-after-lease").await;
 }
 
 #[ignore = "requires local PostgreSQL and preloaded localstack/localstack:4"]
-#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn process_death_after_committed_batch(pool: PgPool) {
     recover(pool, "kill-after-batch").await;
 }
 
 #[ignore = "requires local PostgreSQL and preloaded localstack/localstack:4"]
-#[sqlx::test(migrations = "../../crates/macro_db/macro_db_client/migrations")]
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
 async fn process_death_after_queue_publication(pool: PgPool) {
     recover(pool, "kill-after-publication").await;
 }

@@ -22,6 +22,7 @@ on:
       - Deploy CLA Worker
       - Deploy FusionAuth Instance
       - Deploy Lexical Service
+      - Deploy Monitoring
       - Deploy Observability
       - Deploy Production Release
       - Deploy Service (Generic)
@@ -34,6 +35,12 @@ on:
       - Ensure Daytona Snapshot
       - Export Datadog observability definitions
       - Main Tests
+      - Main Train · Bisect
+      - Main Train · Coordinator
+      - Main Train · E2E
+      - Main Train · Rust
+      - Main Train · Static
+      - Main Train · Web
       - Migrate Macro Database
       - Native Check Label
       - PR CI

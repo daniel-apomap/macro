@@ -1,10 +1,12 @@
-//! A proxied run's only way out (`Egress::Proxied`): a loopback listener,
-//! one per run, that forwards each request to the SDK host it names. The
-//! child's `--allow-net` names only this listener, so the code-execution
-//! mark and trace context are set here, outside the program's realm, where
-//! the program can't rewrite them.
+//! A run's only way to the SDK hosts: a listener, one per run, that forwards
+//! each request to the SDK host it names. The child's `--allow-net` names
+//! only this listener (a loopback port, or a sandbox relay to a Unix socket),
+//! so the code-execution mark and trace context are set here, outside the
+//! program's realm, where the program can't rewrite them.
 
 use std::collections::{BTreeMap, HashMap};
+
+use super::launch::EgressListener;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,68 +16,54 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures::TryStreamExt;
 use opentelemetry::trace::TraceContextExt;
-use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 /// Marks a request as a program's, as the in-realm fetch wrapper does; the
-/// same name as `macro_authorization::CODE_EXECUTION_HEADER`.
+/// same name as `macro_authorization_inbound::CODE_EXECUTION_HEADER`.
 const CODE_EXECUTION_HEADER: &str = "x-macro-code-execution";
 
 /// One run's forwarder, listening until it is stopped or dropped.
 pub(crate) struct RunEgress {
-    /// The SDK hosts as the child sees them: each service under this
-    /// listener, `http://127.0.0.1:<port>/<service>`.
-    pub(crate) hosts: BTreeMap<String, String>,
     task: Option<JoinHandle<()>>,
 }
 
 impl RunEgress {
-    /// Listen on a fresh loopback port and forward to `hosts`.
-    pub(crate) async fn start(
+    /// Serve `listener`, forwarding to `hosts` (service name to base URL).
+    /// Each request's span is a child of `run`, the run's trace context, so
+    /// the run stays one trace: the forwarder's tasks inherit no span.
+    pub(crate) fn start(
+        listener: EgressListener,
         client: reqwest::Client,
         hosts: &BTreeMap<String, String>,
-        trace_headers: &BTreeMap<String, String>,
-    ) -> std::io::Result<Self> {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let port = listener.local_addr()?.port();
+        run: opentelemetry::Context,
+    ) -> Self {
         let upstreams = hosts
             .iter()
             .map(|(service, base)| (service.clone(), base.trim_end_matches('/').to_owned()))
             .collect();
-        // Each request's span is a child of the run's trusted trace context,
-        // so the run stays one trace: the forwarder's tasks inherit no span.
-        let carrier: HashMap<String, String> = trace_headers.clone().into_iter().collect();
-        let run = opentelemetry::global::get_text_map_propagator(|propagator| {
-            propagator.extract_with_context(&opentelemetry::Context::new(), &carrier)
-        });
         let routes = Arc::new(Routes {
             client,
             upstreams,
             run,
         });
         let app = axum::Router::new().fallback(forward).with_state(routes);
-        // Owned by the run, not a tracker: it is aborted when the run ends
-        // or this is dropped, so it can't outlive the run.
-        let task = tokio::spawn(async move {
-            if let Err(error) = axum::serve(listener, app).await {
-                tracing::warn!(?error, "a run's egress listener failed");
-            }
-        });
-        let hosts = hosts
+        Self {
+            task: Some(serve(listener, app)),
+        }
+    }
+
+    /// The SDK hosts as the child sees them: each service under the
+    /// forwarder at `address`, `http://<address>/<service>`.
+    pub(crate) fn hosts_at(
+        address: &str,
+        hosts: &BTreeMap<String, String>,
+    ) -> BTreeMap<String, String> {
+        hosts
             .keys()
-            .map(|service| {
-                (
-                    service.clone(),
-                    format!("http://127.0.0.1:{port}/{service}"),
-                )
-            })
-            .collect();
-        Ok(Self {
-            hosts,
-            task: Some(task),
-        })
+            .map(|service| (service.clone(), format!("http://{address}/{service}")))
+            .collect()
     }
 
     /// Stop listening. A request still in flight ends with its connection:
@@ -97,6 +85,27 @@ impl Drop for RunEgress {
     }
 }
 
+/// Serve `app` on `listener`: the task serving it. The task is owned by the
+/// run, not a tracker: the run aborts it when it ends or drops it, so it
+/// can't outlive the run.
+pub(super) fn serve(listener: EgressListener, app: axum::Router) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let served = match listener {
+            EgressListener::Tcp(listener) => axum::serve(listener, app).await,
+            EgressListener::Unix(listener) => axum::serve(listener, app).await,
+        };
+        if let Err(error) = served {
+            tracing::warn!(?error, "a run's egress listener failed");
+        }
+    })
+}
+
+/// A run's trace context from the current span, for its egress requests'
+/// spans to parent on.
+pub(super) fn run_context() -> opentelemetry::Context {
+    tracing::Span::current().context()
+}
+
 struct Routes {
     client: reqwest::Client,
     /// Each service's base URL, without a trailing slash.
@@ -108,7 +117,7 @@ struct Routes {
 /// The headers of `headers` that cross the forwarder: not the ones that
 /// describe one connection (the fixed hop-by-hop set and any `Connection`
 /// names), nor the ones the forwarder sets itself.
-fn end_to_end(headers: &HeaderMap) -> HeaderMap {
+pub(super) fn end_to_end(headers: &HeaderMap) -> HeaderMap {
     let nominated: Vec<String> = headers
         .get_all("connection")
         .iter()

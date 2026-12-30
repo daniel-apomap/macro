@@ -15,6 +15,8 @@ pub mod model;
 pub mod ports;
 pub mod service;
 pub mod service_impl;
+pub mod status_options;
+pub mod status_repoints;
 pub mod task_dependency_state;
 pub mod task_settings;
 #[cfg(test)]
@@ -45,6 +47,8 @@ pub use crate::ports::{
 
 pub use crate::service::{PropertiesService, TeamReceipt};
 
-pub use crate::service_impl::PropertiesServiceImpl;
+pub use crate::service_impl::{
+    PropertiesServiceImpl, is_company_deal_property, is_property_applicable_to,
+};
 
 pub use tag_color::TagColor;

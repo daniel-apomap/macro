@@ -134,6 +134,7 @@ export const later = ({
       span.set('agent.task.reports_back', asked.channelId !== undefined);
       if (asked.channelId !== undefined)
         span.set('chat.channel_id', asked.channelId);
+      if (asked.internal === true) span.set('agent.task.internal', true);
       const traceparent = span.traceparent();
       const digest = created({
         id: jobId,
@@ -169,9 +170,15 @@ export const later = ({
         } catch {
           span.set('agent.task.ack_unrecorded', true);
         }
-      // Someone asked: the work is a Macro task of the teammate's own. A
-      // task that can't be made leaves the job as it is, said on the span.
-      if (tasks !== undefined && asked.channelId !== undefined)
+      // Someone asked: the work is a Macro task of the teammate's own, unless
+      // it is internal runtime follow-up (an unanswered-reply rescue or
+      // orphaned steering messages). A task that can't be made leaves the job
+      // as it is, said on the span.
+      if (
+        tasks !== undefined &&
+        asked.channelId !== undefined &&
+        asked.internal !== true
+      )
         try {
           const taskId = await tasks.create(
             taskTitle(asked.label),
@@ -218,10 +225,15 @@ export const later = ({
  * them on the computer: a task handed over when that is full waits its
  * turn, and `listLater` says where it is in line and why it waits.
  *
- * Use it for anything longer than a few quick reads, first, before looking
- * anything up, and for anything on your computer (the browser, a CAPTCHA,
- * the desktop): a reply run or a call only talks, and is ended after a few
- * minutes. `task` must stand alone (what was asked, by whom, the facts you
+ * Use it only for substantive user-facing work or multi-step deliverables
+ * (anything longer than a few quick reads or anything on your computer: the
+ * browser, a CAPTCHA, the desktop), first, before looking anything up: a
+ * reply run or a call only talks, and is ended after a few minutes. With
+ * `channelId`, it also creates a visible Macro task, so never use it for
+ * small internal brain or memory housekeeping (recording standing
+ * instructions, user preferences, persona/identity notes, or updating memory
+ * files): do those directly in the current run. `task` must stand alone (what
+ * was asked, by whom, the facts you
  * already have, what done looks like), because the run that does it won't
  * remember this one. `label` is the task's title: a short imperative about
  * the work, naming people by first name ("Ask Bo about leaving calls when

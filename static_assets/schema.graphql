@@ -635,7 +635,8 @@ type CompleteMutationRoot {
 	"""
 	ensureInitiativeFolder(initiativeId: ID!): ID!
 	"""
-	Delete an initiative after its owner capability has been verified.
+	Delete an initiative after its owner capability has been verified. The
+	delete purges it, so an account manager may not.
 	"""
 	deleteInitiative(initiativeId: ID!): Boolean!
 	"""
@@ -733,6 +734,11 @@ type CompleteMutationRoot {
 	counted them, into the CRM Trash.
 	"""
 	removeCrmMailboxRecords(input: RemoveCrmMailboxRecordsInput!): CrmMailboxRemovalPayload!
+	"""
+	Delete companies and people, as a preview counted them, into the CRM
+	Trash. A company takes its people.
+	"""
+	deleteCrmRecords(input: DeleteCrmRecordsInput!): CrmRecordDeletionPayload!
 	"""
 	Put records from the CRM Trash back.
 	"""
@@ -1079,6 +1085,10 @@ input CreateCrmCompanyInput {
 	Optional company's website domain.
 	"""
 	domain: String
+	"""
+	Who sees the company; Team when omitted.
+	"""
+	visibility: CrmRecordVisibility! = TEAM
 }
 
 """
@@ -1101,6 +1111,23 @@ input CreateCrmContactInput {
 	Existing parent company. When omitted, the team may file the contact by email domain.
 	"""
 	companyId: ID
+	"""
+	Who sees the contact; Team when omitted. A contact at a private company
+	is private through it.
+	"""
+	visibility: CrmRecordVisibility! = TEAM
+	"""
+	Optional role at their company.
+	"""
+	role: String
+	"""
+	Optional LinkedIn profile URL.
+	"""
+	linkedinUrl: String
+	"""
+	Phone numbers with their country codes, such as +14155550123.
+	"""
+	phones: [String!]! = []
 }
 
 """
@@ -1523,7 +1550,66 @@ input CrmPipelineImportRowInput {
 }
 
 """
-A record to restore from the CRM Trash.
+A deletion's identity and cache effects.
+"""
+type CrmRecordDeletionPayload {
+	"""
+	The deletion in the Trash.
+	"""
+	removalId: ID!
+	"""
+	Deleted companies.
+	"""
+	companyIds: [ID!]!
+	"""
+	Deleted people, those of deleted companies included.
+	"""
+	contactIds: [ID!]!
+	"""
+	Domains it blocked mail from.
+	"""
+	blockedDomains: [String!]!
+	"""
+	Tombstones for every deleted record.
+	"""
+	result: GraphqlEntityMutationResult!
+}
+
+"""
+Who sees a CRM record.
+"""
+enum CrmRecordVisibility {
+	"""
+	Every teammate with CRM access.
+	"""
+	TEAM
+	"""
+	Only its creator. Asked only from the person's own session, with
+	private records on for them.
+	"""
+	PRIVATE
+}
+
+"""
+Why a restore left a record in the CRM Trash out.
+"""
+enum CrmTrashConflictReason {
+	"""
+	A company in CRM has one of the company's domains now.
+	"""
+	DOMAIN_IN_USE
+	"""
+	Someone in CRM has one of the person's addresses now.
+	"""
+	ADDRESS_IN_USE
+	"""
+	The person's company stayed out.
+	"""
+	COMPANY_LEFT_OUT
+}
+
+"""
+A record to delete into, or restore from, the CRM Trash.
 """
 input CrmTrashRecordInput {
 	"""
@@ -1548,6 +1634,24 @@ enum CrmTrashRecordType {
 	A person.
 	"""
 	CONTACT
+}
+
+"""
+A record a restore left out.
+"""
+type CrmTrashRestoreConflict {
+	"""
+	Its kind.
+	"""
+	recordType: CrmTrashRecordType!
+	"""
+	Its id.
+	"""
+	id: ID!
+	"""
+	Why it stayed out.
+	"""
+	reason: CrmTrashConflictReason!
 }
 
 """
@@ -1579,6 +1683,10 @@ type CrmTrashRestorePayload {
 	People still in the Trash.
 	"""
 	remainingContacts: Int!
+	"""
+	Each record left out, and why. A deletion's stay in the Trash.
+	"""
+	conflicts: [CrmTrashRestoreConflict!]!
 	"""
 	Rows for every restored record.
 	"""
@@ -2045,6 +2153,28 @@ input DeleteCalendarEventInput {
 	Original-start key of the occurrence a scoped deletion targets.
 	"""
 	recurrenceId: String
+}
+
+"""
+Delete the companies and people a preview counted into the CRM Trash.
+"""
+input DeleteCrmRecordsInput {
+	"""
+	The records the preview named. A company takes its people.
+	"""
+	records: [CrmTrashRecordInput!]!
+	"""
+	The preview's revision.
+	"""
+	revision: String!
+	"""
+	The same key for every delivery of this deletion.
+	"""
+	requestKey: ID!
+	"""
+	Block mail from the preview's domains until the deletion is restored.
+	"""
+	blockDomains: Boolean! = false
 }
 
 """
@@ -2661,6 +2791,42 @@ type GraphqlAccessLevelPermission {
 	Effective access level held by the viewer.
 	"""
 	accessLevel: GraphqlEntityAccessLevel!
+}
+
+"""
+Metadata for a notice about an agent managing the recipient's account.
+"""
+type GraphqlAccountManagerNoticeMetadata {
+	"""
+	The grant.
+	"""
+	grantId: ID!
+	"""
+	What happened.
+	"""
+	stage: GraphqlAccountManagerNoticeStage!
+	"""
+	The agent's display name when the notice was sent, if it has one.
+	"""
+	managerName: String
+}
+
+"""
+What an account manager grant on the recipient's account just did.
+"""
+enum GraphqlAccountManagerNoticeStage {
+	"""
+	The request was approved; the agent can now claim access.
+	"""
+	APPROVED
+	"""
+	The agent claimed access to the account.
+	"""
+	CLAIMED
+	"""
+	The agent acted on the account for the first time.
+	"""
+	FIRST_USED
 }
 
 """
@@ -3878,6 +4044,10 @@ type GraphqlCalendarEvent {
 	"""
 	creatorName: String
 	"""
+	Provider event color identifier of the canonical copy (`"1"`–`"11"` on Google).
+	"""
+	colorId: String
+	"""
 	Direct join URL when known.
 	"""
 	conferenceUrl: String
@@ -4113,6 +4283,10 @@ type GraphqlCalendarEventSource {
 	Provider-reported creator display name.
 	"""
 	creatorName: String
+	"""
+	Provider event color identifier on this copy (`"1"`–`"11"` on Google).
+	"""
+	colorId: String
 }
 
 """
@@ -4305,6 +4479,11 @@ type GraphqlCalendarOccurrence {
 	Location replacing the series location on this instance alone.
 	"""
 	overrideLocation: String
+	"""
+	Provider event color identifier replacing the series color on this
+	instance alone (`""` clears a series color back to the calendar's color).
+	"""
+	overrideColorId: String
 	"""
 	Status replacing the series status on this instance alone.
 	"""
@@ -5597,7 +5776,7 @@ type GraphqlCrmPipelineColumn {
 	"""
 	isMultiSelect: Boolean!
 	"""
-	Whether the column's cells take writes; derived columns are computed.
+	Whether the column's cells take writes; derived and entity-property columns are read-only.
 	"""
 	writable: Boolean!
 	"""
@@ -5876,6 +6055,44 @@ type GraphqlDatabaseRowReference {
 }
 
 """
+A database row matching a cross-database search across databases the viewer can read.
+"""
+type GraphqlDatabaseRowSearchHit {
+	"""
+	The row's identifier.
+	"""
+	id: ID!
+	"""
+	The row's table identifier.
+	"""
+	tableId: ID!
+	"""
+	The database holding the row.
+	"""
+	databaseId: ID!
+	"""
+	The row's title (its first column's text); null when blank or non-text.
+	"""
+	title: String
+	"""
+	The table's display name.
+	"""
+	tableName: String!
+	"""
+	The database's display name.
+	"""
+	databaseName: String!
+	"""
+	The database's custom appearance, if set.
+	"""
+	databaseAppearance: JSON
+	"""
+	When the row was last updated (RFC 3339).
+	"""
+	updatedAt: String!
+}
+
+"""
 One named half-open UTC interval.
 """
 input GraphqlDateBucketRange {
@@ -6150,6 +6367,20 @@ enum GraphqlDocumentSubType {
 }
 
 """
+The saved signature of one send-as alias of an email link.
+"""
+type GraphqlEmailAliasSignature {
+	"""
+	The alias's address, in lower case.
+	"""
+	emailAddress: String!
+	"""
+	Saved, sanitized signature HTML.
+	"""
+	signature: String!
+}
+
+"""
 The two operands of a recursive `EmailFilterExpr` binary expression.
 """
 input GraphqlEmailBinaryExpr {
@@ -6301,6 +6532,11 @@ type GraphqlEmailLink {
 	"""
 	settings: GraphqlEmailLinkSettings!
 	"""
+	Send-as aliases with their own signature; any other alias sends
+	`settings.signature`.
+	"""
+	aliasSignatures: [GraphqlEmailAliasSignature!]!
+	"""
 	Name in the From header of this inbox's own outgoing mail, when its
 	owner saved one. Only IMAP inboxes have one.
 	"""
@@ -6449,6 +6685,27 @@ enum GraphqlEmailProvider {
 	A mailbox connected over IMAP and SMTP.
 	"""
 	IMAP
+}
+
+"""
+Sent-mail correspondence score for one email recipient.
+"""
+type GraphqlEmailRecipientScore {
+	"""
+	Canonical Macro user identifier (`macro|<email>`).
+	"""
+	userId: String!
+	"""
+	Exponential-decay effective correspondence timestamp in Unix
+	milliseconds (30-day half-life; `To` weighted 1.0, `Cc`/`Bcc` 0.5).
+	Larger values rank higher in email recipient suggestions.
+	"""
+	frecencyMs: Float!
+	"""
+	Timestamp in Unix milliseconds of the most recent sent message to this
+	recipient within the bounded sent-message window.
+	"""
+	lastSentMs: Float!
 }
 
 """
@@ -7140,6 +7397,11 @@ input GraphqlFilterPropertyMatchValue @oneOf {
 	Match a DATE property in a UTC range.
 	"""
 	dateRange: GraphqlPropertyDateRange
+	"""
+	Match a select value whose option is in this group, in any catalog:
+	a Status group such as `completed` or `canceled`.
+	"""
+	optionGroup: String
 }
 
 """
@@ -7840,6 +8102,10 @@ input GraphqlGithubPullRequestLiteral @oneOf {
 	The numeric GitHub user id of someone who submitted a review.
 	"""
 	reviewedBy: String
+	"""
+	Text the title, `owner/repo`, number, or author login contains, case-insensitively.
+	"""
+	search: String
 }
 
 """
@@ -8431,7 +8697,7 @@ type GraphqlNewNotification {
 """
 Typed GraphQL union containing every supported notification event payload.
 """
-union GraphqlNotifEvent = GraphqlExternalChatMessageMetadata | GraphqlEntityAccessGrantedMetadata | GraphqlEntityAccessRequestedMetadata | GraphqlChannelMentionMetadata | GraphqlDocumentMentionMetadata | GraphqlMentionedInDocumentCommentMetadata | GraphqlRepliedToDocumentCommentThreadMetadata | GraphqlCommentedOnDocumentMetadata | GraphqlInitiativeDiscussionMetadata | GraphqlCrmDiscussionMetadata | GraphqlChannelInviteMetadata | GraphqlChannelMessageSendMetadata | GraphqlChannelMessageReactionMetadata | GraphqlChannelReplyMetadata | GraphqlCallStartedMetadata | GraphqlNewEmailMetadata | GraphqlInboxReauthRequiredMetadata | GraphqlCrmEmailSharingChangedMetadata | GraphqlInviteToTeamMetadata | GraphqlTaskAssignedMetadata | GraphqlReminderMetadata | GraphqlCalendarEventReminderMetadata | GraphqlAiResponseMetadata | GraphqlGithubPrStatusChangedMetadata | GraphqlGithubPrCheckRunMetadata | GraphqlGithubReviewRequestedMetadata | GraphqlGithubPrCommentMetadata | GraphqlGithubPrMentionMetadata | GraphqlGithubPrReviewMetadata | GraphqlAgentSessionSettledMetadata | GraphqlAgentSessionWaitingForInputMetadata | GraphqlAgentSessionMentionedMetadata | GraphqlCalendarEventJoinRequestMetadata | GraphqlPasswordAccessRequestedMetadata | GraphqlChannelAccessRequestedMetadata | GraphqlRoutineRunFinishedMetadata | GraphqlAgentSignInExpiryMetadata | GraphqlComputerSetupMetadata | GraphqlPingMetadata | GraphqlWhatsappGroupMessageMetadata | GraphqlRuntimeAccessRemovedMetadata | GraphqlTeamMemberJoinedMetadata
+union GraphqlNotifEvent = GraphqlExternalChatMessageMetadata | GraphqlEntityAccessGrantedMetadata | GraphqlEntityAccessRequestedMetadata | GraphqlChannelMentionMetadata | GraphqlDocumentMentionMetadata | GraphqlMentionedInDocumentCommentMetadata | GraphqlRepliedToDocumentCommentThreadMetadata | GraphqlCommentedOnDocumentMetadata | GraphqlInitiativeDiscussionMetadata | GraphqlCrmDiscussionMetadata | GraphqlChannelInviteMetadata | GraphqlChannelMessageSendMetadata | GraphqlChannelMessageReactionMetadata | GraphqlChannelReplyMetadata | GraphqlCallStartedMetadata | GraphqlNewEmailMetadata | GraphqlInboxReauthRequiredMetadata | GraphqlCrmEmailSharingChangedMetadata | GraphqlInviteToTeamMetadata | GraphqlTaskAssignedMetadata | GraphqlReminderMetadata | GraphqlCalendarEventReminderMetadata | GraphqlAiResponseMetadata | GraphqlGithubPrStatusChangedMetadata | GraphqlGithubPrCheckRunMetadata | GraphqlGithubReviewRequestedMetadata | GraphqlGithubPrCommentMetadata | GraphqlGithubPrMentionMetadata | GraphqlGithubPrReviewMetadata | GraphqlAgentSessionSettledMetadata | GraphqlAgentSessionWaitingForInputMetadata | GraphqlAgentSessionMentionedMetadata | GraphqlCalendarEventJoinRequestMetadata | GraphqlPasswordAccessRequestedMetadata | GraphqlChannelAccessRequestedMetadata | GraphqlRoutineRunFinishedMetadata | GraphqlAgentSignInExpiryMetadata | GraphqlComputerSetupMetadata | GraphqlPingMetadata | GraphqlWhatsappGroupMessageMetadata | GraphqlRuntimeAccessRemovedMetadata | GraphqlTeamMemberJoinedMetadata | GraphqlAccountManagerNoticeMetadata
 
 """
 A notification associated with a shared entity, including entities outside Soup.
@@ -9130,6 +9396,25 @@ type GraphqlPropertyOption {
 	Optional display color.
 	"""
 	color: String
+	"""
+	The option's group; each property defines its values (Status: its
+	category, one of backlog, unstarted, started, completed, canceled).
+	"""
+	group: String
+	"""
+	The user or team the option belongs to; absent when it belongs to its
+	definition (for Status, the system catalog).
+	"""
+	owner: GraphqlPropertyDefinitionOwner
+	"""
+	The option this owned copy was made from.
+	"""
+	sourceOptionId: ID
+	"""
+	Archived options stay on the values that hold them but are no longer
+	offered for new ones.
+	"""
+	archived: Boolean!
 	"""
 	Creation time as RFC 3339.
 	"""
@@ -9890,6 +10175,12 @@ type GraphqlSelectOptionPropertyValue {
 	The selected option identifiers.
 	"""
 	optionIds: [ID!]!
+	"""
+	The selected options with their group, owner and source, in
+	`optionIds` order, so a reader needs no option list; null when the
+	property was read without its options.
+	"""
+	selectedOptions: [GraphqlPropertyOption!]
 }
 
 """
@@ -10670,6 +10961,12 @@ type GraphqlSoupChannel implements GraphqlSoupEntity {
 	"""
 	agentDm: GraphqlSoupChannelAgentDm
 	"""
+	Up to 20 active members outside the viewer's team and work domain, so
+	search finds a channel by the people it was made with. Empty unless
+	the channel has a name and the viewer is a member.
+	"""
+	outsideMembers: [GraphqlSoupChannelOutsideMember!]!
+	"""
 	The created timestamp in RFC 3339 format.
 	"""
 	createdAt: String!
@@ -10926,6 +11223,26 @@ type GraphqlSoupChannelMessagePreview {
 }
 
 """
+A person outside the viewer's team and work domain who belongs to the
+channel, as channel name search reads them. Embedded, with no `id`.
+"""
+type GraphqlSoupChannelOutsideMember {
+	"""
+	Display name, when the person has one.
+	"""
+	name: String
+	"""
+	Address, lowercased.
+	"""
+	email: String!
+	"""
+	The address's work domain; null for a free-mail or other generic
+	domain.
+	"""
+	domain: String
+}
+
+"""
 GraphQL representation of the soup channel participant.
 """
 type GraphqlSoupChannelParticipant {
@@ -11104,6 +11421,10 @@ type GraphqlSoupCrmCompany implements GraphqlSoupEntity {
 	"""
 	hidden: Boolean!
 	"""
+	Whether the company is private: only its owner, the viewer, sees it.
+	"""
+	private: Boolean!
+	"""
 	The created timestamp in RFC 3339 format.
 	"""
 	createdAt: String!
@@ -11217,9 +11538,18 @@ type GraphqlSoupCrmContact implements GraphqlSoupEntity {
 	"""
 	name: String
 	"""
+	The person's role at their company, such as Owner; null when unset.
+	"""
+	role: String
+	"""
 	Effective hidden state of the contact and its company.
 	"""
 	hidden: Boolean!
+	"""
+	Whether the contact is private, on its own or under a private
+	company: only its owner, the viewer, sees it.
+	"""
+	private: Boolean!
 	"""
 	Earliest interaction with this contact on its owning team.
 	"""
@@ -11399,7 +11729,7 @@ type GraphqlSoupDatabaseRow implements GraphqlSoupEntity {
 	"""
 	cacheProjection: SoupCacheProjection
 	"""
-	Rows have no name of their own.
+	Trimmed non-empty value from the table's first column, when set.
 	"""
 	displayName: String
 	"""
@@ -11414,6 +11744,18 @@ type GraphqlSoupDatabaseRow implements GraphqlSoupEntity {
 	The database the table belongs to.
 	"""
 	databaseId: ID!
+	"""
+	The display name of the table the row belongs to.
+	"""
+	tableName: String
+	"""
+	The display name of the database the row belongs to.
+	"""
+	databaseName: String
+	"""
+	The parent database's icon and color overrides, when set.
+	"""
+	databaseAppearance: JSON
 	"""
 	Fractional index ordering the row within its table.
 	"""
@@ -13593,6 +13935,10 @@ type GraphqlUser {
 	"""
 	databaseViewRows(databaseId: ID!, input: DatabaseViewRowsInput!): DatabaseViewRowsPage!
 	"""
+	Search rows across live databases the viewer can read, by title substring or recent updates.
+	"""
+	searchDatabaseRows(query: String!, limit: Int): [GraphqlDatabaseRowSearchHit!]!
+	"""
 	One initiative accessible to the authenticated viewer.
 	"""
 	initiative(initiativeId: ID!): GraphqlSoupInitiative! @deprecated(reason: "Use visibleInitiative, which answers a missing or hidden project with null instead of NOT_FOUND. Remove after 2026-12-31.")
@@ -13845,6 +14191,16 @@ type GraphqlUser {
 	Enriched owned or delegated email links accessible to the authenticated user.
 	"""
 	emailLinks: [GraphqlEmailLink!]!
+	"""
+	Sent-mail correspondence scores across every owned or delegated inbox
+	accessible to the authenticated user, ordered by descending frecency.
+	"""
+	emailRecipientScores(
+		"""
+		Maximum number of recipients to return (1..=500; defaults to 500).
+		"""
+		limit: Int
+	): [GraphqlEmailRecipientScore!]!
 	"""
 	Inspect a queued send after reconnect or restart without resending it.
 	"""
@@ -14902,6 +15258,11 @@ enum NotificationInboxRowType {
 	A new member joined the viewer's team.
 	"""
 	TEAM_MEMBER_JOINED
+	"""
+	An agent was approved to manage, claimed, or first used the viewer's
+	account; one row per grant.
+	"""
+	ACCOUNT_MANAGER_NOTICE
 }
 
 """

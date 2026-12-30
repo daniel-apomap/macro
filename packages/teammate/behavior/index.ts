@@ -4,9 +4,8 @@
  * once here, and its sources, capabilities and handlers are given it.
  */
 import type { Agent } from '@macro-inc/muppet/core/agent';
-import { behavior, type ContextOf } from '@macro-inc/muppet/core/behavior';
+import { behavior } from '@macro-inc/muppet/core/behavior';
 import type { Module } from '@macro-inc/muppet/core/capability';
-import type { Script as ScriptOf } from '@macro-inc/muppet/core/code';
 import { boot } from '@macro-inc/muppet/utilities/boot';
 import { fileStore, scheduling } from '@macro-inc/muppet/utilities/schedules';
 import packageJson from '../package.json' with { type: 'json' };
@@ -23,6 +22,8 @@ import {
   type AboutNeeds,
   aboutCapabilities,
 } from './capabilities/about/index.ts';
+import { accountManagerContext } from './capabilities/account-manager/context.ts';
+import { accountManagerCapabilities } from './capabilities/account-manager/index.ts';
 import { approvalsContext } from './capabilities/approvals/context.ts';
 import {
   type Needs as ApprovalsNeeds,
@@ -42,6 +43,12 @@ import { type ChatContext, chatContext } from './capabilities/chat/context.ts';
 import { chatCapabilities } from './capabilities/chat/index.ts';
 import { credentialsContext } from './capabilities/credentials/context.ts';
 import { credentialsCapabilities } from './capabilities/credentials/index.ts';
+import {
+  type FlowsContext,
+  flowsContext,
+} from './capabilities/flows/context.ts';
+import { flowsCapabilities } from './capabilities/flows/index.ts';
+import { showFlows } from './capabilities/flows/section.ts';
 import { gitCapabilities } from './capabilities/git/index.ts';
 import { committer } from './capabilities/heartbeat/committer.ts';
 import { logs } from './capabilities/heartbeat/config.ts';
@@ -96,6 +103,7 @@ import {
 import { screenContext } from './capabilities/screen/context.ts';
 import { secretsContext } from './capabilities/secrets/context.ts';
 import {
+  readSecret,
   type Needs as SecretsNeeds,
   secretsCapabilities,
   storeSecret,
@@ -172,6 +180,7 @@ import { statusHandlers } from './events/handlers/status.ts';
 import { showJobs } from './events/handlers/steer.ts';
 import { teammateEventsHandlers } from './events/handlers/teammate-events.ts';
 import { telemetryHandlers } from './events/handlers/telemetry.ts';
+import { approvalsSources } from './events/sources/approvals.ts';
 import { callsSources } from './events/sources/calls.ts';
 import { chatSources } from './events/sources/chat.ts';
 import { credentialsSources } from './events/sources/credentials.ts';
@@ -313,7 +322,13 @@ export const assistant = (
   const workLog = workLogContext(base, later.decorations.jobs);
   // The agent's own face, name, role and voice in Macro.
   const profile = profileContext(base);
-  const ownProfile = { trace: base.trace, ...profile.decorations };
+  const ownProfile = {
+    trace: base.trace,
+    ...profile.decorations,
+    chat: chat.decorations.chat,
+    receipts: chat.decorations.receipts,
+    typing: chat.decorations.typing,
+  };
   const calls = callsContext(base, {
     workNote: (row) => logWork({ workLog: workLog.decorations.workLog }, row),
     chat: chat.decorations.chat,
@@ -351,14 +366,25 @@ export const assistant = (
   });
   const secrets = secretsContext(base, scheduled.decorations.schedules);
   const approvals = approvalsContext(base, scheduled.decorations.schedules);
+  const approvalsEvents = approvalsSources(approvals.decorations);
   const secretsEvents = secretsSources(secrets.decorations);
-  // A value the browser reads in this process (saveToVault) is stored here.
-  const browser = browserContext(base, side, (input) =>
-    storeSecret({ ...base, ...secrets.decorations }, input)
+  // Values the browser reads (saveToVault) or injects (fillSecret) stay in this process.
+  const browser = browserContext(
+    base,
+    side,
+    (input) => storeSecret({ ...base, ...secrets.decorations }, input),
+    (input) => readSecret({ ...base, ...secrets.decorations }, input)
   );
   const captcha = captchaContext(base, browser.decorations.browser, sideRun);
+  // Flows run in this process: their vault items and cookie jars stay here.
+  const flows = flowsContext(base, {
+    secrets: { ...base, ...secrets.decorations },
+    work: later.decorations.work,
+    browser: browser.decorations.browser,
+  });
   const credentials = credentialsContext(base);
   const credentialsEvents = credentialsSources(credentials.decorations);
+  const accountManager = accountManagerContext(base);
   // A session starting or ending goes up with the status line at once.
   const listening = listeningContext(base, () =>
     status.decorations.status.refresh()
@@ -552,6 +578,8 @@ export const assistant = (
     .use(browserCapabilities)
     .use(captcha)
     .use(captchaCapabilities)
+    .use(flows)
+    .use(flowsCapabilities)
     .use(screen)
     .use(screenEvents)
     .use(screenHandlers(screenEvents))
@@ -560,11 +588,14 @@ export const assistant = (
     .use(secretsEvents)
     .use(secretsHandlers(scheduled, secretsEvents))
     .use(approvalsCapabilities)
-    .use(approvalsHandlers(scheduled))
+    .use(approvalsEvents)
+    .use(approvalsHandlers(scheduled, approvalsEvents))
     .use(credentials)
     .use(credentialsEvents)
     .use(credentialsCapabilities)
     .use(credentialsHandlers(credentialsEvents))
+    .use(accountManager)
+    .use(accountManagerCapabilities)
     .use(listening)
     .use(listeningEvents)
     .use(listeningCapabilities)
@@ -609,7 +640,8 @@ export const assistant = (
           SkillsContext &
           SteerNeeds &
           AboutNeeds &
-          SettingsContext
+          SettingsContext &
+          FlowsContext
       >([
         showIdentity,
         showAbout,
@@ -619,6 +651,7 @@ export const assistant = (
         noteAccess,
         noteApprovals,
         showSkills,
+        showFlows,
       ])
     );
   // Each skill is in the catalog by its full name, for describe; the
@@ -640,8 +673,4 @@ export const assistant = (
 
 export type Assistant = ReturnType<typeof assistant>;
 
-/** The agent's context: what every capability function, the package's or its own, is given first. */
-export type Context = ContextOf<Assistant>;
-
-/** What a script's `main` is given: every script annotates it with this, so `context` is the agent's. */
-export type Script = ScriptOf<Context>;
+export type { Context, Script } from './context-type.ts';

@@ -28,16 +28,100 @@ impl ImportContactParent<'_> {
     }
 }
 
+/// A company someone adds by hand.
+#[derive(Clone, Copy)]
+pub struct NewCompany<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// Its domain, if it has one.
+    pub domain: Option<&'a str>,
+    /// Who sees it.
+    pub visibility: RecordVisibility,
+}
+
+/// A person someone adds by hand. Blank optional fields are left out.
+#[derive(Clone, Copy)]
+pub struct NewContact<'a> {
+    /// Their name.
+    pub name: &'a str,
+    /// Their address, if known.
+    pub email: Option<&'a str>,
+    /// Who sees them; a person at a private company is private through it.
+    pub visibility: RecordVisibility,
+    /// Their role at their company.
+    pub role: Option<&'a str>,
+    /// Their LinkedIn profile.
+    pub linkedin_url: Option<&'a str>,
+    /// Their numbers, with country codes.
+    pub phones: &'a [String],
+}
+
+impl<'a> NewContact<'a> {
+    /// A Team person with only a name and maybe an address.
+    pub fn team(name: &'a str, email: Option<&'a str>) -> Self {
+        Self {
+            name,
+            email,
+            visibility: RecordVisibility::Team,
+            role: None,
+            linkedin_url: None,
+            phones: &[],
+        }
+    }
+}
+
+fn present(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.trim().is_empty())
+}
+
 impl<CR, R> CrmServiceImpl<CR, R>
 where
     CR: CompaniesRepository,
     R: CompanyMetadataResolver,
 {
+    /// Whether a new record is kept to its creator, refused as making a
+    /// record private is when the caller couldn't choose it.
+    async fn created_private(
+        &self,
+        auth: &entity_access_core::models::EntityAccessAuth,
+        visibility: RecordVisibility,
+    ) -> Result<bool, CrmError> {
+        match visibility {
+            RecordVisibility::Team => Ok(false),
+            RecordVisibility::Private => {
+                crate::record_visibility::authoring_actor(&self.private_records_gate, auth).await?;
+                Ok(true)
+            }
+        }
+    }
+
+    /// A new person's role, LinkedIn profile and numbers, checked as their
+    /// own edits check them.
+    async fn new_contact_fields(
+        &self,
+        contact: &NewContact<'_>,
+    ) -> Result<crate::companies_repo::NewContactFields, CrmError> {
+        let role = present(contact.role)
+            .map(crate::contact_role::contact_role)
+            .transpose()?;
+        let linkedin_url = present(contact.linkedin_url)
+            .map(crate::contact_linkedin::linkedin_profile_url)
+            .transpose()?;
+        let phones = crate::contact_phones::parse_contact_phones(contact.phones, &[])?;
+        if !phones.is_empty() {
+            self.require_phone_writes().await?;
+        }
+        Ok(crate::companies_repo::NewContactFields {
+            role,
+            linkedin_url,
+            phones,
+        })
+    }
+
     pub(super) async fn create_company_as(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        domain: Option<&str>,
+        company: NewCompany<'_>,
         id: Option<uuid::Uuid>,
         import: Option<ImportMark>,
     ) -> Result<CrmCompanyWithContacts, CrmError> {
@@ -47,8 +131,11 @@ where
             Some(mark) => self.authorize_import(access, &mark.request).await?,
             None => access.check_access(&self.companies_repository).await?,
         }
-        let name = validate_display_name(name)?;
-        let domain = domain.map(normalize_company_domain).transpose()?;
+        let name = validate_display_name(company.name)?;
+        let domain = company.domain.map(normalize_company_domain).transpose()?;
+        let private = self
+            .created_private(access.receipt().auth(), company.visibility)
+            .await?;
 
         if let Some(domain) = &domain {
             if is_generic_email_domain(domain) {
@@ -59,55 +146,76 @@ where
             self.ensure_domain_directory_entry(domain).await?;
         }
 
-        self.companies_repository
+        let company = self
+            .companies_repository
             .create_company_for_team_with_id(
                 &access.team_id(),
                 domain.as_deref(),
                 name,
                 Utc::now(),
-                id,
-                import,
+                crate::companies_repo::ManualCreateOptions {
+                    recheck_member_access: import.is_none(),
+                    id,
+                    import,
+                    actor: access.member_user(),
+                    private,
+                    contact: Default::default(),
+                },
             )
-            .await
+            .await?;
+        self.records_created(vec![ChangedRecord::Company(company.company.id)]);
+        Ok(company)
     }
 
     pub(super) async fn create_company_contact_as(
         &self,
         access: &CrmCompanyReceipt<ViewAccessLevel>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         id: Option<uuid::Uuid>,
         import: Option<ImportMark>,
     ) -> Result<CrmContact, CrmError> {
-        let name = validate_display_name(name)?;
-        let email = email
+        let name = validate_display_name(contact.name)?;
+        let email = present(contact.email)
             .map(str::trim)
-            .filter(|email| !email.is_empty())
             .map(normalize_contact_email)
             .transpose()?;
+        let fields = self.new_contact_fields(&contact).await?;
+        let private = self
+            .created_private(access.receipt().auth(), contact.visibility)
+            .await?;
 
         let team_id = access.team_id();
         let company_id = access.company_id()?;
         let include_hidden = access.include_hidden();
-        self.companies_repository
+        let contact = self
+            .companies_repository
             .create_contact_for_company_with_id(
-                &team_id,
-                &company_id,
+                crate::companies_repo::ContactCompanyTarget {
+                    team_id,
+                    company_id,
+                    include_hidden,
+                },
                 email.as_deref(),
                 name,
                 Utc::now(),
-                include_hidden,
-                id,
-                import,
+                crate::companies_repo::ManualCreateOptions {
+                    recheck_member_access: import.is_none(),
+                    id,
+                    import,
+                    actor: access.member_user(),
+                    private,
+                    contact: fields,
+                },
             )
-            .await
+            .await?;
+        self.records_created(vec![ChangedRecord::Contact(contact.id)]);
+        Ok(contact)
     }
 
     pub(super) async fn create_team_contact_as(
         &self,
         access: &CrmTeamReceipt<MemberTeamRole>,
-        name: &str,
-        email: Option<&str>,
+        contact: NewContact<'_>,
         id: Option<uuid::Uuid>,
         import: Option<ImportMark>,
     ) -> Result<CrmContact, CrmError> {
@@ -117,12 +225,15 @@ where
             Some(mark) => self.authorize_import(access, &mark.request).await?,
             None => access.check_access(&self.companies_repository).await?,
         }
-        let name = validate_display_name(name)?;
-        let email = email
+        let name = validate_display_name(contact.name)?;
+        let email = present(contact.email)
             .map(str::trim)
-            .filter(|email| !email.is_empty())
             .map(normalize_contact_email)
             .transpose()?;
+        let fields = self.new_contact_fields(&contact).await?;
+        let private = self
+            .created_private(access.receipt().auth(), contact.visibility)
+            .await?;
 
         // An address at a company's own domain files the contact under that
         // company, as email sync would. Personal and generic providers key no
@@ -133,32 +244,103 @@ where
                 .is_some_and(|(_, domain)| !is_generic_email_domain(domain))
         });
         let Some(company_address) = company_address else {
-            return self
+            let contact = self
                 .companies_repository
                 .create_contact_for_team_with_id(
                     &access.team_id(),
                     email.as_deref(),
                     name,
                     Utc::now(),
-                    id,
-                    import,
+                    crate::companies_repo::ManualCreateOptions {
+                        recheck_member_access: import.is_none(),
+                        id,
+                        import,
+                        actor: access.member_user(),
+                        private,
+                        contact: fields,
+                    },
                 )
-                .await;
+                .await?;
+            self.records_created(vec![ChangedRecord::Contact(contact.id)]);
+            return Ok(contact);
         };
 
         if let Some((_, domain)) = company_address.split_once('@') {
             self.ensure_domain_directory_entry(domain).await?;
         }
-        self.companies_repository
+        let contact = self
+            .companies_repository
             .create_contact_for_email_domain_with_id(
                 &access.team_id(),
                 company_address,
                 name,
                 Utc::now(),
-                id,
-                import,
+                crate::companies_repo::ManualCreateOptions {
+                    recheck_member_access: import.is_none(),
+                    id,
+                    import,
+                    actor: access.member_user(),
+                    private,
+                    contact: fields,
+                },
             )
-            .await
+            .await?;
+        // The address's company may be new, made for it in the same write;
+        // the repository doesn't say, so its viewers hear of it either way.
+        self.records_created(
+            contact
+                .company_id
+                .map(ChangedRecord::Company)
+                .into_iter()
+                .chain([ChangedRecord::Contact(contact.id)])
+                .collect(),
+        );
+        Ok(contact)
+    }
+
+    pub(super) async fn create_contact_with_domain_company_as(
+        &self,
+        access: &CrmTeamReceipt<MemberTeamRole>,
+        name: &str,
+        email: &str,
+    ) -> Result<CrmContact, CrmError> {
+        access.check_access(&self.companies_repository).await?;
+        let email = normalize_contact_email(email.trim())?;
+        let (_, raw_domain) = email
+            .split_once('@')
+            .ok_or_else(|| CrmError::InvalidRequest("contact email must contain '@'".into()))?;
+        let domain = normalize_company_domain(raw_domain)?;
+        if is_generic_email_domain(&domain) {
+            return Err(CrmError::InvalidRequest(
+                "generic email provider domains cannot be added as crm companies; omit the domain to create a company by name".into(),
+            ));
+        }
+        let company_name = validate_display_name(&domain)?;
+        let contact_name = validate_display_name(name)?;
+        let (contact, company_created) = self
+            .companies_repository
+            .create_contact_with_domain_company(
+                &access.team_id(),
+                crate::companies_repo::NewDomainContact {
+                    domain: &domain,
+                    company_name,
+                    email: &email,
+                    contact_name,
+                    now: Utc::now(),
+                    actor: access.member_user(),
+                },
+            )
+            .await?;
+        self.records_created(
+            contact
+                .company_id
+                .filter(|_| company_created)
+                .map(ChangedRecord::Company)
+                .into_iter()
+                .chain([ChangedRecord::Contact(contact.id)])
+                .collect(),
+        );
+        Ok(contact)
     }
 
     /// What `request`'s receipt says it made, when it made one: the record
@@ -169,10 +351,11 @@ where
         kind: ImportRecordKind,
         record_id: uuid::Uuid,
         completed: bool,
+        actor: Option<&str>,
     ) -> Result<ImportedRecord, CrmError> {
         let now = self
             .companies_repository
-            .import_record_now(&request.team_id, kind, &record_id)
+            .import_record_now_for_viewer(&request.team_id, kind, &record_id, actor)
             .await?;
         Ok(match now {
             Some(id) => ImportedRecord::Live {
@@ -193,6 +376,7 @@ where
         &self,
         request: &ImportRequest,
         kind: ImportRecordKind,
+        actor: Option<&str>,
         error: CrmError,
     ) -> Result<ImportedRecord, CrmError> {
         // A membership refusal was already classified, from one read, by the
@@ -207,7 +391,7 @@ where
             .filter(|receipt| receipt.made);
         match made {
             Some(receipt) => {
-                self.made_record(request, kind, receipt.record_id, receipt.completed)
+                self.made_record(request, kind, receipt.record_id, receipt.completed, actor)
                     .await
             }
             None => Err(error),
@@ -261,7 +445,7 @@ where
         self.authorize_import_team(access).await?;
         let now = self
             .companies_repository
-            .import_record_now(&access.team_id(), kind, &record_id)
+            .import_record_now_for_viewer(&access.team_id(), kind, &record_id, access.member_user())
             .await?;
         tracing::Span::current().record("found", now.is_some());
         Ok(now)
@@ -283,14 +467,23 @@ where
                 .await?;
             if receipt.made {
                 return self
-                    .made_record(&request, ImportRecordKind::Company, receipt.record_id, true)
+                    .made_record(
+                        &request,
+                        ImportRecordKind::Company,
+                        receipt.record_id,
+                        true,
+                        access.member_user(),
+                    )
                     .await;
             }
             let made = self
                 .create_company_as(
                     access,
-                    name,
-                    domain,
+                    NewCompany {
+                        name,
+                        domain,
+                        visibility: RecordVisibility::Team,
+                    },
                     Some(receipt.record_id),
                     Some(ImportMark {
                         request,
@@ -307,8 +500,13 @@ where
                     completed: true,
                 }),
                 Err(error) => {
-                    self.replay_or(&request, ImportRecordKind::Company, error)
-                        .await
+                    self.replay_or(
+                        &request,
+                        ImportRecordKind::Company,
+                        access.member_user(),
+                        error,
+                    )
+                    .await
                 }
             }
         }
@@ -344,6 +542,7 @@ where
                         ImportRecordKind::Contact,
                         receipt.record_id,
                         receipt.completed,
+                        parent.team().member_user(),
                     )
                     .await;
             }
@@ -357,16 +556,20 @@ where
                 ImportContactParent::Company { company, .. } => {
                     self.create_company_contact_as(
                         company,
-                        name,
-                        email,
+                        NewContact::team(name, email),
                         Some(receipt.record_id),
                         mark,
                     )
                     .await
                 }
                 ImportContactParent::Team(team) => {
-                    self.create_team_contact_as(team, name, email, Some(receipt.record_id), mark)
-                        .await
+                    self.create_team_contact_as(
+                        team,
+                        NewContact::team(name, email),
+                        Some(receipt.record_id),
+                        mark,
+                    )
+                    .await
                 }
             };
             match made {
@@ -376,8 +579,13 @@ where
                     completed,
                 }),
                 Err(error) => {
-                    self.replay_or(&request, ImportRecordKind::Contact, error)
-                        .await
+                    self.replay_or(
+                        &request,
+                        ImportRecordKind::Contact,
+                        parent.team().member_user(),
+                        error,
+                    )
+                    .await
                 }
             }
         }
@@ -403,9 +611,15 @@ where
             else {
                 return Ok(None);
             };
-            self.made_record(&request, kind, receipt.record_id, receipt.completed)
-                .await
-                .map(Some)
+            self.made_record(
+                &request,
+                kind,
+                receipt.record_id,
+                receipt.completed,
+                access.member_user(),
+            )
+            .await
+            .map(Some)
         }
         .await;
         let span = tracing::Span::current();
@@ -434,9 +648,15 @@ where
         else {
             return Ok(None);
         };
-        self.made_record(&request, kind, receipt.record_id, receipt.completed)
-            .await
-            .map(Some)
+        self.made_record(
+            &request,
+            kind,
+            receipt.record_id,
+            receipt.completed,
+            access.member_user(),
+        )
+        .await
+        .map(Some)
     }
 
     #[tracing::instrument(name = "crm.import.complete", skip_all, fields(team_id = %access.team_id(), request_id = %request.id, error.kind = tracing::field::Empty))]

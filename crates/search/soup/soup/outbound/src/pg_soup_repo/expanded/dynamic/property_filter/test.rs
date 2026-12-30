@@ -33,9 +33,29 @@ fn squash(sql: &str) -> String {
     sql.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// An option probe: the candidate's row read by its key behind a fence, then
+/// its value tested, so no value index can answer the test.
 fn exists(entity_type: &str, definition: Uuid, value: &str) -> String {
+    probe(
+        entity_type,
+        definition,
+        &format!("ep_prop.values->'value' {value}"),
+    )
+}
+
+/// A Status option probe: a built-in also matches its catalog copies.
+fn status_exists(entity_type: &str, options: &[Uuid]) -> String {
+    let options = options
+        .iter()
+        .map(|id| format!("'{id}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    probe(entity_type, STATUS, &super::status_option_matches(&options))
+}
+
+fn probe(entity_type: &str, definition: Uuid, predicate: &str) -> String {
     squash(&format!(
-        "EXISTS ( SELECT 1 FROM entity_properties ep_prop WHERE ep_prop.entity_id = d.id {entity_type} AND ep_prop.property_definition_id = '{definition}' AND ep_prop.values->'value' {value} )"
+        "EXISTS ( SELECT 1 FROM ( SELECT ep_prop.entity_id, ep_prop.values, ep_prop.status_source_option_id, ep_prop.status_option_group FROM entity_properties ep_prop WHERE ep_prop.entity_id = d.id {entity_type} AND ep_prop.property_definition_id = '{definition}' OFFSET 0 ) ep_prop WHERE {predicate} OFFSET 0 )"
     ))
 }
 
@@ -47,11 +67,7 @@ fn options_of_one_definition_share_one_exists() {
     );
     assert_eq!(
         squash(&predicate(&expr, "d.id", PropertyProbe::Planned)),
-        exists(
-            "",
-            STATUS,
-            &format!("?| ARRAY['{NOT_STARTED}', '{IN_PROGRESS}', '{BLOCKED}']::text[] OFFSET 0")
-        )
+        status_exists("", &[NOT_STARTED, IN_PROGRESS, BLOCKED])
     );
 }
 
@@ -61,7 +77,7 @@ fn a_lone_option_keeps_its_key_test() {
     // the option.
     assert_eq!(
         squash(&predicate(&status(BLOCKED), "d.id", PropertyProbe::Planned)),
-        exists("", STATUS, &format!("? '{BLOCKED}' OFFSET 0"))
+        status_exists("", &[BLOCKED])
     );
 }
 
@@ -70,7 +86,7 @@ fn a_repeated_option_keeps_its_key_test() {
     let expr = Expr::or(status(BLOCKED), status(BLOCKED));
     assert_eq!(
         squash(&predicate(&expr, "d.id", PropertyProbe::Planned)),
-        exists("", STATUS, &format!("? '{BLOCKED}' OFFSET 0"))
+        status_exists("", &[BLOCKED])
     );
 }
 
@@ -88,17 +104,12 @@ fn options_group_by_definition_and_entity_type() {
         squash(&predicate(&expr, "d.id", PropertyProbe::Planned)),
         format!(
             "({} OR {} OR {})",
-            exists(
-                "",
-                STATUS,
-                &format!("?| ARRAY['{IN_PROGRESS}', '{BLOCKED}']::text[] OFFSET 0")
-            ),
-            exists(
+            status_exists("", &[IN_PROGRESS, BLOCKED]),
+            status_exists(
                 "AND ep_prop.entity_type = 'TASK'",
-                STATUS,
-                &format!("?| ARRAY['{NOT_STARTED}', '{IN_PROGRESS}']::text[] OFFSET 0")
+                &[NOT_STARTED, IN_PROGRESS]
             ),
-            exists("", PRIORITY, &format!("? '{LOW}' OFFSET 0")),
+            exists("", PRIORITY, &format!("? '{LOW}'")),
         )
     );
 }
@@ -108,14 +119,7 @@ fn negation_and_conjunction_close_the_or_region() {
     let not_both = Expr::is_not(Expr::or(status(BLOCKED), status(NOT_STARTED)));
     assert_eq!(
         squash(&predicate(&not_both, "d.id", PropertyProbe::Planned)),
-        format!(
-            "(NOT {})",
-            exists(
-                "",
-                STATUS,
-                &format!("?| ARRAY['{NOT_STARTED}', '{BLOCKED}']::text[] OFFSET 0")
-            )
-        )
+        format!("(NOT {})", status_exists("", &[NOT_STARTED, BLOCKED]))
     );
     let split = Expr::or(
         Expr::and(status(BLOCKED), option(PRIORITY, None, LOW)),
@@ -125,9 +129,9 @@ fn negation_and_conjunction_close_the_or_region() {
         squash(&predicate(&split, "d.id", PropertyProbe::Planned)),
         format!(
             "(({} AND {}) OR {})",
-            exists("", STATUS, &format!("? '{BLOCKED}' OFFSET 0")),
-            exists("", PRIORITY, &format!("? '{LOW}' OFFSET 0")),
-            exists("", STATUS, &format!("? '{NOT_STARTED}' OFFSET 0")),
+            status_exists("", &[BLOCKED]),
+            exists("", PRIORITY, &format!("? '{LOW}'")),
+            status_exists("", &[NOT_STARTED]),
         )
     );
 }
@@ -141,8 +145,13 @@ fn per_candidate_probes_fence_every_exists() {
     let planned = squash(&predicate(&expr, "d.id", PropertyProbe::Planned));
     let fenced = squash(&predicate(&expr, "d.id", PropertyProbe::PerCandidate));
     // Options are fenced on every arm, the `?|` test and the lone option alike.
-    assert_eq!(planned.matches("OFFSET 0 )").count(), 2);
-    assert_eq!(fenced.matches("EXISTS").count(), 2);
+    assert_eq!(planned.matches(") ep_prop WHERE").count(), 2);
+    assert_eq!(
+        fenced
+            .matches("EXISTS ( SELECT 1 FROM ( SELECT ep_prop.entity_id")
+            .count(),
+        2
+    );
     assert_eq!(fenced, planned);
 }
 

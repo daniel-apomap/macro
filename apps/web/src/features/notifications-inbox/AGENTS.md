@@ -31,13 +31,18 @@ standard feature layering.
   keyed `<Match>` (or reactive props), never a non-keyed `<Match>` child.
 - **Group chats:** Show the chat name/picture with the sender in the body
   (`features/channel/group-chat-name.ts`), never the last sender as row author.
+- **Row element ids are per list:** A row's key repeats in another split's
+  Notifications, so build its DOM `id` and `aria-activedescendant` with
+  `rowElementId(key)` (`views/notifications-view.tsx`), and look a row up
+  inside its own list's viewport, never document-wide
+  (`primitives/inbox-scroll-anchor.ts`).
 
 ## Checks
 
 From `apps/web`:
 
-- `bun run test -- src/features/notifications-inbox`
-- `bun run check` (and `just check` from repo root)
+- `just test src/features/notifications-inbox`
+- `just check` (and `just check` from repo root)
 
 ## Related
 

@@ -19,6 +19,8 @@ type OpenOptions = {
   newSplit: boolean;
   /** Open in a new desktop tab, as this split's open would. */
   newTab?: boolean;
+  /** Keep explicit context-menu split/tab opens inside Macro. */
+  forceInApp?: boolean;
   splitHandle: SplitHandle;
   passwords?: PasswordsVisibility;
 };
@@ -105,16 +107,28 @@ async function openStackNotification(
   const manager = globalSplitManager();
   const opened =
     manager &&
-    (await openNotification(
-      notification,
-      manager,
-      options.newSplit,
-      {
-        fileType: 'fileType' in entity ? entity.fileType : undefined,
-        subType: 'subType' in entity ? entity.subType : undefined,
-      },
-      options.splitHandle
-    ));
+    (await (options.forceInApp
+      ? openNotification(
+          notification,
+          manager,
+          options.newSplit,
+          {
+            fileType: 'fileType' in entity ? entity.fileType : undefined,
+            subType: 'subType' in entity ? entity.subType : undefined,
+          },
+          options.splitHandle,
+          { forceInApp: true }
+        )
+      : openNotification(
+          notification,
+          manager,
+          options.newSplit,
+          {
+            fileType: 'fileType' in entity ? entity.fileType : undefined,
+            subType: 'subType' in entity ? entity.subType : undefined,
+          },
+          options.splitHandle
+        )));
   if (!opened || opened.isErr()) {
     // Notification-only teams never fall back to a generic entity page.
     if (entity.type === 'team') return;
@@ -122,6 +136,7 @@ async function openStackNotification(
       openInNewSplit: options.newSplit,
       splitHandle: options.splitHandle,
       commentOnTouch: true,
+      ...(options.forceInApp ? { forceInApp: true } : {}),
     });
     return;
   }
@@ -156,12 +171,15 @@ export function openNotificationInSplit(
     return;
   // A runtime or team has no page of its own: its newest notification opens
   // its target (Settings → Machines, the vault item a request is about, or
-  // Settings → CRM for a change to the viewer's email sharing).
+  // Settings → CRM for a change to the viewer's email sharing). An account
+  // manager notice is about the agent, but opens Settings → Account Managers.
+  const opensByNotification =
+    row.content.entity.type === 'harness' ||
+    row.content.entity.type === 'team' ||
+    row.type === 'account_manager_notice';
   const notification =
     options.notification ??
-    (row.content.entity.type === 'harness' || row.content.entity.type === 'team'
-      ? row.content.notifications[0]
-      : undefined);
+    (opensByNotification ? row.content.notifications[0] : undefined);
   const open = () =>
     notification
       ? openStackNotification(row, notification, options)
@@ -170,6 +188,7 @@ export function openNotificationInSplit(
           splitHandle: options.splitHandle,
           channelFallbackName: rowChannelName(row),
           commentOnTouch: true,
+          ...(options.forceInApp ? { forceInApp: true } : {}),
         });
   const opening = options.newTab ? openInNewTab(open) : open();
   if (opening) fireAndForget(opening, 'notifications-inbox');

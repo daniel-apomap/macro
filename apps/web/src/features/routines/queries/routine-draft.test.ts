@@ -1034,7 +1034,7 @@ describe('routines opened from a template', () => {
       ...draft,
       triggers: draft.triggers?.map((trigger) =>
         trigger.kind === 'schedule'
-          ? { ...trigger, onceAt: '2026-12-10T09:00:00.000Z' }
+          ? { ...trigger, onceAt: '2030-12-10T09:00:00.000Z' }
           : trigger
       ),
     }),
@@ -1114,17 +1114,23 @@ describe('routines opened from a template', () => {
   });
 
   it('can be created once all values are filled in', ({ onTestFinished }) => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
-    onTestFinished(() => clock.mockRestore());
-    const filled = Object.values(FILLS).reduce(
-      (draft, fill) => fill(draft),
-      opened()
-    );
-    expect(templateReview(filled, NOW)?.missing).toEqual([]);
-    expect(validateRoutineDraft(filled, true)).toBeNull();
-    const body = JSON.stringify(draftToCreateBody(filled));
-    expect(body).toContain('channel-mine');
-    expect(body).not.toContain('"blockName":"missing"');
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(NOW);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+      onTestFinished(() => clock.mockRestore());
+      const filled = Object.values(FILLS).reduce(
+        (draft, fill) => fill(draft),
+        opened()
+      );
+      expect(templateReview(filled, NOW)?.missing).toEqual([]);
+      expect(validateRoutineDraft(filled, true)).toBeNull();
+      const body = JSON.stringify(draftToCreateBody(filled));
+      expect(body).toContain('channel-mine');
+      expect(body).not.toContain('"blockName":"missing"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never posts a placeholder for an item to pick', () => {

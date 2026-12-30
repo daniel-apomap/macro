@@ -33,9 +33,13 @@ import {
   registerHotkey,
   useHotkeyDOMScope,
 } from '@core/hotkey/hotkeys';
-import { pressedKeys } from '@core/hotkey/state';
+import { activeScope, pressedKeys, setActiveScope } from '@core/hotkey/state';
 import { TOKENS } from '@core/hotkey/tokens';
-import type { ValidHotkey } from '@core/hotkey/types';
+import type {
+  HotkeyInterceptor,
+  HotkeyInterceptorContext,
+  ValidHotkey,
+} from '@core/hotkey/types';
 import { isMobile } from '@core/mobile/isMobile';
 import {
   createCanvasFile,
@@ -45,7 +49,6 @@ import {
 } from '@core/util/create';
 import { createControlledOpenSignal } from '@core/util/createControlledOpenSignal';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { lazy } from '@core/util/lazy';
 import ChatIcon from '@icon/system/regular/chat.svg';
 import MagnifyingGlassIcon from '@icon/system/regular/magnifying-glass.svg';
 import PlusIcon from '@icon/system/regular/plus.svg';
@@ -65,19 +68,18 @@ import {
   ToggleSwitch,
 } from '@ui';
 import { getNormalizedKeyString } from '@ui/components/Hotkey';
-import { Skeleton } from '@ui/components/Skeleton';
 import {
   type Accessor,
   createMemo,
   createSignal,
-  type JSX,
   onCleanup,
   onMount,
   Show,
-  Suspense,
+  untrack,
 } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { Dynamic } from 'solid-js/web';
+import CarouselLauncher from './CarouselLauncher';
 import {
   type PaneCreateContext,
   useCreateContext,
@@ -90,8 +92,16 @@ import {
   sortLauncherBlocks,
 } from './core/launcher-history';
 import { createCallCommand } from './create-call-command';
+import DetailsLauncher from './DetailsLauncher';
+import type {
+  LauncherBodyState,
+  LauncherInnerProps,
+  LauncherShellProps,
+} from './launcher-types';
 import { MobileCreateSheet } from './mobile/MobileCreateSheet';
 import type { CreatableBlock, CreatableName, OpenCreatedItem } from './types';
+
+export type { LauncherInnerProps } from './launcher-types';
 
 const LAUNCHER_FRECENCY_STORE = 'launcher-frecency-v1';
 const LAUNCHER_SEARCH_MODE_STORE = 'launcher-search-mode-v1';
@@ -1084,20 +1094,79 @@ export function useCreatableEnabled(): (name: CreatableName) => boolean {
   return (name) => blocks().some((block) => block.blockName === name);
 }
 
-export const [createMenuOpen, setCreateMenuOpen] = createControlledOpenSignal(
+const [createMenuOpen, setCreateMenuOpenState] = createControlledOpenSignal(
   false,
   { id: 'launcher' }
 );
 
-const [createMenuLayoutMounts, setCreateMenuLayoutMounts] = createSignal(0);
+export { createMenuOpen };
 
-/**
- * Whether the desktop create menu is open but its lazily loaded layout has not
- * mounted yet, so nothing in it has taken focus or its keys.
- */
-export function createMenuLayoutPending(): boolean {
-  return createMenuOpen() && !isMobile() && createMenuLayoutMounts() === 0;
+let pendingSearch = '';
+type CreateMenuSearchInterceptor = (
+  context: HotkeyInterceptorContext,
+  createCommandScopeActive: boolean
+) => ReturnType<HotkeyInterceptor>;
+let handleMountedSearchKey: CreateMenuSearchInterceptor | undefined;
+
+export function setCreateMenuOpen(
+  next: boolean | ((previous: boolean) => boolean),
+  shouldReturnFocus?: boolean
+) {
+  const open = typeof next === 'function' ? next(createMenuOpen()) : next;
+  if (!open) pendingSearch = '';
+  setCreateMenuOpenState(open, shouldReturnFocus);
 }
+
+export function createMenuSearchActive(): boolean {
+  return createMenuOpen() && launcherSearchMode() && !isMobile();
+}
+
+function isSearchTextKey(key: string): boolean {
+  return key !== '/' && /^.$/su.test(key);
+}
+
+function isNativeSearchEdit(event: KeyboardEvent): boolean {
+  return (
+    event.isComposing ||
+    isSearchTextKey(event.key) ||
+    event.key === 'Backspace' ||
+    event.key === 'Delete'
+  );
+}
+
+// Search owns text even when the hotkey engine still has the scope opened by C
+// or focus has landed on the dialog before its input is available.
+export const interceptCreateMenuSearchKey: CreateMenuSearchInterceptor = (
+  context,
+  createCommandScopeActive
+) => {
+  if (!createMenuSearchActive()) return false;
+
+  const { event } = context;
+  if (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.key === 'Escape'
+  ) {
+    return false;
+  }
+
+  if (handleMountedSearchKey) {
+    return handleMountedSearchKey(context, createCommandScopeActive);
+  }
+
+  if (context.eventType === 'keydown' && !event.isComposing) {
+    if (event.key === 'Backspace') {
+      pendingSearch = Array.from(pendingSearch).slice(0, -1).join('');
+    } else if (isSearchTextKey(event.key)) {
+      pendingSearch += event.key;
+    }
+  }
+
+  // Until the portal mounts, keys would otherwise reach the underlying view.
+  return true;
+};
 
 type LauncherMenuItemProps = {
   creatableBlock: CreatableBlock;
@@ -1141,37 +1210,8 @@ export const LauncherMenuItem = (props: LauncherMenuItemProps) => {
   );
 };
 
-export type LauncherInnerProps = {
-  onClose: (shouldReturnFocus?: boolean) => void;
-  blocks?: CreatableBlock[];
-};
-
-type LauncherBodyState = {
-  sections: Accessor<CreateMenuSection[]>;
-  blocks: Accessor<CreatableBlock[]>;
-  selectedIndex: Accessor<number>;
-  searchMode: Accessor<boolean>;
-  shiftHeld: Accessor<boolean>;
-  itemId: (item: CreatableBlock) => string;
-  select: (index: number) => void;
-  step: (direction: number) => void;
-  choose: (item: CreatableBlock) => void;
-  scrollSelectedIntoView: Accessor<boolean>;
-};
-
 /** Shared launcher behavior and chrome; each layout supplies its own body. */
-export const LauncherShell = (
-  props: LauncherInnerProps & {
-    children: (state: LauncherBodyState) => JSX.Element;
-    footerAction?: (state: LauncherBodyState) => JSX.Element;
-    class?: string;
-    horizontalNavigation?: boolean;
-    groupItems?: (
-      items: CreatableBlock[],
-      recentItems: CreatableBlock[]
-    ) => CreateMenuSection[];
-  }
-) => {
+export const LauncherShell = (props: LauncherShellProps) => {
   const hkGroup = createHotkeyGroup();
   const commands = useCreateCommands();
   const candidates = () => props.blocks ?? commands;
@@ -1393,7 +1433,58 @@ export const LauncherShell = (
   onMount(() => {
     if (!ref) return;
     attachHotkeys(ref);
+    const dialog = ref.closest('[role="dialog"]') ?? ref;
+    let awaitingInitialFocus = true;
+
+    setSearchQuery(pendingSearch);
+    pendingSearch = '';
+    handleMountedSearchKey = (
+      { event, eventType, isEditableFocused },
+      createCommandScopeActive
+    ) => {
+      const input = searchInputRef;
+      if (!input?.isConnected || eventType !== 'keydown') return false;
+
+      if (event.target === input) {
+        if (!isNativeSearchEdit(event)) return false;
+
+        if (activeScope() !== launcherScope) setActiveScope(launcherScope);
+        return 'skip-hotkeys';
+      }
+
+      // Route letters from the toggle and dialog. Space and Enter still
+      // activate controls through their normal keyboard handlers.
+      if (event.isComposing || !/^\p{L}$/u.test(event.key)) return false;
+
+      // Use the launcher dialog as the boundary once it has taken focus.
+      // During opening, focus can still be on the page between mount and autofocus.
+      if (
+        isEditableFocused ||
+        !(event.target instanceof Node) ||
+        (!awaitingInitialFocus && !dialog.contains(event.target))
+      ) {
+        return createCommandScopeActive ? 'skip-hotkeys' : false;
+      }
+
+      input.focus({ preventScroll: true });
+      if (document.activeElement !== input) return 'skip-hotkeys';
+
+      if (activeScope() !== launcherScope) setActiveScope(launcherScope);
+      input.setRangeText(
+        event.key,
+        input.selectionStart ?? input.value.length,
+        input.selectionEnd ?? input.value.length,
+        'end'
+      );
+      setSearchQuery(input.value);
+      setFocusedIndex(0);
+      return true;
+    };
+    onCleanup(() => {
+      handleMountedSearchKey = undefined;
+    });
     queueMicrotask(() => {
+      awaitingInitialFocus = false;
       if (searchMode()) {
         searchInputRef?.focus({ preventScroll: true });
       } else {
@@ -1403,11 +1494,6 @@ export const LauncherShell = (
   });
 
   onCleanup(hkGroup.dispose);
-
-  onMount(() => {
-    setCreateMenuLayoutMounts((count) => count + 1);
-    onCleanup(() => setCreateMenuLayoutMounts((count) => count - 1));
-  });
 
   const bodyState: LauncherBodyState = {
     sections,
@@ -1569,40 +1655,17 @@ export const LauncherShell = (
   );
 };
 
-/** The create menu's pane, search row, option list, and preview. */
-function LauncherSkeleton() {
-  return (
-    <div class="elevated-surface create-menu-pane w-200 max-w-[calc(100vw-16px)] touch:mobile-sheet">
-      <Skeleton.Root label="Loading create menu" class="flex flex-col">
-        <div class="flex h-12 items-center border-b border-edge-muted px-4">
-          <Skeleton.Line width={160} />
-        </div>
-        <div class="flex h-80 min-h-0">
-          <Skeleton.List count={8} class="w-64 shrink-0 p-2 touch:w-full" />
-          <div class="min-w-0 flex-1 p-4 touch:hidden">
-            <Skeleton.Box radius="lg" class="size-full" />
-          </div>
-        </div>
-      </Skeleton.Root>
-    </div>
-  );
-}
-
-const DetailsLauncher = lazy(() => import('./DetailsLauncher'));
-const CarouselLauncher = lazy(() => import('./CarouselLauncher'));
-
+/** Choose a synchronous layout when the dialog content mounts. */
 export const LauncherInner = (props: LauncherInnerProps) => {
   const carouselFlag = useFeatureFlag(enableCarouselCreateMenu);
-  return (
-    <Suspense fallback={<LauncherSkeleton />}>
-      <Show
-        when={carouselFlag().enabled}
-        fallback={<DetailsLauncher {...props} />}
-      >
-        <CarouselLauncher {...props} />
-      </Show>
-    </Suspense>
-  );
+
+  // A flag refresh applies on the next open so the active pane keeps focus,
+  // search text, and selection while PostHog updates in a transition.
+  if (untrack(() => carouselFlag().enabled)) {
+    return <CarouselLauncher {...props} Shell={LauncherShell} />;
+  }
+
+  return <DetailsLauncher {...props} Shell={LauncherShell} />;
 };
 
 type LauncherProps = {

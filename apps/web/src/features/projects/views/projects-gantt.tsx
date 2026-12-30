@@ -1,15 +1,18 @@
 import type { GanttCreation } from '@app/components/gantt/create-gantt-creation';
 import { Gantt } from '@app/components/gantt/gantt';
 import { deriveGanttRange } from '@app/components/gantt/gantt-date';
-import { STATUS_GROUP_HEADER_TINTS } from '@app/features/tasks-view/components/task-list/TaskGroupHeader';
+import { useCalendarPreferences } from '@app/features/calendar/utils/preferences';
+import { statusGroupHeaderTint } from '@app/features/tasks-view/components/task-list/TaskGroupHeader';
 import { GanttSkeleton } from '@app/features/tasks-view/tasks-skeleton';
+import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import CaretRightIcon from '@icon/system/regular/caret-right.svg';
 import CircleDashedIcon from '@icon/system/regular/circle-dashed.svg';
 import { AssigneeAvatar } from '@property/agent-assignee/AgentPortrait';
 import { PropertyValueIcon } from '@property/component/propertyValue';
+import { useTaskStatusLookup } from '@property/hooks/useTaskStatus';
 import { SYSTEM_PROPERTY_IDS } from '@property/identifiers';
-import { Button, cn, Layer } from '@ui';
+import { Button, cn, Layer, TruncatedCellText } from '@ui';
 import {
   type Accessor,
   type ComponentProps,
@@ -51,6 +54,10 @@ export function ProjectsGantt(props: {
   ) => JSX.Element;
   ref?: (element: HTMLDivElement) => void;
 }) {
+  const statusOf = useTaskStatusLookup(
+    () => props.collection.groupBy() === 'status'
+  );
+  const [calendar] = useCalendarPreferences();
   const collection = props.collection;
   const range = createMemo(() => {
     const state = collection.state();
@@ -79,34 +86,39 @@ export function ProjectsGantt(props: {
     <div ref={props.ref} class="flex size-full min-h-0 min-w-0 flex-1 flex-col">
       <Switch>
         <Match when={collection.state().kind === 'loading'}>
-          <GanttSkeleton label="Loading project timeline" />
+          <GanttSkeleton label={t('tasksView.loadingProjectTimeline')} />
         </Match>
         <Match when={sourceError()}>
           <div
             role="alert"
             class="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-ink-muted"
           >
-            Projects couldn’t be loaded.
+            {t('tasksView.projectsLoadFailed')}
             <Button
               variant="secondary"
               onClick={() => fireAndForget(collection.refresh(), 'projects')}
             >
-              Try again
+              {t('tasksView.tryAgain')}
             </Button>
           </div>
         </Match>
         <Match when={!props.items().length && !props.onCreate}>
           <div class="grid flex-1 place-items-center text-sm text-ink-muted">
-            No matching projects
+            {t('tasksView.noMatchingProjects')}
           </div>
         </Match>
         <Match when={true}>
           <Show when={backgroundError()}>
             <p role="status" class="px-3 py-2 text-xs text-ink-muted">
-              Could not refresh projects. Showing the last loaded timeline.
+              {t('tasksView.projectsTimelineRefreshFailed')}
             </p>
           </Show>
-          <Gantt.Root range={range()} labelWidth={0} hours={props.startDates}>
+          <Gantt.Root
+            range={range()}
+            labelWidth={0}
+            hours={props.startDates}
+            clock={calendar.timeFormat}
+          >
             <Gantt.SidebarToggle />
             <Gantt.Controls>
               <Gantt.TodayButton />
@@ -175,7 +187,6 @@ export function ProjectsGantt(props: {
                                       <button
                                         type="button"
                                         class="flex h-7 w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-left text-xs outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                                        title={item().entity.project.name}
                                         onClick={(event) =>
                                           open(item().entity.id, event)
                                         }
@@ -185,9 +196,10 @@ export function ProjectsGantt(props: {
                                           class="size-3.5 shrink-0"
                                         />
                                         <span class="min-w-0 flex-1 leading-3.5">
-                                          <span class="block truncate">
-                                            {item().entity.project.name}
-                                          </span>
+                                          <TruncatedCellText
+                                            class="block"
+                                            text={item().entity.project.name}
+                                          />
                                           <Gantt.DateHint
                                             {...projectTimelineDates(
                                               item().entity,
@@ -215,11 +227,11 @@ export function ProjectsGantt(props: {
                               groupId={group().groupId}
                             />
                             <Gantt.GroupHeader
-                              class={
-                                collection.groupBy() === 'status'
-                                  ? STATUS_GROUP_HEADER_TINTS[group().groupId]
-                                  : undefined
-                              }
+                              {...(collection.groupBy() === 'status'
+                                ? statusGroupHeaderTint(
+                                    statusOf(group().groupId)
+                                  )
+                                : {})}
                             >
                               <button
                                 type="button"
@@ -309,7 +321,7 @@ export function ProjectsGantt(props: {
                                     )
                                   }
                                 >
-                                  Load more projects
+                                  {t('tasksView.loadMoreProjects')}
                                 </Button>
                               </Gantt.Label>
                             </div>
@@ -325,7 +337,7 @@ export function ProjectsGantt(props: {
                                   )
                                 }
                               >
-                                Load more projects
+                                {t('tasksView.loadMoreProjects')}
                               </Button>
                             </Gantt.Pagination>
                           </Gantt.Row>

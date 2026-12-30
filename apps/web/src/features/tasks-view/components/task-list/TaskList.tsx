@@ -1,4 +1,5 @@
 import { type ListActivation, useListInteractions } from '@app/components/list';
+import { createRowPresence } from '@app/components/list/create-row-presence';
 import { ListViewport } from '@app/components/list/ListViewport';
 import {
   resolveEntityActionViewContext,
@@ -20,9 +21,7 @@ import {
 } from '@app/lib/signals/store-array-updaters';
 import { useGlobalNotificationSource } from '@components/app/GlobalAppState';
 import { SwipableRowProvider } from '@components/app/mobile/SwipableRow';
-import { useSplitLayout } from '@components/app/split-layout/layout';
 import { useSplitPanelOrThrow } from '@components/app/split-layout/layoutUtils';
-import { MenuItem } from '@core/component/ContextMenu';
 import { CustomScrollbar } from '@core/component/CustomScrollbar';
 import { HotkeyTags } from '@core/hotkey/constants';
 import { registerHotkey } from '@core/hotkey/hotkeys';
@@ -33,40 +32,47 @@ import EmptyStateTasksGraphic from '@design/empty-state-tasks.svg';
 import {
   type EntityData,
   EntitySelectionToolbar,
-  getTaskStatusOptionId,
+  getTaskStatus,
   ListLayoutProvider,
   type TaskEntityWithProperties,
 } from '@entity';
 import { soupPropertyToProperty } from '@entity/extractors-property';
+import { TaskReferenceLookupContext } from '@entity/extractors-property/task-reference-lookup';
 import CheckIcon from '@icon/system/regular/check.svg';
-import SubtaskIcon from '@icon/system/regular/tree-structure.svg';
 import { markRowNotificationsSeenOnOpen } from '@notifications/mark-row-seen';
 import { PROPERTY_OPTION_IDS, SYSTEM_PROPERTY_IDS } from '@property';
+import { useStartDateEnabled } from '@property/hooks/useStartDateEnabled';
+import { isCompletedStatus } from '@property/utils/task-status';
 import { useBulkSaveEntityPropertiesMutation } from '@queries/properties/entity';
 import { EntityType } from '@service-properties/generated/schemas/entityType';
 import { Button, EmptyStatePanel } from '@ui';
+import deepEqual from 'fast-deep-equal';
 import {
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   type JSX,
   Match,
   on,
+  onCleanup,
   type Setter,
   Show,
   Switch,
 } from 'solid-js';
 import type { VirtualizerHandle } from 'virtua/solid';
+import { isTaskListColumn, type TaskListColumn } from '../../core/task-columns';
+import {
+  isTaskTreeCollapsed,
+  setTaskTreeExpanded,
+} from '../../core/task-tree-expansion';
 import {
   createTasksListEntryStorage,
   DEFAULT_TASKS_LIST_STATE,
   type TasksListStateSnapshot,
 } from '../../persistence';
 import type { TasksDataSourceItem } from '../../queries/use-tasks-query';
-import {
-  openSubtaskComposer,
-  subtaskComposerContext,
-} from '../../subtask-composer';
 import {
   type TasksListActivationMetadata,
   useTasksView,
@@ -75,9 +81,12 @@ import { TaskGroupHeader } from './TaskGroupHeader';
 import { TaskListContinuationRow } from './TaskListContinuationRow';
 import { TaskListEntity } from './TaskListEntity';
 import { TaskListHeader } from './TaskListHeader';
-import { TASK_LIST_COLUMNS } from './task-grid-template';
+import { taskColumnWidthVariables } from './task-grid-template';
+import { useTaskParentDrop } from './task-parent-drop';
+import { type TaskTreeLines, TaskTreeLinesContext } from './task-tree-lines';
 import './task-list.css';
 import { ProjectAssignmentDialog } from '@app/features/projects/projects';
+import { treeRowRails } from '@app/util/tree';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { TaskRowsSkeleton } from '../../tasks-skeleton';
 
@@ -116,16 +125,72 @@ export type TaskListProps = {
   stickyInset?: number;
 };
 
+/**
+ * Reports whether its scroller is scrolled sideways: it is a 1px mark at the
+ * rows' left edge, and has then left the scroller. It goes in the list's
+ * pinned slot, so a scroll down never moves it and no scroll listener runs.
+ * It reports `false` when it goes away.
+ */
+function SidewaysScrollMarker(props: {
+  scroller: HTMLElement | undefined;
+  onChange: (scrolled: boolean) => void;
+}) {
+  let mark!: HTMLDivElement;
+  createEffect(() => {
+    const root = props.scroller;
+    if (!root) return;
+    const report = props.onChange;
+    const observer = new IntersectionObserver(
+      (entries) =>
+        report(entries[entries.length - 1]?.isIntersecting === false),
+      { root }
+    );
+    observer.observe(mark);
+    onCleanup(() => {
+      observer.disconnect();
+      report(false);
+    });
+  });
+  return (
+    <div
+      ref={mark}
+      aria-hidden="true"
+      class="pointer-events-none absolute left-0 top-0 size-px"
+    />
+  );
+}
+
+/** A control in the header row: its column, and which of its controls it is. */
+type HeaderControl = { element: Element; column: string; index: number };
+
+const HEADER_CELLS = '[role="columnheader"][data-column]';
+const HEADER_CONTROLS = 'button, [tabindex]';
+
+function focusedControlOfHeader(list: HTMLElement): HeaderControl | undefined {
+  const element = document.activeElement;
+  const cell = element?.closest(HEADER_CELLS);
+  const column = cell?.getAttribute('data-column');
+  if (!element || !cell || !column || !list.contains(cell)) return undefined;
+  const controls = [...cell.querySelectorAll(HEADER_CONTROLS)];
+  return { element, column, index: controls.indexOf(element) };
+}
+
+function focusHeaderControl(list: HTMLElement, control: HeaderControl) {
+  const cell = [...list.querySelectorAll(HEADER_CELLS)].find(
+    (header) => header.getAttribute('data-column') === control.column
+  );
+  const controls = cell?.querySelectorAll<HTMLElement>(HEADER_CONTROLS);
+  controls?.[control.index]?.focus();
+}
+
 export function TaskList(props: TaskListProps) {
   const panel = useSplitPanelOrThrow();
-  const layout = useSplitLayout();
   const notificationSource = useGlobalNotificationSource();
-  const tasksView = useTasksView();
   const {
     state,
     calendar,
     showTaskProject,
-    showTaskAssignees,
+    columns: chosenColumns,
     setState,
     source,
     list,
@@ -135,47 +200,103 @@ export function TaskList(props: TaskListProps) {
     filterByTag,
     filterByAssignee,
     filterByProject,
-  } = tasksView;
+  } = useTasksView();
+  const listId = createUniqueId();
+  /**
+   * A row's element id. The key alone repeats in another split's Tasks,
+   * where `aria-activedescendant` would name that split's row.
+   */
+  const rowElementId = (key: string) => `${listId}-${key}`;
+  const focusedRowElementId = () => {
+    const key = list.focus.key();
+    return key ? rowElementId(key) : undefined;
+  };
   const forceEmptyState = useDebugSetting(
     DEBUG_SETTING_KEYS.FORCE_EMPTY_STATES
   );
   const isGroupExpanded = (groupId: string) =>
     !state.collapsedGroupIds.includes(groupId);
-  const setGroupExpanded = (groupId: string, expanded: boolean) =>
+  const setGroupExpanded = (groupId: string, expanded: boolean) => {
+    presence.arm();
     setState(
       'collapsedGroupIds',
       expanded ? removeValue(groupId) : addUnique(groupId)
     );
-  const toggleGroup = (groupId: string) =>
+  };
+  const toggleGroup = (groupId: string) => {
+    presence.arm();
     setState('collapsedGroupIds', toggleValue(groupId));
-  const isTaskExpanded = (taskId: string) =>
-    !state.collapsedTaskIds.includes(taskId);
-  const setTaskExpanded = (taskId: string, expanded: boolean) =>
-    setState(
-      'collapsedTaskIds',
-      expanded ? removeValue(taskId) : addUnique(taskId)
-    );
-  /**
-   * An embedded host creates its own tasks, so they stay in its scope (a
-   * project's tasks join the project). One that offers no creation gets no
-   * subtasks either, as on the board.
-   */
-  const canAddSubtask = () =>
-    state.layout === 'tree' && (!!tasksView.createTask || !scopeKey);
-  /**
-   * Opens the composer for a new subtask of a task. The task is expanded
-   * first, so the subtask shows under it once saved.
-   */
-  const addSubtask = (taskId: string) => {
-    setTaskExpanded(taskId, true);
-    if (tasksView.createTask) {
-      tasksView.createTask({ composerContext: subtaskComposerContext(taskId) });
-      return;
-    }
-    openSubtaskComposer(layout, taskId);
   };
   /** A task row's place in the tree layout; none in the other layouts. */
   const treeMeta = (rowId: string) => source.treeMeta?.(rowId);
+  /** Each task's depth in the tree, for the tasks whose rows show. */
+  const taskDepths = createMemo(() => {
+    const depths = new Map<string, number>();
+    for (const row of source.items()) {
+      if (row.kind !== 'entity') continue;
+      const depth = treeMeta(row.id)?.depth;
+      if (depth !== undefined) depths.set(row.entity.id, depth);
+    }
+    return depths;
+  });
+  /** The task whose branch the pointer lights (`TaskTreeLines`). */
+  const [hoveredTreeLine, setHoveredTreeLine] = createSignal<string>();
+  const isTaskExpanded = (taskId: string) =>
+    !isTaskTreeCollapsed(state, taskId, taskDepths().get(taskId) ?? 0);
+  const setTaskExpanded = (taskId: string, expanded: boolean) => {
+    presence.arm();
+    if (!expanded) moveFocusOutOfBranch(taskId);
+    setTaskTreeExpanded(setState, taskId, expanded);
+  };
+  /**
+   * The rows under a task that closes leave the list. The list focus, which
+   * the pointer moves too, goes from one of them to the task's own row: the
+   * nearest ancestor that stays. A lit thread line goes out. Every way of
+   * closing comes here: the thread lines and the keys.
+   */
+  const moveFocusOutOfBranch = (taskId: string) => {
+    setHoveredTreeLine(undefined);
+    const focusedId = list.focus.result()?.item.id;
+    if (focusedId === undefined) return;
+    if (!treeMeta(focusedId)?.ancestorIds.includes(taskId)) return;
+    const ownRow = source
+      .items()
+      .find((row) => row.kind === 'entity' && row.entity.id === taskId);
+    if (ownRow) list.focus.set(ownRow.id, { reason: 'programmatic' });
+  };
+  // Only the tree layout provides this.
+  const parentDrop = useTaskParentDrop();
+  /**
+   * The rows that show. While a task is dragged in the tree layout,
+   * they hold a ghost row where each task that a drop moves will show.
+   */
+  const shownRows = () => parentDrop?.rows() ?? source.items();
+  /**
+   * The rows the list draws: `shownRows` and the rows a close is taking
+   * away, which shrink before they leave. Opening and closing a group or a
+   * task moves its rows as `CollapseTransition` moves a section.
+   */
+  const presence = createRowPresence({
+    items: shownRows,
+    key: (row) => row.id,
+  });
+  const drawnRows = presence.rows;
+  const treeDepth = (rowId: string) =>
+    parentDrop?.ghost(rowId)?.depth ?? treeMeta(rowId)?.depth;
+  /** Whether the task's subtasks show; undefined for a task without any. */
+  const treeExpanded = (rowId: string | undefined, taskId: string) =>
+    rowId !== undefined && treeMeta(rowId)?.childCount
+      ? isTaskExpanded(taskId)
+      : undefined;
+  /** In the tree layout, the thread lines of each task row that shows, by row ID. */
+  const treeRailsByRowId = createMemo(() => {
+    const taskRows = drawnRows().flatMap((row) => {
+      const depth = treeDepth(row.id);
+      return depth === undefined ? [] : [{ id: row.id, depth }];
+    });
+    const rails = treeRowRails(taskRows);
+    return new Map(taskRows.map((row, index) => [row.id, rails[index]]));
+  });
   // A subtask whose parent is not a row of its group names the parent instead.
   const detachedParentReferenceIds = createMemo(() => {
     const ids = props.referencePropertyIds ?? [];
@@ -243,9 +364,6 @@ export function TaskList(props: TaskListProps) {
       activeTab: state.tab,
     });
   const [viewport, setViewport] = createSignal<HTMLDivElement>();
-  createScrollTopFade(() =>
-    state.groupBy === 'none' ? viewport() : undefined
-  );
   const [grid, setGrid] = createSignal<HTMLDivElement>();
   const [timestampHeaderWidth, setTimestampHeaderWidth] =
     createSignal<number>();
@@ -280,15 +398,101 @@ export function TaskList(props: TaskListProps) {
   );
 
   const visibleRows = source.items;
-  const columns = () =>
-    TASK_LIST_COLUMNS.filter(
-      (column) =>
-        (column !== 'initiative' || showTaskProject()) &&
-        (column !== 'assignees' || showTaskAssignees())
-    );
-  const columnCount = () => columns().length;
+  // The columns to draw, resolved once for the header and every row. A
+  // column keeps its object while nothing about it changes, and the list
+  // its array, so a new width redraws no row and one more column builds
+  // only that column's cells.
+  const columns = createMemo<readonly TaskListColumn[]>((drawn) => {
+    const next = chosenColumns
+      .shown()
+      .flatMap(({ spec }) => (isTaskListColumn(spec) ? [spec] : []))
+      .map(
+        (column) =>
+          drawn.find(
+            (kept) => kept.id === column.id && deepEqual(kept, column)
+          ) ?? column
+      );
+    const unchanged =
+      next.length === drawn.length &&
+      next.every((column, index) => column === drawn[index]);
+    return unchanged ? drawn : next;
+  }, []);
+  // Table mode: a person chose the columns, or is dragging a width. Each
+  // column then has the width the root sets below, at every list width.
+  // Phone rows have no columns.
+  const startDateEnabled = useStartDateEnabled();
+  const tableMode = createMemo(
+    () =>
+      !isMobile() &&
+      (chosenColumns.modified() ||
+        chosenColumns.titleWidth() !== undefined ||
+        chosenColumns.shown().some((column) => column.sized))
+  );
+  // The checkbox and the title come before the columns.
+  const columnCount = () => columns().length + 2;
+  const headerWidthChange = { timestamp: setTimestampHeaderWidth };
+  /** What the list shows under its header. */
+  const body = createMemo(() => {
+    if (forceEmptyState()) return 'empty';
+    if (source.isLoading()) return 'loading';
+    if (source.error()) return 'error';
+    return visibleRows().length === 0 ? 'empty' : 'rows';
+  });
+  // A list with a stored layout scrolls sideways once its columns don't
+  // fit. A width preview on an unmodified list does not: the header would
+  // move mid-drag. A host's scroller is a phone's, which has no columns.
+  const scrollsSideways = () =>
+    tableMode() && chosenColumns.modified() && !props.scrollContainer;
+  const header = () => (
+    <TaskListHeader
+      columns={columns()}
+      tableMode={tableMode()}
+      onColumnWidthChange={headerWidthChange}
+    />
+  );
+  const desktop = () => !isMobile() && !isTouchDevice();
+  // One scroll moves the header with the rows, so the desktop header is then
+  // inside the scroller, pinned above the rows.
+  const pinsHeader = () => desktop() && scrollsSideways() && body() === 'rows';
+  // A key press in the header that stores the first layout (a resize, a
+  // column move) gets a new header in the new place, and the focused control
+  // leaves the page with the old one: the new header's control takes the
+  // focus. The computation runs before the old header is removed, the effect
+  // after the new one is in place.
+  let focusedHeaderControl: HeaderControl | undefined;
+  createComputed(
+    on(
+      pinsHeader,
+      () => {
+        focusedHeaderControl = grid()
+          ? focusedControlOfHeader(grid()!)
+          : undefined;
+      },
+      { defer: true }
+    )
+  );
+  createEffect(
+    on(
+      pinsHeader,
+      () => {
+        const control = focusedHeaderControl;
+        focusedHeaderControl = undefined;
+        if (control && !control.element.isConnected)
+          focusHeaderControl(grid()!, control);
+      },
+      { defer: true }
+    )
+  );
+  // The pinned title shows an edge once the list is scrolled sideways.
+  const [scrolledSideways, setScrolledSideways] = createSignal(false);
+  // The fade masks the scroller's top edge, where a pinned header sits.
+  createScrollTopFade(() =>
+    state.groupBy === 'none' && !pinsHeader() ? viewport() : undefined
+  );
   const [assigningProjectTasks, setAssigningProjectTasks] =
     createSignal<string[]>();
+  // The loaded tasks by id. A parent task's pill also draws its status from
+  // here (`TaskReferenceLookupContext`).
   const tasksById = createMemo(() => {
     const tasks = new Map<string, TaskEntityWithProperties>();
     for (const row of visibleRows()) {
@@ -301,7 +505,7 @@ export function TaskList(props: TaskListProps) {
     const task = tasksById().get(taskId);
     if (!task || saveProperties.isPending) return false;
     return (
-      getTaskStatusOptionId(task) !== PROPERTY_OPTION_IDS.STATUS.COMPLETED &&
+      !isCompletedStatus(getTaskStatus(task)) &&
       getStatusProperty(task) !== undefined
     );
   };
@@ -385,7 +589,7 @@ export function TaskList(props: TaskListProps) {
     },
     activation: {
       createMetadata: (intent) => ({ newSplit: intent === 'alternate' }),
-      alternateDescription: 'Open in new split',
+      alternateDescription: t('entityActions.openInNewSplit'),
     },
     disclosure: {
       isHeader: (row) => row.kind === 'group-header',
@@ -437,7 +641,7 @@ export function TaskList(props: TaskListProps) {
 
   registerHotkey({
     scopeId: panel.splitHotkeyScope,
-    description: 'Add to project…',
+    description: () => t('entityActions.addToProject'),
     tags: [HotkeyTags.SelectionModification],
     condition: () => panel.isPanelActive() && selectedTasks().length > 0,
     keyDownHandler: () => {
@@ -500,7 +704,7 @@ export function TaskList(props: TaskListProps) {
       return;
     }
     const index = handle.findItemIndex(handle.scrollOffset);
-    const row = visibleRows()[index];
+    const row = drawnRows()[index];
     scrollAnchor = row && {
       id: row.id,
       offset: handle.scrollOffset - handle.getItemOffset(index),
@@ -508,7 +712,7 @@ export function TaskList(props: TaskListProps) {
   }
   createEffect(
     on(
-      visibleRows,
+      drawnRows,
       (rows) => {
         const handle = virtualizer();
         const anchor = scrollAnchor;
@@ -536,7 +740,14 @@ export function TaskList(props: TaskListProps) {
     fireAndForget(source.loadMore(), 'tasks-view');
   }
 
-  return (
+  // The tree's thread lines open and close branches.
+  const treeLines: TaskTreeLines = {
+    hovered: hoveredTreeLine,
+    setHovered: setHoveredTreeLine,
+    toggle: (taskId) => setTaskExpanded(taskId, !isTaskExpanded(taskId)),
+  };
+
+  const view = () => (
     <MaybeSoupEntityActionDrawerManager>
       <div
         ref={(element: HTMLDivElement) => {
@@ -544,20 +755,31 @@ export function TaskList(props: TaskListProps) {
           props.ref?.(element);
         }}
         role="grid"
-        aria-label="Tasks"
+        aria-label={t('nav.tasks')}
         aria-multiselectable="true"
-        aria-activedescendant={list.focus.key()}
+        aria-activedescendant={focusedRowElementId()}
         tabIndex={0}
         class="soup-list @container/u-list relative flex min-h-0 min-w-0 flex-col pb-2 pt-1 touch:pb-0 touch:pt-0 outline-none"
         classList={{
           'size-full': !props.scrollContainer,
           'overflow-hidden': !props.scrollContainer,
+          'task-list-table': tableMode(),
+          // The Due date column's reference width holds a range.
+          'task-grid-dates': tableMode() && startDateEnabled(),
+          'task-list-sideways': scrollsSideways(),
+          'task-list-scrolled': scrolledSideways(),
         }}
         style={{
           '--task-updated-header-width':
             timestampHeaderWidth() === undefined
               ? undefined
               : `${timestampHeaderWidth()}px`,
+          ...(tableMode()
+            ? taskColumnWidthVariables(
+                chosenColumns.shown(),
+                chosenColumns.titleWidth()
+              )
+            : undefined),
         }}
       >
         <Show
@@ -576,15 +798,15 @@ export function TaskList(props: TaskListProps) {
         </Show>
         <div
           class="flex min-h-0 min-w-0 flex-col px-2 @min-[640px]/u-list:px-3 mobile:px-1"
-          classList={{ 'size-full': !props.scrollContainer }}
+          classList={{
+            'size-full': !props.scrollContainer,
+            // Table mode renames the root's container, so the wide padding
+            // above needs the new name.
+            '@min-[640px]/task-list-table:px-3': tableMode(),
+          }}
         >
           <ListLayoutProvider ref={grid}>
-            <Show when={!isMobile() && !isTouchDevice()}>
-              <TaskListHeader
-                columns={columns()}
-                onTimestampWidthChange={setTimestampHeaderWidth}
-              />
-            </Show>
+            <Show when={desktop() && !pinsHeader()}>{header()}</Show>
             <SwipableRowProvider
               container={viewport}
               canSwipeLeft={canCompleteTask}
@@ -593,21 +815,21 @@ export function TaskList(props: TaskListProps) {
               triggerBehavior="spring-back"
             >
               <Switch>
-                <Match when={!forceEmptyState() && source.isLoading()}>
+                <Match when={body() === 'loading'}>
                   <Show
                     when={props.loadingContent !== undefined}
-                    fallback={<TaskRowsSkeleton />}
+                    fallback={<TaskRowsSkeleton insideList />}
                   >
                     {props.loadingContent}
                   </Show>
                 </Match>
 
-                <Match when={!forceEmptyState() && source.error()}>
+                <Match when={body() === 'error'}>
                   <Show
                     when={props.errorContent !== undefined}
                     fallback={
                       <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-ink-muted">
-                        <span>Tasks couldn’t be loaded.</span>
+                        <span>{t('tasksView.loadFailed')}</span>
                         <Button
                           variant="secondary"
                           size="sm"
@@ -615,7 +837,7 @@ export function TaskList(props: TaskListProps) {
                             fireAndForget(source.refresh(), 'tasks-view')
                           }
                         >
-                          Try again
+                          {t('tasksView.tryAgain')}
                         </Button>
                       </div>
                     }
@@ -624,7 +846,7 @@ export function TaskList(props: TaskListProps) {
                   </Show>
                 </Match>
 
-                <Match when={forceEmptyState() || visibleRows().length === 0}>
+                <Match when={body() === 'empty'}>
                   <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-ink-muted">
                     <Show
                       when={props.emptyContent !== undefined}
@@ -665,32 +887,43 @@ export function TaskList(props: TaskListProps) {
                           fireAndForget(source.loadMore(), 'tasks-view')
                         }
                       >
-                        Search more results
+                        {t('tasksView.searchMoreResults')}
                       </Button>
                     </Show>
                   </div>
                 </Match>
 
-                <Match when={true}>
+                <Match when={body() === 'rows'}>
                   <ListViewport
                     ref={registerVirtualizer}
                     viewportRef={setViewport}
-                    items={visibleRows()}
+                    items={drawnRows()}
+                    rowRef={(element, row) => presence.ref(element, row.id)}
                     isSticky={(row) => row.kind === 'group-header'}
                     focusedIndex={list.focus.index()}
                     scrollContainer={props.scrollContainer}
                     scrollStart={props.scrollStart}
                     stickyInset={props.stickyInset}
                     touchInset={!props.scrollContainer}
+                    pinnedStart={
+                      <>
+                        <Show when={scrollsSideways()}>
+                          <SidewaysScrollMarker
+                            scroller={viewport()}
+                            onChange={setScrolledSideways}
+                          />
+                        </Show>
+                        <Show when={pinsHeader()}>
+                          <div class="bg-panel">{header()}</div>
+                        </Show>
+                      </>
+                    }
                     start={
                       <>
                         <Show when={isTouchDevice() && !isMobile()}>
-                          <TaskListHeader
-                            columns={columns()}
-                            onTimestampWidthChange={setTimestampHeaderWidth}
-                          />
+                          {header()}
                         </Show>
-                        {props.listStart}
+                        <div class="task-list-pane-cell">{props.listStart}</div>
                       </>
                     }
                     onScroll={() => {
@@ -705,6 +938,7 @@ export function TaskList(props: TaskListProps) {
                         >
                           {(group) => (
                             <TaskGroupHeader
+                              id={rowElementId(group().id)}
                               row={group()}
                               columnCount={columnCount()}
                               groupBy={state.groupBy}
@@ -723,6 +957,33 @@ export function TaskList(props: TaskListProps) {
                             />
                           )}
                         </Match>
+                        <Match
+                          when={
+                            row.kind === 'entity' &&
+                            parentDrop?.ghost(row.id) !== undefined &&
+                            row
+                          }
+                        >
+                          {(ghostRow) => (
+                            <TaskListEntity
+                              ghost
+                              hideContentHits
+                              entity={ghostRow().entity}
+                              treeDepth={treeDepth(ghostRow().id)}
+                              treeRails={treeRailsByRowId().get(ghostRow().id)}
+                              treeExpanded={treeExpanded(
+                                parentDrop?.ghost(ghostRow().id)?.ofRowId,
+                                ghostRow().entity.id
+                              )}
+                              treeDropLine={parentDrop?.dropLine(ghostRow().id)}
+                              flipKey={ghostRow().id}
+                              columns={columns()}
+                              tableMode={tableMode()}
+                              showProject={showTaskProject()}
+                              calendar={calendar}
+                            />
+                          )}
+                        </Match>
                         <Match when={row.kind === 'entity' && row}>
                           {(entityRow) => (
                             <SoupEntityContextMenu
@@ -730,17 +991,6 @@ export function TaskList(props: TaskListProps) {
                               list={actionState}
                               selectedEntities={selectedTasks}
                               viewContext={entityActionViewContext()}
-                              extraItems={
-                                <Show when={canAddSubtask()}>
-                                  <MenuItem
-                                    icon={SubtaskIcon}
-                                    text={t('create.addSubtask')}
-                                    onClick={() =>
-                                      addSubtask(entityRow().entity.id)
-                                    }
-                                  />
-                                </Show>
-                              }
                               onOpenChange={(open) => {
                                 if (!open) return;
                                 list.focus.set(entityRow().id, {
@@ -759,25 +1009,27 @@ export function TaskList(props: TaskListProps) {
                                     : detachedParentReferenceIds()
                                 }
                                 treeDepth={treeMeta(entityRow().id)?.depth}
-                                treeExpanded={
-                                  treeMeta(entityRow().id)?.childCount
-                                    ? isTaskExpanded(entityRow().entity.id)
-                                    : undefined
+                                treeRails={treeRailsByRowId().get(
+                                  entityRow().id
+                                )}
+                                treeAncestorIds={
+                                  treeMeta(entityRow().id)?.ancestorIds
                                 }
-                                onTreeToggle={() => {
-                                  // The rows under a collapsed task leave
-                                  // the list, so focus moves to the task.
-                                  list.focus.set(entityRow().id, {
-                                    reason: 'pointer',
-                                  });
-                                  setTaskExpanded(
-                                    entityRow().entity.id,
-                                    !isTaskExpanded(entityRow().entity.id)
-                                  );
-                                }}
+                                treeExpanded={treeExpanded(
+                                  entityRow().id,
+                                  entityRow().entity.id
+                                )}
+                                treeDropLine={parentDrop?.dropLine(
+                                  entityRow().id
+                                )}
+                                flipKey={
+                                  parentDrop ? entityRow().id : undefined
+                                }
+                                columns={columns()}
+                                tableMode={tableMode()}
                                 showProject={showTaskProject()}
-                                showAssignees={showTaskAssignees()}
                                 calendar={calendar}
+                                id={rowElementId(entityRow().id)}
                                 rowId={entityRow().id}
                                 entity={entityRow().entity}
                                 highlighted={list.focus.isFocused(
@@ -841,11 +1093,11 @@ export function TaskList(props: TaskListProps) {
                           when={row.kind === 'section-header' ? row : undefined}
                         >
                           {(section) => (
-                            <div id={section().id} role="row">
+                            <div id={rowElementId(section().id)} role="row">
                               <div
                                 role="gridcell"
                                 aria-colspan={columnCount()}
-                                class="flex h-8 items-end px-3 pb-1 text-xs font-semibold text-ink-extra-muted"
+                                class="task-list-pane-cell flex h-8 items-end px-3 pb-1 text-xs font-semibold text-ink-extra-muted"
                               >
                                 {section().label}
                               </div>
@@ -862,7 +1114,7 @@ export function TaskList(props: TaskListProps) {
                         >
                           {(continuation) => (
                             <TaskListContinuationRow
-                              id={continuation().id}
+                              id={rowElementId(continuation().id)}
                               columnCount={columnCount()}
                               isLoading={continuation().isLoading ?? false}
                               failed={Boolean(
@@ -910,5 +1162,13 @@ export function TaskList(props: TaskListProps) {
         />
       </div>
     </MaybeSoupEntityActionDrawerManager>
+  );
+
+  return (
+    <TaskReferenceLookupContext.Provider value={(id) => tasksById().get(id)}>
+      <TaskTreeLinesContext.Provider value={treeLines}>
+        {view()}
+      </TaskTreeLinesContext.Provider>
+    </TaskReferenceLookupContext.Provider>
   );
 }

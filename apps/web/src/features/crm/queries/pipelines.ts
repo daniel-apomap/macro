@@ -1,6 +1,7 @@
 import { captureQueryAuthorization } from '@app/lib/urql-solid/authorization';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { throwOnErr } from '@core/util/result';
+import { Telemetry } from '@macro-inc/observability';
 import { queryReadyGate } from '@queries/gate';
 import { storageServiceClient } from '@service-storage/client';
 import {
@@ -11,7 +12,11 @@ import {
   useQueryClient,
 } from '@tanstack/solid-query';
 import type { Accessor } from 'solid-js';
-import type { PipelinesSource } from '../context/pipelines';
+import type {
+  PipelineRestore,
+  PipelinesSource,
+  PipelineTrashSource,
+} from '../context/pipelines';
 import type { Pipeline } from '../core/pipeline';
 import type { CrmQueryDependencies } from './dependencies';
 import { crmKeys } from './keys';
@@ -20,6 +25,33 @@ type PipelineListDependencies = {
   storage: Pick<CrmQueryDependencies['storage'], 'listCrmPipelines'>;
 };
 
+type PipelineTrashDependencies = Pick<CrmQueryDependencies, 'client'> & {
+  storage: Pick<
+    CrmQueryDependencies['storage'],
+    'listTrashedCrmPipelines' | 'trashCrmPipeline'
+  >;
+};
+
+type PipelinesSourceDependencies = Pick<
+  CrmQueryDependencies,
+  'client' | 'feedback'
+> & {
+  storage: Pick<
+    CrmQueryDependencies['storage'],
+    | 'listCrmPipelines'
+    | 'createCrmPipeline'
+    | 'renameCrmPipeline'
+    | 'trashCrmPipeline'
+  >;
+};
+
+/**
+ * The team's pipelines, read again whenever a reader mounts or the app comes
+ * back into view or online: nothing tells this client a pipeline was created,
+ * renamed or trashed elsewhere (an agent's code run, another device), or
+ * shared with or unshared from the viewer. A change of CRM access refetches
+ * every active query as well.
+ */
 function pipelinesQueryOptions(
   deps: PipelineListDependencies,
   teamId: string | undefined
@@ -28,22 +60,27 @@ function pipelinesQueryOptions(
     queryKey: crmKeys.pipelines(teamId).queryKey,
     queryFn: () => throwOnErr(() => deps.storage.listCrmPipelines()),
     enabled: !!teamId,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
 /**
- * The same list, read again whenever the app regains focus or the network:
- * nothing tells this client a pipeline was shared with or unshared from the
- * viewer. A change of CRM access refetches every active query as well.
+ * The viewer's own trashed pipelines, read again whenever the Trash mounts or
+ * the app comes back into view, as the live list is: a pipeline trashed
+ * elsewhere (another device, an agent) tells this client nothing.
  */
-function watchedPipelinesQueryOptions(
-  deps: PipelineListDependencies,
+function trashedPipelinesQueryOptions(
+  deps: Pick<PipelineTrashDependencies, 'storage'>,
   teamId: string | undefined
 ) {
   return queryOptions({
-    ...pipelinesQueryOptions(deps, teamId),
+    queryKey: crmKeys.pipelines(teamId)._ctx.trashed.queryKey,
+    queryFn: () => throwOnErr(() => deps.storage.listTrashedCrmPipelines()),
+    enabled: !!teamId,
     staleTime: 0,
     refetchOnWindowFocus: true,
+    reconcile: 'id',
   });
 }
 
@@ -61,11 +98,28 @@ export function createHasPipelines(
   deps: PipelineListDependencies & Pick<CrmQueryDependencies, 'client'>,
   teamId: Accessor<string | undefined>
 ): Accessor<boolean> {
+  const list = createPipelineList(deps, teamId);
+  return () => (list.pipelines()?.length ?? 0) > 0;
+}
+
+/** The pipelines the viewer can open; read only while a team is given. */
+export function createPipelineList(
+  deps: PipelineListDependencies & Pick<CrmQueryDependencies, 'client'>,
+  teamId: Accessor<string | undefined>
+): {
+  /** Undefined until the list is first read. */
+  pipelines: Accessor<Pipeline[] | undefined>;
+  /** The first read is in flight. */
+  loading: Accessor<boolean>;
+} {
   const query = useQuery(
-    () => watchedPipelinesQueryOptions(deps, teamId()),
+    () => pipelinesQueryOptions(deps, teamId()),
     () => deps.client
   );
-  return () => queryReadyGate(query) && query.data.length > 0;
+  return {
+    pipelines: () => (queryReadyGate(query) ? query.data : undefined),
+    loading: () => query.isLoading,
+  };
 }
 
 /**
@@ -83,8 +137,90 @@ export function patchPipelineList(
   });
 }
 
+// The trash route answers a viewer who isn't the pipeline's owner (any
+// more) with 401, as it answers one whose pipeline is gone with 404.
+const GONE_CODES: ReadonlySet<string> = new Set([
+  'NOT_FOUND',
+  'FORBIDDEN',
+  'UNAUTHORIZED',
+]);
+
+/**
+ * Takes a pipeline out of the Trash. Only its owner can, so the server
+ * refuses anyone else as it refuses a pipeline that is gone.
+ */
+function restorePipeline(
+  deps: PipelineTrashDependencies,
+  pipeline: Pipeline
+): Promise<PipelineRestore> {
+  return Telemetry.span('crm.pipeline.restore', async (span) => {
+    span.setAttr('crm.pipeline.id', pipeline.id);
+    const canCache = captureQueryAuthorization();
+    const result = await deps.storage.trashCrmPipeline(pipeline.id, false);
+    if (result.isErr()) {
+      const outcome: PipelineRestore = result.error.some(({ code }) =>
+        GONE_CODES.has(code)
+      )
+        ? 'gone'
+        : 'failed';
+      span.setAttr('crm.pipeline.restore.refusal', outcome);
+      if (outcome === 'gone')
+        fireAndForget(
+          deps.client.invalidateQueries({
+            queryKey: crmKeys.pipelines(pipeline.teamId)._ctx.trashed.queryKey,
+          }),
+          'crm'
+        );
+      return outcome;
+    }
+
+    // The sidebar shows it at once, where the server lists it (by id), and
+    // the Trash drops it; both are read again for what else changed.
+    if (canCache()) {
+      patchPipelineList(
+        deps.client,
+        crmKeys.pipelines(pipeline.teamId)._ctx.trashed.queryKey,
+        (before) => before?.filter(({ id }) => id !== pipeline.id)
+      );
+      patchPipelineList(
+        deps.client,
+        crmKeys.pipelines(pipeline.teamId).queryKey,
+        (before) => {
+          if (!before || before.some(({ id }) => id === pipeline.id))
+            return before;
+          const restored = { ...pipeline, trashedAt: null };
+          const at = before.findIndex(({ id }) => id > pipeline.id);
+          return at === -1
+            ? [...before, restored]
+            : before.toSpliced(at, 0, restored);
+        }
+      );
+    }
+    fireAndForget(
+      deps.client.invalidateQueries({
+        queryKey: crmKeys.pipelines(pipeline.teamId).queryKey,
+      }),
+      'crm'
+    );
+    return 'restored';
+  });
+}
+
+export function createPipelineTrashSource(
+  deps: PipelineTrashDependencies,
+  teamId: Accessor<string | undefined>
+): PipelineTrashSource {
+  return {
+    query: useQuery(
+      () => trashedPipelinesQueryOptions(deps, teamId()),
+      () => deps.client
+    ),
+    restore: (pipeline) => restorePipeline(deps, pipeline),
+  };
+}
+
 export function createPipelinesSource(
-  deps: CrmQueryDependencies,
+  deps: PipelinesSourceDependencies,
   teamId: Accessor<string | undefined>
 ): PipelinesSource {
   const query = useQuery(
@@ -151,7 +287,7 @@ export function createPipelinesSource(
     },
     trash: async (id) => {
       const canCache = captureQueryAuthorization();
-      await throwOnErr(() => deps.storage.trashCrmPipeline(id));
+      await throwOnErr(() => deps.storage.trashCrmPipeline(id, true));
       if (canCache()) update(id);
       fireAndForget(refreshAfterSave(), 'crm');
     },

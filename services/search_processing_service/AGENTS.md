@@ -7,8 +7,8 @@ indexing fence, rollout, backfills): read it before changing this.
 
 ## Checks
 
-- `cargo test -p search_processing_service --no-default-features --features processing,service`
-- `cargo test -p agent_fold_core`, `cargo test -p opensearch_client`; with local
+- `just rust-test -p search_processing_service --no-default-features --features processing,service`
+- `just rust-test -p agent_fold_core`, `just rust-test -p opensearch_client`; with local
   OpenSearch on port 9200, `empty_index_accepts_both_authors -- --ignored`.
 
 ## Gotchas
@@ -28,8 +28,8 @@ indexing fence, rollout, backfills): read it before changing this.
 - Freshness metric names and closed tag sets (never ids) are the Search
   dashboard's contract; the scaling metric is the infra stack's.
 - Cached Kafka watermarks survive reassignment; confirm unset positions with fresh fetch progress.
-- A Word document with a live copy (DSS `live-word-blocks`, owner flag
-  `docx-live-export`) is indexed from its paragraphs, `node_id`
+- A Word document with a live copy (DSS `live-word-blocks` via
+  `office_runtime`) is indexed from its paragraphs, `node_id`
   `block:<id>` (`DocxNodeId`); without one, from its converted PDF by page.
   The web reads both through `decodeDocxSearchNode`; change them together.
 - Index channel messages and agent prompts through
@@ -43,7 +43,7 @@ indexing fence, rollout, backfills): read it before changing this.
 - Inbox removal follows its OpenSearch delete task in the background; never
   await it on a worker.
 - Full-scan backfills can't find deleted ids; target ids, or use the
-  `deleted-chat-messages` backfill (a dry run unless `"dry_run": false`).
+  `deleted-chat-messages` / `deleted-calendar-events` backfills (dry runs unless `"dry_run": false`).
 - Every backfill writer takes a `BackfillGate` permit; never gate the live
   Kafka path or a function it shares.
 - Run the `email-attachment-status` backfill only after the

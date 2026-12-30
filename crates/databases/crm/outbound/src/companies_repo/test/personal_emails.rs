@@ -33,15 +33,17 @@ async fn personal_sync_preserves_the_manually_selected_company(pool: PgPool) -> 
     let email = personal("contact");
     populate(&pool, &service, team, link, &email, true).await;
     let contact = repo
-        .get_contact_by_email_for_team(&team, &email, true)
+        .get_contact_by_email_for_team(&team, &email, true, None)
         .await?
         .unwrap();
     let company = insert_company(&pool, team, true, &["example.com"]).await?;
-    repo.update_contact(
+    repo.update_contact_for_viewer(
         &team,
         &contact.id,
         &ContactFieldUpdate::Company(company),
         true,
+        None,
+        false,
     )
     .await?;
     for sent in [true, false] {
@@ -55,7 +57,7 @@ async fn personal_sync_preserves_the_manually_selected_company(pool: PgPool) -> 
         .await?;
         assert_eq!(count, Some(1), "sync must reuse the assigned contact");
         assert_eq!(
-            repo.get_contact_for_team(&team, &contact.id, true)
+            repo.get_contact_for_team_for_viewer(&team, &contact.id, true, None)
                 .await?
                 .unwrap()
                 .company_id,
@@ -66,7 +68,7 @@ async fn personal_sync_preserves_the_manually_selected_company(pool: PgPool) -> 
     assert!(outcome.source_deleted);
     assert!(!outcome.contact_deleted && !outcome.company_deleted);
     assert!(
-        repo.get_contact_for_team(&team, &contact.id, true)
+        repo.get_contact_for_team_for_viewer(&team, &contact.id, true, None)
             .await?
             .is_some()
     );
@@ -119,7 +121,7 @@ async fn personal_sync_finds_a_contact_by_any_of_its_addresses(pool: PgPool) -> 
     .await?;
     assert_eq!(sources, Some(1));
     let found = repo
-        .get_contact_by_email_for_team(&team, &second_address, false)
+        .get_contact_by_email_for_team(&team, &second_address, false, None)
         .await?
         .unwrap();
     assert_eq!(found.id, contact.id);
@@ -320,21 +322,22 @@ async fn create_contact_for_team_without_company(pool: PgPool) -> anyhow::Result
 
     // Team-scoped reads reach contacts without a company.
     let found = repo
-        .get_contact_for_team(&team_id, &contact.id, false)
+        .get_contact_for_team_for_viewer(&team_id, &contact.id, false, None)
         .await?
         .expect("visible");
     assert_eq!(found.company_id, None);
     assert_eq!(
-        repo.search_contacts_for_team(&team_id, "ann", 10, false)
+        repo.search_contacts_for_team_for_viewer(&team_id, "ann", 10, false, None)
             .await?
             .len(),
         1
     );
-    repo.set_contact_name(&team_id, &contact.id, "Ann B", false)
+    repo.set_contact_name_for_viewer(&team_id, &contact.id, "Ann B", false, None)
         .await?;
-    repo.set_contact_hidden(&team_id, &contact.id, true).await?;
+    repo.set_contact_hidden_for_viewer(&team_id, &contact.id, true, None)
+        .await?;
     assert!(
-        repo.get_contact_for_team(&team_id, &contact.id, false)
+        repo.get_contact_for_team_for_viewer(&team_id, &contact.id, false, None)
             .await?
             .is_none()
     );
@@ -397,7 +400,7 @@ async fn manual_unfiled_contact_does_not_mask_synced_company_contact(
         .await?;
     assert!(outcome.source_deleted && outcome.contact_deleted && outcome.company_deleted);
     assert!(
-        repo.get_contact_for_team(&team_id, &manual.id, false)
+        repo.get_contact_for_team_for_viewer(&team_id, &manual.id, false, None)
             .await?
             .is_some()
     );
@@ -431,18 +434,20 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
         .await?;
     for (index, company) in [first, second].into_iter().enumerate() {
         let before = repo
-            .get_contact_for_team(&team, &contact.id, true)
+            .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
             .await?
             .unwrap();
         let past = contact.first_interaction - Duration::days(10 + index as i64);
         let future = contact.last_interaction + Duration::days(10 + index as i64);
         insert_interaction(&pool, link, &email, past, true).await?;
         insert_interaction(&pool, link, &email, future, false).await?;
-        repo.update_contact(
+        repo.update_contact_for_viewer(
             &team,
             &contact.id,
             &ContactFieldUpdate::Company(company),
             true,
+            None,
+            false,
         )
         .await?;
         for sent in [false, true] {
@@ -459,7 +464,7 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
                 )
                 .await?;
             let current = repo
-                .get_contact_for_team(&team, &contact.id, true)
+                .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
                 .await?
                 .unwrap();
             assert_eq!(current.company_id, Some(company));
@@ -484,16 +489,17 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
             }
         }
     }
-    repo.set_company_hidden(&team, &second, true).await?;
+    repo.set_company_hidden_for_viewer(&team, &second, true, None)
+        .await?;
     populate(&pool, &service, team, link, &email, true).await;
     assert!(
-        repo.get_contact_for_team(&team, &contact.id, true)
+        repo.get_contact_for_team_for_viewer(&team, &contact.id, true, None)
             .await?
             .unwrap()
             .hidden
     );
     assert_eq!(
-        repo.get_contact_for_team(&foreign, &foreign_contact.id, true)
+        repo.get_contact_for_team_for_viewer(&foreign, &foreign_contact.id, true, None)
             .await?
             .unwrap()
             .last_interaction,
@@ -501,7 +507,7 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
     );
     repo.depopulate_link_in_team(&team, &link).await?;
     let before = repo
-        .get_contact_for_team(&team, &contact.id, true)
+        .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
         .await?
         .unwrap();
     for gate in ["personal", "blocked", "withdrawn"] {
@@ -521,7 +527,8 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
                 repo.block_domain(&team, PERSONAL_DOMAIN).await?;
             }
             _ => {
-                repo.unblock_domain(&team, PERSONAL_DOMAIN).await?;
+                repo.unblock_domain_for_viewer(&team, PERSONAL_DOMAIN, None)
+                    .await?;
                 use crm_core::email_privacy::{EmailPrivacyChange, EmailPrivacyRepository};
                 repo.change_email_privacy(
                     team,
@@ -550,7 +557,7 @@ async fn assigned_personal_sync_keeps_admission_archive_and_team_boundaries(
                 .await?;
         }
         let after = repo
-            .get_contact_for_team(&team, &contact.id, true)
+            .get_contact_for_team_for_viewer(&team, &contact.id, true, None)
             .await?
             .unwrap();
         assert_eq!(after.last_interaction, before.last_interaction);
@@ -597,12 +604,13 @@ async fn ambiguous_personal_matches_are_never_selected_by_sync_or_cleanup(
         .await?;
     let company = insert_company(&pool, team, true, &["example.com"]).await?;
     let assigned = insert_contact_with_source(&pool, company, &email, link).await?;
-    repo.set_contact_hidden(&team, &assigned, true).await?;
+    repo.set_contact_hidden_for_viewer(&team, &assigned, true, None)
+        .await?;
     for sent in [false, true] {
         populate(&pool, &service, team, link, &email, sent).await;
     }
     assert_eq!(
-        repo.get_contact_for_team(&team, &standalone.id, true)
+        repo.get_contact_for_team_for_viewer(&team, &standalone.id, true, None)
             .await?
             .unwrap()
             .updated_at,
@@ -654,11 +662,13 @@ async fn assigned_personal_population_locks_parent_before_bulk_cleanup(
         .create_contact_for_team(&team, Some(&email), "Contact", Utc::now())
         .await?;
     let company = insert_company(&pool, team, true, &["example.com"]).await?;
-    repo.update_contact(
+    repo.update_contact_for_viewer(
         &team,
         &contact.id,
         &ContactFieldUpdate::Company(company),
         true,
+        None,
+        false,
     )
     .await?;
     let gate = std::sync::Arc::new(super::ContactWriteGate::default());
@@ -706,7 +716,7 @@ async fn assigned_personal_population_locks_parent_before_bulk_cleanup(
         "assigned sync must take the parent before contact/source work"
     );
     assert_eq!(
-        repo.get_contact_for_team(&team, &contact.id, true)
+        repo.get_contact_for_team_for_viewer(&team, &contact.id, true, None)
             .await?
             .unwrap()
             .company_id,
@@ -742,11 +752,13 @@ async fn personal_switch_survives_cleanup_after_admission_is_disabled(
     let contact = repo
         .create_contact_for_team(&team, Some(&email), "Contact", Utc::now())
         .await?;
-    repo.update_contact(
+    repo.update_contact_for_viewer(
         &team,
         &contact.id,
         &ContactFieldUpdate::Company(first),
         true,
+        None,
+        false,
     )
     .await?;
     let service = CrmServiceImpl::new(repo.clone(), NoOpCompanyMetadataResolver);
@@ -773,7 +785,14 @@ async fn personal_switch_survives_cleanup_after_admission_is_disabled(
     let id = contact.id;
     let switch = tokio::spawn(async move {
         switch_repo
-            .update_contact(&team, &id, &ContactFieldUpdate::Company(second), true)
+            .update_contact_for_viewer(
+                &team,
+                &id,
+                &ContactFieldUpdate::Company(second),
+                true,
+                None,
+                false,
+            )
             .await
     });
     gate.resume.notify_one();

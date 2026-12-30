@@ -4,12 +4,13 @@ Entity property definitions, options, values and CRM stages. Publishes to
 `macro.properties`; read `README.md` before changing writes. Soup owns sort/group
 SQL; keep definition authorization consistent.
 Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](outbound/AGENTS.md).
+Operator binaries: [`cli`](cli/AGENTS.md).
 
 ## Checks
 
-- `cargo test -p 'properties_*'` (local MacroDB).
-- `cargo test -p properties_outbound --no-default-features`: the outbound-only
-  build other services depend on.
+- `just rust-test -p 'properties_*'` (local MacroDB).
+- `just rust-test -p properties_outbound --no-default-features`: the outbound-only
+  build services use.
 
 ## Gotchas
 
@@ -27,13 +28,12 @@ Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](o
   entity; empty ids return nothing, not the catalog.
 - `outbound/src/record_merge.rs` moves a merged CRM record's values inside the
   merging domain's transaction, locking rows in key order.
-- CRM uses `entity_access` CRM rules. Legacy deal writes stay frozen only on
-  Company (`reject_company_deal_field`, internal too); same-name task/contact
-  selects stay writable. Hide Company values only when matching
-  `crm_company_deal_copies`; Stage follows copy precedence (direct, mapping,
-  label) with winning-source snapshot and non-null label matches (keep
-  unresolved, renamed, uncopied/archived, non-company). Company listings use
-  recorded retired ids, never "Deal Stage" alone.
+- CRM uses `entity_access` CRM rules. Legacy deal fields (`is_company_deal_definition`:
+  system Stage, Owner, Revenue and team single-select `Deal Stage`) stay frozen
+  to writes (`reject_company_deal_field`, internal too) and are unconditionally
+  omitted from company property reads and company definition listings; non-company
+  reads, catalogs and writes keep same-name fields. Stored values remain intact
+  for restore-time copy and cleanup.
 - User/team definitions can't take a built-in name: `ReservedName` (409)
   mirrors `check_property_name_not_system` (which would 500).
 - Time logged is written only by `crates/projects/time_tracking`; every value mutator,
@@ -42,7 +42,7 @@ Layers: [`core`](core/AGENTS.md), [`inbound`](inbound/AGENTS.md), [`outbound`](o
   writer's zone, which only GraphQL `setEntityProperty.timeZone` sends.
 - `ExternalChat` has no property-storage mapping; AI property and tag adapters
   omit legacy chat targets.
-- `WholeDayDates` uses `enable-whole-day-dates` (on locally, PostHog elsewhere,
-  off on missing client/failure). Cache 1 min, failures 10 s. When on, store
+- `WholeDayDates` uses `enable-whole-day-dates` from PostHog (off on missing
+  client/failure). Cache 1 min, failures 10 s, or the `FlagRefresh`. When on, store
   timeless dates at 00:00 UTC; descriptions request the writer's midnight.
   Imports, task date firings and project templates read the same port.

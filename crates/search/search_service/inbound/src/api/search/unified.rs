@@ -24,6 +24,7 @@ use search_types::unified::{
 use shared_types::response::ErrorResponse;
 use std::cmp::Ordering;
 use {
+    macro_authorization_core::models::MacroUserAuthentication,
     macro_authorization_inbound::MacroAuthorizationExtractor,
     macro_authorization_inbound::UserOrInternal,
 };
@@ -60,6 +61,27 @@ pub async fn handler<
             .await
             .map(Json);
     }
+    execute_unified_search(&ctx, user, query_params, req)
+        .await
+        .map(Json)
+}
+
+/// Runs a unified search and enriches all matched entity types for `user`.
+/// Used by both the public HTTP `/search` route and internal gRPC / in-process
+/// search callers.
+pub async fn execute_unified_search<
+    Adapters: SearchAdapters<IndexError = opensearch_client::error::OpensearchClientError>,
+>(
+    ctx: &SearchHandlerState<Adapters>,
+    user: &MacroUserAuthentication,
+    query_params: SearchPaginationParams,
+    req: UnifiedSearchRequest,
+) -> Result<UnifiedSearchResponse, SearchError> {
+    if ctx.opensearch_client.is_none() {
+        // Internal callers act for a user without a browser session, so there
+        // are no session headers to judge and private Drive text stays out.
+        return postgres::search_unified(ctx, user, query_params, req, &Default::default()).await;
+    }
     let user_context = &user.user_context;
 
     tracing::info!(
@@ -82,7 +104,7 @@ pub async fn handler<
         next_cursor,
         crm_access,
         query_filters,
-    } = perform_unified_search(&ctx, user, include_crm, query_params, req).await?;
+    } = perform_unified_search(ctx, user, include_crm, query_params, req).await?;
 
     // Split the results by entity type
     let SplitUnifiedSearchResponseValues {
@@ -109,57 +131,57 @@ pub async fn handler<
         enriched_calendar_event_results,
     ) = tokio::try_join!(
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             agent_session,
             opensearch_types::SearchEntityType::AgentSessions,
             None,
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             document,
             opensearch_types::SearchEntityType::Documents,
             document_name_term.as_deref(),
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             chat,
             opensearch_types::SearchEntityType::Chats,
             None,
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             channel_message,
             opensearch_types::SearchEntityType::Channels,
             None,
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             project,
             opensearch_types::SearchEntityType::Projects,
             None,
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             email,
             opensearch_types::SearchEntityType::Emails,
             None,
         ),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             call_record,
             opensearch_types::SearchEntityType::CallRecords,
             None,
         ),
-        enrich_crm_companies(&ctx, crm_access.as_ref(), crm_company),
+        enrich_crm_companies(ctx, crm_access.as_ref(), crm_company),
         enrich_search_response(
-            &ctx,
+            ctx,
             &user_context.user_id,
             calendar_event,
             opensearch_types::SearchEntityType::CalendarEvents,
@@ -184,11 +206,11 @@ pub async fn handler<
         sort_unified_search_results(results)
     };
 
-    Ok(Json(UnifiedSearchResponse {
+    Ok(UnifiedSearchResponse {
         results,
         next_cursor,
         query_filters,
-    }))
+    })
 }
 
 /// Sorts the unified results

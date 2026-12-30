@@ -3,6 +3,7 @@ import ArrowUpRightIcon from '@icon/system/regular/arrow-up-right.svg';
 import ArrowsClockwiseIcon from '@icon/system/regular/arrows-clockwise.svg';
 import DotsThreeIcon from '@icon/system/regular/dots-three.svg';
 import GearIcon from '@icon/system/regular/gear.svg';
+import KeyIcon from '@icon/system/regular/key.svg';
 import LinkBreakIcon from '@icon/system/regular/link-break.svg';
 import PencilSimpleIcon from '@icon/system/regular/pencil-simple.svg';
 import PowerIcon from '@icon/system/regular/power.svg';
@@ -13,6 +14,7 @@ import { match } from 'ts-pattern';
 export type ConnectionMenuIcon =
   | 'disable'
   | 'rename'
+  | 'key'
   | 'reconnect'
   | 'disconnect'
   | 'settings'
@@ -30,6 +32,7 @@ function MenuItemIcon(props: { item: ConnectionMenuItem }): JSX.Element {
   return match(props.item.icon)
     .with('disable', () => <PowerIcon class="size-4" />)
     .with('rename', () => <PencilSimpleIcon class="size-4" />)
+    .with('key', () => <KeyIcon class="size-4" />)
     .with('reconnect', () => <ArrowsClockwiseIcon class="size-4" />)
     .with('disconnect', () => <LinkBreakIcon class="size-4" />)
     .with('settings', () => <GearIcon class="size-4" />)
@@ -58,7 +61,7 @@ export function ConnectionMore(props: {
                 <Dropdown.Item
                   class={
                     item.danger
-                      ? 'text-failure data-highlighted:bg-failure-bg'
+                      ? 'text-failure data-highlighted:text-failure data-highlighted:bg-failure-bg'
                       : undefined
                   }
                   disabled={item.disabled}

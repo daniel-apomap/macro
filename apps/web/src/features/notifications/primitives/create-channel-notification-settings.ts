@@ -7,7 +7,10 @@ import {
 } from '@core/constant/featureFlags';
 import { catchToResult } from '@core/util/result';
 import type { ChannelEntity } from '@entity';
-import { isMentionsOnlyItem } from '@entity/utils/notification';
+import {
+  indexMutePreferences,
+  mentionsOnlyItemIds,
+} from '@entity/utils/notification';
 import { Telemetry } from '@macro-inc/observability';
 import { queryAccountSession } from '@queries/auth/account-scope';
 import {
@@ -156,14 +159,9 @@ export function createChannelNotificationSettings(sources: Sources) {
   /** Channels still on the legacy mentions-only level, which reads as their own settings. */
   const legacyMentionsOnlyIds = createMemo(() => {
     if (!queryReadyGate(mutedQuery)) return new Set<string>();
-    return new Set(
-      (mutedQuery.data ?? [])
-        .filter(
-          (item) =>
-            item.item_type === 'channel' &&
-            isMentionsOnlyItem(mutedQuery.data ?? [], item)
-        )
-        .map((item) => item.item_id)
+    return mentionsOnlyItemIds(
+      indexMutePreferences(mutedQuery.data ?? []),
+      'channel'
     );
   });
 
@@ -213,8 +211,11 @@ export function createChannelNotificationSettings(sources: Sources) {
     return { ...own, enabled: new Set(['channel_mention']) };
   };
 
-  const listFormat = () =>
-    new Intl.ListFormat(formatLocale(), { type: 'conjunction' });
+  // Each row reads its channel's view on every update; build the formatter
+  // once per locale rather than on every read.
+  const listFormat = createMemo(
+    () => new Intl.ListFormat(formatLocale(), { type: 'conjunction' })
+  );
 
   const failed = () =>
     toast.failure(t('channelSections.notificationSettingsFailed'));

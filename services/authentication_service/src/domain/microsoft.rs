@@ -1,6 +1,7 @@
 //! Owner-bound Microsoft linking and serialized refresh-token rotation.
 
 use chrono::{DateTime, Duration, Utc};
+use email_core::inbox_link_completion::{LinkCompletionDigest, LinkCompletionToken};
 use feature_flags_core::FeatureFlags;
 use macro_kms::SealedEnvelope;
 use macro_user_id::user_id::MacroUserIdStr;
@@ -20,7 +21,7 @@ mod test;
 
 /// PostHog flag that admits a user to new Outlook connections when the
 /// deployment switch is on. Reconnecting an existing inbox never reads it.
-pub const OUTLOOK_FLAG: &str = "enable-outlook";
+pub const OUTLOOK_FLAG: feature_flags_core::Flag = feature_flags_core::flags::ENABLE_OUTLOOK;
 
 /// The [`OUTLOOK_FLAG`] decision for one user, recorded as `outlook.flag`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
@@ -28,16 +29,9 @@ pub const OUTLOOK_FLAG: &str = "enable-outlook";
 pub enum OutlookFlag {
     On,
     Off,
-    /// The flags could not be loaded; new connections stay closed.
+    /// The flags could not be loaded, or no flag reader was given; new
+    /// connections stay closed.
     Error,
-    /// No flag provider is configured (local and tests); the switch decides.
-    Unconfigured,
-}
-
-impl OutlookFlag {
-    fn admits(self) -> bool {
-        matches!(self, Self::On | Self::Unconfigured)
-    }
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq, strum::IntoStaticStr)]
@@ -84,6 +78,16 @@ pub struct LinkAttempt {
 pub struct LinkStart {
     pub id: Uuid,
     pub authorization_url: String,
+}
+
+/// A consent the callback completed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CompletedLink {
+    /// Where the attempt's owner asked to return, from server state.
+    pub return_uri: Option<String>,
+    /// The token only the consenting browser receives; `/email/init` finishes
+    /// the attempt only for a caller that presents it.
+    pub completion: LinkCompletionToken,
 }
 
 /// The provider adapter verifies signature, issuer, audience, nonce and Graph /me.
@@ -141,6 +145,16 @@ impl MicrosoftAccessGrant {
     pub fn as_str(&self) -> &str {
         self.token.as_str()
     }
+
+    /// A grant of `token`, for fakes of [`MicrosoftAuth`].
+    #[cfg(test)]
+    pub(crate) fn for_test(token: &str, scopes: Vec<String>, cached: bool) -> Self {
+        Self {
+            token: Zeroizing::new(token.to_owned()),
+            scopes,
+            cached,
+        }
+    }
 }
 
 #[cfg_attr(test, mockall::automock)]
@@ -176,14 +190,16 @@ pub trait MicrosoftGrantRepository: Send + Sync {
         attempt: Uuid,
         owner: Uuid,
     ) -> Result<CompletedMicrosoftGrant, MicrosoftAuthError>;
-    /// Persists the grant and marks the same owner's pending link consumable in
-    /// one transaction. Reconnecting increments generation and fences rotation.
+    /// Persists the grant and marks the same owner's pending link consumable,
+    /// by the holder of the token `completion` digests, in one transaction.
+    /// Reconnecting increments generation and fences rotation.
     async fn complete_link(
         &self,
         attempt: &LinkAttempt,
         identity: &VerifiedGrant,
         envelope: &SealedEnvelope,
         grant_id: Uuid,
+        completion: &LinkCompletionDigest,
     ) -> Result<(), MicrosoftAuthError>;
     /// Resolves an active Outlook link's exact grant generation; never accepts a
     /// caller-supplied email address as proof of mailbox ownership.
@@ -295,7 +311,7 @@ pub trait MicrosoftAuth: Send + Sync {
         id: Uuid,
         identity_provider_id: &str,
         code: &str,
-    ) -> Result<Option<String>, MicrosoftAuthError>;
+    ) -> Result<CompletedLink, MicrosoftAuthError>;
     async fn disconnect_token(
         &self,
         link_id: Uuid,
@@ -335,7 +351,7 @@ struct CachedToken {
 
 pub struct MicrosoftAuthService<R, P, F> {
     connections_enabled: bool,
-    /// `None` when no flag provider is configured; see [`OutlookFlag::Unconfigured`].
+    /// `None` until [`Self::with_feature_flags`]: new connections stay closed.
     feature_flags: Option<F>,
     repo: R,
     provider: P,
@@ -348,8 +364,8 @@ impl<R, P, F> MicrosoftAuthService<R, P, F> {
         self.connections_enabled = enabled;
         self
     }
-    pub fn with_feature_flags(mut self, feature_flags: Option<F>) -> Self {
-        self.feature_flags = feature_flags;
+    pub fn with_feature_flags(mut self, feature_flags: F) -> Self {
+        self.feature_flags = Some(feature_flags);
         self
     }
     pub fn new(repo: R, provider: P, cipher: Arc<dyn MicrosoftTokenCipher>) -> Self {
@@ -367,14 +383,14 @@ impl<R, P, F> MicrosoftAuthService<R, P, F> {
 impl<R, P, F: FeatureFlags> MicrosoftAuthService<R, P, F> {
     async fn outlook_flag(&self, user: &MacroUserIdStr<'_>) -> OutlookFlag {
         let flag = match &self.feature_flags {
-            None => OutlookFlag::Unconfigured,
+            None => OutlookFlag::Error,
             Some(feature_flags) => match feature_flags.load(user).await {
                 Ok(flags) if flags.is_enabled(OUTLOOK_FLAG) => OutlookFlag::On,
                 Ok(_) => OutlookFlag::Off,
                 Err(error) => {
                     tracing::warn!(
                         error = ?error,
-                        flag = OUTLOOK_FLAG,
+                        flag = OUTLOOK_FLAG.key(),
                         "feature flags unavailable; new Outlook connections stay closed"
                     );
                     OutlookFlag::Error
@@ -386,7 +402,7 @@ impl<R, P, F: FeatureFlags> MicrosoftAuthService<R, P, F> {
     }
 
     async fn admits_new_connection(&self, user: &MacroUserIdStr<'_>) -> bool {
-        self.connections_enabled && self.outlook_flag(user).await.admits()
+        self.connections_enabled && self.outlook_flag(user).await == OutlookFlag::On
     }
 }
 
@@ -521,7 +537,7 @@ impl<R: MicrosoftGrantRepository, P: MicrosoftIdentityProvider, F: FeatureFlags>
         id: Uuid,
         identity_provider_id: &str,
         code: &str,
-    ) -> Result<Option<String>, MicrosoftAuthError> {
+    ) -> Result<CompletedLink, MicrosoftAuthError> {
         let attempt = self.repo.claim_link(id).await?;
         let result = async {
             if attempt.identity_provider_id != identity_provider_id {
@@ -550,15 +566,22 @@ impl<R: MicrosoftGrantRepository, P: MicrosoftIdentityProvider, F: FeatureFlags>
                 )
                 .await
                 .map_err(|_| MicrosoftAuthError::Unavailable)?;
+            // Anyone can be sent the consent URL the owner started; only the
+            // browser that consented gets this token back.
+            let completion = LinkCompletionToken::generate();
             self.repo
                 .complete_link(
                     &attempt,
                     &identity,
                     &envelope,
                     macro_uuid::generate_uuid_v7(),
+                    &completion.digest(),
                 )
                 .await?;
-            Ok(attempt.return_uri.clone())
+            Ok(CompletedLink {
+                return_uri: attempt.return_uri.clone(),
+                completion,
+            })
         }
         .await;
         if result.is_err() {

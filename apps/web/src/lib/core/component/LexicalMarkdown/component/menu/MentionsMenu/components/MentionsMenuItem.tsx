@@ -7,7 +7,7 @@ import { UserIcon } from '@core/component/UserIcon';
 import { getShownEmailFor } from '@core/user';
 import { formatDuration } from '@core/util/duration';
 import { type ChannelEntity, isTaskEntity } from '@entity/types/entity';
-import { getTaskStatusOptionId } from '@entity/utils/task-properties';
+import { getTaskStatus } from '@entity/utils/task-properties';
 import CalendarBlankIcon from '@icon/system/regular/calendar-blank.svg';
 import ClockIcon from '@icon/system/regular/clock.svg';
 import EmailIcon from '@icon/system/regular/envelope.svg';
@@ -16,6 +16,7 @@ import { cn } from '@ui';
 import { createEffect, type JSX, Show } from 'solid-js';
 import { match } from 'ts-pattern';
 import type { MentionItem } from '../../../../utils/mentionsUtils';
+import { pointerMoved } from '../../pointerMoved';
 import { isBotMentionItem } from '../utils/botMention';
 import {
   getBlockNameFromEntity,
@@ -70,6 +71,12 @@ export function MentionsMenuItem(props: {
         name: data.title,
         detail: data.when,
       }))
+      .with({ kind: 'databaseRow' }, ({ data }) => ({
+        name: data.title || 'Untitled row',
+        detail:
+          [data.databaseName, data.tableName].filter(Boolean).join(' · ') ||
+          undefined,
+      }))
       .otherwise(() => ({ name: name(), detail: undefined }));
 
   const icon = () => {
@@ -108,6 +115,16 @@ export function MentionsMenuItem(props: {
         return <EntityIcon targetType="calendar" size="xs" />;
       case 'routine':
         return <EntityIcon targetType="routine" size="xs" />;
+      case 'pipeline':
+        return <EntityIcon targetType="pipeline" size="xs" />;
+      case 'databaseRow':
+        return (
+          <EntityIcon
+            targetType="database"
+            appearance={props.item.data.databaseAppearance}
+            size="xs"
+          />
+        );
 
       case 'entity':
         if (props.item.bucket === 'email') {
@@ -125,7 +142,7 @@ export function MentionsMenuItem(props: {
         if (isTaskEntity(props.item.data)) {
           return (
             <TaskStatusIcon
-              statusId={getTaskStatusOptionId(props.item.data)}
+              status={getTaskStatus(props.item.data)}
               completed={props.item.data.subType.is_completed}
               blocked={props.item.data.isBlocked}
               size="xs"
@@ -168,7 +185,9 @@ export function MentionsMenuItem(props: {
         props.itemAction(props.item);
         props.setOpen(false);
       }}
-      on:mousemove={() => props.setIndex(props.index)}
+      on:mousemove={(e) => {
+        if (pointerMoved(e)) props.setIndex(props.index);
+      }}
       aria-disabled={props.offline ? 'true' : undefined}
       data-mention-item={
         props.item.kind === 'entity' ? props.item.bucket : props.item.kind

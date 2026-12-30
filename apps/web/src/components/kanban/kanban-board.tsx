@@ -1,7 +1,7 @@
+import { ScrollArea } from '@core/component/ScrollArea';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { Key } from '@solid-primitives/keyed';
 import { makeResizeObserver } from '@solid-primitives/resize-observer';
-import { Scroll } from '@ui/components/Scroll';
 import {
   type Accessor,
   createContext,
@@ -101,13 +101,14 @@ function Root(props: {
   const [reveal, setReveal] = createSignal<Reveal>();
   let disposed = false;
   props.controlsRef?.({
-    revealColumn: (id) => requestReveal(id, 'column'),
-    revealFooter: (id) => requestReveal(id, 'footer'),
+    revealColumn: (id) => requestReveal({ kind: 'column', toLane: id }),
+    revealFooter: (id) => requestReveal({ kind: 'footer', toLane: id }),
+    revealCard: (lane, id) => requestReveal({ kind: 'card', id, toLane: lane }),
   });
-  function requestReveal(toLane: string, kind: 'column' | 'footer') {
+  function requestReveal(request: Reveal) {
     if (disposed) return;
     revealGeneration += 1;
-    setReveal({ kind, toLane, scope: props.animationScope });
+    setReveal({ ...request, scope: props.animationScope });
   }
   const motion = createLayoutAnimation({
     viewport: () => viewport,
@@ -428,79 +429,79 @@ function Columns(props: {
   });
 
   return (
-    <Scroll
-      orientation="horizontal"
-      scrollbars="horizontal"
-      autoHide={false}
-      scrollRef={(element) => {
-        releaseViewport?.();
-        viewport = element;
-        const release = board.attachViewport(element);
-        sizes.observe(element);
-        releaseViewport = () => {
-          sizes.unobserve(element);
-          release();
-        };
-      }}
+    <ScrollArea.Root
       onWheel={wheel.onWheel}
-      class="ph-no-capture min-h-0 min-w-0 w-full flex-1"
-      viewportProps={{
-        tabindex: -1,
-        role: 'region',
-        'aria-label': props['aria-label'] ?? 'Kanban board',
-        'data-kanban-board-viewport': '',
-        class: 'pt-1 pb-4 outline-none',
-      }}
-      contentProps={{ style: { height: '100%' } }}
+      class="ph-no-capture h-full min-h-0 w-full min-w-0 flex-1"
     >
-      <div
-        class="relative h-full min-w-full"
-        data-kanban-board-columns
-        style={{ width: `${virtualizer.getTotalSize()}px` }}
+      <ScrollArea.Viewport
+        ref={(element: HTMLDivElement) => {
+          releaseViewport?.();
+          viewport = element;
+          const release = board.attachViewport(element);
+          sizes.observe(element);
+          releaseViewport = () => {
+            sizes.unobserve(element);
+            release();
+          };
+        }}
+        tabindex={0}
+        role="region"
+        aria-label={props['aria-label'] ?? 'Kanban board'}
+        data-kanban-board-viewport=""
+        class="h-full overflow-x-auto overflow-y-hidden pt-1 pb-4 outline-none focus-visible:ring focus-visible:ring-inset focus-visible:ring-accent"
       >
-        <Key each={virtualItems()} by="key">
-          {(item) => {
-            const key = item().key;
-            let slot!: HTMLDivElement;
-            onMount(() => {
-              sizes.observe(slot);
-              onCleanup(() => sizes.unobserve(slot));
-            });
+        <div
+          class="relative h-full min-w-full"
+          data-kanban-board-columns
+          style={{ width: `${virtualizer.getTotalSize()}px` }}
+        >
+          <Key each={virtualItems()} by="key">
+            {(item) => {
+              const key = item().key;
+              let slot!: HTMLDivElement;
+              onMount(() => {
+                sizes.observe(slot);
+                onCleanup(() => sizes.unobserve(slot));
+              });
 
-            return (
-              <div
-                ref={slot}
-                class="absolute top-0 h-full w-84"
-                data-kanban-board-column={key}
-                style={{ left: `${item().start}px` }}
-              >
-                <Show when={key === END_COLUMN_KEY}>{props.endColumn?.()}</Show>
-                <Show when={columnsById().get(String(key))}>
-                  {(column) => {
-                    // Cleanup runs after Show invalidates its column accessor.
-                    const columnId = column().id;
-                    const context: ColumnContextValue = {
-                      column,
-                      headerId: createUniqueId(),
-                      snapshot: scrollSnapshots.get(columnId),
-                      onSnapshot: (snapshot) => {
-                        scrollSnapshots.set(columnId, snapshot);
-                      },
-                    };
+              return (
+                <div
+                  ref={slot}
+                  class="absolute top-0 h-full w-84"
+                  data-kanban-board-column={key}
+                  style={{ left: `${item().start}px` }}
+                >
+                  <Show when={key === END_COLUMN_KEY}>
+                    {props.endColumn?.()}
+                  </Show>
+                  <Show when={columnsById().get(String(key))}>
+                    {(column) => {
+                      // Cleanup runs after Show invalidates its column accessor.
+                      const columnId = column().id;
+                      const context: ColumnContextValue = {
+                        column,
+                        headerId: createUniqueId(),
+                        snapshot: scrollSnapshots.get(columnId),
+                        onSnapshot: (snapshot) => {
+                          scrollSnapshots.set(columnId, snapshot);
+                        },
+                      };
 
-                    return (
-                      <ColumnContext.Provider value={context}>
-                        {props.children(column)}
-                      </ColumnContext.Provider>
-                    );
-                  }}
-                </Show>
-              </div>
-            );
-          }}
-        </Key>
-      </div>
-    </Scroll>
+                      return (
+                        <ColumnContext.Provider value={context}>
+                          {props.children(column)}
+                        </ColumnContext.Provider>
+                      );
+                    }}
+                  </Show>
+                </div>
+              );
+            }}
+          </Key>
+        </div>
+      </ScrollArea.Viewport>
+      <ScrollArea.Scrollbar horizontal autoHide={false} />
+    </ScrollArea.Root>
   );
 }
 
@@ -566,6 +567,8 @@ function Cards(props: {
   footer?: JSX.Element;
   /** What the cards are, for each column's accessible name. */
   itemsLabel?: string;
+  /** Each column's whole accessible name, for a caller that translates it. */
+  laneLabel?: (columnLabel: string) => string;
 }) {
   const board = useBoardContext();
   const lane = useColumnContext();
@@ -623,71 +626,72 @@ function Cards(props: {
   });
 
   return (
-    <Scroll
-      orientation="vertical"
-      scrollbars="vertical"
-      autoHide
-      autoHideDelay={200}
-      revealOn="hover"
-      hovered={hovered()}
-      fill={false}
-      scrollRef={(element) => {
-        viewport = element;
-      }}
-      class="min-h-0 flex-auto"
-      viewportProps={{
-        role: 'region',
-        'aria-label': `${lane.column().label} ${props.itemsLabel ?? 'items'}`,
-        'aria-labelledby': lane.headerId,
-        tabindex: 0,
-        'data-kanban-board-scroll': lane.column().id,
-        'data-kanban-scroll': '',
-        style: { 'overflow-anchor': 'none' },
-      }}
-    >
-      <div
-        class="relative w-full"
-        data-kanban-board-rows
-        style={{ height: `${virtualizer.getTotalSize()}px` }}
+    <ScrollArea.Root class="min-h-0 w-full flex-auto">
+      <ScrollArea.Viewport
+        ref={(element: HTMLDivElement) => {
+          viewport = element;
+        }}
+        role="region"
+        aria-label={
+          props.laneLabel?.(lane.column().label) ??
+          `${lane.column().label} ${props.itemsLabel ?? 'items'}`
+        }
+        aria-labelledby={lane.headerId}
+        tabindex={0}
+        data-kanban-board-scroll={lane.column().id}
+        data-kanban-scroll=""
+        style={{ 'overflow-anchor': 'none' }}
+        class="flex-auto overflow-x-hidden"
       >
-        <Key each={virtualItems()} by="key">
-          {(item) => {
-            const key = String(item().key);
-            let row: HTMLDivElement | undefined;
+        <div
+          class="relative w-full"
+          data-kanban-board-rows
+          style={{ height: `${virtualizer.getTotalSize()}px` }}
+        >
+          <Key each={virtualItems()} by="key">
+            {(item) => {
+              const key = String(item().key);
+              let row: HTMLDivElement | undefined;
 
-            createEffect(
-              on(
-                () => item().index,
-                () => {
-                  // Measure after content mounts, and again if a stable key moves.
-                  queueMicrotask(() => {
-                    if (row?.isConnected) {
-                      virtualizer.measureElement(row);
-                    }
-                  });
-                }
-              )
-            );
+              createEffect(
+                on(
+                  () => item().index,
+                  () => {
+                    // Measure after content mounts, and again if a stable key moves.
+                    queueMicrotask(() => {
+                      if (row?.isConnected) {
+                        virtualizer.measureElement(row);
+                      }
+                    });
+                  }
+                )
+              );
 
-            return (
-              <div
-                ref={row}
-                data-index={item().index}
-                data-kanban-card-layout
-                data-kanban-next-id={rows()[item().index + 1]}
-                class="absolute left-0 top-0 w-full"
-                style={{ transform: `translateY(${item().start}px)` }}
-              >
-                {props.children(key)}
-              </div>
-            );
-          }}
-        </Key>
-        <KanbanCardInsertion laneId={lane.column().id} />
-      </div>
-      <Show when={rows().length === 0}>{props.empty}</Show>
-      {props.footer}
-    </Scroll>
+              return (
+                <div
+                  ref={row}
+                  data-index={item().index}
+                  data-kanban-card-layout
+                  data-kanban-next-id={rows()[item().index + 1]}
+                  class="absolute left-0 top-0 w-full"
+                  style={{ transform: `translateY(${item().start}px)` }}
+                >
+                  {props.children(key)}
+                </div>
+              );
+            }}
+          </Key>
+          <KanbanCardInsertion laneId={lane.column().id} />
+        </div>
+        <Show when={rows().length === 0}>{props.empty}</Show>
+        {props.footer}
+      </ScrollArea.Viewport>
+      <ScrollArea.Scrollbar
+        reveal="hover"
+        revealed={hovered()}
+        hideDelay={200}
+      />
+    </ScrollArea.Root>
   );
 }
 

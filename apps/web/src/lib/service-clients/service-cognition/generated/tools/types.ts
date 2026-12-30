@@ -4736,6 +4736,17 @@ export type CommentAnchor =
        */
       region?: VideoRegion | null;
       type: 'video';
+    }
+  | {
+      /**
+       * Durable editor node identifier.
+       */
+      blockId: string;
+      /**
+       * The block type captured by the editor, trimmed and bounded.
+       */
+      blockType?: string | null;
+      type: 'markdownBlock';
     };
 /**
  * Read actual editor content or the respondent-safe projection.
@@ -5175,6 +5186,95 @@ export type ModelMediaType = 'image';
  * The media type of a model image; only PNG.
  */
 export type ModelImageMediaType = 'image/png';
+/**
+ * What the gate decided about a [`CodeModeKind::Permissions`] execution,
+ * on its record and receipt. Absent on TypeScript executions and on
+ * permission executions that asked nothing, so flag-off records and
+ * receipts serialize exactly as on main.
+ */
+export type ExecutionPermission =
+  | {
+      /**
+       * The denied methods.
+       */
+      methods: GatedMethod[];
+      status: 'blocked';
+    }
+  | {
+      reason: DeclineReason;
+      /**
+       * The methods asked about.
+       */
+      methods: GatedMethod[];
+      status: 'declined';
+    }
+  | {
+      /**
+       * The methods asked about.
+       */
+      asked: GatedMethod[];
+      /**
+       * Who approved it.
+       */
+      answeredBy?: string | null;
+      scope: AllowScope;
+      status: 'allowed';
+    };
+/**
+ * A method as called on its receiver: the namespace path for namespace
+ * calls (`tasks.create`), the class name for object calls (`Task.rename`).
+ */
+export type MethodKey = string;
+/**
+ * What a method does, from its SDK tag: `@readonly`, `@write`, `@send` or
+ * `@destructive`.
+ */
+export type Kind = 'read' | 'write' | 'send' | 'delete';
+/**
+ * What happens when an agent calls a method. Ordered by strictness:
+ * `Allow < Ask < Deny`.
+ */
+export type PermissionState = 'allow' | 'ask' | 'deny';
+/**
+ * Where a resolved state came from, most specific first.
+ */
+export type Level =
+  | 'session'
+  | 'method'
+  | 'entity_kind'
+  | 'kind'
+  | 'default'
+  | 'unknown';
+/**
+ * Why an asked program didn't run.
+ */
+export type DeclineReason = 'denied' | 'cancelled' | 'expired';
+/**
+ * How far an approval reaches.
+ */
+export type AllowScope = 'once' | 'session';
+/**
+ * What a policy entry applies to. JSON: `{ "kind" }`, `{ "entity", "kind" }`
+ * or `{ "method" }`, nothing else.
+ */
+export type Target =
+  | {
+      kind: Kind;
+    }
+  | {
+      /**
+       * The SDK entity, e.g. `tasks` or `crm`.
+       */
+      entity: string;
+      kind: Kind;
+    }
+  | {
+      method: MethodKey;
+    };
+/**
+ * The id of a policy, shared by every agent that uses it.
+ */
+export type PolicyId = string;
 export type ContentType =
   | 'channel'
   | 'channel-message'
@@ -5196,6 +5296,31 @@ export type ReadThreadReadContent =
       formatted_preview: string;
       type: 'itemPreviews';
     };
+/**
+ * Whether a delegated run starts tucked-away (passive) or immediately in the
+ * background (active).
+ */
+export type SubagentMode = 'passive' | 'active';
+/**
+ * Which model & reasoning-effort tier a subagent run should use.
+ * Without one, runs default to [`SubagentTier::Hydrogen`].
+ */
+export type SubagentTier =
+  | 'flash'
+  | 'hydrogen'
+  | 'neon_low'
+  | 'neon_medium'
+  | 'neon_high'
+  | 'smart';
+/**
+ * How a run stands or ended.
+ */
+export type SubagentRunStatus =
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'running'
+  | 'needs_input';
 /**
  * Content of a bash code execution response - either a result or an error
  */
@@ -5336,7 +5461,7 @@ export type ToolActivityAction =
     };
 
 /**
- * Add another web domain an organization uses (a school's .edu and .com, say) to an existing CRM company, so its mail and new contacts are filed under that company instead of a separate one. The company keeps its name and primary domain. Refused for personal email providers, and for a domain another company of the team already tracks: the error names that company. Safe to repeat.
+ * Add another web domain an organization uses (a school's .edu and .com, say) to an existing CRM company, so its mail and new contacts are filed under that company instead of a separate one. The company keeps its name and primary domain. Refused for personal email providers, and for a domain another company of the team already tracks: the error names that company when the caller can see it. Safe to repeat.
  */
 export interface AddCompanyDomain {
   /**
@@ -5529,7 +5654,7 @@ export interface ToolNewEntry {
    */
   email?: string | null;
   /**
-   * Fields to fill in on the new entry, e.g. [{"field": "Stage", "value": "Lead"}, {"field": "Owner", "value": "me"}]. In a pipeline that tracks a record, Outcome is Open, Won, Lost or Declined (the team turned the deal down: closed, not lost) independently of Stage, and each monetary field has a separate currency field (e.g. Revenue currency): set its three-letter option code with the amount. New entries default to Open and USD. In a generic pipeline, e.g. [{"field": "Name", "value": "Launch site"}].
+   * Fields to fill in on the new entry, e.g. [{"field": "Stage", "value": "Lead"}, {"field": "Owner", "value": "me"}]. In a pipeline that tracks a record, Outcome is Open, Won, Lost or Declined (the team turned the deal down: closed, not lost) independently of Stage, and each monetary field has a separate currency field (e.g. Revenue currency): set its three-letter option code with the amount. New entries default to Open and the team's default currency (USD unless changed in CRM settings). In a generic pipeline, e.g. [{"field": "Name", "value": "Launch site"}].
    */
   set?: ToolFieldValue[];
 }
@@ -6628,7 +6753,7 @@ export interface ConfigureBotResponse {
   summary: string;
 }
 /**
- * Add a remote MCP server to the current user's connections by its URL, so their agents and chats can use its tools. Use when the user asks to connect, add, or install an MCP server they give you the URL of, or one whose official remote MCP URL you are sure of; never guess a URL. Most servers need the user to sign in afterwards: when the result says so, tell them to open Settings → Connections and click Connect next to the server. Its tools are available in new conversations once connected. A URL the user already has is left as it is.
+ * Add a remote MCP server to the current user's connections by its URL, so their agents and chats can use its tools. Use when the user asks to connect, add, or install an MCP server they give you the URL of, or one whose official remote MCP URL you are sure of; never guess a URL. Most servers need the user to sign in afterwards: when the result says so, tell them to open Settings → Integrations and click Connect next to the server. Its tools are available in new conversations once connected. A URL the user already has is left as it is.
  */
 export interface ConnectMcpServer {
   /**
@@ -7136,6 +7261,10 @@ export interface CrmCompanySearchResponseItem {
    * Whether the company is hidden from CRM listings.
    */
   hidden: boolean;
+  /**
+   * Whether the company is private: only its owner, the caller, sees it.
+   */
+  private?: boolean;
   /**
    * When the company was created.
    */
@@ -8632,7 +8761,7 @@ export interface ProjectChannelShare {
   access: string;
 }
 /**
- * Create a CRM pipeline: a board of deals that move through stages, such as a sales, renewals, fundraising, hiring or partnership pipeline. Each entry tracks a company or a contact, and the pipeline starts with the tracked record, Stage, Outcome, Owner, Revenue and Revenue currency fields; Outcome defaults to Open and currency to USD. Stage starts with the team's default stages unless `stages` gives others. Leave out `tracks` for a generic pipeline: a free-form table of entries that needs no company or contact, starting with only a Name field, plus a Stage field when `stages` is given. Only when the user asked for a new pipeline: look up the existing pipelines first so you do not create a duplicate. Returns the pipeline with its id and fields.
+ * Create a CRM pipeline: a board of deals that move through stages, such as a sales, renewals, fundraising, hiring or partnership pipeline. Each entry tracks a company or a contact, and the pipeline starts with the tracked record, Stage, Outcome, Owner, Revenue and Revenue currency fields; Outcome defaults to Open and currency to the team's default currency. Stage starts with the team's default stages unless `stages` gives others. Leave out `tracks` for a generic pipeline: a free-form table of entries that needs no company or contact, starting with only a Name field, plus a Stage field when `stages` is given. Only when the user asked for a new pipeline: look up the existing pipelines first so you do not create a duplicate. Returns the pipeline with its id and fields.
  */
 export interface CreatePipeline {
   /**
@@ -8891,11 +9020,12 @@ export interface RoutineConfiguration {
   dangerouslyOperateAsUser?: boolean | null;
 }
 /**
- * A Pipedream app a routine requires.
+ * An app a routine requires.
  */
 export interface RoutineApp {
   /**
-   * Pipedream app slug, e.g. `linear`.
+   * Integration id, e.g. `linear`. A legacy product id (`google_drive`)
+   * is stored as its integration (`google`).
    */
   appSlug: string;
   /**
@@ -9825,7 +9955,7 @@ export interface EditPipelineResponse {
   summary: string;
 }
 /**
- * Edit a PowerPoint (.pptx) presentation: an ordered batch of operations applied atomically and saved as a new version, so if any operation fails nothing is saved. To make a new deck from an existing one instead (a translation, a variant, a copy to rework), pass saveAs (when translating, cover every text shape, table cell, chart title and speaker note): the edited deck is created as a new presentation, whose documentId is returned for further batches, and the original is left unchanged; operations may then be empty for a plain copy. ReadPresentation first; address slides and shapes by the ids it reports (slide ids are not slide numbers). Positions and sizes are in points from the slide's top-left corner. Text offsets count characters within a paragraph; \n separates paragraphs. Colors are RRGGBB hex or theme names (accent1-accent6, tx1, tx2, bg1, bg2). Use setText to rewrite a shape's text (it keeps each paragraph's formatting), formatText/formatParagraphs for styling (the whole shape when no range is given), formatBody for a text box's margins, autofit, columns, and Text Direction (vertical or stacked text, in table cells too), addSlide with a layout name for new slides (title and body fill its placeholders), addShape for text boxes, preset shapes, lines, tables, charts, or images, setChartData/setChartType/setSeriesChartType/formatChart for charts the read marks editable (setSeriesChartType makes a combination chart, a series on a secondary axis), mergeCells/formatCells/setTableStyle/setTableGrid for tables (cell text through the text ops with cell), cropPicture/formatPicture for pictures (crop, fill or fit the frame, brightness, contrast, recolor, transparency), groupShapes/ungroupShape, setSlideLayout, setTransition, setAnimations/addAnimation/removeAnimations for a slide's click-through animations (entrance, emphasis, exit, and motion path effects by name, in playback order; setAnimations replaces the whole list and keeps listed existing ones), setShapeEffects for shadows, glows, soft edges, and reflections (by gallery preset name or options; formatText takes text shadow and glow too), setCustomGeometry to redraw a shape's outline as paths in shape-local points (moveTo/lineTo/cubicBezTo/quadBezTo/arcTo/close; the box follows the paths, keeping its formatting and text), mergeShapes to union/combine/fragment/intersect/subtract overlapping shapes (in selection order; the first shape's formatting and id win), SmartArt through addShape {kind: smartArt, layout, items: [{text, level}], colors, style}, editSmartArt (setText, addNode, deleteNode, promote, demote, moveUp, moveDown, setNodes, setLayout, setColors, setStyle, reset, by the node ids the read lists) and convertSmartArt (to shapes or text), equations with insertEquation (LaTeX-style linear text such as \frac{a}{b}, x^2, \sqrt{x}, \sum_{i=1}^{n}; without shape it makes a new centered text box) and setEquation (an equation stands in its paragraph as one U+FFFC character at the index the read lists; delete it with deleteText over that character), review comments with addComment/replyComment/editComment/resolveComment/deleteComment/deleteAllComments (thread ids from the read; legacy threads can only be edited or deleted; sign them with the user's name), slide masters and layouts by passing a master or layout id (the read lists them, at least 2147483648) as slide to shape, text, table, picture, or background ops so the change reaches every slide using it, plus addLayout/renameLayout/deleteLayout/insertPlaceholder/setLayoutOptions and setBackgroundStyle (1-12), setThemeColors/setThemeFonts to restyle the whole deck through its theme (prefer them over recoloring shapes one by one), setHeaderFooter for slide numbers, dates, and footers (omit slides to apply to all), setSlideSize to change the slide size (scale fit shrinks content to the new size), addSection/renameSection/removeSection/moveSection to organize slides into sections (by the section ids the read reports), setGuides to replace the deck's drawing guides, and replaceText for find-and-replace across the deck. Ids of created slides and shapes are returned with the changed slides as they now read; check them. The result also shows the changed slides as images (up to 8, in at most two images; with saveAs, RenderPresentation the copy instead); look at them for overflowing or overlapping text, alignment and contrast, and fix what is wrong with another batch. Use RenderPresentation to look at other slides. The images are shown once and are not kept in the conversation. At most 100 operations.
+ * Edit a PowerPoint (.pptx) presentation: an ordered batch of operations applied atomically to the live presentation (anyone with it open sees the change), so if any operation fails nothing is saved. To make a new deck from an existing one instead (a translation, a variant, a copy to rework), pass saveAs (when translating, cover every text shape, table cell, chart title and speaker note): the edited deck is created as a new presentation, whose documentId is returned for further batches, and the original is left unchanged; operations may then be empty for a plain copy. ReadPresentation first; address slides and shapes by the ids it reports (slide ids are not slide numbers). Positions and sizes are in points from the slide's top-left corner. Text offsets count characters within a paragraph; \n separates paragraphs. Colors are RRGGBB hex or theme names (accent1-accent6, tx1, tx2, bg1, bg2). Use setText to rewrite a shape's text (it keeps each paragraph's formatting), formatText/formatParagraphs for styling (the whole shape when no range is given), formatBody for a text box's margins, autofit, columns, and Text Direction (vertical or stacked text, in table cells too), addSlide with a layout name for new slides (title and body fill its placeholders), addShape for text boxes, preset shapes, lines, tables, charts, or images, setChartData/setChartType/setSeriesChartType/formatChart for charts the read marks editable (setSeriesChartType makes a combination chart, a series on a secondary axis), mergeCells/formatCells/setTableStyle/setTableGrid for tables (cell text through the text ops with cell), cropPicture/formatPicture for pictures (crop, fill or fit the frame, brightness, contrast, recolor, transparency), groupShapes/ungroupShape, setSlideLayout, setTransition, setAnimations/addAnimation/removeAnimations for a slide's click-through animations (entrance, emphasis, exit, and motion path effects by name, in playback order; setAnimations replaces the whole list and keeps listed existing ones), setShapeEffects for shadows, glows, soft edges, and reflections (by gallery preset name or options; formatText takes text shadow and glow too), setCustomGeometry to redraw a shape's outline as paths in shape-local points (moveTo/lineTo/cubicBezTo/quadBezTo/arcTo/close; the box follows the paths, keeping its formatting and text), mergeShapes to union/combine/fragment/intersect/subtract overlapping shapes (in selection order; the first shape's formatting and id win), SmartArt through addShape {kind: smartArt, layout, items: [{text, level}], colors, style}, editSmartArt (setText, addNode, deleteNode, promote, demote, moveUp, moveDown, setNodes, setLayout, setColors, setStyle, reset, by the node ids the read lists) and convertSmartArt (to shapes or text), equations with insertEquation (LaTeX-style linear text such as \frac{a}{b}, x^2, \sqrt{x}, \sum_{i=1}^{n}; without shape it makes a new centered text box) and setEquation (an equation stands in its paragraph as one U+FFFC character at the index the read lists; delete it with deleteText over that character), review comments with addComment/replyComment/editComment/resolveComment/deleteComment/deleteAllComments (thread ids from the read; legacy threads can only be edited or deleted; sign them with the user's name), slide masters and layouts by passing a master or layout id (the read lists them, at least 2147483648) as slide to shape, text, table, picture, or background ops so the change reaches every slide using it, plus addLayout/renameLayout/deleteLayout/insertPlaceholder/setLayoutOptions and setBackgroundStyle (1-12), setThemeColors/setThemeFonts to restyle the whole deck through its theme (prefer them over recoloring shapes one by one), setHeaderFooter for slide numbers, dates, and footers (omit slides to apply to all), setSlideSize to change the slide size (scale fit shrinks content to the new size), addSection/renameSection/removeSection/moveSection to organize slides into sections (by the section ids the read reports), setGuides to replace the deck's drawing guides, and replaceText for find-and-replace across the deck. Ids of created slides and shapes are returned with the changed slides as they now read; check them. The result also shows the changed slides as images (up to 8, in at most two images; with saveAs, RenderPresentation the copy instead); look at them for overflowing or overlapping text, alignment and contrast, and fix what is wrong with another batch. Use RenderPresentation to look at other slides. The images are shown once and are not kept in the conversation. At most 100 operations.
  */
 export interface EditPresentation {
   /**
@@ -11060,7 +11190,7 @@ export interface GetBotWebhooksResponse {
   summary: string;
 }
 /**
- * Fetch one of the team's CRM companies by id, with its domains, contacts and property values (with select options). Uncopied legacy deal values are read-only and remain private on archived companies until restore. Use ListCompanies to find company ids. To change a custom property call SetEntityProperty with entity_type=company, the company id, and a property_definition_id / option id from this response. A company's deals (stage, owner, revenue) live on its pipeline entries: find them with FindPipelineEntries (recordIds = this company's id) and change them with UpdatePipelineEntries.
+ * Fetch one of the team's CRM companies by id, with its domains, contacts and custom property values (with select options). Legacy company deal fields (system Stage, Owner, Revenue and team single-select Deal Stage) are omitted on companies and remain frozen; do not try to set them. Use ListCompanies to find company ids. To change a custom property call SetEntityProperty with entity_type=company, the company id, and a property_definition_id / option id from this response. A company's deals (stage, owner, revenue) live on its pipeline entries: find them with FindPipelineEntries (recordIds = this company's id) and change them with UpdatePipelineEntries.
  */
 export interface GetCompany {
   /**
@@ -11147,6 +11277,10 @@ export interface CompanyContactItem {
    */
   linkedinUrl?: string | null;
   /**
+   * The contact's role at the company, such as Owner, when one was set.
+   */
+  role?: string | null;
+  /**
    * The contact's phone numbers in E.164.
    */
   phones?: string[];
@@ -11204,7 +11338,7 @@ export interface CompanyPropertyOption {
   displayValue: string;
 }
 /**
- * Get all properties attached to an entity (document, project, CRM company, etc.). Tasks are targeted as entity_type=document. Returns property definitions with their current values and available options for select-type properties. Select and tag values also come back resolved as human-readable labels in currentValueLabels. Tags are properties with dataType "tag"; only properties whose definitions the user can read (their own, their team's, and system fields) are returned. Use ListTags to see every tag available to the user, and SetEntityProperty with the tag definition id and add_option_ids/remove_option_ids to apply or remove tags. For task documents, system properties (Assignees, Status, Priority, Due Date, etc.) are always present — you can update them directly with SetEntityProperty using well-known IDs without calling this first. Start Date and Project appear only once set. For CRM companies (entity_type=company, entity_id=the company UUID) and contacts (entity_type=contact), this returns custom properties plus any uncopied legacy company deal values, which are read-only. Archived company values are copied only on restore. Copied deals live on pipeline entries (FindPipelineEntries).
+ * Get all properties attached to an entity (document, project, CRM company, etc.). Tasks are targeted as entity_type=document. Returns property definitions with their current values and available options for select-type properties. Select and tag values also come back resolved as human-readable labels in currentValueLabels. Tags are properties with dataType "tag"; only properties whose definitions the user can read (their own, their team's, and system fields) are returned. Use ListTags to see every tag available to the user, and SetEntityProperty with the tag definition id and add_option_ids/remove_option_ids to apply or remove tags. For task documents, system properties (Assignees, Status, Priority, Due Date, etc.) are always present — you can update them directly with SetEntityProperty using well-known IDs without calling this first. Start Date and Project appear only once set. For CRM companies (entity_type=company, entity_id=the company UUID) and contacts (entity_type=contact), this returns custom properties; legacy company deal fields (system Stage, Owner, Revenue and team single-select Deal Stage) are omitted on companies and remain frozen (do not try to set them). Deals live on pipeline entries (FindPipelineEntries).
  */
 export interface GetEntityProperties {
   /**
@@ -12317,7 +12451,7 @@ export interface ImportNotionPageResponse {
   message: string;
 }
 /**
- * Import a CSV into a CRM pipeline as new deals (entries), such as a pipeline export or a sheet of deals. In a company pipeline each row needs a domain (Domain, Domains or Website column) and may name the company (Company); in a contact pipeline each row needs an Email and may name the contact (Contact). Missing companies and contacts are created. Other columns fill the pipeline fields with the same name (Stage, Owner as an email, Outcome, Revenue, Revenue currency, custom fields); stage labels the pipeline lacks are added. Missing currencies default to USD; unknown currency or Outcome labels are refused instead of silently changed. Records already in the pipeline are not added again, so retrying an interrupted import adds only what is missing; several rows for one new record become separate deals. Use it instead of adding deals one at a time. Give the CSV as text in csv, or as documentId for a CSV file in Macro, which is the way to pass an uploaded file. Returns counts and the rows that could not be added.
+ * Import a CSV into a CRM pipeline as new deals (entries), such as a pipeline export or a sheet of deals. In a company pipeline each row needs a domain (Domain, Domains or Website column) and may name the company (Company); in a contact pipeline each row needs an Email and may name the contact (Contact). Missing companies and contacts are created. Other columns fill the pipeline fields with the same name (Stage, Owner as an email, Outcome, Revenue, Revenue currency, custom fields); stage labels the pipeline lacks are added. Missing currencies default to the team's default currency; unknown currency or Outcome labels are refused instead of silently changed. Records already in the pipeline are not added again, so retrying an interrupted import adds only what is missing; several rows for one new record become separate deals. Use it instead of adding deals one at a time. Give the CSV as text in csv, or as documentId for a CSV file in Macro, which is the way to pass an uploaded file. Returns counts and the rows that could not be added.
  */
 export interface ImportPipelineCsv {
   /**
@@ -13124,7 +13258,7 @@ export interface ToolTableSummary {
   sqlName: string;
 }
 /**
- * Browse the user's Macro workspace to see recent items they have access to. Returns Macro documents, agent sessions, projects, emails, chat channels, call records, and foreign entities. Use this to get an overview of what the user has been working on or to find items by type. Start here for activity-summary questions such as "what happened today", "what's going on", "catch me up", or "what happened in standup today"; apply precise time, type, channel, or mailbox filters when the user gives that scope. For Macro task requests such as "list my tasks", "tasks assigned to me", or "tasks I completed yesterday", prefer this tool over external task trackers such as Linear unless the user explicitly asks for Linear. Macro tasks are document items with df subtype {"l":{"dst":"task"}} and includeTypes ["document"]. Filter task Status and Assignees through propf using entity_type TASK: Status property 00000001-0000-0000-0000-000000000002, Completed option 00000001-0000-0000-0002-000000000004, Assignees property 00000001-0000-0000-0000-000000000001. The current user's assignee entity id is their Macro user id, usually macro|<their email address from context>. For "completed yesterday", combine status Completed, assigned-to-me, and a df updatedAt yesterday window with ua gte/lt ISO timestamps. Returned documents, projects, emails, and call records include the tags visible to the user as {label, scope} pairs. To filter by tag (e.g. "my items tagged bug-report"), pass the tag labels in the tags argument — ListTags shows which tags exist. For finding specific items by name or content, use the search tool instead.
+ * Browse the user's Macro workspace to see recent items they have access to. Returns Macro documents, agent sessions, projects, emails, chat channels, call records, and foreign entities. Use this to get an overview of what the user has been working on or to find items by type. Start here for activity-summary questions such as "what happened today", "what's going on", "catch me up", or "what happened in standup today"; apply precise time, type, channel, or mailbox filters when the user gives that scope. For Macro task requests such as "list my tasks", "tasks assigned to me", or "tasks I completed yesterday", prefer this tool over external task trackers such as Linear unless the user explicitly asks for Linear. Macro tasks are document items with df subtype {"l":{"dst":"task"}} and includeTypes ["document"]. Filter task Status and Assignees through propf using entity_type TASK: Status property 00000001-0000-0000-0000-000000000002, filtered by status group (backlog, unstarted, started, completed, canceled) so every status in the group matches, built-in or custom; Assignees property 00000001-0000-0000-0000-000000000001. The current user's assignee entity id is their Macro user id, usually macro|<their email address from context>. For "completed yesterday", combine status group completed, assigned-to-me, and a df updatedAt yesterday window with ua gte/lt ISO timestamps. Returned documents, projects, emails, and call records include the tags visible to the user as {label, scope} pairs. To filter by tag (e.g. "my items tagged bug-report"), pass the tag labels in the tags argument — ListTags shows which tags exist. For finding specific items by name or content, use the search tool instead.
  */
 export interface ListEntities {
   /**
@@ -13137,13 +13271,13 @@ export interface ListEntities {
   favoritesOnly?: boolean;
   sortBy?: SortBy;
   /**
-   * Full soup AST document filter (df). Use the same shape as /items/soup/ast, e.g. {"l":{"id":"..."}}. For Macro tasks, use {"l":{"dst":"task"}}; for skills, {"l":{"dst":"skill"}}. For "completed yesterday", AND the task subtype with updatedAt bounds, e.g. {"&":[{"l":{"dst":"task"}},{"&":[{"l":{"ua":{"gte":"<start>"}}},{"l":{"ua":{"lt":"<end>"}}}]}]} using ISO timestamps.
+   * Full soup AST document filter (df). Use the same shape as /items/soup/ast, e.g. {"l":{"id":"..."}}. For Macro tasks, use {"l":{"dst":"task"}}; for skills, {"l":{"dst":"skill"}}. For "completed yesterday", AND the task subtype with updatedAt bounds, e.g. {"&":[{"l":{"dst":"task"}},{"&":[{"l":{"ua":{"gte":"<start>"}}},{"l":{"ua":{"lt":"<end>"}}}]}]} using ISO timestamps. A range may also be one literal: {"l":{"ua":{"gte":"<start>","lt":"<end>"}}}; ca (createdAt) and ua take gt/gte/lt/lte.
    */
   df?: {
     [k: string]: unknown;
   };
   /**
-   * Full soup AST project filter (pf).
+   * Full soup AST project filter (pf). Filter by createdAt (ca) or updatedAt (ua) with gt/gte/lt/lte ISO timestamps, e.g. {"l":{"ua":{"gte":"<start>","lt":"<end>"}}}.
    */
   pf?: {
     [k: string]: unknown;
@@ -13189,7 +13323,7 @@ export interface ListEntities {
     [k: string]: unknown;
   };
   /**
-   * Full soup AST property filter (propf). Use this for Macro task Status, Assignees, Priority, and other entity properties. For task Status Completed: {"l":{"pd":"00000001-0000-0000-0000-000000000002","et":"TASK","v":{"so":"00000001-0000-0000-0002-000000000004"}}}. For tasks assigned to the current user: {"l":{"pd":"00000001-0000-0000-0000-000000000001","et":"TASK","v":{"er":"macro|user@example.com"}}}. Combine both with &: {"&":[statusCompleted, assignedToMe]}. Prefer this over Linear tools for unqualified task requests.
+   * Full soup AST property filter (propf). Use this for Macro task Status, Assignees, Priority, and other entity properties. For completed tasks, filter the Status group: {"l":{"pd":"00000001-0000-0000-0000-000000000002","et":"TASK","v":{"og":"completed"}}}; groups are backlog, unstarted, started, completed and canceled, and match every status in them. {"so":<option id>} matches one option. For tasks assigned to the current user: {"l":{"pd":"00000001-0000-0000-0000-000000000001","et":"TASK","v":{"er":"macro|user@example.com"}}}. Combine both with &: {"&":[statusCompleted, assignedToMe]}. Prefer this over Linear tools for unqualified task requests.
    */
   propf?: {
     [k: string]: unknown;
@@ -13592,7 +13726,7 @@ export interface NotificationItem {
   senderId?: string | null;
 }
 /**
- * List the user's CRM pipelines (deal pipelines, sales pipelines, hiring or partner pipelines) with their stages and fields. A pipeline holds entries (deals); each entry tracks one CRM company or contact and has its own fields, such as Stage, Outcome, Owner, Revenue and Revenue currency. Outcome is Open, Won, Lost or Declined independently of Stage: Declined is a deal the team turned down, closed but not lost, so leave it out of lost counts and win rates; monetary amounts use their paired currency field (USD by default). A generic pipeline has no `tracks`: its entries are free-form rows of fields, with no company or contact. Each pipeline lists its id, whether it tracks companies or contacts, the user's access, and its fields in order with their types; a select field lists its options, so Stage lists the pipeline's stages from first to last. Call this first whenever the user talks about deals, a pipeline, a stage, or moving a company or contact along, then use FindPipelineEntries, AddToPipeline and UpdatePipelineEntries with the returned pipelineId and field names. Use EditPipeline with a returned saved view id to change its sort for everyone using that view. All records is a personal browser setting and is not a saved view; explain that limitation instead of claiming to change it. When the user names no pipeline and there is exactly one, use it; when several could match, ask which one.
+ * List the user's CRM pipelines (deal pipelines, sales pipelines, hiring or partner pipelines) with their stages and fields. A pipeline holds entries (deals); each entry tracks one CRM company or contact and has its own fields, such as Stage, Outcome, Owner, Revenue and Revenue currency. Outcome is Open, Won, Lost or Declined independently of Stage: Declined is a deal the team turned down, closed but not lost, so leave it out of lost counts and win rates; monetary amounts use their paired currency field (the team's default currency by default). A generic pipeline has no `tracks`: its entries are free-form rows of fields, with no company or contact. Each pipeline lists its id, whether it tracks companies or contacts, the user's access, and its fields in order with their types; a select field lists its options, so Stage lists the pipeline's stages from first to last. Call this first whenever the user talks about deals, a pipeline, a stage, or moving a company or contact along, then use FindPipelineEntries, AddToPipeline and UpdatePipelineEntries with the returned pipelineId and field names. Use EditPipeline with a returned saved view id to change its sort for everyone using that view. All records is a personal browser setting and is not a saved view; explain that limitation instead of claiming to change it. When the user names no pipeline and there is exactly one, use it; when several could match, ask which one.
  */
 export type ListPipelines = {};
 /**
@@ -13764,7 +13898,7 @@ export interface ToolTeamInvite {
   role: string;
 }
 /**
- * Load tools by name (from the More Macro Tools list in your instructions, or from `SearchTools` results) so you can call them. After loading, invoke each tool by its name. Only load the tools you actually need.
+ * Load tools by name (from the More Macro Tools list in your instructions, or from `SearchTools` results) so you can call them. After loading, call each tool by its name when it is in your tool list and otherwise through `CallLoadedTool`, with the parameters the result gives. Only load the tools you actually need.
  */
 export interface LoadTools {
   /**
@@ -13778,7 +13912,7 @@ export interface LoadTools {
  */
 export interface LoadToolsResponse {
   /**
-   * Tools that are now loaded and callable by name.
+   * Tools that are now loaded and callable, with their parameters.
    */
   loaded: ToolMatch[];
   /**
@@ -13799,6 +13933,15 @@ export interface ToolMatch {
    * What the tool does.
    */
   description: string;
+  /**
+   * The input schema of a loaded tool. Kept in the result that loaded the
+   * tool, so the model reads it there and a replayed history repeats it
+   * byte for byte, whatever the catalog holds by then. Absent for a match
+   * that was not loaded, and in results recorded before it existed.
+   */
+  parameters?: {
+    [k: string]: unknown;
+  };
 }
 /**
  * Log time the user spent on a task, as the user: there is no logging time for someone else. Needs edit access to the task. One entry is at most 24 hours (1440 minutes); split longer work across days. The task's Time logged property is the sum of its entries and changes only through LogTime, never SetEntityProperty. Returns the entry and the task's new Time logged.
@@ -16573,6 +16716,11 @@ export interface ViewColumn {
    * Its width in pixels; the default when unset.
    */
   width?: number | null;
+  /**
+   * Whether its text cells wrap onto more lines instead of being cut off
+   * at the column's width. Left out, text cells wrap.
+   */
+  wrap?: boolean | null;
 }
 /**
  * How one lane shows in a board layout.
@@ -16620,7 +16768,7 @@ export interface SearchSkillsResponse {
   results: SkillSearchResult[];
 }
 /**
- * Find tools by keyword: Macro tools whose parameters are not loaded yet, and tools from connected integrations (e.g. Slack, Gmail, Linear, GitHub). The top matches are loaded automatically: call them by exact name on your next step. Matches past the auto-load cap come back under `additional_matches` and need `LoadTools` first. Tools sent with every request (such as `ExecuteCode`, when you have it) are never loaded by search; matching ones are named under `already_available`, so call them directly. Searching is cheap, so cast a wide net.
+ * Find tools by keyword: Macro tools whose parameters are not loaded yet, and tools from connected integrations (e.g. Slack, Gmail, Linear, GitHub). The top matches are loaded automatically, with their parameters: call them on your next step, by exact name when they are in your tool list and otherwise through `CallLoadedTool`. Matches past the auto-load cap come back under `additional_matches` and need `LoadTools` first. Tools sent with every request (such as `ExecuteCode`, when you have it) are never loaded by search; matching ones are named under `already_available`, so call them directly. Searching is cheap, so cast a wide net.
  */
 export interface SearchTools {
   /**
@@ -16635,8 +16783,8 @@ export interface SearchTools {
  */
 export interface SearchToolsResponse {
   /**
-   * Top matches, ranked by relevance. These are loaded: call them by exact
-   * name on the next step.
+   * Top matches, ranked by relevance. These are loaded, with their
+   * parameters: call them on the next step.
    */
   results: ToolMatch[];
   /**
@@ -16879,7 +17027,7 @@ export interface SetCompanyLogoResponse {
  *
  * Tasks always have these system properties (use these property_definition_id values directly):
  * - Assignees (00000001-0000-0000-0000-000000000001): entity type, multi-select. Use entity_refs with entity_type='user' and entity_id='macro|person@example.com' for people or 'bot|<agent UUID>' for agents. A task or project holds at most one agent, and only one the user can use (their own, their team's, or a built-in one); a second agent or anyone else's is refused, while replacing the agent in one write is allowed. Adding an agent starts it working on its own straight away, on the assigning user's AI allowance, replying in the task discussion; removing or replacing it never stops a session already running. Assign an agent only when asked.
- * - Status (00000001-0000-0000-0000-000000000002): select_string, single. Options: Not Started (00000001-0000-0000-0002-000000000001), In Progress (...0002), In Review (...0003), Completed (...0004), Canceled (...0005).
+ * - Status (00000001-0000-0000-0000-000000000002): select_string, single. Options: Backlog (...0006), Not Started (00000001-0000-0000-0002-000000000001), In Progress (...0002), In Review (...0003), Completed (...0004), Canceled (...0005), Duplicate (...0007); a task stores its own catalog's matching option.
  * - Priority (00000001-0000-0000-0000-000000000003): select_string, single. Options: Low (...0001), Medium (...0002), High (...0003), Urgent (...0004). Option IDs: 00000001-0000-0000-0003-0000000000XX.
  * - Due Date (00000001-0000-0000-0000-000000000004): date, single. Use date_value with ISO 8601, and date_has_time true when the user gave a time of day (see date_has_time for the time zone).
  * - Start Date (00000001-0000-0000-0000-000000000015): date, single, optional (absent until set). When work on the task begins; Due Date ends the range. Use date_value with ISO 8601, and date_has_time true when the user gave a time of day (see date_has_time for the time zone). The start never lands after the due date: a start set after it is saved as the due date, and a Due Date set before the start moves the start to it. When changing both dates, set the Due Date first.
@@ -16892,7 +17040,7 @@ export interface SetCompanyLogoResponse {
  * A task can belong to one project:
  * - Project (00000001-0000-0000-0000-000000000014): entity, single. Use entity_ref with entity_type='initiative' and the project UUID; send no value field to remove the task from its project. Setting it requires edit access to the task and the project. A task joining a project that has an agent is given that agent only if it has no agent of its own; it keeps its own. Changing a project's Assignees never changes the tasks already in it.
  *
- * CRM companies (entity_type='company', entity_id=the company UUID) and contacts (entity_type='contact', entity_id=the contact UUID) take the team's custom properties (a phone number, ...). Uncopied legacy company deal fields may still be returned by reads, but remain frozen; do not try to set them. Any member of the owning team can edit those of visible records; hidden records remain admin/owner-only. A company's deals (stage, owner, revenue) live on its pipeline entries: change them with UpdatePipelineEntries. A person's LinkedIn profile is the contact's own field, not a property.
+ * CRM companies (entity_type='company', entity_id=the company UUID) and contacts (entity_type='contact', entity_id=the contact UUID) take the team's custom properties (a phone number, ...). Legacy company deal fields (system Stage, Owner, Revenue and team single-select Deal Stage) are omitted from company reads and remain frozen; do not try to set them. Any member of the owning team can edit those of visible records; hidden records remain admin/owner-only. A company's deals (stage, owner, revenue) live on its pipeline entries: change them with UpdatePipelineEntries. A person's LinkedIn profile and role are the contact's own fields, not properties.
  *
  * Any entity (task, document, call, ...) can be associated with CRM records through these system properties:
  * - Companies (00000001-0000-0000-0000-00000000000c): entity, multi. Use entity_refs with entity_type='company' and the company UUID.
@@ -17721,7 +17869,7 @@ export interface WebSearchResult {
   content?: string | null;
 }
 /**
- * Find Macro SDK methods for ExecuteCode. Before writing a program, pass task, a short description of what the program must do, to receive the index of every relevant SDK entity in one call; skip it only when the indexes you need are already in context. An index lists each class, method and type by symbol with its signature; read the symbols you need with ReadCodeDocs. Never guess a method, its arguments or its result's fields. Request up to five entity names together for their indexes, e.g. entities omitted for size. Request topics for workflow guides. With no arguments, returns the compact entity catalog.
+ * Find Macro SDK methods for ExecuteCode. Before writing a program, pass task, a short description of what the program must do, to receive the index of every relevant SDK entity in one call; skip it only when the indexes you need are already in context. An index lists each class, method and type by symbol with its signature; read the symbols you need with ReadCodeDocs. Never guess a method, its arguments or its result's fields. Request up to five entities together for their indexes with names, e.g. names: ["tasks", "email"]. Request topics for workflow guides. With no arguments, returns the compact entity catalog.
  */
 export interface DescribeCodeTools {
   /**
@@ -17812,11 +17960,11 @@ export interface CodeGuide {
 /**
  * Copy turn_id from the current prompt’s hidden invocation context; never substitute another turn’s ID for a stale call. Run a TypeScript ES module in Deno. It is type-checked against the SDK before it runs: a program with type errors never runs, and the errors come back with their line numbers to fix. To fix or change a program this session already sent, whatever its outcome, pass revise: {execution_id: the executionId it reported, edits: [{old_text, new_text}]} instead of source, so only the changed lines go out, never the whole module again. Export async function main({macro, session, execution}: CodeContext); return {data: <JSON>}. Type every function parameter the checker cannot infer. Optional reviews: [{kind: "email" | "calendar", id: "..."}] defaults to an empty list when omitted. Optional images: up to 2 PNGs from the SDK, e.g. images: [await canvas.render()]; you see their pixels with the result, so return a render to look at a canvas. The host supplies real public Macro SDK handles authenticated as the explicitly selected acting_as account. Optional imports: import {Macro} from "@macro-inc/sdk"; import Handlebars from "handlebars". main also receives token, hosts, webAppUrl, sessionId and executionId for explicit SDK construction. Never print, return or persist token. No package installation.
  *
- * Prefer ExecuteCode for supported Macro work, including a single precise call. Entity indexes in context list each method with its signature. Before writing a program, read the symbols it needs with ReadCodeDocs for their parameters, options and return types, all together in one call, unless their reference is already in context. Use DescribeCodeTools for the index of an entity not in context or for workflow guides, requesting entities together (e.g. documents, email, ai, core).
+ * Prefer ExecuteCode for supported Macro work, including a single precise call, batching independent reads with Promise.all(...). Entity indexes and key symbol references are often already loaded in `<macro_sdk>` in context: go straight to ExecuteCode without calling DescribeCodeTools or ReadCodeDocs whenever the methods and types you need are already shown in context. Only call ReadCodeDocs (all needed symbols together in one call) for a symbol whose reference is not already in context, and only call DescribeCodeTools for an entity not loaded in context or for workflow guides.
  *
  * Never guess an SDK method, its arguments or its result's fields. Use only what this description, an index or a reference in context shows; read anything else first, an entity's index with DescribeCodeTools and a symbol's reference with ReadCodeDocs. Never wrap a call in try/catch or call it optionally (item.title?.()) to find out whether it exists.
  *
- * For editable email/calendar drafts, persist them with execution.reviews.create({kind, title, drafts}), then return reviews: [await review.reference()]. This does not send emails or create calendar events. Creation immediately presents a completed PresentReview ACP tool call, even while main continues. "Presented to the user" means saved in the conversation, not approved or sent. The saved cards remain usable after this execution and chat continues. User decisions arrive as typed system events referring to the same review ID. Use GetReview to read final drafts and confirmed outcomes; notifications never authorize repeating an action. To show the user what the program made, changed or found, present a view with await execution.views.present(view). It is checked and drawn at once, while main continues; nothing is saved and nothing comes back. When to present a view, and its format, are in the PresentView schema at the end of this description. Direct human-interactive tools and unsupported SDK operations remain available. Never sleep, call setTimeout or poll inside ExecuteCode to wait for something. To check back later, create a routine with a once trigger due shortly, macro.routines.create({trigger: {type: "once", at}, ...}), whose prompt says what to check and where to report, then finish; it runs within about a second of at.
+ * For editable email/calendar drafts, persist them with execution.reviews.create({kind, title, drafts}), then return reviews: [await review.reference()]. This does not send emails or create calendar events. To delete CRM companies and people, present kind 'crm_deletion' with one draft {records:[{type:'company'|'contact', id}]}; the user approves it only on its card. Creation immediately presents a completed PresentReview ACP tool call, even while main continues. "Presented to the user" means saved in the conversation, not approved or sent. The saved cards remain usable after this execution and chat continues. User decisions arrive as typed system events referring to the same review ID. Use GetReview to read final drafts and confirmed outcomes; notifications never authorize repeating an action. To show the user what the program made, changed or found, present a view with await execution.views.present(view). It is checked and drawn at once, while main continues; nothing is saved and nothing comes back. When to present a view, and its format, are in the PresentView schema at the end of this description. Direct human-interactive tools and unsupported SDK operations remain available. Never sleep, call setTimeout or poll inside ExecuteCode to wait for something. To check back later, create a routine with a once trigger due shortly, macro.routines.create({trigger: {type: "once", at}, ...}), whose prompt says what to check and where to report, then finish; it runs within about a second of at.
  *
  * Change the text of existing markdown documents and task bodies in place with the SDK document edit(instructions) method; pass {fast: true} for small edits, because a full edit can take tens of seconds of the execution deadline. Read and edit canvases with document.canvas(). Read, calculate and edit native spreadsheets with macro.documents.spreadsheet(document).
  *
@@ -17906,6 +18054,10 @@ export interface ExecutionReceipt {
    * Pixels of the images `main` returned in `images`, for the model.
    */
   modelMedia?: ModelImage[];
+  /**
+   * What the permission gate decided, as on the record.
+   */
+  permission?: ExecutionPermission | null;
 }
 /**
  * A bounded SDK operation observed during execution; not an authorization or write receipt.
@@ -17931,6 +18083,31 @@ export interface ModelImage {
    * Base64 PNG bytes.
    */
   data: string;
+}
+/**
+ * One method a gate decision is about: the catalog's description, its
+ * resolved state and where that came from.
+ */
+export interface GatedMethod {
+  method: MethodKey;
+  /**
+   * Its SDK entity; absent for a method the SDK doesn't know.
+   */
+  entity?: string | null;
+  /**
+   * The entity's display name; absent for an unknown method.
+   */
+  entityLabel?: string | null;
+  /**
+   * Its kind; absent for an unknown method.
+   */
+  kind?: Kind | null;
+  /**
+   * One line on what it does; absent for an unknown method.
+   */
+  summary?: string | null;
+  state: PermissionState;
+  level: Level;
 }
 /**
  * Read the Macro SDK reference for symbols named in an entity index or another reference: a class (Task), one of its methods (TaskNamespace.create) or a type (CreateReviewOptions). Request every symbol the next program needs together, up to ten. Each reference has the full signature, parameters, option fields and return type; read a result's type before using its fields. Symbols a reference names in backticks can be read the same way.
@@ -17970,6 +18147,147 @@ export interface SymbolReference {
    * Its TypeDoc reference; symbols it names in backticks can be read too.
    */
   reference: string;
+}
+/**
+ * Change what you may do in Macro. Call it when the person asks you to change your permissions, or after a program was blocked or declined and the person wants it allowed. A setting stricter than now (allow, then ask, then deny) applies at once. A looser one is only a proposal: the person sees it on a card and it takes effect only if they press Apply, so tell them and stop until they do. Never try blocked or declined work another way.
+ */
+export interface ChangePermissions {
+  /**
+   * 1 to 50 settings, each { target, state }. target is { kind } (read, write, send or delete), { entity, kind } for one SDK entity's methods of that kind, or { method } for one method key as called, e.g. Task.rename. state is allow, ask or deny.
+   */
+  set: PermissionChange[];
+  /**
+   * One plain sentence for the person on why, shown on the card.
+   */
+  reason: string;
+}
+/**
+ * One requested setting.
+ */
+export interface PermissionChange {
+  target: Target;
+  state: PermissionState;
+}
+/**
+ * `ChangePermissions`' result.
+ */
+export interface PermissionsChanged {
+  /**
+   * The agent.
+   */
+  agentId: string;
+  policyId: PolicyId;
+  /**
+   * The session the current states are for.
+   */
+  sessionId: string;
+  /**
+   * Why, as the agent told the person.
+   */
+  reason: string;
+  /**
+   * Stricter settings, already in effect.
+   */
+  applied: AppliedChange[];
+  /**
+   * Looser settings, in effect only once the person applies them.
+   */
+  proposed: ProposedChange[];
+  /**
+   * What the agent reads.
+   */
+  message: string;
+}
+/**
+ * A setting applied at once.
+ */
+export interface AppliedChange {
+  target: Target;
+  from: PermissionState;
+  to: PermissionState;
+}
+/**
+ * A looser setting, waiting for the person to apply it.
+ */
+export interface ProposedChange {
+  target: Target;
+  current: PermissionState;
+  proposed: PermissionState;
+  /**
+   * How many methods the target covers.
+   */
+  methodCount: number;
+}
+/**
+ * Show the person, as a card in the chat, what you may do in Macro: each permission's state (allow runs, ask waits for the person's approval, deny never runs) and where it is set. Call it when the person asks what you can do, or after a program was blocked or declined, so they can see why and change it. Read only: it changes nothing. To change a permission, use ChangePermissions. Never try blocked or declined work another way.
+ */
+export interface ShowPermissions {
+  /**
+   * Optional; omit to show each kind and every setting on your policy. Each is { kind } (read, write, send or delete), { entity, kind } for one SDK entity's methods of that kind, or { method } for one method key as called, e.g. Task.rename. At most 50.
+   */
+  targets?: Target[] | null;
+  /**
+   * Optional; one plain sentence for the person on why you are showing these.
+   */
+  reason?: string | null;
+}
+/**
+ * `ShowPermissions`' result: the agent's current permissions as a card.
+ */
+export interface PermissionsShown {
+  /**
+   * The agent.
+   */
+  agentId: string;
+  policyId: PolicyId;
+  /**
+   * The session the states are for.
+   */
+  sessionId: string;
+  /**
+   * Why the agent showed them, as it told the person.
+   */
+  reason?: string | null;
+  /**
+   * One row per target.
+   */
+  rows: PermissionRow[];
+  /**
+   * What the agent reads.
+   */
+  message: string;
+}
+/**
+ * One target's current permission.
+ */
+export interface PermissionRow {
+  target: Target;
+  state: PermissionState;
+  level: Level;
+  /**
+   * The methods it covers, for entity × kind and method targets; a kind
+   * covers too many to list.
+   */
+  methods?: MethodInfo[] | null;
+}
+/**
+ * One SDK method as the catalog describes it.
+ */
+export interface MethodInfo {
+  method: MethodKey;
+  /**
+   * Its SDK entity, e.g. `tasks`.
+   */
+  entity: string;
+  /**
+   * The entity's display name, e.g. `Tasks`.
+   */
+  entityLabel: string;
+  kind: Kind;
+  /**
+   * One line on what it does.
+   */
+  summary: string;
 }
 /**
  * Retrieve a chat thread's message history by its ID. Returns the conversation title and messages with their roles, content, and attachment references.
@@ -18041,6 +18359,158 @@ export interface MessageWithAttachments {
   content: string;
   date: string;
   attachmentIds: string[];
+}
+/**
+ * Hand one self-contained task to a subagent. The subagent has every Macro tool (search, documents, email, channels, calendar, tasks, projects, databases, code execution, the user's connected apps) and acts as the user; you have none. Always provide a crisp 2-6 word human `title` (never a prompt sentence). Use `mode: "active"` for all multi-task fan-outs (2+ parallel Delegate calls), workspace scans/overviews, multi-step creation, research, bulk work, or anything >2s (returns immediately with status `running` and zero wait; you will be notified automatically when it finishes). Use `mode: "passive"` only for a single quick 1-step lookup. Ask for top 5-8 concise highlights (<=1,500 chars), never exhaustive dumps. Before delegating something already done in this conversation, SearchRuns for it.
+ */
+export interface Delegate {
+  /**
+   * Short 2-6 word human label describing the work (e.g. 'Draft Q3 roadmap', 'Check Q3 revenue'). Never paste instructions or a full prompt sentence.
+   */
+  title: string;
+  /**
+   * The complete, self-contained task: goal, every detail it needs from the conversation (names, ids, dates, constraints), and the concise output shape (top 5-8 highlights under ~1,500 chars; never ask for exhaustive lists or raw IDs).
+   */
+  task: string;
+  /**
+   * Execution mode: use 'active' for all multi-task fan-outs (2+ parallel Delegate calls), workspace scans, creation, research, or anything >2s (returns immediately with zero wait); use 'passive' only for a single quick 1-step lookup/read.
+   */
+  mode?: SubagentMode | null;
+  /**
+   * Choose the model & reasoning-effort tier: 'flash' (fastest single-step lookups/reads/simple edits), 'hydrogen' (go-to default for concrete multi-tool execution, doc/task creation, structured updates, bulk fan-out), 'neon_low' (concrete multi-step work needing stronger tool precision), 'neon_medium' (rich synthesis, multi-source reports, careful audits), 'neon_high' (deepest reasoning / hardest open-ended analysis), or 'smart' (Opus — reserve ONLY for rare open-ended creative/frontier tasks). Defaults to 'hydrogen' when omitted.
+   */
+  tier?: SubagentTier | null;
+}
+/**
+ * What a delegation, stop, or follow-up message hands back to the model.
+ */
+export interface SubagentRun {
+  /**
+   * The run's session id, for `ReadRun`, `StopRun`, `MessageRun`, and links.
+   */
+  runId: string;
+  /**
+   * Short human label for this subagent task.
+   */
+  title: string;
+  mode: SubagentMode;
+  status: SubagentRunStatus;
+  /**
+   * The model the run's session was opened on.
+   */
+  model: string;
+  /**
+   * The selected tier (`flash`, `hydrogen`, `neon_low`, `neon_medium`,
+   * `neon_high`, `smart`), when known.
+   */
+  tier?: SubagentTier | null;
+  /**
+   * Reasoning effort configured on the run (`low`, `medium`, `high`), if set.
+   */
+  reasoningEffort?: string | null;
+  /**
+   * The run's final reply, background notice, or why there is none.
+   */
+  result: string;
+}
+/**
+ * Send a follow-up message or updated instructions to an existing subagent run in this conversation. Returns immediately with status 'running' while the subagent continues in the background, and notifies you automatically when it finishes.
+ */
+export interface MessageRun {
+  /**
+   * The runId from Delegate or SearchRuns.
+   */
+  runId: string;
+  /**
+   * Follow-up instructions or additions for this subagent.
+   */
+  message: string;
+}
+/**
+ * Read one of this conversation's subagent runs whole: its task, every tool call and result, and its answer. Use it when a run's answer left out something you now need.
+ */
+export interface ReadRun {
+  /**
+   * The runId from Delegate or SearchRuns.
+   */
+  runId: string;
+}
+/**
+ * A run's transcript, read back by [`SubagentRuns::read`].
+ */
+export interface SubagentRunTranscript {
+  /**
+   * The run's session id.
+   */
+  runId: string;
+  /**
+   * The model it was opened on.
+   */
+  model: string;
+  /**
+   * Its whole transcript, tool activity included, oldest first.
+   */
+  transcript: string;
+  /**
+   * Whether the transcript was cut to fit.
+   */
+  truncated: boolean;
+}
+/**
+ * Search the transcripts of this conversation's earlier subagent runs (their titles, tasks, tool activity and answers). Returns the best matches with their title, task, the start of their answer and their runId. An empty query lists the latest runs.
+ */
+export interface SearchRuns {
+  /**
+   * Words to look for; empty lists the latest runs.
+   */
+  query: string;
+}
+/**
+ * The runs a search found.
+ */
+export interface SearchRunsResponse {
+  /**
+   * Best first.
+   */
+  runs: SubagentRunSummary[];
+}
+/**
+ * A run found by [`SubagentRuns::search`].
+ */
+export interface SubagentRunSummary {
+  /**
+   * The run's session id.
+   */
+  runId: string;
+  /**
+   * Short human label for the run.
+   */
+  title: string;
+  /**
+   * The task it was given.
+   */
+  task: string;
+  /**
+   * The start of its final reply.
+   */
+  resultSnippet: string;
+  /**
+   * How many of the query's terms its transcript contains.
+   */
+  matchedTerms: number;
+  /**
+   * When it started.
+   */
+  startedAt: string;
+}
+/**
+ * Stop a running background subagent belonging to this conversation. Use this when the user asks to cancel or stop a subagent run.
+ */
+export interface StopRun {
+  /**
+   * The runId from Delegate or SearchRuns.
+   */
+  runId: string;
 }
 export interface Subagent {
   task: string;

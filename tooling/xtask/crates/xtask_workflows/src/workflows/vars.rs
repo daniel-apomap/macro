@@ -28,6 +28,7 @@ secret!(DD_APP_KEY);
 secret!(DOPPLER_TOKEN);
 secret!(GITHUB_TOKEN);
 secret!(IOS_RELEASE_DOPPLER_TOKEN);
+secret!(LAST_GREEN_TOKEN);
 secret!(MACOS_DEVELOPER_ID_CERTIFICATE_BASE64);
 secret!(MACOS_DEVELOPER_ID_CERTIFICATE_PASSWORD);
 secret!(MACOS_DEVELOPER_ID_PROVISIONING_PROFILE_BASE64);
@@ -35,9 +36,16 @@ secret!(MACOS_RELEASE_DOPPLER_TOKEN);
 secret!(MACRO_BUILD_ALERT_BOT_TOKEN);
 secret!(NIX_CACHE_SIGNING_KEY);
 secret!(POSTHOG_API_KEY);
+secret!(POST_MERGE_EVENT_WEBHOOK_TOKEN);
+secret!(PUBLIC_RELEASES_TOKEN);
 secret!(PULUMI_ACCESS_TOKEN);
 secret!(SEGMENT_WRITE_KEY);
 secret!(SEGMENT_WRITE_KEY_PRODUCTION);
+
+/// The time [`super::sync_public_releases`] mirrors releases from, a repo
+/// *variable* set when releases move to this repository: an ISO 8601 instant.
+/// Unset, the sync fails instead of guessing which releases are its to copy.
+pub const PUBLIC_RELEASES_SYNC_SINCE: Var = Var("PUBLIC_RELEASES_SYNC_SINCE");
 
 /// Webhook that posts to the Macro Alerts channel, a repo *variable*; it takes
 /// [`MACRO_BUILD_ALERT_BOT_TOKEN`] in an `x-macro-channel-bot-token` header.
@@ -117,9 +125,11 @@ pub const NEXTEST_TEST_THREADS: u32 = 32;
 
 /// Explicit Namespace cache-volume tag for the heavy compile jobs (check +
 /// test), apart from the profile's default volume — see
-/// [`crate::workflows::runners::Runner::with_cache_tag`]. The legacy tag name is
-/// retained so the existing warm volume is not invalidated.
-pub const CI_CACHE_TAG: &str = "sccache-ci";
+/// [`crate::workflows::runners::Runner::with_cache_tag`]. Not `sccache-ci`, the
+/// public repository's volume: its kept `target` was built in that
+/// repository's checkout path, which the units hold (`CARGO_MANIFEST_DIR`) and
+/// cargo does not rebuild for.
+pub const CI_CACHE_TAG: &str = "rust-ci";
 
 /// Namespace remote sccache shared by the cloud-storage compile/test jobs and
 /// the workspace dependency checks.
@@ -131,11 +141,16 @@ pub const CI_SCCACHE_NAME: &str = "sccache-ci";
 /// own volume — isolated both from the Rust CI volume ([`CI_CACHE_TAG`]) and
 /// from the other deploy workflows' heavily-churned default `linux-mid`
 /// volume.
+///
+/// Give a new web PR job this tag, not one of its own: Namespace keeps a tag's
+/// volume on the nodes that ran its jobs, so a tag with few jobs is missing
+/// from many nodes, and a job placed on one of those starts from an empty
+/// volume ("The more jobs you run, the more machines in the fleet hold the
+/// cache data", Namespace's cache volume docs). Caches keyed by content (Nix,
+/// Bun, wasm packages, Vitest's module cache) tolerate another job putting back
+/// an older copy. Only a job that must read back exactly what it wrote, such as
+/// [`WEB_CODEGEN_CACHE_TAG`]'s kept cargo `target`, needs a tag of its own.
 pub const WEB_CI_CACHE_TAG: &str = "web-ci";
-
-/// The runner volume of the pull requests' `Test (changed files)` job: a tag of
-/// its own, so it never waits on the same runners as Typecheck and Biome.
-pub const WEB_TEST_CHANGED_CACHE_TAG: &str = "web-ci-vitest";
 
 /// The runner volume and remote sccache of `Main Tests`' web suites on
 /// `main`, which no pull request job writes
@@ -143,8 +158,9 @@ pub const WEB_TEST_CHANGED_CACHE_TAG: &str = "web-ci-vitest";
 pub const MAIN_TESTS_WEB_CACHE_TAG: &str = "main-tests-web";
 
 /// The runner volume and remote sccache of `Main Tests`' workspace suite on
-/// `main`, which no pull request job writes.
-pub const MAIN_TESTS_CACHE_TAG: &str = "main-tests";
+/// `main`, which no pull request job writes. Not `main-tests`, for the reason
+/// [`CI_CACHE_TAG`] gives.
+pub const MAIN_TESTS_CACHE_TAG: &str = "main-tests-rust";
 
 /// The input of `Main Tests`' suite workflows that is `true` only when the
 /// run is of `main` itself. `Main Tests`' base job sets it from a
@@ -260,3 +276,56 @@ pub fn concurrency(prefix: &str) -> Concurrency {
         .then_else(github().run_id(), github().git_ref());
     Concurrency::new(format!("{prefix}-{run_or_ref}")).cancel_in_progress(true)
 }
+
+/// Explicit opt-in after the release publisher IAM roles exist.
+pub const RELEASES_S3_PUBLISH_ENABLED: Var = Var("RELEASES_S3_PUBLISH_ENABLED");
+/// The CloudFront distribution serving public release artifacts.
+pub const RELEASES_CLOUDFRONT_DISTRIBUTION_ID: Var = Var("RELEASES_CLOUDFRONT_DISTRIBUTION_ID");
+pub const RELEASES_PUBLISH_ROLE: &str =
+    "arn:aws:iam::569036502058:role/releases/releases-publish-prod";
+pub const RELEASES_CEF_PUBLISH_ROLE: &str =
+    "arn:aws:iam::569036502058:role/releases/releases-cef-publish-prod";
+pub const RELEASES_BUCKET: &str = "macro-releases-prod";
+pub const RELEASES_BASE_URL: &str = "https://releases.macro.com";
+pub const RELEASES_REGION: &str = "us-east-1";
+pub const RELEASES_REPOSITORY: &str = "macro-inc/macro-internal";
+
+/// Post-merge CI train mode, a repo *variable*:
+/// - unset or `off`: legacy behavior (`PR CI` + `Main Tests` + dev deploys from `main`).
+/// - `shadow`: run the four independent train lanes on `main`, cut `last-green`,
+///   and broadcast failure events while dev still deploys from `main`.
+/// - `active`: dev deploys exclusively from `last-green`, `PR CI` auto-clears
+///   same-repo PRs so merges and direct pushes to `main` are unblocked.
+pub const POST_MERGE_TRAIN: Var = Var("POST_MERGE_TRAIN");
+
+/// Set to `true` to freeze `last-green` advancement during an incident while
+/// lanes keep running and reporting failures.
+pub const POST_MERGE_TRAIN_HOLD: Var = Var("POST_MERGE_TRAIN_HOLD");
+
+/// Optional HTTP endpoint that receives structured JSON events
+/// (`macro.ci.lane_failed.v1`, `macro.ci.culprit_identified.v1`) for agent
+/// routers and event buses. Authenticated with [`POST_MERGE_EVENT_WEBHOOK_TOKEN`].
+pub const POST_MERGE_EVENT_WEBHOOK_URL: Var = Var("POST_MERGE_EVENT_WEBHOOK_URL");
+
+/// Protected forward-only ref tracking the newest `main` commit verified by
+/// every gating train lane.
+pub const LAST_GREEN_BRANCH: &str = "last-green";
+
+/// Coordinator-managed working ref pinned to the exact commit a checkpoint run
+/// is verifying so every lane tests the same tree without moving under it.
+pub const TRAIN_CHECKPOINT_BRANCH: &str = "train/checkpoint";
+
+/// Dedicated Namespace cache tag for the E2E lane so Playwright/WASM builds
+/// never clobber the web unit-test cache volume.
+pub const TRAIN_E2E_CACHE_TAG: &str = "train-e2e";
+
+/// Dedicated Namespace cache tag for the main static Rust check job so its
+/// kept `target` is isolated from test binaries and PR builds.
+pub const TRAIN_STATIC_RUST_CACHE_TAG: &str = "train-static-rust";
+
+/// Dedicated Namespace cache tag for the main static Web check jobs.
+pub const TRAIN_STATIC_WEB_CACHE_TAG: &str = "train-static-web";
+
+/// Dedicated Namespace cache tag for the main static Generated Code Check job
+/// so its kept `target` directory is never shared with PR runs.
+pub const TRAIN_STATIC_CODEGEN_CACHE_TAG: &str = "train-static-codegen";

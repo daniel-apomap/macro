@@ -374,6 +374,16 @@ pub trait ColumnDefinitionStore: Send + Sync + 'static {
         viewer: &Viewer,
         ids: &[PropertyDefinitionId],
     ) -> impl Future<Output = Result<Vec<PropertyDefinitionId>, Self::Error>> + Send;
+
+    /// Whether any of these CRM companies or people is a private record the
+    /// viewer can't see, or a person under one: a reference the properties
+    /// system refuses to add.
+    fn hides_crm_records(
+        &self,
+        viewer: &Viewer,
+        companies: &[uuid::Uuid],
+        contacts: &[uuid::Uuid],
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 }
 
 /// Liveness: tell open clients a database or table changed.
@@ -635,6 +645,24 @@ pub trait DatabaseRowReads: Send + Sync + 'static {
     ) -> impl Future<Output = Result<u64, DatabaseError>> + Send;
 }
 
+/// Row changes for a host that accepts them for a database it keeps from
+/// people whose own access would not let them write it (an artifact accepts
+/// its own database's rows from those who can use it). The host decides who
+/// may write and hands an internal receipt, as forms do; this decides what may
+/// be written. A port of its own, like [`DatabaseRowReads`].
+pub trait DatabaseRowWrites: Send + Sync + 'static {
+    /// [`DatabasesService::apply_ops`] for a batch of row inserts, updates
+    /// and deletes alone. Any other op (a table, column, option or view
+    /// change, which is structure) refuses the whole batch before anything is
+    /// written, as [`DatabaseError::InvalidOp`] naming that op.
+    fn apply_row_ops(
+        &self,
+        receipt: EntityAccessReceipt<EditAccessLevel>,
+        viewer: Viewer,
+        batch: OpBatch,
+    ) -> impl Future<Output = Result<Vec<OpResult>, DatabaseError>> + Send;
+}
+
 /// A database's own facts, for a domain that decides access itself and
 /// names something after a database (forms, for a form that created its own
 /// database). A port of its own, like [`DatabaseRowReads`], so the many
@@ -663,6 +691,35 @@ pub trait DatabaseReferenceReads: Send + Sync + 'static {
         kind: EntityKind,
         entity_ids: &[String],
     ) -> impl Future<Output = Result<Vec<ReferencingRow>, DatabaseError>> + Send;
+}
+
+/// Outbound repository port for searching rows across a pre-authorized set of
+/// database ids. Access checks belong in the domain service.
+pub trait DatabaseRowSearchRepo: Send + Sync + 'static {
+    /// The error type returned by persistence operations.
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Search rows of live databases within `database_ids` by case-insensitive
+    /// substring on their first-column title, or list the most recently updated
+    /// rows when `query` is empty, bounded by `limit`.
+    fn search_rows(
+        &self,
+        database_ids: &[DatabaseId],
+        query: &str,
+        limit: u16,
+    ) -> impl Future<Output = Result<Vec<crate::models::DatabaseRowSearchHit>, Self::Error>> + Send;
+}
+
+/// Cross-database row search scoped to the live databases the viewer can read
+/// (directly via `entity_access` or through a live form grant).
+pub trait DatabaseRowSearchService: Send + Sync + 'static {
+    /// Search accessible rows by title substring, or list recent rows when the
+    /// query is blank.
+    fn search_rows(
+        &self,
+        viewer: &Viewer,
+        request: crate::models::DatabaseRowSearchRequest,
+    ) -> impl Future<Output = Result<Vec<crate::models::DatabaseRowSearchHit>, DatabaseError>> + Send;
 }
 
 /// Lifecycle facts for trusted backend hosts that already know an entity id.

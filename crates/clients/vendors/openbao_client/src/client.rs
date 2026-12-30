@@ -102,7 +102,7 @@ impl OpenBaoClient {
     }
 
     /// Log in through the namespace's `macro` JWT mount.
-    #[tracing::instrument(skip_all, err, name = "openbao.login_team")]
+    #[tracing::instrument(skip_all, err, name = "openbao.login_team", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn login_team(
         &self,
         namespace: &str,
@@ -128,7 +128,7 @@ impl OpenBaoClient {
     }
 
     /// Log in through the parent's `macro-lifecycle` JWT mount.
-    #[tracing::instrument(skip_all, err, name = "openbao.login_lifecycle")]
+    #[tracing::instrument(skip_all, err, name = "openbao.login_lifecycle", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn login_lifecycle(
         &self,
         role: &str,
@@ -153,7 +153,7 @@ impl OpenBaoClient {
     }
 
     /// Read metadata without decrypting credential values.
-    #[tracing::instrument(skip_all, err, name = "openbao.metadata")]
+    #[tracing::instrument(skip_all, err, name = "openbao.metadata", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn metadata(
         &self,
         session: &Session,
@@ -186,7 +186,7 @@ impl OpenBaoClient {
     }
 
     /// Read exactly one version, or the current value when no version is supplied.
-    #[tracing::instrument(skip_all, err, name = "openbao.read")]
+    #[tracing::instrument(skip_all, err, name = "openbao.read", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn read<T: DeserializeOwned>(
         &self,
         session: &Session,
@@ -211,7 +211,7 @@ impl OpenBaoClient {
     }
 
     /// Write with an explicit CAS fence; no automatic retry on uncertain acceptance.
-    #[tracing::instrument(skip_all, err, name = "openbao.write")]
+    #[tracing::instrument(skip_all, err, name = "openbao.write", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn write<T: Serialize>(
         &self,
         session: &Session,
@@ -244,7 +244,7 @@ impl OpenBaoClient {
     }
 
     /// Destroy only the exact versions supplied; preserve metadata and its CAS fence.
-    #[tracing::instrument(skip_all, err, name = "openbao.destroy_versions")]
+    #[tracing::instrument(skip_all, err, name = "openbao.destroy_versions", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn destroy_versions(
         &self,
         session: &Session,
@@ -266,7 +266,7 @@ impl OpenBaoClient {
     }
 
     /// Import a TOTP seed under an immutable enrollment identity.
-    #[tracing::instrument(skip_all, err, name = "openbao.write_totp")]
+    #[tracing::instrument(skip_all, err, name = "openbao.write_totp", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn write_totp(
         &self,
         session: &Session,
@@ -294,7 +294,7 @@ impl OpenBaoClient {
     }
 
     /// Erase one TOTP enrollment; a missing key is already erased.
-    #[tracing::instrument(skip_all, err, name = "openbao.delete_totp")]
+    #[tracing::instrument(skip_all, err, name = "openbao.delete_totp", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn delete_totp(
         &self,
         session: &Session,
@@ -314,7 +314,7 @@ impl OpenBaoClient {
     }
 
     /// Obtain a code without ever formatting it.
-    #[tracing::instrument(skip_all, err, name = "openbao.read_totp")]
+    #[tracing::instrument(skip_all, err, name = "openbao.read_totp", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn totp(
         &self,
         session: &Session,
@@ -330,7 +330,7 @@ impl OpenBaoClient {
     }
 
     /// Request asynchronous namespace deletion; only a later GET 404 proves absence.
-    #[tracing::instrument(skip_all, err, name = "openbao.delete_namespace")]
+    #[tracing::instrument(skip_all, err, name = "openbao.delete_namespace", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn delete_namespace(
         &self,
         session: &Session,
@@ -351,7 +351,7 @@ impl OpenBaoClient {
     }
 
     /// Check namespace presence with the parent token. Policy denial is never absence.
-    #[tracing::instrument(skip_all, err, name = "openbao.namespace_exists")]
+    #[tracing::instrument(skip_all, err, name = "openbao.namespace_exists", fields(error.type = tracing::field::Empty, openbao.reason = tracing::field::Empty, http.response.status_code = tracing::field::Empty))]
     pub async fn namespace_exists(
         &self,
         session: &Session,

@@ -1,23 +1,23 @@
 import { t } from '@app/lib/i18n';
 import { fireAndForget } from '@core/util/fireAndForget';
 import type { DatabaseOpsError } from '@service-storage/databases';
-import type { CardPosition } from '@service-storage/generated/schemas/cardPosition';
 import type { ViewLayout } from '@service-storage/generated/schemas/viewLayout';
 import { Button } from '@ui/components/Button';
 import { ConfirmDialog } from '@ui/components/ConfirmDialog';
-import { Result, type ResultAsync } from 'neverthrow';
+import { Result } from 'neverthrow';
 import {
-  type Accessor,
   createMemo,
   createSignal,
   type JSX,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from 'solid-js';
 import { toast } from '../../../lib/core/component/Toast/Toast';
 import { engineFailure } from '../../../lib/core/database-sql/driver';
 import type { LaneKey } from '../../../lib/core/database-sql/generated/types';
+import type { BoardPositions } from '../../database-shared/board-positions';
 import { BoardMenu } from '../components/board-menu';
 import {
   DatabaseBoard,
@@ -44,36 +44,13 @@ import {
   isOptionColumn,
 } from '../core/database-view';
 import type { DatabaseRow } from '../core/table';
-import type {
-  CardMoved,
-  DatabaseViewState,
-  ViewChange,
-} from '../core/view-state';
+import type { DatabaseViewState, ViewChange } from '../core/view-state';
 import { laneValue, withLaneHidden, withLaneOrder } from '../core/views';
-import {
-  type DatabaseOpFailure,
-  databaseOpMessage,
-} from '../core/write-failure';
-import {
-  type BoardPositionsState,
-  boardViewState,
-  createBoardEngine,
-} from '../primitives/board-layout';
+import { databaseOpMessage } from '../core/write-failure';
+import { boardViewState, createBoardEngine } from '../primitives/board-layout';
 import type { RecordCreation } from '../primitives/record-actions';
 
 type BoardLayout = Extract<ViewLayout, { kind: 'board' }>;
-
-/** Where a board's card places come from, and how a move is written. */
-export type BoardPositions = {
-  /** Stable view identity; switching it retires pending visual moves and sort prompts. */
-  viewId?: string;
-  state: Accessor<BoardPositionsState>;
-  /** Reading this capability binds it to the current view for a pending move. */
-  setPositions?: (
-    change: (positions: CardPosition[]) => CardPosition[]
-  ) => void;
-  move?: (move: CardMove) => ResultAsync<CardMoved, DatabaseOpFailure>;
-};
 
 type DatabaseBoardViewProps = {
   view: DatabaseViewState;
@@ -87,7 +64,8 @@ type DatabaseBoardViewProps = {
   createPending: (intentId: string) => boolean;
   createComplete: (intentId: string) => boolean;
   onOpen: (rowId: string) => void;
-  onCreate: (creation: RecordCreation) => Promise<boolean>;
+  /** Saves a new record; absent where none may be started. */
+  onCreate?: (creation: RecordCreation) => Promise<boolean>;
   onCompose?: (values: Record<string, DatabaseCellValue>) => void;
   /** Adds an option to the group column; absent for viewers. */
   onAddGroup?: (
@@ -195,11 +173,16 @@ function GroupedBoard(
   const [moves, setMoves] = createSignal<
     { move: CardMove; tableVersion?: number }[]
   >([]);
+  let boardControls: DatabaseBoardControls | undefined;
+  /** The last held drop's card, and whether a card's Move menu made it rather than a drag. */
+  let held: { row: string; fromMenu: boolean } | undefined;
   /** A drop on a sorted board, held until the sort goes: where in its lane it landed. */
   const [sortedDrop, setSortedDrop] = createSignal<{
     row: string;
     lane: LaneKey;
     index: number;
+    /** Settles the drop: whether the card moved. */
+    settle: (moved: boolean) => void;
   }>();
   /** The board as the engine lays it out, sorted as the view says or, with `unsorted`, by hand. */
   const layOut = (unsorted: boolean) => {
@@ -238,40 +221,45 @@ function GroupedBoard(
       )
     );
   }
-  function write(move: CardMove) {
+  /** Saves a move; resolves whether it was saved. */
+  function write(move: CardMove): Promise<boolean> {
     const persist = props.positions.move;
-    if (!persist) return;
+    if (!persist) return Promise.resolve(false);
     // Capture the setter for the view where this move started.
     const setPositions = props.positions.setPositions;
     // Pending moves supply visual optimism; saved positions change only on success.
     // A refusal then reveals the original order without overwriting a later move.
     setMoves((current) => [...current, { move }]);
-    fireAndForget(
-      persist(move)
-        .map(({ positions, tableVersion }) => {
-          setPositions?.((current) => withPositions(current, positions));
-          taken(move, tableVersion);
-        })
-        .mapErr((failure) => {
-          forget(move);
-          toast.failure(databaseOpMessage(failure, 'this card'));
-        }),
-      'database'
-    );
+    return persist(move)
+      .map(({ positions, tableVersion }) => {
+        setPositions?.((current) => withPositions(current, positions));
+        taken(move, tableVersion);
+      })
+      .mapErr((failure) => {
+        forget(move);
+        toast.failure(databaseOpMessage(failure, 'this card'));
+      })
+      .match(
+        () => true,
+        () => false
+      );
   }
-  function drop(row: string, lane: LaneKey, next?: string) {
+  function drop(row: string, lane: LaneKey, next?: string): Promise<boolean> {
     const shown = board();
     const move = shown && cardMove(shown, row, lane, next);
-    if (!move) return;
-    if (!props.view.query.sort?.length) {
-      write(move);
-      return;
-    }
+    if (!move) return Promise.resolve(false);
+    if (!props.view.query.sort?.length) return write(move);
     const others = cardsOf(shown, lane).filter((card) => card !== row);
     const index = next === undefined ? others.length : others.indexOf(next);
-    if (index < 0) return;
-    setSortedDrop({ row, lane, index });
+    if (index < 0) return Promise.resolve(false);
+    sortedDrop()?.settle(false);
+    held = {
+      row,
+      fromMenu: !!document.activeElement?.closest('[role="menu"]'),
+    };
+    return new Promise((settle) => setSortedDrop({ row, lane, index, settle }));
   }
+  onCleanup(() => sortedDrop()?.settle(false));
   /** Without the sort the lane shows its arranged order; the card lands at the index it was dropped at. */
   function removeSortAndMove() {
     const dropped = sortedDrop();
@@ -279,7 +267,10 @@ function GroupedBoard(
     if (!dropped) return;
     props.onViewChange?.({ query: { ...props.view.query, sort: [] } });
     const laid = layOut(true);
-    if (!laid?.isOk()) return;
+    if (!laid?.isOk()) {
+      dropped.settle(false);
+      return;
+    }
     const arranged = laid.value;
     const others = cardsOf(arranged, dropped.lane).filter(
       (card) => card !== dropped.row
@@ -290,26 +281,40 @@ function GroupedBoard(
       dropped.lane,
       others[dropped.index]
     );
-    if (move) write(move);
+    if (!move) {
+      dropped.settle(false);
+      return;
+    }
+    fireAndForget(writeDropped(move, dropped.settle), 'database');
+  }
+  async function writeDropped(
+    move: CardMove,
+    settle: (moved: boolean) => void
+  ) {
+    settle(await write(move));
   }
   const laneValues = (lane: LaneKey) => {
     const value = laneValue(props.groupColumn, lane);
     return value === undefined ? {} : { [props.groupColumn.id]: value };
   };
-  function create(
-    lane: LaneKey,
-    title: string,
-    intentId: string,
-    options?: { open: true }
-  ) {
-    return props.onCreate({
-      values: laneValues(lane),
-      title,
-      titleColumn: props.layout.title,
-      intentId,
-      open: options?.open ?? false,
-    });
-  }
+  const create = () => {
+    const onCreate = props.onCreate;
+    return onCreate
+      ? (
+          lane: LaneKey,
+          title: string,
+          intentId: string,
+          options?: { open: true }
+        ) =>
+          onCreate({
+            values: laneValues(lane),
+            title,
+            titleColumn: props.layout.title,
+            intentId,
+            open: options?.open ?? false,
+          })
+      : undefined;
+  };
   const changeLayout = (layout: BoardLayout) =>
     props.onViewChange?.({ layout });
   const addGroup = () => {
@@ -363,14 +368,17 @@ function GroupedBoard(
                       changeLayout(withLaneHidden(props.layout, lane, true))
                   : undefined
               }
-              onCreate={create}
+              onCreate={create()}
               onCompose={
                 props.onCompose
                   ? (lane) => props.onCompose?.(laneValues(lane))
                   : undefined
               }
               onAddGroup={addGroup()}
-              controlsRef={props.controlsRef}
+              controlsRef={(controls) => {
+                boardControls = controls;
+                props.controlsRef?.(controls);
+              }}
             />
           )}
         </Match>
@@ -387,7 +395,18 @@ function GroupedBoard(
       <ConfirmDialog
         open={!!sortedDrop()}
         onOpenChange={(open) => {
-          if (!open) setSortedDrop(undefined);
+          if (open) return;
+          sortedDrop()?.settle(false);
+          setSortedDrop(undefined);
+        }}
+        onCloseAutoFocus={(event) => {
+          // A prompt opened from a card's Move menu hands focus back to the
+          // menu's item, which closed before it: the card takes it instead.
+          // After a drag, the prompt's own return stays.
+          const drop = held;
+          if (!drop?.fromMenu || !boardControls) return;
+          event.preventDefault();
+          queueMicrotask(() => boardControls?.focusCard(drop.row));
         }}
         title={t('databaseEditor.confirmRemoveBoardSort')}
         confirmLabel={t('databaseEditor.removeSort')}

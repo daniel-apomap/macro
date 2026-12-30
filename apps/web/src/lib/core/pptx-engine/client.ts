@@ -6,6 +6,11 @@
  * is addressed by a caller-chosen `docKey`.
  */
 
+import {
+  timeWasmRequest,
+  wasmEngineFailed,
+  wasmEngineLoading,
+} from '@app/lib/devtools/wasm';
 import type { Span } from '@macro-inc/observability';
 import type {
   HistoryState,
@@ -66,6 +71,7 @@ function ensureWorker(): Worker {
   const started = new Worker(new URL('./pptx.worker.ts', import.meta.url), {
     type: 'module',
   });
+  wasmEngineLoading('pptx_engine');
   started.addEventListener('message', (event: MessageEvent<PptxResponse>) => {
     const response = event.data;
     const waiting = pending.get(response.id);
@@ -78,6 +84,7 @@ function ensureWorker(): Worker {
     // The worker died: nothing in flight will be answered, and every open
     // presentation died with it.
     const error = new Error(`pptx engine worker failed: ${event.message}`);
+    wasmEngineFailed('pptx_engine', 'worker died');
     for (const waiting of pending.values()) waiting.reject(error);
     pending.clear();
     worker = undefined;
@@ -107,7 +114,7 @@ function request<K extends Ok['kind']>(
   const settle = (timing?: WorkerTiming, error?: unknown) => {
     if (span && trace) endRequestSpan(span, trace, timing, error);
   };
-  return new Promise((resolve, reject) => {
+  const answer = new Promise<Extract<Ok, { kind: K }>>((resolve, reject) => {
     pending.set(id, {
       resolve: (response) => {
         if (response.kind === expect) {
@@ -135,6 +142,7 @@ function request<K extends Ok['kind']>(
       pending.delete(id);
     }
   });
+  return timeWasmRequest('pptx_engine', body.kind, answer);
 }
 
 /** Opens a presentation (the bytes are transferred to the worker). */
@@ -157,18 +165,21 @@ export async function openPresentation(
 }
 
 /**
- * Opens the presentation that shared collaborative entries describe. `seed`
- * (unique per peer) keeps the names and ids of new parts from colliding.
+ * Opens the presentation that shared Format 3 entries describe, with the
+ * bytes of the `opcAssets` parts that were fetched (copied, not transferred:
+ * callers keep them cached). `seed` (unique per peer) keeps the names and ids
+ * of new parts from colliding.
  */
 export async function openPresentationEntries(
   docKey: string,
   entries: CollabEntries,
   seed: number,
+  assets: Record<string, Uint8Array>,
   parent?: Span
 ): Promise<{ slideCount: number; size: [number, number] }> {
   const json = JSON.stringify(entries);
   const r = await request(
-    { kind: 'openEntries', docKey, entries: json, seed },
+    { kind: 'openEntries', docKey, entries: json, seed, assets },
     'open',
     [],
     {
@@ -179,10 +190,31 @@ export async function openPresentationEntries(
         'pptx.doc_key': docKey,
         'pptx.open.source': 'entries',
         'pptx.bytes': json.length,
+        'pptx.open.assets': Object.keys(assets).length,
       },
     }
   );
   return { slideCount: r.slideCount, size: r.size };
+}
+
+/**
+ * Hydrates or replaces the bytes of an `opcAssets` part (copied); the engine
+ * does not report it back as a local change.
+ */
+export async function registerPresentationAsset(
+  docKey: string,
+  part: string,
+  bytes: Uint8Array
+): Promise<void> {
+  await request({ kind: 'registerAsset', docKey, part, bytes }, 'asset');
+}
+
+/** Drops the bytes of an `opcAssets` part, not reported as a local change. */
+export async function removePresentationAsset(
+  docKey: string,
+  part: string
+): Promise<void> {
+  await request({ kind: 'removeAsset', docKey, part }, 'asset');
 }
 
 /**

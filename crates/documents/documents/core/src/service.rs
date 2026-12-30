@@ -87,10 +87,6 @@ use super::response::{
 };
 use super::skill_description::SkillDescription;
 
-/// Word rooms read at once by one process (text, PDF): each read holds the
-/// room's whole state, images included, while it is read.
-static LIVE_WORD_READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-
 /// The concrete document service implementation.
 pub struct DocumentServiceImpl<
     R: DocumentRepo,
@@ -124,9 +120,9 @@ pub struct DocumentServiceImpl<
     /// Who can see a document, read around a sharing change to name the users
     /// it left out; without it, `updated` events name no one.
     pub audience: Option<std::sync::Arc<dyn crate::ports::DocumentAudience>>,
-    /// Whether Word documents are read from their rooms; without it, from
-    /// their uploads.
-    pub docx_live: Option<std::sync::Arc<dyn crate::ports::DocxLiveFlag>>,
+    /// Reads live Word documents via `office_runtime` (text projection and full-parity `.docx`
+    /// export with `opcAssets`); without it, falls back to stored text/PDF.
+    pub live_word: Option<std::sync::Arc<dyn crate::ports::LiveWordReader>>,
     /// Renders live Word documents to PDF; without it, their stored PDF
     /// rendering (of the upload) is the PDF.
     pub word_pdf: Option<std::sync::Arc<dyn crate::ports::WordPdfConverter>>,
@@ -142,6 +138,51 @@ fn validate_spreadsheet_creation(
     if file_type == Some(FileType::Spreadsheet) && sha != EMPTY_SHA256 {
         return Err(DocumentError::BadRequest(
             "Native spreadsheet file imports are not supported; create a blank spreadsheet and paste cells instead".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// An artifact's content is its versions, saved by the artifact domain, and
+/// its link sharing starts exactly off. Only `DocumentCreator::create_artifact`
+/// makes documents that satisfy both, so an upload or a plain create naming
+/// the type is refused.
+fn validate_artifact_creation(document: &NewDocument) -> Result<(), DocumentError> {
+    let is_artifact_creation = document.sha == crate::models::EMPTY_SHA256
+        && document.initial_link_share == InitialLinkShare::Exact(LinkShareState::Off);
+    if document.file_type == Some(FileType::Artifact) && !is_artifact_creation {
+        return Err(DocumentError::BadRequest(
+            "artifacts are created through the artifacts API".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// An artifact's page is code that runs as whoever opens it, so nobody who
+/// arrives by its link may change anything: a link grants View at most. Can
+/// use (Comment) and Edit go to named people, teams and channels only. Anyone
+/// with the link is refused until the team switch for public artifact links
+/// exists; until then every team has it off.
+fn validate_artifact_link_share(
+    file_type: Option<&str>,
+    share_permission: Option<&UpdateSharePermissionRequestV2>,
+) -> Result<(), DocumentError> {
+    let Some(request) = share_permission else {
+        return Ok(());
+    };
+    if file_type != Some(FileType::Artifact.as_str()) {
+        return Ok(());
+    }
+
+    if matches!(request.link_share, Some(Some(LinkShare::Public))) {
+        return Err(DocumentError::BadRequest(
+            "an artifact cannot be shared with anyone who has the link".to_string(),
+        ));
+    }
+    if matches!(request.link_share_access_level, Some(Some(level)) if level > permissions_types::share_permission::access_level::AccessLevel::View)
+    {
+        return Err(DocumentError::BadRequest(
+            "an artifact's link can grant view access at most".to_string(),
         ));
     }
     Ok(())
@@ -408,30 +449,34 @@ impl<
             macro_event_broker,
             audience: None,
             default_link_share_off: false,
-            docx_live: None,
+            live_word: None,
             word_pdf: None,
         }
     }
 
-    /// Read Word documents' rooms where [`crate::ports::DocxLiveFlag`] says so: copies
-    /// copy the room and text is the room's.
+    /// Read live Word documents (plain text and full-parity `.docx` export) through
+    /// `office_runtime`.
     #[must_use]
-    pub fn with_docx_live(mut self, flag: std::sync::Arc<dyn crate::ports::DocxLiveFlag>) -> Self {
-        self.docx_live = Some(flag);
+    pub fn with_live_word(
+        mut self,
+        reader: std::sync::Arc<dyn crate::ports::LiveWordReader>,
+    ) -> Self {
+        self.live_word = Some(reader);
         self
     }
 
-    /// A Word document's text as edited in Macro, or `None` when its upload
-    /// is the document.
-    #[tracing::instrument(name = "docx.live_text", skip(self), fields(chars), err)]
-    async fn live_word_text(&self, document_id: &str) -> Result<Option<String>, DocumentError> {
-        // Held until the text is read: each read holds the room's state.
-        let Some((snapshot, _read)) = self.live_word_state(document_id).await? else {
+    /// A Word document's text as edited in Macro, or `None` when it has no live room.
+    #[tracing::instrument(name = "docx.live_text", skip_all, fields(document_id = %access.entity().entity_id, chars), err)]
+    async fn live_word_text(
+        &self,
+        access: &EntityAccessReceipt<ViewAccessLevel>,
+    ) -> Result<Option<String>, DocumentError> {
+        let Some(reader) = &self.live_word else {
             return Ok(None);
         };
-        let text = tokio::task::spawn_blocking(move || crate::docx_live::room_text(&snapshot))
+        let text = reader
+            .plain_text(access)
             .await
-            .map_err(|e| DocumentError::Internal(e.into()))?
             .map_err(DocumentError::Internal)?;
         if let Some(text) = &text {
             tracing::Span::current().record("chars", text.chars().count());
@@ -447,69 +492,6 @@ impl<
     ) -> Self {
         self.word_pdf = Some(converter);
         self
-    }
-
-    /// The room's state of a Word document read from its room, or `None`
-    /// when its upload is the document: not a Word document, the flag is off
-    /// for its owner, or nobody has opened it.
-    /// Holds one of the process's live reads while the state is read.
-    async fn live_word_state(
-        &self,
-        document_id: &str,
-    ) -> Result<Option<(Vec<u8>, tokio::sync::SemaphorePermit<'static>)>, DocumentError> {
-        if self.docx_live.is_none() {
-            return Ok(None);
-        }
-        let document = self
-            .repo
-            .get_basic_document(document_id)
-            .await
-            .map_err(|e| DocumentError::Internal(e.into()))?;
-        if document.file_type.as_deref() != Some(FileType::Docx.as_str())
-            || !self.reads_live_word(&document.owner).await
-        {
-            return Ok(None);
-        }
-        // Only reads that will fetch a room wait for a slot.
-        let read = LIVE_WORD_READS
-            .acquire()
-            .await
-            .map_err(|e| DocumentError::Internal(e.into()))?;
-        let snapshot = self
-            .sync_service_client
-            .current_state(document_id)
-            .await
-            .map_err(DocumentError::Internal)?;
-        Ok(snapshot.map(|snapshot| (snapshot, read)))
-    }
-
-    /// A Word document's live paragraphs with their block ids, or `None` when
-    /// its upload is the document (not a Word document, the flag is off for
-    /// its owner, or nobody has opened it). Search indexes these.
-    #[tracing::instrument(name = "docx.live_blocks", skip(self), fields(blocks), err)]
-    pub async fn live_word_blocks(
-        &self,
-        document_id: &str,
-    ) -> Result<Option<crate::word_blocks::LiveWordBlocks>, DocumentError> {
-        let Some((snapshot, _read)) = self.live_word_state(document_id).await? else {
-            return Ok(None);
-        };
-        let blocks = tokio::task::spawn_blocking(move || crate::docx_live::room_blocks(&snapshot))
-            .await
-            .map_err(|e| DocumentError::Internal(e.into()))?
-            .map_err(DocumentError::Internal)?;
-        if let Some(blocks) = &blocks {
-            tracing::Span::current().record("blocks", blocks.blocks.len());
-        }
-        Ok(blocks)
-    }
-
-    /// Whether Word documents `owner` owns are read from their rooms.
-    async fn reads_live_word(&self, owner: &Owner) -> bool {
-        match &self.docx_live {
-            Some(flag) => flag.enabled(owner).await,
-            None => false,
-        }
     }
 
     /// Select private-by-default document creation, without overriding exact grants.
@@ -832,14 +814,32 @@ impl<
         }
     }
 
-    async fn cleanup_canvas_copy(&self, document_id: &str, seed_key: Option<&str>, room: bool) {
+    async fn cleanup_canvas_copy(
+        &self,
+        document_id: &str,
+        seed_key: Option<&str>,
+        room: bool,
+        office_assets: bool,
+    ) {
         if let Some(key) = seed_key
             && let Err(error) = self.upload_url_service.delete_object(key).await
         {
             tracing::error!(?error, document_id, "failed to clean up copied canvas seed");
         }
         if room && let Err(error) = self.sync_service_client.delete_document(document_id).await {
-            tracing::error!(?error, document_id, "failed to clean up copied canvas room");
+            tracing::error!(?error, document_id, "failed to clean up copied sync room");
+        }
+        if office_assets
+            && let Err(error) = self
+                .upload_url_service
+                .delete_office_assets(document_id)
+                .await
+        {
+            tracing::error!(
+                ?error,
+                document_id,
+                "failed to clean up copied office assets"
+            );
         }
         self.cleanup_document(document_id).await;
     }
@@ -1045,6 +1045,9 @@ impl<
         let presigned_url = match (destination, file_type) {
             #[cfg(feature = "document_create")]
             (UploadDestination::PrivateBrowser(_), _) => Ok(None),
+            // An artifact's files belong to its versions, which the artifact
+            // domain stores; the document has no object of its own.
+            (UploadDestination::Hosted { .. }, Some(FileType::Artifact)) => Ok(None),
             (UploadDestination::Hosted { .. }, Some(FileType::Spreadsheet)) => {
                 if let Err(error) = self
                     .sync_service_client
@@ -1661,12 +1664,33 @@ impl<
             .as_deref()
             .and_then(|f| FileType::from_str(f).ok());
 
+        // An artifact has no object of its own: its versions' files are
+        // shown through the artifacts API, on the artifact's own origin.
+        if file_type == Some(FileType::Artifact) {
+            return Err(DocumentError::BadRequest(
+                "an artifact is opened through the artifacts API".to_string(),
+            ));
+        }
+
         let document_id = entity_access_receipt.entity().entity_id.clone();
         let content = self.content_for_document(&document_id, file_type).await?;
 
         if let Some(content) = self
             .resolve_sync_content_location(&document_id, file_type, &content)
             .await
+        {
+            return Ok(LocationResponseV3::SyncServiceContent {
+                metadata: document_context.clone(),
+                content,
+            });
+        }
+
+        if matches!(
+            file_type,
+            Some(FileType::Docx | FileType::Pptx | FileType::Xlsx | FileType::Xlsm)
+        ) && content.location == Some(DocumentContentLocation::SyncService)
+            && !params.get_converted_docx_url.unwrap_or(false)
+            && params.document_version_id.is_none()
         {
             return Ok(LocationResponseV3::SyncServiceContent {
                 metadata: document_context.clone(),
@@ -1864,24 +1888,21 @@ impl<
         &self,
         entity_access_receipt: EntityAccessReceipt<ViewAccessLevel>,
     ) -> Result<Option<Vec<u8>>, DocumentError> {
-        let Some(converter) = &self.word_pdf else {
+        let (Some(converter), Some(reader)) = (&self.word_pdf, &self.live_word) else {
             return Ok(None);
         };
         let document_id = &entity_access_receipt.entity().entity_id;
-        let Some((snapshot, _read)) = self.live_word_state(document_id).await? else {
-            return Ok(None);
-        };
-        let built = tokio::task::spawn_blocking(move || crate::docx_live::room_docx(&snapshot))
+        let Some(docx) = reader
+            .export_docx(&entity_access_receipt)
             .await
-            .map_err(|e| DocumentError::Internal(e.into()))?
-            .map_err(DocumentError::Internal)?;
-        let Some(built) = built else {
+            .map_err(DocumentError::Internal)?
+        else {
             return Ok(None);
         };
         let span = tracing::Span::current();
-        span.record("docx_bytes", built.docx.len());
+        span.record("docx_bytes", docx.len());
         let pdf = converter
-            .convert(document_id, built.docx)
+            .convert(document_id, docx)
             .await
             .map_err(DocumentError::Internal)?;
         span.record("pdf_bytes", pdf.len());
@@ -1892,10 +1913,10 @@ impl<
         &self,
         entity_access_receipt: EntityAccessReceipt<ViewAccessLevel>,
     ) -> Result<String, DocumentError> {
-        let document_id = &entity_access_receipt.entity().entity_id;
-        if let Some(text) = self.live_word_text(document_id).await? {
+        if let Some(text) = self.live_word_text(&entity_access_receipt).await? {
             return Ok(text);
         }
+        let document_id = &entity_access_receipt.entity().entity_id;
         self.repo
             .get_document_text(document_id)
             .await
@@ -2171,6 +2192,7 @@ impl<
         job_id: Option<String>,
     ) -> Result<CreateDocumentResponseData, DocumentError> {
         validate_spreadsheet_creation(document.file_type, &document.sha)?;
+        validate_artifact_creation(&document)?;
         validate_document_name(&document.document_name)?;
 
         if document.sub_type == Some(DocumentSubType::InitiativeDescription)
@@ -2284,6 +2306,11 @@ impl<
                 max: MAX_DOCUMENT_NAME_GRAPHEMES,
             });
         }
+
+        validate_artifact_link_share(
+            document_context.file_type.as_deref(),
+            args.share_permission.as_ref(),
+        )?;
 
         let team_share = self
             .authorize_document_team_share(
@@ -2504,6 +2531,14 @@ impl<
             ));
         }
 
+        // An artifact's body is its version history, which a document copy
+        // does not carry; remixing an artifact is its own operation.
+        if document_context.file_type.as_deref() == Some(FileType::Artifact.as_str()) {
+            return Err(DocumentError::BadRequest(
+                "artifacts cannot be copied".to_string(),
+            ));
+        }
+
         let document_id = &entity_access_receipt.entity().entity_id;
 
         // Get full document metadata (at specific version or latest)
@@ -2541,7 +2576,11 @@ impl<
             .as_deref()
             .and_then(|f| FileType::from_str(f).ok());
 
-        let persisted_location = if matches!(file_type, Some(FileType::Canvas | FileType::Pptx)) {
+        let is_office_file_type = matches!(
+            file_type,
+            Some(FileType::Docx | FileType::Pptx | FileType::Xlsx | FileType::Xlsm)
+        );
+        let persisted_location = if file_type == Some(FileType::Canvas) || is_office_file_type {
             self.repo
                 .get_persisted_document_content(&original_metadata.document_id)
                 .await
@@ -2550,8 +2589,8 @@ impl<
         } else {
             None
         };
-        let native_canvas = file_type == Some(FileType::Canvas)
-            && persisted_location == Some(DocumentContentLocation::SyncService);
+        let persisted_sync_service =
+            persisted_location == Some(DocumentContentLocation::SyncService);
         if file_type == Some(FileType::Pptx)
             && persisted_location == Some(DocumentContentLocation::ConvertedPdf)
         {
@@ -2561,9 +2600,15 @@ impl<
                 "copy a converted presentation with its folder".to_string(),
             ));
         }
+        let native_canvas = file_type == Some(FileType::Canvas) && persisted_sync_service;
+        let synced_office = is_office_file_type && persisted_sync_service;
+        let copy_synced_office = synced_office && query_version_id.is_none();
 
-        // Validate DOCX has BOM
-        if file_type == Some(FileType::Docx) && original_metadata.document_bom.is_none() {
+        // Validate legacy DOCX has BOM unless we are copying live SyncService state.
+        if file_type == Some(FileType::Docx)
+            && !copy_synced_office
+            && original_metadata.document_bom.is_none()
+        {
             return Err(DocumentError::Internal(anyhow!("document bom is missing")));
         }
 
@@ -2603,9 +2648,34 @@ impl<
         let new_owner = &new_metadata.owner;
         let mut canvas_seed_key = None;
         let mut canvas_room = false;
+        let mut copied_office_assets = false;
 
-        // File-type-specific S3 operations
+        // File-type-specific S3 & SyncService operations
         let copy_result = match file_type {
+            Some(FileType::Docx | FileType::Pptx | FileType::Xlsx | FileType::Xlsm)
+                if copy_synced_office =>
+            {
+                // SyncService-backed Office documents keep their authoritative state in the
+                // collaborative room and private document-scoped S3 assets (`office-assets/`).
+                canvas_room = true;
+                match self
+                    .sync_service_client
+                    .copy_document(
+                        &original_metadata.document_id,
+                        &new_document_id,
+                        sync_version_id,
+                    )
+                    .await
+                {
+                    Ok(()) => {
+                        copied_office_assets = true;
+                        self.upload_url_service
+                            .copy_office_assets(&original_metadata.document_id, &new_document_id)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Some(FileType::Docx) => {
                 // Copy the converted PDF version
                 let source_key = build_docx_to_pdf_converted_document_key(
@@ -2620,10 +2690,7 @@ impl<
                     .await;
                 // A copy of an earlier version copies that version's parts;
                 // the room holds only the latest document.
-                if copied_pdf.is_err()
-                    || query_version_id.is_some()
-                    || !self.reads_live_word(&original_metadata.owner).await
-                {
+                if copied_pdf.is_err() || query_version_id.is_some() {
                     copied_pdf
                 } else {
                     // Edits made in Macro live only in the room. Without it
@@ -2638,13 +2705,26 @@ impl<
                             // A failed response can follow a committed room
                             // copy; clean up the destination either way.
                             canvas_room = true;
-                            self.sync_service_client
+                            match self
+                                .sync_service_client
                                 .copy_document(
                                     &original_metadata.document_id,
                                     &new_document_id,
                                     sync_version_id,
                                 )
                                 .await
+                            {
+                                Ok(()) => {
+                                    copied_office_assets = true;
+                                    self.upload_url_service
+                                        .copy_office_assets(
+                                            &original_metadata.document_id,
+                                            &new_document_id,
+                                        )
+                                        .await
+                                }
+                                Err(error) => Err(error),
+                            }
                         }
                         Ok(false) => Ok(()),
                         Err(error) => Err(error),
@@ -2753,7 +2833,45 @@ impl<
                     .upload_url_service
                     .copy_object(&source_key, &dest_key)
                     .await;
-                if copied.is_err() || file_type != Some(FileType::Canvas) {
+                if copied.is_err() {
+                    copied
+                } else if file_type == Some(FileType::Pptx) && query_version_id.is_none() {
+                    // Pre-Wave-3C-2 `.pptx` decks may already have live edits in a
+                    // sync room even while Postgres `content_location` is still
+                    // `ObjectStorage`/`ConvertedPdf`. Copy both the room and any
+                    // document-scoped `office-assets/` so edits are never lost.
+                    match self
+                        .sync_service_client
+                        .exists(&original_metadata.document_id)
+                        .await
+                    {
+                        Ok(true) => {
+                            canvas_room = true;
+                            match self
+                                .sync_service_client
+                                .copy_document(
+                                    &original_metadata.document_id,
+                                    &new_document_id,
+                                    sync_version_id,
+                                )
+                                .await
+                            {
+                                Ok(()) => {
+                                    copied_office_assets = true;
+                                    self.upload_url_service
+                                        .copy_office_assets(
+                                            &original_metadata.document_id,
+                                            &new_document_id,
+                                        )
+                                        .await
+                                }
+                                Err(error) => Err(error),
+                            }
+                        }
+                        Ok(false) => Ok(()),
+                        Err(error) => Err(error),
+                    }
+                } else if file_type != Some(FileType::Canvas) {
                     copied
                 } else {
                     // Canvas keeps its original JSON as a migration seed, while
@@ -2784,8 +2902,13 @@ impl<
 
         if let Err(e) = copy_result {
             tracing::error!(error=?e, "unable to copy document files");
-            self.cleanup_canvas_copy(&new_document_id, canvas_seed_key.as_deref(), canvas_room)
-                .await;
+            self.cleanup_canvas_copy(
+                &new_document_id,
+                canvas_seed_key.as_deref(),
+                canvas_room,
+                copied_office_assets,
+            )
+            .await;
             return Err(DocumentError::Internal(e));
         }
 
@@ -2797,12 +2920,17 @@ impl<
                 .await
         {
             tracing::error!(error=?e, document_id=?new_document_id, "failed to copy task properties");
-            self.cleanup_canvas_copy(&new_document_id, canvas_seed_key.as_deref(), canvas_room)
-                .await;
+            self.cleanup_canvas_copy(
+                &new_document_id,
+                canvas_seed_key.as_deref(),
+                canvas_room,
+                copied_office_assets,
+            )
+            .await;
             return Err(DocumentError::Internal(e));
         }
 
-        let content = if native_canvas {
+        let content = if native_canvas || (synced_office && query_version_id.is_none()) {
             DocumentContent::ready(DocumentContentLocation::SyncService)
         } else {
             ready_content_for_file_type(file_type)
@@ -2813,8 +2941,13 @@ impl<
             .await
         {
             tracing::error!(error=?e, document_id=?new_document_id, "failed to mark copied document content ready");
-            self.cleanup_canvas_copy(&new_document_id, canvas_seed_key.as_deref(), canvas_room)
-                .await;
+            self.cleanup_canvas_copy(
+                &new_document_id,
+                canvas_seed_key.as_deref(),
+                canvas_room,
+                copied_office_assets,
+            )
+            .await;
             return Err(DocumentError::Internal(e.into()));
         }
 
@@ -2839,11 +2972,12 @@ impl<
         let (document_response_metadata, team_task_metadata) = match response {
             Ok(response) => response,
             Err(error) => {
-                if file_type == Some(FileType::Canvas) || canvas_room {
+                if file_type == Some(FileType::Canvas) || canvas_room || copied_office_assets {
                     self.cleanup_canvas_copy(
                         &new_document_id,
                         canvas_seed_key.as_deref(),
                         canvas_room,
+                        copied_office_assets,
                     )
                     .await;
                 }

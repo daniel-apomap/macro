@@ -1,4 +1,5 @@
 import { SERVICE_SEARCH_DEBOUNCE_MS } from '@app/features/soup/search/service-debounce';
+import { shownMatchedMember } from '@app/features/soup/search/utils';
 import {
   type Bucket,
   type QuickAccessItem,
@@ -7,7 +8,9 @@ import {
 import { filterQuickAccessItems } from '@core/context/quickAccess/entity-search';
 import { type EntityItem, exclude } from '@core/context/quickAccess/types';
 import { useUserId } from '@core/context/user';
+import { visitFrecencyScorer } from '@core/internal/visit-frecency';
 import { debouncedDependent } from '@core/util/debounce';
+import { sortByFrecency } from '@core/util/frecency';
 import { isTransientRequestError } from '@core/util/request-error';
 import { Telemetry } from '@macro-inc/observability';
 import { useTeamMembers } from '@queries/team/members';
@@ -26,7 +29,11 @@ import {
   rankCommandSearchItems,
 } from '../rank-command-search-items';
 import type { CategoryFilter } from '../types';
-import type { CommandContactSource, CommandMenuItem } from '../useCommandItems';
+import {
+  type CommandContactSource,
+  type CommandMenuItem,
+  isEntityItem,
+} from '../useCommandItems';
 
 /**
  * How long a typed search waits for the local cache before the search service
@@ -100,8 +107,107 @@ function sameIdSet(previous: ReadonlySet<string>, next: ReadonlySet<string>) {
   return true;
 }
 
+function sameBuckets(
+  previous: readonly Bucket[] | undefined,
+  next: readonly Bucket[] | undefined
+) {
+  if (!previous || !next) return previous === next;
+  return (
+    previous.length === next.length &&
+    previous.every((bucket, index) => bucket === next[index])
+  );
+}
+
 function showInRecencyList(item: CommandMenuItem): boolean {
   return item.bucket !== 'crm_company' || item.timestamps.viewedAt != null;
+}
+
+/** The search service's rows, answered for `answeredFor`, while its answer
+ * for `text` loads: the ones whose names still match `text`, each word as an
+ * unbroken run, as the cache matches Cmd+K's words. */
+export function pendingServiceItems(
+  rows: QuickAccessItem[],
+  text: string,
+  answeredFor: string
+): QuickAccessItem[] {
+  return text === answeredFor
+    ? rows
+    : filterQuickAccessItems(rows, text, undefined, {
+        unbrokenTermsOnly: true,
+      });
+}
+
+/** The rows `withMatchedMembers` annotated, by the row they came from. */
+export type ShownMembers = WeakMap<
+  EntityItem,
+  { member: string; item: EntityItem }
+>;
+
+/** Cmd+K's rows, each channel row a typed search found through another
+ * member carrying that member (`matchedMember`) to show beside its name. A
+ * row keeps its object in `shown` while its member stays, so it isn't
+ * redrawn on every keystroke. */
+export function withMatchedMembers<T extends CommandMenuItem>(
+  items: T[],
+  query: string,
+  viewerId: string | undefined,
+  shown: ShownMembers
+): T[] {
+  if (!query.trim()) return items;
+  let annotatedAny = false;
+  const annotated = items.map((item): T => {
+    if (!isEntityItem(item) || item.data.type !== 'channel') return item;
+    const member = shownMatchedMember(
+      item.data,
+      {
+        participantIds: item.data.participantIds,
+        outsideMembers: item.data.outsideMembers,
+      },
+      viewerId,
+      query
+    );
+    if (!member) return item;
+    annotatedAny = true;
+    const kept = shown.get(item);
+    if (kept?.member === member) return kept.item as T;
+    const next: T = { ...item, matchedMember: member };
+    shown.set(item, { member, item: next as EntityItem });
+    return next;
+  });
+  return annotatedAny ? annotated : items;
+}
+
+/** The buckets a category's name search lists, with `alsoList` beyond them. */
+export function entitySearchBuckets(
+  category: EntitySearchCategory | 'commands',
+  options: {
+    typed: boolean;
+    excludeEmails?: boolean;
+    alsoList?: readonly Bucket[];
+  }
+): Bucket[] | undefined {
+  let buckets =
+    category === 'commands'
+      ? undefined
+      : QUICK_ACCESS_BUCKETS_BY_CATEGORY[category];
+  if (!buckets) return;
+  if ((category === 'all' || category === 'dms') && options.typed) {
+    buckets = [...buckets, 'person'];
+  }
+  // Like people, projects and routines join All only for typed searches;
+  // the empty recency list leaves projects to the Projects category, and
+  // routines have no view history to rank them among recent items.
+  if (category === 'all' && options.typed) {
+    buckets = [...buckets, 'initiative', 'routine'];
+  }
+  const listed = buckets;
+  const extra = (options.alsoList ?? []).filter(
+    (bucket) => !listed.includes(bucket)
+  );
+  if (extra.length > 0) buckets = [...listed, ...extra];
+  return options.excludeEmails
+    ? buckets.filter((bucket) => bucket !== 'email')
+    : buckets;
 }
 
 /** Shared entity composition; desktop commands and session state stay with their host. */
@@ -117,39 +223,36 @@ export function useEntitySearch(
     ) => CommandContactSource;
     /** Names from the search service, asked while the cache isn't answering. */
     serviceSearch?: CommandServiceSearch;
+    /** Buckets listed beyond the category's own. */
+    alsoList?: Accessor<readonly Bucket[] | undefined>;
   }
 ) {
   const quickAccess = useQuickAccess();
   const searchActive = options.enabled;
   const scopedSearchTerm = () => (searchActive() ? query() : '');
   const hasQuery = createMemo(() => scopedSearchTerm().trim().length > 0);
-  const listBuckets = createMemo((): Bucket[] | undefined => {
-    if (!searchActive()) return;
-    const category = categoryFilter();
-    let buckets =
-      category === 'commands'
-        ? undefined
-        : QUICK_ACCESS_BUCKETS_BY_CATEGORY[category];
-    if (!buckets) return;
-    if ((category === 'all' || category === 'dms') && hasQuery()) {
-      buckets = [...buckets, 'person'];
-    }
-    // Like people, projects and routines join All only for typed searches;
-    // the empty recency list leaves projects to the Projects category, and
-    // routines have no view history to rank them among recent items.
-    if (category === 'all' && hasQuery()) {
-      buckets = [...buckets, 'initiative', 'routine'];
-    }
-    return options.excludeEmails
-      ? buckets.filter((bucket) => bucket !== 'email')
-      : buckets;
-  });
+  const listBuckets = createMemo(
+    (): Bucket[] | undefined => {
+      if (!searchActive()) return;
+      const category = categoryFilter();
+      return entitySearchBuckets(category, {
+        typed: (category === 'all' || category === 'dms') && hasQuery(),
+        excludeEmails: options.excludeEmails,
+        alsoList: options.alsoList?.(),
+      });
+    },
+    undefined,
+    // The added buckets make a new list each run; the same buckets keep the
+    // list they already read.
+    options.alsoList ? { equals: sameBuckets } : undefined
+  );
   const activeList = createMemo(() => {
     const buckets = listBuckets();
     if (!buckets) return;
     return quickAccess.useList({
       buckets,
       searchTerm: scopedSearchTerm,
+      unbrokenTermsOnly: true,
       enabled: searchActive,
       peopleMode: 'command',
       excludeSelf: true,
@@ -201,7 +304,7 @@ export function useEntitySearch(
       buckets.has(item.bucket)
     );
     const text = scopedSearchTerm().trim();
-    return text === serviceText() ? rows : filterQuickAccessItems(rows, text);
+    return pendingServiceItems(rows, text, serviceText());
   });
   const serviceLoading = () => serviceActive() && !!service?.isLoading();
   // One span per query the search service is asked for: why the cache was
@@ -293,6 +396,7 @@ export function useEntitySearch(
       : discovered;
   };
 
+  const shownMembers: ShownMembers = new WeakMap();
   const team = useTeamMembers(searchActive);
   const teammateIds = createMemo(
     () => new Set(team.users().map((user) => user.id)),
@@ -303,18 +407,34 @@ export function useEntitySearch(
     items: T[],
     queryText: string
   ): T[] => {
+    // Read in the ranking memo: a recorded open re-ranks the list.
+    const visitScore = visitFrecencyScorer(people.viewerId());
     if (!queryText.trim())
-      return listOutsidePeopleLast(items.filter(showInRecencyList), {
+      // Most opened first; a row with no recorded opens counts as opened once
+      // at its last view, so recent rows keep their place among the rest.
+      return listOutsidePeopleLast(
+        sortByFrecency(items.filter(showInRecencyList), (item) =>
+          visitScore(item.id, item.sortTimestamp)
+        ),
+        {
+          teammateIds: teammateIds(),
+          viewerId: people.viewerId(),
+        }
+      );
+    return withMatchedMembers(
+      rankCommandSearchItems(items, queryText, {
+        visitScore: (id) => visitScore(id),
+        preserveAdditionalEntityMatches:
+          quickAccess.usesRecordSelection() ||
+          quickAccess.usesSearchProjection(),
+        preservedIds: contactItemIds(),
         teammateIds: teammateIds(),
         viewerId: people.viewerId(),
-      });
-    return rankCommandSearchItems(items, queryText, {
-      preserveAdditionalEntityMatches:
-        quickAccess.usesRecordSelection() || quickAccess.usesSearchProjection(),
-      preservedIds: contactItemIds(),
-      teammateIds: teammateIds(),
-      viewerId: people.viewerId(),
-    });
+      }),
+      queryText,
+      people.viewerId(),
+      shownMembers
+    );
   };
 
   return {

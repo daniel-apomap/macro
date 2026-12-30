@@ -2,9 +2,8 @@ use super::*;
 use std::sync::Arc;
 
 #[test]
-fn gemini_4_catalog_requires_explicit_enablement_and_a_dedicated_key() {
+fn gemini_4_catalog_is_on_wherever_its_dedicated_key_is_set_outside_local() {
     let mut values = config_values();
-    values["ENABLE_GEMINI_4_MODELS"] = serde_json::json!(true);
     let config: Config = serde_json::from_value(values.clone()).unwrap();
     assert!(config.gemini_4_api_key().is_none());
 
@@ -20,14 +19,6 @@ fn gemini_4_catalog_requires_explicit_enablement_and_a_dedicated_key() {
     }
 
     values["ENVIRONMENT"] = serde_json::json!("local");
-    let config: Config = serde_json::from_value(values.clone()).unwrap();
-    assert!(config.gemini_4_api_key().is_none());
-
-    values["ENVIRONMENT"] = serde_json::json!("prod");
-    values
-        .as_object_mut()
-        .unwrap()
-        .remove("ENABLE_GEMINI_4_MODELS");
     let config: Config = serde_json::from_value(values).unwrap();
     assert!(config.gemini_4_api_key().is_none());
 }
@@ -80,6 +71,7 @@ pub(crate) fn config_values() -> serde_json::Value {
         "AGENT_BROWSER_PROXY_KMS_KEY_ID": "test-kms-id",
         "HARNESS_BOT_ID": "00000000-0000-0000-0000-000000000001",
         "INTERNAL_API_KEY": "test-key",
+        "POSTHOG_API_KEY": "phc_test",
         "DOCUMENT_STORAGE_SERVICE_AUTH_KEY": "test-key",
         "MACRO_API_TOKEN_PRIVATE_SECRET_KEY": "signing-secret-name",
         "MACRO_API_TOKEN_ISSUER": "test-issuer",
@@ -124,8 +116,25 @@ fn authentication_key_is_required_with_billing_disabled_or_enabled() {
     }
 }
 
+/// An authentication service client for tests that never dial the service:
+/// nothing listens where it points, and the channel connects lazily.
+pub(crate) fn auth_rpc_client() -> authentication_service_rpc::client::AuthRpcClient {
+    const CERTIFICATE: &str = include_str!("../../../../infra/local/certs/localhost.pem");
+    const KEY: &str = include_str!("../../../../infra/local/certs/localhost-key.pem");
+    authentication_service_rpc::client::AuthRpcClient::connect(
+        &"https://127.0.0.1:9",
+        &"spiffe://macro.com/local/authentication-service",
+        &authentication_service_rpc::client::InternalRpcCredentials {
+            certificate_pem: CERTIFICATE.to_owned(),
+            private_key_pem: KEY.to_owned().into(),
+            ca_bundle_pem: CERTIFICATE.to_owned(),
+        },
+    )
+    .expect("the local development certificate makes a client")
+}
+
 #[tokio::test]
-async fn authentication_key_resolves_before_the_auth_client_is_built() {
+async fn authentication_key_resolves_for_agent_invites() {
     let config: Config = serde_json::from_value(config_values()).unwrap();
     let config = config
         .resolve_remote_secrets(Environment::Develop, &TestSecretManager)
@@ -135,7 +144,6 @@ async fn authentication_key_resolves_before_the_auth_client_is_built() {
         config.authentication_service_secret_key.as_ref(),
         "resolved-auth-key"
     );
-    config.auth_service_client().unwrap();
 }
 
 #[test]
@@ -172,6 +180,7 @@ fn values() -> serde_json::Value {
     let mut values = serde_json::json!({
         "ENVIRONMENT": "local",
         "HARNESS_BOT_ID": "00000000-0000-0000-0000-000000000001",
+        "POSTHOG_API_KEY": "phc_test",
         "AI_USAGE_FREE_INCLUDED_ALLOWANCE_CENTS": 500,
         "AI_USAGE_INCLUDED_ALLOWANCE_CENTS": 1500,
         "AI_USAGE_BUSINESS_INCLUDED_ALLOWANCE_CENTS": 4500,
@@ -403,4 +412,47 @@ fn a_blank_captcha_key_fails_validation() {
         let error = config.validate_captcha_keys().unwrap_err();
         assert!(error.to_string().contains(key), "{error}");
     }
+}
+
+/// Code runs on the code-execution service unless a local stack asks for
+/// Deno in this process; a deployed one can't, whatever Doppler says.
+#[test]
+fn code_runs_remotely_unless_a_local_stack_asks_for_in_process() {
+    let runner = |selector: Option<&str>, environment: &str, deno: Option<&str>| {
+        let mut values = config_values();
+        values["ENVIRONMENT"] = serde_json::json!(environment);
+        if let Some(selector) = selector {
+            values["CODE_EXECUTION_RUNNER"] = serde_json::json!(selector);
+        }
+        if let Some(deno) = deno {
+            values["DENO_BINARY"] = serde_json::json!(deno);
+        }
+        serde_json::from_value::<Config>(values)
+            .map_err(|error| error.to_string())
+            .and_then(|config| {
+                config
+                    .code_execution_runner()
+                    .map_err(|error| error.to_string())
+            })
+    };
+    for environment in ["local", "dev", "prod"] {
+        assert_eq!(runner(None, environment, None), Ok(Runner::Remote));
+        assert_eq!(
+            runner(Some("remote"), environment, Some("/usr/bin/deno")),
+            Ok(Runner::Remote)
+        );
+    }
+    assert_eq!(
+        runner(Some("in_process"), "local", Some("/usr/bin/deno")),
+        Ok(Runner::InProcess {
+            deno: "/usr/bin/deno".into()
+        })
+    );
+    let missing = runner(Some("in_process"), "local", None).unwrap_err();
+    assert!(missing.contains("DENO_BINARY"), "{missing}");
+    for environment in ["dev", "prod"] {
+        let refused = runner(Some("in_process"), environment, Some("/usr/bin/deno")).unwrap_err();
+        assert!(refused.contains("only available in local"), "{refused}");
+    }
+    assert!(runner(Some("direct"), "local", None).is_err());
 }

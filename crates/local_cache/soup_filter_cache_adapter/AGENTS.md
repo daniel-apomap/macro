@@ -7,7 +7,7 @@ See [client crates](../../clients/AGENTS.md).
 
 ## Checks
 
-- Schema change cost: `CACHE_SCHEMA_DB=<bench database> cargo test --release -p
+- Schema change cost: `CACHE_SCHEMA_DB=<bench database> just rust-test --release -p
   soup-filter-cache-adapter --lib schema_change_cost_on_a_retained_cache --
   --ignored --nocapture`.
 
@@ -15,7 +15,7 @@ See [client crates](../../clients/AGENTS.md).
 
 - Clear on proven denial or loss/change of team scope; keep first non-denied proofs and same-team regrants, and preserve authored queue recovery metadata without per-type retirement lists.
 
-- `src/task_dependency.rs` registers task-specific replay in both hosts; apply authored deltas to the preceding effective graph, preserve teammate links and hidden-prerequisite conservatism, and keep legacy full-set decoding.
+- `src/task_dependency.rs` registers task-specific replay in both hosts; apply authored deltas to the preceding effective graph, preserve teammate links and hidden-prerequisite conservatism, and keep legacy full-set decoding. A Status replay keeps the authored value's `selectedOptions`, and closedness reads their `group` before falling back to the system Completed/Canceled ids.
 
 - Stay wasm-compatible: no `sqlx` or native-only crates in default features;
   native-only test fixtures go under the non-wasm `dev-dependencies` target.

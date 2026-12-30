@@ -1,4 +1,4 @@
-import { formatLocale, t } from '@app/lib/i18n';
+import { t } from '@app/lib/i18n';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import { fireAndForget } from '@core/util/fireAndForget';
 import { openExternalUrl } from '@core/util/url';
@@ -8,7 +8,7 @@ import PlusIcon from '@icon/system/regular/plus.svg';
 import TrashIcon from '@icon/system/regular/trash.svg';
 import { propertyPillClasses } from '@property/extractors/property-pill-classes';
 import { useSearchInputFocus } from '@property/utils';
-import { Button, badgeTriggerClasses, cn, Input } from '@ui';
+import { Button, badgeTriggerClasses, cn } from '@ui';
 import {
   createMemo,
   createSignal,
@@ -19,24 +19,19 @@ import {
 } from 'solid-js';
 import type { CrmPhone } from '../core/contact';
 import {
-  applyPhoneInput,
-  caretPositionAfterFormat,
-  defaultPhoneCountry,
-  getPhoneCountries,
-  type PhoneCountryCode,
+  formatPhoneForDisplay,
   parseExistingPhone,
-  reformatPhoneForCountry,
+  phoneNumberProblem,
   toE164PhoneNumber,
 } from '../core/phone';
 import { ValueEditor } from './contact-email-property';
+import {
+  browserPhoneCountry,
+  type PhoneDraft,
+  PhoneNumberInput,
+} from './contact-field-inputs';
 import { contactPropertyTouchTarget } from './contact-property-styles';
-import { PhoneCountryPicker } from './phone-country-picker';
-
-function browserLocales(): readonly string[] {
-  if (typeof navigator === 'undefined') return [];
-  if (navigator.languages?.length) return navigator.languages;
-  return navigator.language ? [navigator.language] : [];
-}
+import { CARET_KEYS } from './record-value-editor';
 
 /** Dial the canonical value through the host app's external URL handler. */
 export function ContactPhoneChip(props: { phone: CrmPhone }) {
@@ -54,32 +49,52 @@ export function ContactPhoneChip(props: { phone: CrmPhone }) {
       }}
     >
       <PhoneIcon class="size-3 shrink-0" />
-      {t('crm.callPhone', { number: props.phone.formatted })}
+      {t('crm.callPhone', {
+        number: formatPhoneForDisplay(props.phone.phone, props.phone.formatted),
+      })}
     </a>
   );
 }
 
+type PhoneSaveError = { message: string; invalid: boolean };
+
 function PhoneEditor(props: {
   value: string;
   saving: boolean;
-  error: string | undefined;
+  error: PhoneSaveError | undefined;
   clearError(): void;
   save(value: string): Promise<void>;
   onPickerContentRef(element: HTMLElement | undefined): void;
   registerEscapeHandler(handler: (() => boolean) | undefined): void;
 }) {
-  const initial = parseExistingPhone(
-    props.value,
-    defaultPhoneCountry(browserLocales())
-  );
-  const [country, setCountry] = createSignal<PhoneCountryCode>(initial.country);
-  const [draft, setDraft] = createSignal(initial.national);
+  const initial = parseExistingPhone(props.value, browserPhoneCountry());
+  const [phone, setPhone] = createSignal<PhoneDraft>({
+    country: initial.country,
+    value: initial.national,
+  });
+  const country = () => phone().country;
+  const draft = () => phone().value;
   const [pickerOpen, setPickerOpen] = createSignal(false);
-  const [localError, setLocalError] = createSignal<string>();
+  // Checked from the first blur or Save on, so the first entry types freely.
+  const [checked, setChecked] = createSignal(false);
   const [input, setInput] = createSignal<HTMLInputElement>();
+  let form: HTMLFormElement | undefined;
+  let saveButton: HTMLButtonElement | undefined;
   const errorId = createUniqueId();
-  const countries = createMemo(() => getPhoneCountries(formatLocale()));
-  const error = () => localError() ?? props.error;
+  const unchangedExisting = () =>
+    props.value !== '' &&
+    draft() === initial.national &&
+    country() === initial.country;
+  const problem = createMemo(() => {
+    if (!checked() || unchangedExisting()) return undefined;
+    return phoneNumberProblem(draft(), country());
+  });
+  const error = () => {
+    if (problem() === 'tooShort') return t('crm.phoneTooShort');
+    if (problem() === 'invalid') return t('crm.phoneInvalid');
+    return props.error?.message;
+  };
+  const invalid = () => problem() !== undefined || !!props.error?.invalid;
   const focusInput = () => {
     if (!isTouchDevice()) input()?.focus();
   };
@@ -94,89 +109,80 @@ function PhoneEditor(props: {
   });
   onCleanup(() => props.registerEscapeHandler(undefined));
 
-  const selectCountry = (nextCountry: PhoneCountryCode) => {
-    setCountry(nextCountry);
-    setDraft((current) => reformatPhoneForCountry(current, nextCountry));
-    setLocalError(undefined);
-    props.clearError();
-  };
-
   return (
     <form
+      ref={form}
       class="flex w-full min-w-0 flex-col gap-1.5 p-2"
       aria-label={t('crm.phone')}
+      noValidate
       // The hosting menu would otherwise send Tab to its last control.
+      // It also takes Home, End and the vertical arrows as menu navigation,
+      // which keeps them from moving the caret in the number.
       on:keydown={(event) => {
         if (event.key === 'Tab') event.stopPropagation();
+        if (event.target === input() && CARET_KEYS.includes(event.key)) {
+          event.stopPropagation();
+        }
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const unchangedExisting =
-          props.value !== '' &&
-          draft() === initial.national &&
-          country() === initial.country;
-        const e164 = unchangedExisting
-          ? props.value
-          : toE164PhoneNumber(draft(), country());
-        if (!e164) {
-          setLocalError(t('crm.phoneInvalid'));
+        if (props.saving) return;
+        setChecked(true);
+        if (unchangedExisting()) {
+          fireAndForget(props.save(props.value), 'crm');
           return;
         }
-        setLocalError(undefined);
+        const e164 =
+          problem() === undefined
+            ? toE164PhoneNumber(draft(), country())
+            : undefined;
+        if (!e164) {
+          focusInput();
+          return;
+        }
         fireAndForget(props.save(e164), 'crm');
       }}
     >
       <div class="flex min-w-0 items-center gap-1.5">
-        <PhoneCountryPicker
-          country={country()}
-          countries={countries()}
-          open={pickerOpen()}
-          disabled={props.saving}
-          onOpenChange={setPickerOpen}
-          onSelect={selectCountry}
-          onContentRef={props.onPickerContentRef}
+        <PhoneNumberInput
+          draft={phone()}
+          onDraftChange={(next) => {
+            setPhone(next);
+            props.clearError();
+          }}
+          pickerOpen={pickerOpen()}
+          onPickerOpenChange={setPickerOpen}
+          onPickerContentRef={props.onPickerContentRef}
           onReturnFocus={focusInput}
-        />
-        <Input
+          pickerDisabled={props.saving}
           ref={setInput}
-          type="tel"
-          inputMode="tel"
           size={isTouchDevice() ? 'lg' : 'md'}
           required
           aria-label={t('crm.phone')}
-          aria-invalid={!!error()}
+          aria-invalid={invalid()}
           aria-describedby={error() ? errorId : undefined}
-          placeholder={t('crm.phonePlaceholder')}
-          value={draft()}
           readOnly={props.saving}
-          autocomplete="off"
-          data-1p-ignore
           class="ph-no-capture min-w-0 flex-1 text-sm tabular-nums"
-          onInput={(event) => {
-            const target = event.currentTarget;
-            const raw = target.value;
-            const rawCaret = target.selectionStart;
-            const next = applyPhoneInput(raw, country(), draft());
-            setCountry(next.country);
-            setDraft(next.value);
-            setLocalError(undefined);
-            props.clearError();
-            // Compare against `raw` because `setDraft` updates `target.value`
-            // synchronously, which resets the browser caret to the end.
-            if (raw !== next.value) {
-              if (target.value !== next.value) target.value = next.value;
-              const nextCaret = next.strippedPrefix
-                ? next.value.length
-                : caretPositionAfterFormat(raw, rawCaret, next.value);
-              target.setSelectionRange(nextCaret, nextCaret);
-            }
+          onBlur={(event) => {
+            if (!draft().trim() || !document.hasFocus()) return;
+            // Moving to the country picker is still entering the number.
+            const next = event.relatedTarget;
+            const toCountry =
+              next instanceof Node &&
+              !!form?.contains(next) &&
+              next !== saveButton;
+            if (toCountry || pickerOpen()) return;
+            setChecked(true);
           }}
         />
         <Button
+          ref={saveButton}
           variant="secondary"
           size="md"
           type="submit"
-          disabled={props.saving}
+          // Pressable while saving, so focus stays; the save ignores presses.
+          aria-disabled={props.saving || undefined}
+          data-disabled={props.saving ? '' : undefined}
         >
           {props.saving ? t('crm.savingContact') : t('crm.savePhone')}
         </Button>
@@ -197,10 +203,12 @@ export function ContactPhonesList(props: {
   phones: CrmPhone[];
   save(phones: string[]): Promise<void>;
   errorMessage(error: unknown): string;
+  /** Whether a refused save was about the number itself, which outlines it. */
+  invalidValue(error: unknown): boolean;
 }) {
   const [editing, setEditing] = createSignal<string | null>();
   const [saving, setSaving] = createSignal(false);
-  const [error, setError] = createSignal<string>();
+  const [error, setError] = createSignal<PhoneSaveError>();
   const [pickerContent, setPickerContent] = createSignal<HTMLElement>();
   let escapeHandler: (() => boolean) | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -219,19 +227,32 @@ export function ContactPhonesList(props: {
     setError(undefined);
     setEditing(phone);
   };
+  /** Resolves to whether the server committed the change. */
   const commit = async (phones: string[], closesEditor: boolean) => {
-    if (saving()) return;
+    if (saving()) return false;
     setSaving(true);
     setError(undefined);
     try {
       await props.save(phones);
       setSaving(false);
       if (closesEditor) close();
+      return true;
     } catch (error) {
-      setError(props.errorMessage(error));
+      setError({
+        message: props.errorMessage(error),
+        invalid: props.invalidValue(error),
+      });
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+  const remove = async (removed: string) => {
+    const kept = props.phones
+      .filter((value) => value.phone !== removed)
+      .map((value) => value.phone);
+    if (!(await commit(kept, false)) || isTouchDevice()) return;
+    queueMicrotask(() => addControl?.focus());
   };
   return (
     <div
@@ -264,7 +285,9 @@ export function ContactPhonesList(props: {
                     }}
                   >
                     <PhoneIcon class="size-3 shrink-0" />
-                    <span class="min-w-0 break-all">{phone.formatted}</span>
+                    <span class="min-w-0 wrap-break-word">
+                      {formatPhoneForDisplay(phone.phone, phone.formatted)}
+                    </span>
                   </a>
                   <div class="ml-auto flex shrink-0 items-center gap-0.5 overflow-hidden pr-0.5 not-touch:w-0 not-touch:pr-0 not-touch:group-hover/value:w-auto not-touch:group-hover/value:pr-0.5 not-touch:group-focus-within/value:w-auto not-touch:group-focus-within/value:pr-0.5">
                     <Button
@@ -272,18 +295,10 @@ export function ContactPhonesList(props: {
                       size="icon-xs"
                       aria-label={t('crm.removePhone')}
                       tooltip={t('crm.removePhone')}
-                      disabled={saving()}
-                      onClick={() =>
-                        fireAndForget(
-                          commit(
-                            props.phones
-                              .filter((value) => value.phone !== phone.phone)
-                              .map((value) => value.phone),
-                            false
-                          ),
-                          'crm'
-                        )
-                      }
+                      // Pressable while saving, so focus stays; the save ignores presses.
+                      aria-disabled={saving() || undefined}
+                      data-disabled={saving() ? '' : undefined}
+                      onClick={() => fireAndForget(remove(phone.phone), 'crm')}
                     >
                       <TrashIcon class="size-4" />
                     </Button>
@@ -348,7 +363,7 @@ export function ContactPhonesList(props: {
                   original !== null &&
                   !props.phones.some((phone) => phone.phone === original)
                 ) {
-                  setError(t('crm.phoneChanged'));
+                  setError({ message: t('crm.phoneChanged'), invalid: false });
                   return;
                 }
                 const numbers = props.phones.map((phone) =>
@@ -362,9 +377,9 @@ export function ContactPhonesList(props: {
         </Show>
       </ValueEditor>
       <Show when={editing() === undefined && error()}>
-        {(message) => (
+        {(shown) => (
           <p role="alert" class="px-2 text-xs text-failure">
-            {message()}
+            {shown().message}
           </p>
         )}
       </Show>

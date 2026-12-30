@@ -1,7 +1,9 @@
 import type { Accessor } from 'solid-js';
 import type { EmailRecipient } from '../../email-compose/core/email-recipient';
+import type { LocalDraft } from '../../email-compose/core/local-draft';
 import type { EmailThread } from '../core/email-thread';
 import type { EmailThreadKeyboardHandlers } from '../core/thread-keyboard';
+import type { EmailThreadOrder } from '../core/thread-window';
 
 /** A reversible thread action, independent of the app's undo stack. */
 export interface ThreadUndoHandle {
@@ -39,6 +41,18 @@ export interface EmailThreadSource {
   /** Every send in this device's outbox while the view was mounted, each as
    *  all the ids its message has had: the draft's handles, then the server's. */
   sends?: Accessor<readonly (readonly string[])[]>;
+  /** Every id of a draft whose discard the server refused, until it is discarded again. */
+  refusedDiscards?: Accessor<readonly string[]>;
+  /** The ids of each working copy this device holds, while that copy isn't
+   *  being discarded: its client handle, then its server id once known. */
+  liveDrafts?: Accessor<readonly (readonly string[])[]>;
+  /** Drafts this device discarded or is discarding, from any tab, by every
+   *  id they have; a discard the server refused releases its draft. */
+  discardedDrafts?: Accessor<ReadonlySet<string>>;
+  /** The version of the working copy behind a draft, under any of its ids. */
+  localDraftVersion?(
+    draftId: string
+  ): Pick<LocalDraft, 'generation' | 'revision'> | undefined;
 }
 
 export interface EmailThreadCommands {
@@ -64,6 +78,8 @@ export interface EmailThreadContext {
   viewerEmail: Accessor<string | undefined>;
   viewerLoading: Accessor<boolean>;
   isTouch: Accessor<boolean>;
+  /** The order the thread lists its messages in; oldest first by default. */
+  order?: Accessor<EmailThreadOrder>;
   /** The person is looking at the thread: its tab is visible and, in a split layout, its split is active. */
   present?: Accessor<boolean>;
   createCommands(

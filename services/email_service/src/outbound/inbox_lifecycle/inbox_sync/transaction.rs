@@ -1,6 +1,7 @@
 use super::*;
-use email_core::message_labels::state as label_state;
-use email_outbound::label_state_pg::PgLabelState;
+use email_labels_core::state as label_state;
+use email_labels_core::statements::LabelStatements;
+use email_labels_outbound::PgLabelState;
 use email_types::service::pubsub::{DetailedError, FailureReason, ProcessingError};
 use email_types::{db, service};
 use sqlx::{Postgres, Transaction};
@@ -24,7 +25,7 @@ impl InboxSyncDeleteTransaction for PgInboxSyncTransaction {
         link_id: Uuid,
         provider_id: &str,
     ) -> Result<Option<service::message::SimpleMessage>, Self::Err> {
-        email_db_client::messages::get_simple_messages::get_simple_message_by_provider_and_link_for_update(
+        email_messages_outbound::get_simple_messages::get_simple_message_by_provider_and_link_for_update(
             &mut self.0,
             provider_id,
             &link_id,
@@ -37,7 +38,7 @@ impl InboxSyncDeleteTransaction for PgInboxSyncTransaction {
         &mut self,
         message_id: Uuid,
     ) -> Result<Vec<(db::contact::Contact, db::address::EmailRecipientType)>, Self::Err> {
-        email_db_client::contacts::get::fetch_db_recipients(&mut *self.0, message_id)
+        email_contacts_outbound::get::fetch_db_recipients(&mut *self.0, message_id)
             .await
             .map_err(Into::into)
     }
@@ -46,7 +47,7 @@ impl InboxSyncDeleteTransaction for PgInboxSyncTransaction {
         &mut self,
         message_id: Uuid,
     ) -> Result<Option<db::contact::Contact>, Self::Err> {
-        email_db_client::contacts::get::get_sender_by_message_id(&mut *self.0, message_id)
+        email_contacts_outbound::get::get_sender_by_message_id(&mut *self.0, message_id)
             .await
             .map_err(Into::into)
     }
@@ -76,14 +77,18 @@ impl InboxSyncDeleteTransaction for PgInboxSyncTransaction {
         link_id: Uuid,
         emails: Vec<String>,
     ) -> Result<(), ProcessingError> {
-        email_db_client::crm_cleanup::candidates::insert_candidates(&mut *self.0, link_id, &emails)
-            .await
-            .map_err(|e| {
-                ProcessingError::Retryable(DetailedError {
-                    reason: FailureReason::DatabaseQueryFailed,
-                    source: e.context("Failed to insert crm cleanup candidates"),
-                })
-            })?;
+        email_outbound::crm_cleanup_pg::candidates::insert_candidates(
+            &mut *self.0,
+            link_id,
+            &emails,
+        )
+        .await
+        .map_err(|e| {
+            ProcessingError::Retryable(DetailedError {
+                reason: FailureReason::DatabaseQueryFailed,
+                source: e.context("Failed to insert crm cleanup candidates"),
+            })
+        })?;
 
         Ok(())
     }
@@ -97,8 +102,6 @@ impl InboxSyncLabelTransaction for PgInboxSyncTransaction {
         thread_id: Uuid,
         labels: &[String],
     ) -> Result<Vec<Uuid>, Self::Err> {
-        use email_db_client::labels::thread_gain;
-
         let user_labels: Vec<String> = labels
             .iter()
             .filter(|label| !service::label::system_labels::is_system(label))
@@ -107,28 +110,22 @@ impl InboxSyncLabelTransaction for PgInboxSyncTransaction {
 
         let mut absent = Vec::new();
         if !user_labels.is_empty() {
-            email_db_client::labels::pending_writes::lock_thread_label_writes(
-                &mut self.0,
-                &[thread_id],
-            )
-            .await
-            .map_err(anyhow::Error::from)?;
-            absent = thread_gain::absent_from_thread(&mut self.0, link_id, thread_id, &user_labels)
+            PgLabelState(&mut self.0)
+                .lock_thread_label_writes(&[thread_id])
+                .await
+                .map_err(anyhow::Error::from)?;
+            absent = PgLabelState(&mut self.0)
+                .absent_from_thread(link_id, thread_id, &user_labels)
                 .await
                 .map_err(anyhow::Error::from)?;
         }
 
-        email_db_client::labels::insert::insert_message_labels(
-            &mut self.0,
-            link_id,
-            message_id,
-            labels,
-            false,
-            &[],
-        )
-        .await?;
+        PgLabelState(&mut self.0)
+            .insert_message_labels(link_id, message_id, labels, false, &[])
+            .await?;
 
-        let carried = thread_gain::carried_by_messages(&mut self.0, &[message_id], &absent)
+        let carried = PgLabelState(&mut self.0)
+            .carried_by_messages(&[message_id], &absent)
             .await
             .map_err(anyhow::Error::from)?;
         Ok(carried.into_iter().map(|label| label.label_id).collect())
@@ -156,8 +153,8 @@ impl InboxSyncLabelTransaction for PgInboxSyncTransaction {
         message_id: Uuid,
         is_read: bool,
     ) -> Result<(), Self::Err> {
-        label_state::update_message_read_status(
-            &mut PgLabelState(&mut self.0),
+        email_core::message_labels::flags::update_message_read_status(
+            &mut email_outbound::message_flags_pg::PgMessageFlags(&mut self.0),
             message_id,
             link_id,
             is_read,
@@ -168,7 +165,7 @@ impl InboxSyncLabelTransaction for PgInboxSyncTransaction {
     }
 
     async fn update_thread(&mut self, link_id: Uuid, thread_id: Uuid) -> Result<(), Self::Err> {
-        email_db_client::threads::update::update_thread_metadata(&mut self.0, thread_id, link_id)
+        email_threads_outbound::update::update_thread_metadata(&mut self.0, thread_id, link_id)
             .await
             .map_err(Into::into)
     }

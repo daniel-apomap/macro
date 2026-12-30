@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.scan_id,w.full_scan,w.page_loaded,w.page_cursor,w.next_page,w.terminal_cursor,\n                      w.pending_ids,w.visited_pages,c.last_sync_error_kind,c.consecutive_sync_failures\n               FROM calendar_outlook_work w JOIN calendars c ON c.id=w.calendar_id\n               WHERE w.id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scan_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "full_scan",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "page_loaded",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "page_cursor",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "next_page",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "terminal_cursor",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "pending_ids",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
+        "name": "visited_pages",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_sync_error_kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "consecutive_sync_failures",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "e11c60b9fc178faf4d254685c7998dcb2042abcd90d6490b86da9668137e90d6"
+}

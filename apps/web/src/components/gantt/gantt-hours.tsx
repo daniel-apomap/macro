@@ -42,7 +42,13 @@ export function GanttHourHeader(props: { textInset: number }) {
     ganttTicks(gantt.range(), 'day', gantt.visibleRange())
   );
   const hours = createMemo(() =>
-    ganttHourTicks(gantt.range(), gantt.pixelsPerDay(), gantt.visibleRange())
+    ganttHourTicks(
+      gantt.range(),
+      gantt.pixelsPerDay(),
+      gantt.visibleRange(),
+      gantt.locale(),
+      gantt.clock()
+    )
   );
   const left = (position: number) =>
     (position - gantt.range().start) * gantt.pixelsPerDay();
@@ -73,7 +79,7 @@ export function GanttHourHeader(props: { textInset: number }) {
                 )}
                 style={{ left: `${props.textInset}px` }}
               >
-                {formatGanttWeekday(day.start)}
+                {formatGanttWeekday(day.start, gantt.locale())}
               </span>
             </div>
           </div>

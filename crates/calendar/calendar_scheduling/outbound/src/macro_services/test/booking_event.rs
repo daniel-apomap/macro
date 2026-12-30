@@ -69,12 +69,15 @@ fn calendars(
     let calendars = MacroCalendars::new(
         Arc::new(FakeOccurrences {
             calendars: vec![],
+            own_addresses: Vec::new(),
             listings: vec![],
             status: CalendarSyncStatus::Ready,
             health: CalendarSyncHealth {
                 calendars: vec![],
                 unlisted_inboxes: Vec::new(),
             },
+            zone_of: |_| Ok(None),
+            zone_reads: AtomicUsize::new(0),
         }),
         mutations.clone(),
         Some(ORIGIN.into()),

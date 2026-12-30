@@ -1,4 +1,5 @@
-import { t } from '@app/lib/i18n';
+import { isMobile } from '@core/mobile/isMobile';
+import { swallowRestOfTap } from '@core/mobile/swallowRestOfTap';
 import { fireAndForget } from '@core/util/fireAndForget';
 import OpenIcon from '@icon/system/regular/arrows-out-simple.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
@@ -10,6 +11,7 @@ import { TagDot } from '@property/tags/TagDot';
 import type { DatabaseOpsError } from '@service-storage/databases';
 import type { ViewLayout } from '@service-storage/generated/schemas/viewLayout';
 import { Key } from '@solid-primitives/keyed';
+import { TruncatedCellText } from '@ui';
 import { Button } from '@ui/components/Button';
 import { Dropdown } from '@ui/components/Dropdown';
 import type { Result } from 'neverthrow';
@@ -24,12 +26,17 @@ import {
 } from 'solid-js';
 import { KanbanHandle } from '../../../components/kanban/kanban';
 import { KanbanBoard } from '../../../components/kanban/kanban-board';
-import type { KanbanBoardColumn } from '../../../components/kanban/kanban-board-types';
+import type {
+  KanbanBoardColumn,
+  KanbanBoardControls,
+} from '../../../components/kanban/kanban-board-types';
 import type {
   Board,
   LaneKey,
 } from '../../../lib/core/database-sql/generated/types';
 import { isEditableInput } from '../../../lib/core/util/isEditableInput';
+import { PropertyIcon } from '../../database-shared/property-icon';
+import { SelectPill } from '../../database-shared/select-pill';
 import type { DatabaseEntityType } from '../core/column-inference';
 import {
   type DatabaseOption,
@@ -38,6 +45,7 @@ import {
   isOptionColumn,
 } from '../core/database-view';
 import {
+  cellMention,
   cellTitle,
   type DatabaseRow,
   formatCellValue,
@@ -49,8 +57,7 @@ import { BoardLaneHeader } from './board-lane-header';
 import type { DatabaseTableProps } from './database-table';
 import { isOnLink } from './grid-cell';
 import { NewBoardGroup } from './new-board-group';
-import { PropertyIcon } from './property-icon';
-import { SelectPill } from './select-pill';
+import { RowName } from './row-name';
 
 /** A new board group's option, added or refused. */
 type DatabaseGroupAdded = Result<void, DatabaseOpsError>;
@@ -82,13 +89,16 @@ type DatabaseBoardProps = {
   createPending?: (intentId: string) => boolean;
   createComplete?: (intentId: string) => boolean;
   onOpen: (rowId: string) => void;
-  /** A card dropped into `lane` in front of `next`, or last there without one. */
-  onMove?: (rowId: string, lane: LaneKey, next?: string) => void;
+  /**
+   * A card dropped into `lane` in front of `next`, or last there without one;
+   * resolves whether it moved, once the move is saved, refused or called off.
+   */
+  onMove?: (rowId: string, lane: LaneKey, next?: string) => Promise<boolean>;
   /** The lanes, every one, in their new order. */
   onLaneOrderChange?: (order: LaneKey[]) => void;
   onHideLane?: (lane: LaneKey) => void;
-  /** Resolves whether the record was saved. `open` asks to show it once it is. */
-  onCreate: (
+  /** Resolves whether the record was saved. `open` asks to show it once it is. Absent where none may be started. */
+  onCreate?: (
     lane: LaneKey,
     title: string,
     intentId: string,
@@ -104,7 +114,16 @@ type DatabaseBoardProps = {
 export type DatabaseBoardControls = {
   /** Starts an inline card in the first lane that takes records, unless unmounted. */
   addCard: () => boolean;
+  /** Focuses a card's Move button, bringing the card into view first, when nothing else has focus. */
+  focusCard: (rowId: string) => void;
 };
+
+/** How long a card being scrolled to may take to mount and still take focus. */
+const FOCUS_MOVE_WAIT_MS = 1000;
+
+/** Whether focus has nowhere to be, as when its element left the page. */
+const focusLost = () =>
+  !document.activeElement || document.activeElement === document.body;
 
 /** A card being typed into a lane, or saving there, before its record exists. */
 type CardDraft = {
@@ -118,10 +137,11 @@ type CardDraft = {
 type DraftSubmission = 'next' | 'open' | 'stay';
 
 export function DatabaseBoard(props: DatabaseBoardProps) {
-  let boardControls:
-    | { revealColumn: (id: string) => void; revealFooter: (id: string) => void }
-    | undefined;
+  let boardControls: KanbanBoardControls | undefined;
   let focusDraft: string | undefined;
+  /** The card whose Move button takes focus once it is on the page, until when. */
+  let focusMove: { rowId: string; until: number } | undefined;
+  const moveButtons = new Map<string, HTMLElement>();
   const lanes = createMemo((): BoardGroup[] => {
     const rows = new Map(props.rows.map((row) => [row.rowId, row]));
     return props.board.lanes
@@ -157,7 +177,12 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
   );
   const laneOf = (key: string): LaneKey =>
     lanes().find((lane) => lane.key === key)?.lane ?? { kind: 'none' };
-  const [announcement, setAnnouncement] = createSignal('');
+  const [announcement, setAnnouncement] = createSignal<{
+    /** The record's name as its card read when it moved, if it had one. */
+    name: string | undefined;
+    lane: string;
+  }>();
+  const cardNames = new Map<string, HTMLElement>();
   const draftPrefix = createUniqueId();
   let draftSequence = 0;
   const [drafts, setDrafts] = createSignal<CardDraft[]>([]);
@@ -167,6 +192,7 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
   const canSetTitle = () => isWritableText(titleField());
   const canMove = () =>
     props.canEdit && props.groupColumn.writable && !!props.onMove;
+  const canAdd = () => canMove() && !!props.onCreate;
   const isSaving = (draft: CardDraft) =>
     draft.saving || Boolean(props.createPending?.(draft.id));
   const laneDrafts = (lane: string) =>
@@ -221,7 +247,7 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
     }
     updateDraft(id, { saving: true });
     if (submission === 'next') startDraft(draft.lane);
-    const saved = await props.onCreate(
+    const saved = await props.onCreate?.(
       laneOf(draft.lane),
       title,
       id,
@@ -234,10 +260,44 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
   onCleanup(() => {
     disposed = true;
   });
+  function focusMoveButton(button: HTMLElement) {
+    button.focus({ preventScroll: true });
+    // A phone stays on the lane it shows.
+    if (isMobile()) return;
+    const nearest = { block: 'nearest', inline: 'nearest' } as const;
+    // The whole card, then its Move button should the card be taller than its lane.
+    button.closest('[data-kanban-card]')?.scrollIntoView?.(nearest);
+    button.scrollIntoView?.(nearest);
+  }
+  const laneHolding = (rowId: string) =>
+    lanes().find((lane) => lane.rows.some((row) => row.rowId === rowId));
+  function focusCard(rowId: string) {
+    if (disposed || !focusLost()) return;
+    const button = moveButtons.get(rowId);
+    if (button?.isConnected) {
+      focusMove = undefined;
+      focusMoveButton(button);
+      return;
+    }
+    const lane = laneHolding(rowId);
+    if (!lane || isMobile()) return;
+    focusMove = { rowId, until: performance.now() + FOCUS_MOVE_WAIT_MS };
+    boardControls?.revealCard(lane.key, rowId);
+  }
+  /** Follows a card whose focused Move button unmounted, if it left `lane` for another. */
+  function followCard(rowId: string, lane: string) {
+    if (disposed) return;
+    const now = laneHolding(rowId);
+    if (now && now.key !== lane) focusCard(rowId);
+  }
   props.controlsRef?.({
+    focusCard,
     addCard: () => {
       const lane =
-        disposed || !props.canEdit || !props.groupColumn.writable
+        disposed ||
+        !props.canEdit ||
+        !props.groupColumn.writable ||
+        !props.onCreate
           ? undefined
           : lanes()[0];
       if (!lane) return false;
@@ -248,8 +308,20 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
   function move(rowId: string, lane: BoardGroup, next?: string) {
     const row = props.rows.find((row) => row.rowId === rowId);
     if (!row || !canMove()) return;
-    props.onMove?.(rowId, lane.lane, next);
-    setAnnouncement(`${cellTitle(row, titleField())} moved to ${lane.label}.`);
+    // Read the name first: the move can replace the card, and a new card's
+    // company or person name loads again.
+    const shown = cardNames.get(rowId);
+    const name = (shown?.isConnected && spokenText(shown)) || undefined;
+    const label = lane.label;
+    const moved = props.onMove?.(rowId, lane.lane, next);
+    if (moved) fireAndForget(announceOnceMoved(moved, name, label), 'database');
+  }
+  async function announceOnceMoved(
+    moved: Promise<boolean>,
+    name: string | undefined,
+    lane: string
+  ) {
+    if ((await moved) && !disposed) setAnnouncement({ name, lane });
   }
   function reorder(from: string, to: string, edge?: 'before' | 'after') {
     if (from === to || !props.onLaneOrderChange) return;
@@ -275,7 +347,16 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
   return (
     <div class="flex min-h-0 min-w-0 flex-1 flex-col [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-ink/50">
       <p class="sr-only" role="status" aria-live="polite">
-        {announcement()}
+        {/* A new node per move, so a repeat of the same words is still announced. */}
+        <Show when={announcement()} keyed>
+          {(moved) => (
+            <span>
+              {moved.name
+                ? `${moved.name} moved to ${moved.lane}.`
+                : `Moved to ${moved.lane}.`}
+            </span>
+          )}
+        </Show>
       </p>
       <KanbanBoard.Root
         mode="ordered"
@@ -324,12 +405,13 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
                   group={group()}
                   {...props}
                   groups={lanes()}
-                  drafts={laneDrafts(group().key)}
+                  drafts={canAdd() ? laneDrafts(group().key) : []}
                   canSetTitle={canSetTitle()}
                   titlePlaceholder={
                     titleField()?.name ?? t('databaseEditor.recordTitle')
                   }
                   acceptsRecords={canMove()}
+                  canAdd={canAdd()}
                   canMove={canMove()}
                   isSaving={isSaving}
                   onStartDraft={() => startDraft(group().key)}
@@ -354,6 +436,38 @@ export function DatabaseBoard(props: DatabaseBoardProps) {
                     newButtons.set(group().key, element)
                   }
                   onMoveCard={(rowId, lane) => move(rowId, lane)}
+                  cardNameRef={(rowId, element) => {
+                    cardNames.set(rowId, element);
+                    onCleanup(() => {
+                      if (cardNames.get(rowId) === element)
+                        cardNames.delete(rowId);
+                    });
+                  }}
+                  moveButtonRef={(rowId, element) => {
+                    const lane = group().key;
+                    moveButtons.set(rowId, element);
+                    if (focusMove?.rowId === rowId)
+                      queueMicrotask(() => {
+                        const pending = focusMove;
+                        if (pending?.rowId !== rowId || !element.isConnected)
+                          return;
+                        focusMove = undefined;
+                        if (performance.now() <= pending.until && focusLost())
+                          focusMoveButton(element);
+                      });
+                    onCleanup(() => {
+                      if (moveButtons.get(rowId) === element)
+                        moveButtons.delete(rowId);
+                      // A moved card leaves its lane for another: focus on its
+                      // Move button, or in the menu open from it, follows it.
+                      // A card scrolled out of view stays in its lane.
+                      if (
+                        element === document.activeElement ||
+                        element.getAttribute('aria-expanded') === 'true'
+                      )
+                        queueMicrotask(() => followCard(rowId, lane));
+                    });
+                  }}
                   onReorder={(direction) => {
                     const index = lanes().findIndex(
                       (item) => item.key === group().key
@@ -380,6 +494,7 @@ function BoardLane(
     canSetTitle: boolean;
     titlePlaceholder: string;
     acceptsRecords: boolean;
+    canAdd: boolean;
     canMove: boolean;
     isSaving: (draft: CardDraft) => boolean;
     onStartDraft: () => void;
@@ -390,6 +505,8 @@ function BoardLane(
     newButtonRef: (element: HTMLElement) => void;
     onReorder: (direction: 'left' | 'right') => void;
     onMoveCard: (rowId: string, lane: BoardGroup) => void;
+    cardNameRef: (rowId: string, element: HTMLElement) => void;
+    moveButtonRef: (rowId: string, element: HTMLElement) => void;
   }
 ) {
   const hasOpenDraft = () =>
@@ -406,7 +523,7 @@ function BoardLane(
           event.metaKey ||
           event.altKey ||
           event.shiftKey ||
-          !props.acceptsRecords ||
+          !props.canAdd ||
           !(event.target instanceof Element) ||
           !event.currentTarget.contains(event.target) ||
           isEditableInput(event.target)
@@ -425,7 +542,7 @@ function BoardLane(
           }
           class="flex min-h-7 min-w-0 w-full items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-ink/50"
           onKeyDown={
-            props.onLaneOrderChange || props.acceptsRecords
+            props.onLaneOrderChange || props.canAdd
               ? (event) => {
                   if (event.target !== event.currentTarget) return;
                   if (
@@ -438,7 +555,7 @@ function BoardLane(
                     props.onReorder(
                       event.key === 'ArrowLeft' ? 'left' : 'right'
                     );
-                  } else if (props.acceptsRecords && event.key === 'Enter') {
+                  } else if (props.canAdd && event.key === 'Enter') {
                     event.preventDefault();
                     props.onStartDraft();
                   }
@@ -458,7 +575,7 @@ function BoardLane(
                 ? () => props.onHideLane?.(props.group.lane)
                 : undefined
             }
-            onAdd={props.acceptsRecords ? props.onStartDraft : undefined}
+            onAdd={props.canAdd ? props.onStartDraft : undefined}
           >
             <LaneHeading
               group={props.group}
@@ -501,7 +618,7 @@ function BoardLane(
                 />
               )}
             </Key>
-            <Show when={props.acceptsRecords && !hasOpenDraft()}>
+            <Show when={props.canAdd && !hasOpenDraft()}>
               <Button
                 ref={props.newButtonRef}
                 variant="ghost"
@@ -536,6 +653,8 @@ function BoardLane(
                 pending={props.rowPending(row().rowId)}
                 onOpen={props.onOpen}
                 onMove={props.onMoveCard}
+                nameRef={(element) => props.cardNameRef(row().rowId, element)}
+                moveRef={(element) => props.moveButtonRef(row().rowId, element)}
               />
             )}
           </Show>
@@ -625,6 +744,26 @@ function LanePill(props: {
   );
 }
 
+/**
+ * An element's text without the parts a person does not hear as its name: an
+ * avatar's initials, hidden text, or a placeholder still loading.
+ */
+function spokenText(element: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) parts.push(node.textContent ?? '');
+    else if (
+      node instanceof Element &&
+      node.getAttribute('aria-hidden') !== 'true' &&
+      node.getAttribute('aria-busy') !== 'true' &&
+      !node.hasAttribute('hidden')
+    )
+      node.childNodes.forEach(walk);
+  };
+  element.childNodes.forEach(walk);
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
 function BoardCard(props: {
   row: DatabaseRow;
   laneId: string;
@@ -643,20 +782,24 @@ function BoardCard(props: {
   pending: boolean;
   onOpen: (rowId: string) => void;
   onMove: (rowId: string, lane: BoardGroup) => void;
+  /** The element holding the record's name as the card shows it. */
+  nameRef: (element: HTMLElement) => void;
+  moveRef: (element: HTMLElement) => void;
 }) {
   const title = () => cellTitle(props.row, props.titleColumn);
+  // The card's controls are named by the record's name as the card shows it,
+  // which for a company or person only its rendered mention holds.
+  const ids = createUniqueId();
+  const nameId = `${ids}-name`;
+  const namedBy = (control: string) => `${ids}-${control} ${nameId}`;
   const renderedTitle = (): JSX.Element => {
     const column = props.titleColumn;
     const value = column ? rowValue(props.row, column.id) : null;
     if (!column || value === null || value === '')
       return t('databaseEditor.unnamedRecord');
-    if (
-      column.dataType === 'ENTITY' &&
-      !column.isMultiSelect &&
-      column.specificEntityType &&
-      props.renderMentionValue
-    )
-      return props.renderMentionValue(String(value), column.specificEntityType);
+    const mention = cellMention(props.row, column);
+    if (mention && props.renderMentionValue)
+      return props.renderMentionValue(mention.id, mention.entityType);
     if (isWritableText(column) && props.renderTextValue)
       return props.renderTextValue(String(value));
     if (column.dataType === 'LINK' && props.renderLinkValue)
@@ -688,15 +831,20 @@ function BoardCard(props: {
             fallback={
               <button
                 type="button"
+                id={`${ids}-title`}
                 class="min-w-0 break-words text-left text-sm font-medium leading-6 text-ink hover:underline"
                 onClick={(event) => {
                   if (!isOnLink(event)) props.onOpen(props.row.rowId);
                 }}
-                aria-label={t('databaseEditor.openNamedRecord', {
-                  name: title(),
-                })}
+                aria-label="Open"
+                aria-labelledby={namedBy('title')}
               >
-                <span role="heading" aria-level={3}>
+                <span
+                  id={nameId}
+                  ref={props.nameRef}
+                  role="heading"
+                  aria-level={3}
+                >
                   {renderedTitle()}
                 </span>
               </button>
@@ -717,9 +865,9 @@ function BoardCard(props: {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={t('databaseEditor.openNamedRecord', {
-                    name: title(),
-                  })}
+                  id={`${ids}-open`}
+                  aria-label="Open"
+                  aria-labelledby={namedBy('open')}
                   tooltip={{
                     content: t('databaseEditor.openNamedRecord', {
                       name: title(),
@@ -731,16 +879,29 @@ function BoardCard(props: {
                   onClick={() => props.onOpen(props.row.rowId)}
                 >
                   <OpenIcon class="size-3.5" />
+                  {/* Not `hidden`: a hidden name would also read out its icon, such as an avatar's initials. */}
+                  <Show when={props.titleColumn}>
+                    {(column) => (
+                      <span id={nameId} ref={props.nameRef} class="sr-only">
+                        <RowName
+                          row={props.row}
+                          column={column()}
+                          renderMentionValue={props.renderMentionValue}
+                        />
+                      </span>
+                    )}
+                  </Show>
                 </Button>
               </Show>
               <Show when={props.canEdit}>
                 <Dropdown>
                   <Dropdown.Trigger
+                    ref={props.moveRef}
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={t('databaseEditor.moveNamedRecord', {
-                      name: title(),
-                    })}
+                    id={`${ids}-move`}
+                    aria-label="Move"
+                    aria-labelledby={namedBy('move')}
                     class="touch:size-11"
                     title={t('databaseEditor.moveToAnotherGroup')}
                   >
@@ -751,40 +912,53 @@ function BoardCard(props: {
                       <Dropdown.GroupLabel>
                         {t('databaseEditor.moveTo')}
                       </Dropdown.GroupLabel>
-                      <For each={props.groups}>
-                        {(group) => (
-                          <Dropdown.Item
-                            disabled={group.key === props.laneId}
-                            onSelect={() =>
-                              props.onMove(props.row.rowId, group)
-                            }
-                          >
-                            <span class="flex-1">
-                              <LanePill
-                                group={group}
-                                column={props.groupColumn}
-                                renderMentionValue={props.renderMentionValue}
-                              />
-                            </span>
-                            <Show when={group.key === props.laneId}>
-                              <CheckIcon class="size-3.5" />
-                            </Show>
-                          </Dropdown.Item>
-                        )}
-                      </For>
+                      <Key each={props.groups} by="key">
+                        {(group) => {
+                          const current = () => group().key === props.laneId;
+                          return (
+                            <Dropdown.Item
+                              disabled={current()}
+                              onPointerUp={(event: PointerEvent) => {
+                                // The menu picks on this pointerup; a tap's click
+                                // follows after the menu and this card are gone.
+                                if (
+                                  event.pointerType !== 'mouse' &&
+                                  event.button === 0 &&
+                                  !current()
+                                )
+                                  swallowRestOfTap();
+                              }}
+                              onSelect={() =>
+                                props.onMove(props.row.rowId, group())
+                              }
+                            >
+                              <span class="flex-1">
+                                <LanePill
+                                  group={group()}
+                                  column={props.groupColumn}
+                                  renderMentionValue={props.renderMentionValue}
+                                />
+                              </span>
+                              <Show when={current()}>
+                                <CheckIcon class="size-3.5" />
+                              </Show>
+                            </Dropdown.Item>
+                          );
+                        }}
+                      </Key>
                     </Dropdown.Group>
                   </Dropdown.Content>
                 </Dropdown>
               </Show>
             </KanbanBoard.CardActions>
             <Show when={props.canEdit}>
-              <KanbanHandle
-                label={t('databaseEditor.dragRecord', { name: title() })}
-              >
+              <KanbanHandle>
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={t('databaseEditor.dragRecord', { name: title() })}
+                  id={`${ids}-drag`}
+                  aria-label="Drag"
+                  aria-labelledby={namedBy('drag')}
                   tooltip={{
                     content: t('databaseEditor.dragRecord', { name: title() }),
                     disabled: true,
@@ -806,15 +980,12 @@ function BoardCard(props: {
                 <div
                   class="flex min-w-0 flex-col gap-0.5 rounded has-[[aria-invalid=true]]:ring-1 has-[[aria-invalid=true]]:ring-failure"
                   data-card-field
-                  title={`${column().name}: ${formatCellValue(column(), rowValue(props.row, column().id), props.row.cells)}`}
                   data-kanban-no-drag={props.renderCell ? '' : undefined}
                 >
-                  <span
-                    class="truncate text-xs text-ink-extra-muted"
-                    title={column().name}
-                  >
-                    {column().name}
-                  </span>
+                  <TruncatedCellText
+                    class="text-xs text-ink-extra-muted"
+                    text={column().name}
+                  />
                   <div
                     class="min-w-0 [&_[data-database-mention-label]]:whitespace-normal [&_[data-database-mention-label]]:break-words [&_[data-cell-text-editor]]:min-h-6 [&_[data-cell-text-editor]]:border-0 [&_[data-cell-text-editor]]:bg-transparent [&_[data-cell-text-editor]]:px-0 [&_[data-cell-text-editor]]:py-0.5 [&_[data-cell-text-editor]]:text-xs [&_[data-cell-text-editor]]:[font-weight:inherit] [&_[data-cell-text-editor]]:leading-5 [&_[data-cell-text-editor]]:ring-0"
                     classList={{

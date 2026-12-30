@@ -8,9 +8,9 @@ metadata:
     app.kubernetes.io/instance: forgejo
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/name: forgejo
-    app.kubernetes.io/version: 17.0.2
+    app.kubernetes.io/version: 17.0.2-macro.55.1-562413dbac23
     helm.sh/chart: forgejo-17.3.3
-    version: 17.0.2
+    version: 17.0.2-macro.55.1-562413dbac23
   name: forgejo
   namespace: forgejo
 spec:
@@ -24,7 +24,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 5f0bf6469d0ab968b11aa4d04df0e811d91cd26183cd92361ca79c98941cc6f9
+        checksum/config: ad993c679b35d8fa195658eb94e9584cace9482774af916c17fd2cdebec6cd29
         checksum/oauth_0: 5ac6fa9689fae86bcb0103943036e9e49863179e61c942dde576b9396276b15e
         checksum/rds-ca: d46e1bdfda05c8e7644e50930806a19b139a222542bf0348082fb59ece2b5fa5
       labels:
@@ -32,9 +32,9 @@ spec:
         app.kubernetes.io/instance: forgejo
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: forgejo
-        app.kubernetes.io/version: 17.0.2
+        app.kubernetes.io/version: 17.0.2-macro.55.1-562413dbac23
         helm.sh/chart: forgejo-17.3.3
-        version: 17.0.2
+        version: 17.0.2-macro.55.1-562413dbac23
     spec:
       affinity:
         nodeAffinity:
@@ -64,7 +64,7 @@ spec:
               value: /tmp/gitea
             - name: HOME
               value: /data/gitea/git
-          image: code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+          image: 569036502058.dkr.ecr.us-east-2.amazonaws.com/forgejo:17.0.2-macro.55.1-562413dbac23-rootless@sha256:aee5e985212d86d5554cc11c65cf90fe2e32677ee0673685d05a1c88de964b19
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 10
@@ -124,7 +124,7 @@ spec:
               value: /data
             - name: GITEA_TEMP
               value: /tmp/gitea
-          image: code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+          image: 569036502058.dkr.ecr.us-east-2.amazonaws.com/forgejo:17.0.2-macro.55.1-562413dbac23-rootless@sha256:aee5e985212d86d5554cc11c65cf90fe2e32677ee0673685d05a1c88de964b19
           imagePullPolicy: IfNotPresent
           name: init-directories
           resources:
@@ -196,7 +196,7 @@ spec:
                 secretKeyRef:
                   key: token
                   name: forgejo-metrics-token
-          image: code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+          image: 569036502058.dkr.ecr.us-east-2.amazonaws.com/forgejo:17.0.2-macro.55.1-562413dbac23-rootless@sha256:aee5e985212d86d5554cc11c65cf90fe2e32677ee0673685d05a1c88de964b19
           imagePullPolicy: IfNotPresent
           name: init-app-ini
           resources:
@@ -259,7 +259,7 @@ spec:
                   name: forgejo-admin
             - name: GITEA_ADMIN_PASSWORD_MODE
               value: keepUpdated
-          image: code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:39362ab93a94c0c9b8b330d2a877ddbb3f02fa8c0cba1b8d686d437b39f36a04
+          image: 569036502058.dkr.ecr.us-east-2.amazonaws.com/forgejo:17.0.2-macro.55.1-562413dbac23-rootless@sha256:aee5e985212d86d5554cc11c65cf90fe2e32677ee0673685d05a1c88de964b19
           imagePullPolicy: IfNotPresent
           name: configure-gitea
           resources:

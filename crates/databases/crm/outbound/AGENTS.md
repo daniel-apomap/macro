@@ -15,9 +15,7 @@ The outbound adapters behind the core's ports: storage, queues and external clie
 - `thread_exclusions`: Remote rollout gate for owner thread-exclusion writes.
 - `record_visibility`: Primary-backed owner/provenance facts and visibility gate.
 - `unfurl_resolver`, `company_logo_images`: Metadata resolver and logo uploads/proxy imports.
-- `crm_trash`: The CRM Trash's expiry.
-- `record_merge`: Merges across every owner of rows that name the merged records.
-- `pipelines`: Atomic pipeline storage over the databases domain writer.
+- `crm_trash`, `record_merge`, `pipelines`: Trash expiry (`trash_purge`), cross-owner merges and pipeline storage.
 - `email_rule_discovery`: Bounded live rule discovery for readers and owner authoring.
 
 ## Boundaries
@@ -45,6 +43,7 @@ The outbound adapters behind the core's ports: storage, queues and external clie
   services deploy. Keep sync bits/union readers for contact-address vetoes.
   Mailbox cleanup retains archives whatever their sync bit; only an
   admin-authorized removal may take archived records.
-- Eight `crm_email_*` tables derive `member_user_id`/`shared_macro_id` FKs.
-  Writers/claims key by `(team_id, link_id)` / `mailbox_link_id` with a
-  single-primary `member_user_id` bridge; drop bridge when swapping PKs.
+- Eight `crm_email_*` tables derive `member_user_id`/`shared_macro_id` FKs (keep
+  ownership checks); 4 PKs key by link, keep outbox triggers till Step 4.
+  `crm_contact_sources.team_id` is trigger-derived; `crm_email_teardown_queue`
+  token-fences orphan teardown (`multi_inbox`).

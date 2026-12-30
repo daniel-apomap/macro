@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { includeCurrentUser } from './pipeline';
 import {
   contactCompany,
   newRecordChoice,
@@ -63,13 +64,16 @@ describe('recordChoiceProblem', () => {
         { kind: 'new-company', name: ' ', domain: 'acme.com' },
         []
       )
-    ).toBe('Enter a company name');
+    ).toEqual({ field: 'name', message: 'Enter a company name' });
     expect(
       recordChoiceProblem(
         { kind: 'new-company', name: 'Acme', domain: 'https://acme' },
         []
       )
-    ).toBe('Enter a valid domain like acme.com');
+    ).toEqual({
+      field: 'domain',
+      message: 'Enter a valid domain like acme.com',
+    });
     expect(
       recordChoiceProblem(
         { kind: 'new-company', name: 'Acme', domain: 'acme.com' },
@@ -84,25 +88,34 @@ describe('recordChoiceProblem', () => {
         { kind: 'new-contact', name: '', email: 'jane@acme.com' },
         companies
       )
-    ).toBe('Enter a name');
+    ).toEqual({ field: 'name', message: 'Enter a name' });
     expect(
       recordChoiceProblem(
         { kind: 'new-contact', name: 'Jane', email: 'jane' },
         companies
       )
-    ).toBe('Enter an email like jane@acme.com');
+    ).toEqual({
+      field: 'email',
+      message: 'Enter an email like jane@example.com',
+    });
     expect(
       recordChoiceProblem(
         { kind: 'new-contact', name: 'Jane', email: 'jane@Other.com' },
         companies
       )
-    ).toBe('Choose a company for this contact');
+    ).toEqual({
+      field: 'company',
+      message: 'Choose a company for this contact',
+    });
     expect(
       recordChoiceProblem(
         { kind: 'new-contact', name: 'Jane', email: 'jane@acme.com' },
         companies
       )
-    ).toBe('Choose a company for this contact');
+    ).toEqual({
+      field: 'company',
+      message: 'Choose a company for this contact',
+    });
   });
 });
 
@@ -149,5 +162,29 @@ it('accepts name-only companies and explicit cross-domain contact links', () => 
       },
       [{ id: 'acme' }]
     )
-  ).toBe('Choose a company for this contact');
+  ).toEqual({
+    field: 'company',
+    message: 'Choose a company for this contact',
+  });
+});
+
+describe('includeCurrentUser', () => {
+  const viewer = { id: 'macro|morgan@example.com', name: 'Morgan' };
+  const teammate = { id: 'macro|alice@example.com', name: 'Alice' };
+
+  it('prepends the signed-in user when absent from the directory window', () => {
+    expect(includeCurrentUser([teammate], viewer)).toEqual([viewer, teammate]);
+  });
+
+  it('keeps the directory entry for the signed-in user without adding another', () => {
+    const existing = { id: 'macro|morgan@example.com', name: 'Morgan Reyes' };
+    expect(includeCurrentUser([teammate, existing], viewer)).toEqual([
+      teammate,
+      existing,
+    ]);
+  });
+
+  it('leaves the list unchanged when the signed-in user is not loaded', () => {
+    expect(includeCurrentUser([teammate], undefined)).toEqual([teammate]);
+  });
 });

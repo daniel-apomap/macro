@@ -673,6 +673,7 @@ impl EmailUserService for CountingEmailService {
             settings: UserEmailLinkSettings {
                 signature_on_replies_forwards: true,
                 signature: Some("<p>Regards</p>".to_owned()),
+                alias_signatures: vec![],
             },
             sender_name: None,
             is_primary: true,
@@ -682,6 +683,18 @@ impl EmailUserService for CountingEmailService {
             created_at: Default::default(),
             updated_at: Default::default(),
         }])
+    }
+
+    async fn get_user_email_recipient_scores(
+        &self,
+        macro_id: MacroUserIdStr<'static>,
+        _limit: usize,
+    ) -> Result<Vec<email_core::models::EmailRecipientScore>, EmailErr> {
+        self.user_catalog_identities
+            .lock()
+            .expect("user catalog identities lock")
+            .push(macro_id);
+        Ok(vec![])
     }
 }
 

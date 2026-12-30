@@ -8,7 +8,7 @@ import scriptingSandbox from 'pdfjs-dist/build/pdf.sandbox.js?url';
 import type { IL10n } from 'pdfjs-dist/types/web/interfaces';
 import type { TextHighlighter } from 'pdfjs-dist/types/web/text_highlighter';
 import {
-  PDFViewer as BaseViewer,
+  type PDFViewer as BaseViewer,
   NullL10n,
   type PDFPageView,
   PDFRenderingQueue,
@@ -19,6 +19,7 @@ import {
 import { PageModel } from '../model/Page';
 import { selectedTextBounds } from '../util/pdfjsUtils';
 import { PDF_TO_CSS_UNITS } from '../util/pixelsPerInch';
+import { CommentColumnViewer } from './CommentColumnViewer';
 import { destHrefToDest } from './DestArray';
 import {
   createEventBus,
@@ -115,7 +116,7 @@ export type Rect = {
 
 // This is the internal API that our PDFViewer builds off of
 export class InternalPDFViewer {
-  protected _viewer: BaseViewer;
+  protected _viewer: CommentColumnViewer;
   protected _eventBus: IEventBus;
   protected _linkService: LinkService;
   protected _findController: FindController;
@@ -218,7 +219,7 @@ export class InternalPDFViewer {
     this._findController = findController;
     this._scriptingManager = scriptingManager;
 
-    this._viewer = new BaseViewer({
+    this._viewer = new CommentColumnViewer({
       container,
       viewer: viewerDiv,
       l10n: viewerL10n,

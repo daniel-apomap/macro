@@ -201,14 +201,17 @@ fn manager(repo: &InMemoryAgentSessionRepo, engine: Arc<ScriptedEngine>) -> InMe
 
 fn facts(id: AgentSessionId) -> SessionFacts {
     SessionFacts {
+        initial_reasoning_effort: None,
         billing: Default::default(),
         delivery: agent_inmem_core::engine::ReplyDelivery::Streamed,
         routine: false,
+        agent_permissions: false,
         id,
         owner: Owner::User(owner()),
         model: "anthropic/claude-sonnet-5-5".to_owned(),
         identity: None,
         instructions: None,
+        parent_session_id: None,
         acp_session_id: None,
     }
 }
@@ -262,6 +265,7 @@ fn a_retired_models_settings_carry_over_to_its_replacement() {
 fn facts_with_instructions(id: AgentSessionId, instructions: &str) -> SessionFacts {
     SessionFacts {
         delivery: agent_inmem_core::engine::ReplyDelivery::Streamed,
+        agent_permissions: false,
         instructions: Some(instructions.to_owned()),
         ..facts(id)
     }
@@ -270,6 +274,7 @@ fn facts_with_instructions(id: AgentSessionId, instructions: &str) -> SessionFac
 fn facts_with_identity(id: AgentSessionId, name: &str, handle: &str) -> SessionFacts {
     SessionFacts {
         delivery: agent_inmem_core::engine::ReplyDelivery::Streamed,
+        agent_permissions: false,
         identity: Some(AgentIdentity {
             bot: BotId::TEST_A,
             name: name.to_owned(),
@@ -650,6 +655,7 @@ async fn a_restarted_manager_rebuilds_the_conversation_from_the_log() {
             .attach(
                 SessionFacts {
                     delivery: agent_inmem_core::engine::ReplyDelivery::Streamed,
+                    agent_permissions: false,
                     acp_session_id: row.acp_session_id.clone(),
                     ..facts(id)
                 },
@@ -1935,5 +1941,225 @@ async fn a_view_presented_mid_turn_rebuilds_identically() {
             .await
             .expect("the log reads"),
         "a presented view is not part of the model's conversation"
+    );
+}
+
+#[tokio::test]
+async fn child_subagents_get_subagent_purpose_no_delegation_option_and_lossless_rebuild() {
+    use agent_inmem_core::engine::TurnPurpose;
+
+    let repo = InMemoryAgentSessionRepo::new();
+    let sessions = AgentSessionServiceImpl::new(
+        repo.clone(),
+        FoldedMessageService::new(repo.clone()),
+        NoOpRealtime,
+        NoOpAgentSessionNameGenerator,
+        Arc::new(NoOpTurnObserver),
+        Arc::new(NoopLifecyclePublisher),
+        ReplicaId::mint(),
+    );
+
+    let create_row = |id: AgentSessionId, purpose: agent_session_core::model::SessionPurpose| {
+        CreateAgentSessionParams {
+            billing: Default::default(),
+            origin: trigger_context::TriggerOrigin::Unknown,
+            purpose,
+            repo_branch: None,
+            id,
+            owner_id: Owner::User(owner()),
+            bot_id: BotId::TEST_A,
+            thread_id: None,
+            originating_message_id: None,
+            model: "anthropic/claude-sonnet-5-5".to_owned(),
+            harness: "macro-inmem".to_owned(),
+            repo_url: None,
+            workspace: "/workspace".to_owned(),
+            sandbox_size: agent_session_core::model::SandboxSize::Default,
+            instructions: None,
+            mcp_servers: Default::default(),
+            egress_token_hash: None,
+        }
+    };
+
+    let parent_id = AgentSessionId::new();
+    let child_id = AgentSessionId::new();
+    sessions
+        .create_session(create_row(
+            parent_id,
+            agent_session_core::model::SessionPurpose::Standalone,
+        ))
+        .await
+        .unwrap();
+    sessions
+        .create_session(create_row(
+            child_id,
+            agent_session_core::model::SessionPurpose::Subagent { parent: parent_id },
+        ))
+        .await
+        .unwrap();
+
+    let engine = Arc::new(ScriptedEngine::new(vec![StreamPart::Content("ok".into())]));
+    let mgr = manager(&repo, Arc::clone(&engine));
+
+    let parent_transport = mgr.attach(facts(parent_id), None).await.unwrap();
+    sessions
+        .attach_session(parent_id, RuntimeAttachment::solo(parent_transport))
+        .await
+        .unwrap();
+    sessions
+        .send_action(
+            parent_id,
+            Some(owner()),
+            AgentAction::prompt("parent turn"),
+            AgentActionId::mint(),
+        )
+        .await
+        .unwrap();
+    await_turns(&engine, "parent turn").await;
+
+    let child_transport = mgr
+        .attach(
+            SessionFacts {
+                parent_session_id: Some(parent_id),
+                ..facts(child_id)
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    sessions
+        .attach_session(child_id, RuntimeAttachment::solo(child_transport))
+        .await
+        .unwrap();
+    sessions
+        .send_action(
+            child_id,
+            Some(owner()),
+            AgentAction::prompt("child turn"),
+            AgentActionId::mint(),
+        )
+        .await
+        .unwrap();
+    await_turns(&engine, "child turn").await;
+
+    let turns = engine.requests();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0].purpose, TurnPurpose::Conversation);
+    assert_eq!(turns[1].purpose, TurnPurpose::Subagent);
+    let parent_frames = logged_frames(&repo, parent_id).await.join("\n");
+    assert!(
+        !parent_frames.contains("\"delegation\""),
+        "handshake must advertise zero delegation config options: {parent_frames}"
+    );
+    // InMemAgentManager rebuilds purely from local frames (zero network/flag dependencies).
+    let parent_row = sessions.get_session(parent_id).await.unwrap();
+    assert!(
+        mgr.rebuilds_identically(&SessionFacts {
+            acp_session_id: parent_row.acp_session_id,
+            ..facts(parent_id)
+        })
+        .await
+        .unwrap(),
+        "rebuilds_identically must remain lossless with zero external flag calls"
+    );
+}
+
+#[tokio::test]
+async fn initial_reasoning_effort_applies_on_session_new_without_set_config_option() {
+    let repo = InMemoryAgentSessionRepo::new();
+    let sessions = AgentSessionServiceImpl::new(
+        repo.clone(),
+        FoldedMessageService::new(repo.clone()),
+        NoOpRealtime,
+        NoOpAgentSessionNameGenerator,
+        Arc::new(NoOpTurnObserver),
+        Arc::new(NoopLifecyclePublisher),
+        ReplicaId::mint(),
+    );
+    let engine = Arc::new(ScriptedEngine::new(vec![StreamPart::Content(
+        "done".into(),
+    )]));
+    let mgr = manager(&repo, Arc::clone(&engine));
+
+    let id = AgentSessionId::new();
+    // A model the scripted engine serves: a Gemini 4 model it does not serve
+    // is refused at the prompt with "This model is unavailable.".
+    let model = "anthropic/claude-sonnet-5-5".to_owned();
+    sessions
+        .create_session(CreateAgentSessionParams {
+            billing: Default::default(),
+            origin: trigger_context::TriggerOrigin::Unknown,
+            purpose: agent_session_core::model::SessionPurpose::Standalone,
+            repo_branch: None,
+            id,
+            owner_id: Owner::User(owner()),
+            bot_id: BotId::TEST_A,
+            thread_id: None,
+            originating_message_id: None,
+            model: model.clone(),
+            harness: "macro-inmem".to_owned(),
+            repo_url: None,
+            workspace: "/workspace".to_owned(),
+            sandbox_size: agent_session_core::model::SandboxSize::Default,
+            instructions: None,
+            mcp_servers: Default::default(),
+            egress_token_hash: None,
+        })
+        .await
+        .unwrap();
+
+    let transport = mgr
+        .attach(
+            SessionFacts {
+                model: model.clone(),
+                initial_reasoning_effort: Some("low".to_owned()),
+                ..facts(id)
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    sessions
+        .attach_session(id, RuntimeAttachment::solo(transport))
+        .await
+        .unwrap();
+    sessions
+        .send_action(
+            id,
+            Some(owner()),
+            AgentAction::prompt("run with low effort"),
+            AgentActionId::mint(),
+        )
+        .await
+        .unwrap();
+    await_turns(&engine, "run with low effort").await;
+
+    let turns = engine.requests();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].reasoning_effort, agent_loop::ReasoningEffort::Low);
+
+    let frames = logged_frames(&repo, id).await.join("\n");
+    assert!(
+        !frames.contains("session/set_config_option"),
+        "initial_reasoning_effort must avoid a separate set_config_option round-trip: {frames}"
+    );
+    assert!(
+        frames.contains("\"id\":\"reasoning_effort\"")
+            && frames.contains("\"currentValue\":\"low\""),
+        "session/new response must advertise the initial reasoning_effort: {frames}"
+    );
+
+    // Cold rebuild WITHOUT initial_reasoning_effort restores Low from session/new's configOptions.
+    let row = sessions.get_session(id).await.unwrap();
+    assert!(
+        mgr.rebuilds_identically(&SessionFacts {
+            model,
+            acp_session_id: row.acp_session_id,
+            initial_reasoning_effort: None,
+            ..facts(id)
+        })
+        .await
+        .unwrap(),
+        "cold rebuild must restore initial reasoning_effort from session/new configOptions"
     );
 }

@@ -2,6 +2,7 @@
 
 import type { InteractionController } from '@app/features/agent-interactions/context/interaction';
 import type { IssueResult } from '@core/agent-session/AgentSession';
+import type { SessionSubagents } from '@core/agent-session/session-subagents';
 import type {
   FoldedMessage,
   SessionMetadata,
@@ -53,6 +54,8 @@ export type AgentSessionState = {
   loadFailed: Accessor<boolean>;
   /** The load failed because the viewer is not a participant (401/403). */
   accessDenied: Accessor<boolean>;
+  /** The load failed because the session no longer exists (404). */
+  notFound: Accessor<boolean>;
   /**
    * Retry can re-run the failed load. False when the create itself failed —
    * there is no session to refetch, so offering Retry would do nothing.
@@ -97,6 +100,11 @@ export type AgentSessionState = {
    * somebody else prompted.
    */
   toolApprovals: ToolApprovalController;
+  /**
+   * The session's subagent runs, polled while one runs. Off, with no
+   * requests, until the transcript shows a subagent tool call.
+   */
+  subagents: SessionSubagents;
   /**
    * The session's server-side action queue: prompts sent mid-turn wait
    * there and dispatch one per turn end. The server is the only truth —

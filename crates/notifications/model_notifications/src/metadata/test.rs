@@ -2203,3 +2203,124 @@ fn team_member_joined_push_identifies_the_join_and_uses_the_authenticated_lookup
         "A team agent joined Engineering"
     );
 }
+
+fn account_manager_notice(
+    stage: AccountManagerNoticeStage,
+    manager_name: Option<&str>,
+) -> AccountManagerNoticeMetadata {
+    AccountManagerNoticeMetadata {
+        grant_id: Uuid::nil(),
+        stage,
+        manager_name: manager_name.map(str::to_owned),
+        settings_url: Some("https://app.example/app/settings/account-managers".to_owned()),
+    }
+}
+
+#[test]
+fn account_manager_notices_round_trip_and_old_rows_without_optional_fields_read() {
+    let notice = account_manager_notice(AccountManagerNoticeStage::FirstUsed, Some("Helper"));
+    let event: NotifEvent = serde_json::from_value(
+        serde_json::to_value(NotifEvent::AccountManagerNotice(notice.clone())).unwrap(),
+    )
+    .unwrap();
+    let NotifEvent::AccountManagerNotice(read) = event else {
+        panic!("expected an account manager notice, got {event:?}");
+    };
+    assert_eq!(read, notice);
+
+    let event: NotifEvent = serde_json::from_value(serde_json::json!({
+        "tag": "account_manager_notice",
+        "content": {
+            "grantId": "00000000-0000-0000-0000-000000000000",
+            "stage": "claimed",
+        },
+    }))
+    .unwrap();
+    let NotifEvent::AccountManagerNotice(read) = event else {
+        panic!("expected an account manager notice, got {event:?}");
+    };
+    assert_eq!(read.stage, AccountManagerNoticeStage::Claimed);
+    assert_eq!(read.manager_name, None);
+}
+
+#[test]
+fn account_manager_notice_titles_name_the_agent_and_the_stage() {
+    let title = |stage, name| {
+        account_manager_notice(stage, name)
+            .format_title(None)
+            .unwrap()
+    };
+    assert_eq!(
+        title(AccountManagerNoticeStage::Approved, Some("Helper")),
+        "Helper was approved to manage your account"
+    );
+    assert_eq!(
+        title(AccountManagerNoticeStage::Claimed, Some("Helper")),
+        "Helper now has access to your account"
+    );
+    assert_eq!(
+        title(AccountManagerNoticeStage::FirstUsed, Some("  ")),
+        "An agent started acting on your account"
+    );
+}
+
+#[test]
+fn account_manager_notice_emails_escape_the_name_and_link_to_settings() {
+    use notification_core::models::NotificationExtEmail;
+
+    let email = account_manager_notice(
+        AccountManagerNoticeStage::Claimed,
+        Some("<b>Helper</b>\nBot"),
+    )
+    .format_email();
+
+    assert!(!email.subject.contains('\n'));
+    assert!(email.body.contains("&lt;b&gt;Helper&lt;/b&gt;"));
+    assert!(!email.body.contains("<b>Helper"));
+    assert!(
+        email
+            .body
+            .contains(r#"href="https://app.example/app/settings/account-managers""#)
+    );
+    assert!(email.text.unwrap().contains("revoke"));
+}
+
+#[test]
+fn each_grant_stage_has_its_own_email_rate_limit_bucket() {
+    use notification_core::models::NotificationExtEmail;
+
+    let key = |stage, name| {
+        serde_json::to_value(account_manager_notice(stage, name).rate_limit_key()).unwrap()
+    };
+    assert_ne!(
+        key(AccountManagerNoticeStage::Approved, None),
+        key(AccountManagerNoticeStage::Claimed, None)
+    );
+    assert_eq!(
+        key(AccountManagerNoticeStage::Approved, None),
+        key(AccountManagerNoticeStage::Approved, Some("Other"))
+    );
+}
+
+#[test]
+fn channel_message_with_a_bare_angle_bracket_still_has_a_body() {
+    let notification = ChannelMessageSendMetadata {
+        message_content: "use <name> here".to_string(),
+        ..bot_channel_message_send()
+    };
+
+    assert_eq!(notification.format_body(None).unwrap(), "use <name> here");
+}
+
+#[test]
+fn channel_message_with_a_bare_angle_bracket_keeps_its_mentions() {
+    let notification = ChannelMessageSendMetadata {
+        message_content: r#"if a < b ask <m-user-mention>{"userId":"macro|someone@example.com","email":"someone@example.com"}</m-user-mention>"#
+            .to_string(),
+        ..bot_channel_message_send()
+    };
+
+    let body = notification.format_body(None).unwrap();
+    assert!(body.starts_with("if a < b ask "), "{body}");
+    assert!(!body.contains("m-user-mention"), "{body}");
+}

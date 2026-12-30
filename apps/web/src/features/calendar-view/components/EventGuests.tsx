@@ -211,6 +211,7 @@ function ForwardInvitationForm(props: {
         onAddedChange={setAdded}
         onClose={props.onClose}
         addedLabel={t('calendar.forwardTo')}
+        placeholder={t('calendar.forwardSearchPlaceholder')}
       />
       <div class="flex shrink-0 items-center gap-2 border-t border-edge-muted p-2">
         {/* Google says the same of its own forward. The server decides
@@ -246,6 +247,7 @@ function GuestEditorAction(props: {
   disabled?: boolean;
   children: JSX.Element;
 }) {
+  const tooltip = () => (props.showLabel ? undefined : props.label);
   return (
     <Show
       when={isMobile()}
@@ -266,7 +268,7 @@ function GuestEditorAction(props: {
         >
           <Popover.Trigger
             aria-label={props.label}
-            tooltip={props.label}
+            tooltip={tooltip()}
             as={Button}
             variant="ghost"
             size={props.showLabel ? 'sm' : 'icon-sm'}
@@ -292,7 +294,7 @@ function GuestEditorAction(props: {
     >
       <Button
         aria-label={props.label}
-        tooltip={props.label}
+        tooltip={tooltip()}
         variant="ghost"
         size={props.showLabel ? 'sm' : 'icon-sm'}
         disabled={props.disabled}

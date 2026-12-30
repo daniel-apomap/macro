@@ -43,19 +43,37 @@ describe('mail', () => {
 });
 
 describe('locating a field', () => {
-  test('takes only a ref that is on the page', () => {
+  test('takes only a ref that is on the page, including frame-prefixed Playwright refs', () => {
     expect(locatedRef('{"ref":"e2"}', snapshot)).toBe('e2');
     expect(locatedRef('Sure: {"ref":"e9"}', snapshot)).toBeUndefined();
     expect(locatedRef('{"none":true}', snapshot)).toBeUndefined();
     expect(locatedRef('nonsense', snapshot)).toBeUndefined();
+    const framed = [
+      '- textbox "Email" [ref=f16e36]',
+      '- textbox "Password" [ref=f16e41]',
+      '- button "Continue" [ref=f26e92]',
+    ].join('\n');
+    expect(locatedRef('{"ref":"f16e41"}', framed)).toBe('f16e41');
+    expect(
+      locatedRef('{"ref":"f1f2e3"}', '- textbox "Code" [ref=f1f2e3]')
+    ).toBe('f1f2e3');
   });
 });
 
 describe('a subgoal on the Claude path', () => {
-  test('parses one choice, and refuses refs not on the page and typing into a password field', () => {
+  test('parses one choice (including frame-prefixed refs), and refuses refs not on the page and typing into a password field', () => {
     expect(parseChoice('{"act":"click","ref":"e3"}')).toEqual({
       act: 'click',
       ref: 'e3',
+    });
+    expect(parseChoice('{"act":"click","ref":"f16e36"}')).toEqual({
+      act: 'click',
+      ref: 'f16e36',
+    });
+    expect(parseChoice('{"act":"fill","ref":"f26e92","value":"Ada"}')).toEqual({
+      act: 'fill',
+      ref: 'f26e92',
+      value: 'Ada',
     });
     expect(parseChoice('{"act":"fly"}')).toBeUndefined();
     expect(refused({ act: 'click', ref: 'e7' }, snapshot)?.reason).toBe(
@@ -293,6 +311,54 @@ describe('the real kit', () => {
         'the password field'
       )
     ).rejects.toThrow('nothing on the page fits "the password field"');
+  });
+
+  test('uses fillSecret directly when provided instead of copying to the clipboard', async () => {
+    const taken: Step[] = [];
+    const filled: unknown[] = [];
+    let copied = 0;
+    const item = {
+      teamId: 't',
+      itemId: 'i',
+      name: 'Site',
+      kind: 'login' as const,
+    };
+    const s = realKit({
+      step: async (action) => {
+        taken.push(action);
+        return page('https://a.test/');
+      },
+      fillSecret: async (input) => {
+        filled.push(input);
+        return page('https://a.test/');
+      },
+      subgoal: async () => {
+        throw new Error('not here');
+      },
+      captcha: async () => true,
+      ask: async () => '{"ref":"e2"}',
+      vault: {
+        copy: async () => {
+          copied += 1;
+        },
+        usable: async () => true,
+        newLogin: async () => item,
+      },
+      mailbox: mail([]),
+      self: unusedSelf,
+      clock: {
+        now: () => Temporal.Instant.from('2026-12-01T12:00:00Z'),
+        sleep: async () => undefined,
+      },
+    });
+    await s.paste({ item, field: 'password' }, 'the password field');
+    await s.paste({ item, code: true }, 'the 2FA field');
+    expect(copied).toBe(0);
+    expect(filled).toEqual([
+      { target: { ref: 'e2' }, item, field: 'password' },
+      { target: { ref: 'e2' }, item, code: true },
+    ]);
+    expect(taken.every((action) => action.kind === 'snapshot')).toBe(true);
   });
 
   test('copies once more when a paste pasted nothing, and stops after the second', async () => {

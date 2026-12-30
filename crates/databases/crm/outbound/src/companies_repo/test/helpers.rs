@@ -143,3 +143,84 @@ pub(super) async fn count_companies_for_domain(
     .await?;
     Ok(count)
 }
+
+/// Run the CRM Trash purge as the deleted-item poller does, over the real
+/// databases write path, as of `now`.
+#[cfg(feature = "trash_purge")]
+pub(crate) async fn purge_trash(
+    pool: &PgPool,
+    now: chrono::DateTime<chrono::Utc>,
+) -> crate::crm_trash::PurgeReport {
+    purge_trash_until(
+        pool,
+        now,
+        std::time::Instant::now() + std::time::Duration::from_secs(600),
+    )
+    .await
+}
+
+/// Run the CRM Trash purge as of `now`, starting no removal after `stop_at`.
+#[cfg(feature = "trash_purge")]
+pub(crate) async fn purge_trash_until(
+    pool: &PgPool,
+    now: chrono::DateTime<chrono::Utc>,
+    stop_at: std::time::Instant,
+) -> crate::crm_trash::PurgeReport {
+    let access = std::sync::Arc::new(entity_access_core::service::EntityAccessServiceImpl::new(
+        entity_access_outbound::PgAccessRepository::new(pool.clone()),
+    ));
+    let databases = databases_outbound::wiring::build_service(
+        pool.clone(),
+        access,
+        databases_outbound::gateway_event_publisher::NoOpTableEventPublisher,
+        macro_event_broker_core::NoopMacroEventBroker,
+    );
+    crate::crm_trash::CrmTrashPurge::new(pool.clone(), databases)
+        .purge_expired(now, 10, stop_at)
+        .await
+}
+
+#[derive(Debug)]
+pub(super) struct StaticSelectiveGate(pub(super) bool);
+
+#[async_trait::async_trait]
+impl crm_core::email_policy_api::SelectiveEmailGate for StaticSelectiveGate {
+    async fn enabled_for(&self, _user: macro_user_id::user_id::MacroUserIdStr<'_>) -> bool {
+        self.0
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct StaticMultiInboxGate(pub(super) bool);
+
+#[async_trait::async_trait]
+impl crm_core::email_privacy::MultiInboxEmailGate for StaticMultiInboxGate {
+    async fn enabled_for(&self, _user: macro_user_id::user_id::MacroUserIdStr<'_>) -> bool {
+        self.0
+    }
+}
+
+pub(super) fn user_team_receipt(
+    team_id: Uuid,
+    user_id: &str,
+    role: entity_access_core::models::TeamRole,
+) -> crm_core::auth::CrmTeamReceipt<entity_access_core::models::MemberTeamRole> {
+    use macro_user_id::cowlike::CowLike;
+    let parsed = macro_user_id::user_id::MacroUserIdStr::parse_from_str(user_id)
+        .unwrap()
+        .into_owned();
+    crm_core::auth::CrmTeamReceipt::from_team_receipt(
+        entity_access_core::models::EntityAccessReceipt::<
+            entity_access_core::models::MemberTeamRole,
+        >::try_new_authenticated_user(
+            parsed,
+            entity_access_core::models::Entity {
+                entity_id: team_id.to_string(),
+                entity_type: entity_access_core::models::EntityType::Team,
+            },
+            entity_access_core::models::EntityPermission::TeamRole { role },
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}

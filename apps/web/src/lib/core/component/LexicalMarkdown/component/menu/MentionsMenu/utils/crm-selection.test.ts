@@ -2,9 +2,10 @@ import type { EntityItem } from '@core/context/quickAccess';
 import type { CrmCompanyEntity, CrmContactEntity } from '@entity';
 import type { LexicalEditor } from 'lexical';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PipelineMentionItem } from '../../../../utils/mentionsUtils';
 
-const { trackMention } = vi.hoisted(() => ({ trackMention: vi.fn() }));
-vi.mock('@core/signal/mention', () => ({ trackMention }));
+const { recordMention } = vi.hoisted(() => ({ recordMention: vi.fn() }));
+vi.mock('@core/signal/mention', () => ({ recordMention }));
 // The block table loads every block module; entities here never need it.
 vi.mock('@core/constant/allBlocks', () => ({ fileTypeToBlockName: vi.fn() }));
 vi.mock('../../../../plugins', () => ({
@@ -47,6 +48,12 @@ const contact = {
   },
 } as unknown as EntityItem<CrmContactEntity>;
 
+const pipeline: PipelineMentionItem = {
+  kind: 'pipeline',
+  id: 'pipeline-1',
+  data: { id: 'pipeline-1', name: 'Hiring' },
+};
+
 function handlerFor(
   blockName: Parameters<typeof createItemHandler>[0]['blockName']
 ) {
@@ -65,7 +72,7 @@ function handlerFor(
 
 describe('CRM mention selection', () => {
   beforeEach(() => {
-    trackMention.mockReset();
+    recordMention.mockReset();
   });
 
   it.each([
@@ -74,12 +81,12 @@ describe('CRM mention selection', () => {
   ] as const)(
     'records a %s chip as a reference of the CRM record without sharing anything',
     async (item, trackedType, blockName, documentName) => {
-      trackMention.mockResolvedValue('mention-uuid');
+      recordMention.mockReturnValue('mention-uuid');
       const { handler, dispatchCommand, onDocumentMention, onEmailMention } =
         handlerFor('md');
       await handler(item);
 
-      expect(trackMention).toHaveBeenCalledWith(
+      expect(recordMention).toHaveBeenCalledWith(
         'doc-1',
         trackedType,
         item.data.id
@@ -98,11 +105,26 @@ describe('CRM mention selection', () => {
   it('leaves message editors to record CRM references when the message sends', async () => {
     const { handler, dispatchCommand } = handlerFor('channel');
     await handler(company);
-    expect(trackMention).not.toHaveBeenCalled();
+    expect(recordMention).not.toHaveBeenCalled();
     expect(dispatchCommand).toHaveBeenNthCalledWith(2, 'insert-document', {
       documentId: 'company-1',
       documentName: 'Acme',
       blockName: 'company',
     });
+  });
+
+  it('inserts a pipeline chip that shares nothing and is no reference of the pipeline', async () => {
+    const { handler, dispatchCommand, onDocumentMention, onEmailMention } =
+      handlerFor('md');
+    await handler(pipeline);
+
+    expect(recordMention).not.toHaveBeenCalled();
+    expect(dispatchCommand).toHaveBeenNthCalledWith(2, 'insert-document', {
+      documentId: 'pipeline-1',
+      documentName: 'Hiring',
+      blockName: 'pipeline',
+    });
+    expect(onDocumentMention).not.toHaveBeenCalled();
+    expect(onEmailMention).not.toHaveBeenCalled();
   });
 });

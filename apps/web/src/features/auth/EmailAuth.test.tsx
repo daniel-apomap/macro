@@ -99,18 +99,11 @@ vi.mock('@app/features/inbox/AdminConsentRequiredDialog', () => ({
     </div>
   ),
 }));
-vi.mock('@app/features/inbox/ShareInboxConflictDialog', () => ({
-  ShareInboxConflictDialog: (props: {
-    onShare: () => void;
-    onCancel: () => void;
-  }) => (
-    <div>
-      <button onClick={props.onShare}>Share inbox</button>
-      <button onClick={props.onCancel}>Cancel share</button>
-    </div>
-  ),
-}));
 
+import {
+  dismissShareInboxConfirmation,
+  shareInboxConflict,
+} from '@core/email-link/share-conflict';
 import { makeEmailAuthComponents } from './EmailAuth';
 
 const { EmailLinkCallback } = makeEmailAuthComponents({
@@ -123,7 +116,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.linkId = 'oauth-link';
   mocks.tutorialComplete = true;
-  mocks.searchParams = { link_id: mocks.linkId };
+  mocks.searchParams = { link_id: mocks.linkId, token: 'consent-token' };
   mocks.fetchProviders.mockReturnValue({
     gmail: true,
     outlook: true,
@@ -138,7 +131,10 @@ beforeEach(() => {
   mocks.custom.mockReturnValue(7);
   mocks.init.mockReturnValue(okAsync('new-inbox'));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  dismissShareInboxConfirmation();
+});
 
 describe('inbox consent callback', () => {
   it('applies the grant without waiting for the old inbox query, then restores the calendar', async () => {
@@ -150,6 +146,7 @@ describe('inbox consent callback', () => {
     );
     expect(mocks.init).toHaveBeenCalledExactlyOnceWith({
       linkId: 'oauth-link',
+      completionToken: 'consent-token',
       forceShare: false,
     });
     expect(mocks.refetch).toHaveBeenCalledOnce();
@@ -264,7 +261,7 @@ describe('inbox consent callback', () => {
     );
   });
 
-  it('still holds the callback for a shared-inbox confirmation', async () => {
+  it('returns to the layout it left, then asks over the app whether to share the inbox', async () => {
     mocks.init.mockReturnValueOnce(
       errAsync({
         tag: 'SharedInboxConflict',
@@ -272,17 +269,59 @@ describe('inbox consent callback', () => {
         ownerEmail: 'owner@example.com',
       })
     );
-    render(() => <EmailLinkCallback />);
-    await fireEvent.click(
-      await screen.findByRole('button', { name: 'Share inbox' })
-    );
+    const mounted = render(() => <EmailLinkCallback />);
     await waitFor(() =>
-      expect(mocks.init).toHaveBeenLastCalledWith({
-        linkId: 'oauth-link',
-        forceShare: true,
+      expect(shareInboxConflict()).toMatchObject({
+        emailAddress: 'inbox@example.com',
+        ownerEmail: 'owner@example.com',
       })
     );
-    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledOnce());
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/calendar/week', {
+      replace: true,
+    });
+    expect(mocks.track).toHaveBeenCalledExactlyOnceWith(
+      'email_link_callback_result',
+      { outcome: 'shared_inbox_conflict' }
+    );
+
+    // The hand-off unmounts the callback before anyone answers.
+    mounted.unmount();
+    shareInboxConflict()?.onShare();
+    await waitFor(() =>
+      expect(mocks.track).toHaveBeenLastCalledWith(
+        'email_link_callback_result',
+        { outcome: 'connected' }
+      )
+    );
+    expect(mocks.init).toHaveBeenLastCalledWith({
+      linkId: 'oauth-link',
+      completionToken: 'consent-token',
+      forceShare: true,
+    });
+    expect(mocks.navigate).toHaveBeenCalledOnce();
+  });
+
+  it('says so when sharing fails after the callback has handed off', async () => {
+    mocks.init
+      .mockReturnValueOnce(
+        errAsync({
+          tag: 'SharedInboxConflict',
+          emailAddress: 'inbox@example.com',
+          ownerEmail: 'owner@example.com',
+        })
+      )
+      .mockImplementationOnce(() => {
+        throw new Error('network failed');
+      });
+    const mounted = render(() => <EmailLinkCallback />);
+    await waitFor(() => expect(shareInboxConflict()).not.toBeNull());
+    mounted.unmount();
+    shareInboxConflict()?.onShare();
+    await waitFor(() => expect(mocks.failure).toHaveBeenCalledOnce());
+    expect(mocks.track).toHaveBeenLastCalledWith('email_link_callback_result', {
+      outcome: 'exception',
+    });
+    expect(mocks.navigate).toHaveBeenCalledOnce();
   });
 });
 
@@ -514,7 +553,7 @@ describe('a conflict that is not a shared inbox', () => {
         expect(mocks.failure).toHaveBeenCalledExactlyOnceWith(message)
       );
       expect(mocks.navigate).toHaveBeenCalledOnce();
-      expect(screen.queryByRole('button', { name: 'Share inbox' })).toBeNull();
+      expect(shareInboxConflict()).toBeNull();
       expect(mocks.init).toHaveBeenCalledOnce();
       expect(mocks.track).toHaveBeenCalledExactlyOnceWith(
         'email_link_callback_result',

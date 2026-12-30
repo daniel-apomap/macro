@@ -22,8 +22,9 @@ export {
   attachFrecencyTablePolicy,
   createFrecencyTablePolicy,
 } from './resources/frecency';
+export { ALLOY_IMAGE } from './resources/grafana';
 export { createImage } from './resources/image';
-export { versionEnvironment } from './resources/image_version';
+export { imageVersion, versionEnvironment } from './resources/image_version';
 export {
   INTERNAL_RPC_STOP_TIMEOUT_SECONDS,
   InternalRpcLoadBalancer,

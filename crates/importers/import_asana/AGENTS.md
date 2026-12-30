@@ -3,7 +3,7 @@
 Read-only Asana workspace inventory through the user's Pipedream Asana
 connection, for the reviewed importer in `crates/importers/import` (`ImportFromAsana`).
 Planning, approval and writes belong to `import`; credentials to `connectors`.
-Check: `cargo test -p import_asana`.
+Check: `just rust-test -p import_asana`.
 
 ## Gotchas
 
@@ -35,5 +35,6 @@ Check: `cargo test -p import_asana`.
   several projects is imported once, under the smallest gid. Custom field
   values, dependencies, attachments and project-less tasks are skipped with
   counts.
-- An `asana` entry in `mcp_overlays` gives no API access: the reader reports
-  it as not connected.
+- A connection through a source that serves Asana's MCP server only (a
+  `direct` catalog row, or a Connect provider without the REST API) gives no
+  API access: the reader reports it as not connected.

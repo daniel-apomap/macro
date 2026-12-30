@@ -45,7 +45,10 @@ Use a pale blue selection highlight (#b8d5ff) with dark text (#101820) in both w
 The homepage uses the feature-page hero.
 Let the H1 wrap naturally. Below 700px, left-align the hero, include “SaaS”
 before “apps” in the supporting H2, and cap its width at 360px. Keep Get
-Macro (signup) beside Book a demo. `HomepageTour` follows in an 800px
+Macro (signup) beside Request demo. Demo links across the website open the
+published Macro Form. The dialog starts narrow and widens on desktop for the
+calendar.
+`HomepageTour` follows in an 800px
 maximum desktop frame at 16:9. Each module
 (Home, Mail, Chat, Tasks, Calendar, Docs, CRM, Calls) has a tab showing its
 captured app window on a `TutorialWallpaper`. The tour advances every five
@@ -75,7 +78,7 @@ palette.
 The first-paint scripts and `sitePalette.ts` must apply the same palette policy
 before and after hydration.
 
-The light homepage uses the cream palette like every other page, with a black Get Macro button and a white Book a demo button in the hero. The header Sign Up and Book a demo buttons use the same finishes. Both pairs use shadows and rims 30% softer than the standard light button. Use a sidebar matching the page background, and explicit navigation ink for search text; do not inherit the legacy dark input colors.
+The light homepage uses the cream palette like every other page, with a black Get Macro button and a white Request demo button in the hero. The header Sign Up and Request demo buttons use the same finishes. Both pairs use shadows and rims 30% softer than the standard light button. Use a sidebar matching the page background, and explicit navigation ink for search text; do not inherit the legacy dark input colors.
 
 Public actions share the raised white pill, one-pixel glass rim, and subtle
 pointer highlight from #9993. In light mode, keep the lift and rim at 75% of that original treatment, including the header button. The homepage and feature hero buttons use
@@ -157,6 +160,8 @@ the H1 across 2–3 balanced lines with no 1–3 word hanging last line; tune co
 rather than changing font size. Phone copy remains free to wrap.
 
 The Email hero uses side-by-side Google and Microsoft signup links, matching the onboarding provider buttons and retaining the shared signup journey and CTA tracking. On phones, shorten the visible labels to provider names while keeping full accessible labels. Omit the separate provider compatibility caption and duplicated provider illustration section.
+
+`/sdk` introduces the TypeScript SDK (`@macro-inc/sdk` on npm): what it is, what people build with it, and three setup steps, linking to npm for the rest. It is not an API reference. It is listed under Agent setup in the sidebar. Its code windows stay dark on both palettes through the `--sdk-code-*` tokens in `sdk-page.css`.
 
 Email is the visual reference for product pages. Tasks, Channels, Documents,
 Agents, Calls, and Reviews use `ProductPage` on top of `FeaturePage`: centered

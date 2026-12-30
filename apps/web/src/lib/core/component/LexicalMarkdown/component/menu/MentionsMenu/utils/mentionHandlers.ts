@@ -1,11 +1,17 @@
 import { toast } from '@core/component/Toast/Toast';
 import type { EntityItem } from '@core/context/quickAccess';
-import { trackMention } from '@core/signal/mention';
+import { recordMention } from '@core/signal/mention';
 import type { DateOption } from '@core/util/dateSearch/useDateSearch';
 import type { ChannelEntity, CrmCompanyEntity, EmailEntity } from '@entity';
+import { $createDocumentMentionNode } from '@macro-inc/lexical-core';
 import { Telemetry } from '@macro-inc/observability';
+import { nanoid } from 'nanoid';
 import { match } from 'ts-pattern';
 import { REMOVE_INLINE_SEARCH_COMMAND } from '../../../../plugins';
+import {
+  INSERT_AWAIT_NODE_COMMAND,
+  REPLACE_AWAIT_NODE_COMMAND,
+} from '../../../../plugins/await';
 import {
   INSERT_AGENT_SESSION_MENTION_COMMAND,
   INSERT_BOOKING_LINK_MENTION_COMMAND,
@@ -16,6 +22,7 @@ import {
 import type {
   BookingLinkMentionItem,
   CalendarEventMentionItem,
+  DatabaseRowMentionItem,
   HandlerDependencies,
   MentionItem,
 } from '../../../../utils/mentionsUtils';
@@ -61,7 +68,7 @@ async function handleAgentSessionMention(
   const { editor, blockId } = dependencies;
   const mentionUuid =
     blockId && tracksMentions(dependencies)
-      ? await trackMention(blockId, 'agent_session', session.id)
+      ? recordMention(blockId, 'agent_session', session.id)
       : undefined;
   editor.dispatchCommand(INSERT_AGENT_SESSION_MENTION_COMMAND, {
     id: session.id,
@@ -84,7 +91,7 @@ async function handleCrmMention(
   if (entity.type !== 'crm_contact' && entity.type !== 'crm_company') return;
   const mentionUuid =
     blockId && tracksMentions(dependencies)
-      ? await trackMention(blockId, entity.type, entity.id)
+      ? recordMention(blockId, entity.type, entity.id)
       : undefined;
   editor.dispatchCommand(INSERT_DOCUMENT_MENTION_COMMAND, {
     documentId: entity.id,
@@ -126,7 +133,7 @@ async function handleEntityMention(
       .with('database', () => 'database' as const)
       .with('form', () => 'form' as const)
       .otherwise(() => 'document' as const);
-    mentionId = await trackMention(blockId, trackType, entity.id);
+    mentionId = recordMention(blockId, trackType, entity.id);
   }
 
   if (item.bucket === 'email') {
@@ -241,6 +248,14 @@ async function handleRoutineMention(
   routine: { id: string; name: string },
   dependencies: HandlerDependencies
 ): Promise<void> {
+  const { editor } = dependencies;
+  // A routine is shared before its chip can open for others: show a pending
+  // chip now and swap it for the real one once sharing finishes.
+  const awaitId = nanoid(21);
+  const pending = editor.dispatchCommand(INSERT_AWAIT_NODE_COMMAND, {
+    awaitId,
+    text: `Sharing ${routine.name}`,
+  });
   const shared = await Telemetry.span(
     'routine.template.share',
     async (span) => {
@@ -259,15 +274,63 @@ async function handleRoutineMention(
     }
   );
   if (!shared) {
+    if (pending)
+      editor.dispatchCommand(REPLACE_AWAIT_NODE_COMMAND, { awaitId });
     toast.failure('Could not share this routine', {
       subtext: 'Please try again',
     });
     return;
   }
+  if (!pending) {
+    editor.dispatchCommand(INSERT_DOCUMENT_MENTION_COMMAND, {
+      documentId: routine.id,
+      documentName: routine.name,
+      blockName: 'routine',
+    });
+    return;
+  }
+  editor.dispatchCommand(REPLACE_AWAIT_NODE_COMMAND, {
+    awaitId,
+    $createReplacement: () =>
+      $createDocumentMentionNode({
+        documentId: routine.id,
+        documentName: routine.name,
+        blockName: 'routine',
+        createdAt: Date.now(),
+      }),
+  });
+}
+
+/**
+ * Insert a pipeline chip. It links to the pipeline and shares nothing, and
+ * isn't a reference of the pipeline: a reader without access sees a chip
+ * they can't open.
+ */
+async function handlePipelineMention(
+  pipeline: { id: string; name: string },
+  dependencies: HandlerDependencies
+): Promise<void> {
   dependencies.editor.dispatchCommand(INSERT_DOCUMENT_MENTION_COMMAND, {
-    documentId: routine.id,
-    documentName: routine.name,
-    blockName: 'routine',
+    documentId: pipeline.id,
+    documentName: pipeline.name,
+    blockName: 'pipeline',
+  });
+}
+
+/**
+ * Insert a clickable database-row chip referencing the row within its parent
+ * database and table. Access stays inherited from the parent database.
+ */
+async function handleDatabaseRowMention(
+  item: DatabaseRowMentionItem,
+  dependencies: HandlerDependencies
+): Promise<void> {
+  const { id, databaseId, tableId, title } = item.data;
+  dependencies.editor.dispatchCommand(INSERT_DOCUMENT_MENTION_COMMAND, {
+    documentId: id,
+    documentName: title || 'Untitled row',
+    blockName: 'database_row',
+    blockParams: { databaseId, tableId },
   });
 }
 
@@ -303,6 +366,10 @@ export function createItemHandler(dependencies: HandlerDependencies) {
         return await handleExternalChatMention(item.data, dependencies);
       case 'routine':
         return await handleRoutineMention(item.data, dependencies);
+      case 'pipeline':
+        return await handlePipelineMention(item.data, dependencies);
+      case 'databaseRow':
+        return await handleDatabaseRowMention(item, dependencies);
     }
   };
 }

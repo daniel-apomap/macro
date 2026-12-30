@@ -8,17 +8,20 @@
 import type { Clock } from '@macro-inc/muppet/utilities/time';
 import { z } from 'zod';
 import { isNothingPasted, type Step, type Stepped } from '../browser/browse.ts';
+import type { FillSecret } from '../browser/context.ts';
 import type { Mailbox } from '../mailbox/macro.ts';
 import type { Ask } from '../people/appraise.ts';
 import type { Kit, MailQuery, Secret, Subgoal, SubgoalResult } from './kit.ts';
 import locateSystem from './locate.md' with { type: 'text' };
 import { failed, needsOwner, stop } from './outcome.ts';
 import { evidenceOf, unproven } from './proof.ts';
-import { lineOf } from './subgoal.ts';
+import { lineOf, refPattern } from './subgoal.ts';
 
 export type KitPorts = {
   /** One guarded browser step. */
   readonly step: (action: Step) => Promise<Stepped>;
+  /** Direct in-process vault injection into a browser field; falls back to vault.copy + paste when absent in test fakes. */
+  readonly fillSecret?: (input: FillSecret) => Promise<Stepped>;
   /** The subgoal engine: the Claude path now, the fast loop once it lands. */
   readonly subgoal: (request: Subgoal) => Promise<SubgoalResult>;
   /** Solves the human check on the current page; true when the page is clear of it. */
@@ -34,6 +37,8 @@ export type KitPorts = {
   readonly clock: Clock;
   /** The teammate itself, built in the area's context. */
   readonly self: Kit['self'];
+  /** The teammate's own profile facts (name, and any Profile entries from identity.md). */
+  readonly profile?: () => Promise<Readonly<Record<string, string>>>;
 };
 
 /** How many times to look for mail that should come, and how far apart. */
@@ -46,7 +51,7 @@ const mostMailPages = 5;
 const locateTimeoutMs = 30_000;
 
 const Located = z.union([
-  z.object({ ref: z.string().regex(/^e\d+$/) }),
+  z.object({ ref: z.string().regex(refPattern) }),
   z.object({ none: z.literal(true) }),
 ]);
 
@@ -213,6 +218,15 @@ export const realKit = (ports: KitPorts): Kit => {
     captcha: ports.captcha,
     paste: async (secret, where) => {
       const found = await locate(where);
+      if (ports.fillSecret !== undefined) {
+        const ref = await still(found);
+        return ports.fillSecret(
+          'code' in secret
+            ? { target: { ref }, item: secret.item, code: true }
+            : { target: { ref }, item: secret.item, field: secret.field }
+        );
+      }
+      // Fallback for test fakes without fillSecret: clipboard copy + paste.
       // A clipboard emptied between the copy and the paste (its time ran
       // out) pastes nothing, which the paste refuses: copy once more.
       for (let copies = 1; ; copies += 1) {
@@ -251,6 +265,7 @@ export const realKit = (ports: KitPorts): Kit => {
       return output;
     },
     self: ports.self,
+    profile: ports.profile ?? (async () => ({})),
     now: () => clock.now().toString(),
   };
 };

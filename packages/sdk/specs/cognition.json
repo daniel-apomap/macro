@@ -184,6 +184,129 @@
         }
       }
     },
+    "/ai-usage/ledger": {
+      "get": {
+        "tags": ["ai_usage"],
+        "summary": "List one page of the authenticated caller's own AI usage ledger.",
+        "description": "Authorized via `UserOrInternal`: permits direct user sessions, user API\nkeys, code-mode `ScopedMacroApiJwt`, agent teammates using their own user\nAPI key, explicit account-manager grants (matching `/ai-billing/summary`),\nand internal services acting for a verified user. Rejects bot and harness\ncredentials with `403 Forbidden`, and unauthenticated or identityless\ninternal callers with `401 Unauthorized`.",
+        "operationId": "list_ai_usage_ledger",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Inclusive lower bound on `created_at` (microsecond-aligned RFC 3339 UTC, `1970-01-01T00:00:00Z..=9999-12-31T23:59:59.999999Z`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Exclusive upper bound on `created_at` (microsecond-aligned RFC 3339 UTC, `1970-01-01T00:00:00Z..=9999-12-31T23:59:59.999999Z`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "agent_session_id",
+            "in": "query",
+            "description": "Optional filter to caller's usage rows attributed to one agent session.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "counted_only",
+            "in": "query",
+            "description": "When true, return only rows counted toward quota (`count_usage = true`).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor returned by a previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (`1..=500`, default `100`).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of the caller's AI usage ledger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageLedgerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter, cursor, or authorization headers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (delegated bot or harness credentials are not permitted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/attachments/{attachment_id}/chats": {
       "get": {
         "tags": ["get_chats_for_attachment"],
@@ -1140,6 +1263,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -1207,6 +1340,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1267,12 +1410,42 @@
               }
             }
           },
+          "409": {
+            "description": "The user must connect the app again (`reconnect_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connection service refused how Macro asked to connect (`connect_misconfigured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -1326,6 +1499,88 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/previous": {
+      "get": {
+        "tags": ["connectors"],
+        "summary": "The apps the user connected through a setup Macro no longer runs and\nhas not connected again, by name. Those connections are listed nowhere\nelse; one the user has connected again is deleted here.",
+        "operationId": "list_previous_apps",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PreviousApp"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["connectors"],
+        "summary": "Stop listing the user's previous apps: their old connections are\ndeleted, revoking nothing.",
+        "operationId": "forget_previous_apps",
+        "responses": {
+          "204": {
+            "description": ""
           },
           "401": {
             "description": "",
@@ -1435,6 +1690,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -1525,6 +1790,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1605,12 +1880,42 @@
               }
             }
           },
+          "409": {
+            "description": "The user must connect the app again (`reconnect_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connection service refused how Macro asked to connect (`connect_misconfigured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -1694,12 +1999,42 @@
               }
             }
           },
+          "409": {
+            "description": "The user must connect the app again (`reconnect_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connection service refused how Macro asked to connect (`connect_misconfigured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -2919,6 +3254,16 @@
               }
             }
           },
+          "400": {
+            "description": "chat_ids exceeds MAX_PREVIEW_IDS",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "description": "",
             "content": {
@@ -3351,6 +3696,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -3436,6 +3791,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -3534,6 +3899,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -3636,6 +4011,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3725,12 +4110,42 @@
               }
             }
           },
+          "409": {
+            "description": "The user must connect the app again (`reconnect_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connection service refused how Macro asked to connect (`connect_misconfigured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
                 }
               }
             }
@@ -3823,12 +4238,130 @@
               }
             }
           },
+          "409": {
+            "description": "The user must connect the app again (`reconnect_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The connection service refused how Macro asked to connect (`connect_misconfigured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A provider the connections go through is down; try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/translate": {
+      "post": {
+        "tags": ["translation"],
+        "summary": "Translate a stored message to an app locale: Markdown or sanitized HTML in the message's own format, or null when it is already in the target language.",
+        "operationId": "translate_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The translated message, or already in the target language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Translation is off for the caller, or the source message is missing, deleted, or inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large, or message too long to translate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Per-user hourly rate limit exceeded"
+          },
+          "500": {
+            "description": "Rate limiter unavailable"
+          },
+          "502": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationErrorBody"
                 }
               }
             }
@@ -4074,6 +4607,17 @@
         "description": "Adding a server by URL.",
         "required": ["url", "name"],
         "properties": {
+          "auth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServerAuthInput",
+                "description": "Optional authentication mode (defaults to OAuth)."
+              }
+            ]
+          },
           "name": {
             "type": "string",
             "description": "Its display name; its tools are listed under it."
@@ -4106,6 +4650,7 @@
           "image_generation",
           "email_focus",
           "web_search",
+          "message_translation",
           "non_billable_agent_session",
           "routine_condition",
           "routine_code_upgrade",
@@ -4409,8 +4954,20 @@
       "CatalogApp": {
         "type": "object",
         "description": "One connectable app.",
-        "required": ["key", "slug", "name", "categories"],
+        "required": [
+          "key",
+          "slug",
+          "name",
+          "categories",
+          "products",
+          "availability",
+          "source"
+        ],
         "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/CatalogAvailability",
+            "description": "Whether it can be connected now."
+          },
           "categories": {
             "type": "array",
             "items": {
@@ -4434,16 +4991,70 @@
             "type": "string",
             "description": "The display name."
           },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogNotice"
+            },
+            "description": "What the catalog tells users about it: an outage (still connectable)\nor why it can't be connected. Absent when there is none."
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Always empty: products are folded into their integrations, which\nsay what they reach in `description`. Kept for clients that read it."
+          },
           "slug": {
             "type": "string",
             "description": "Its canonical slug."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectorSource",
+            "description": "Who connecting it would go through."
+          },
+          "surfaces": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogSurfaces",
+                "description": "What connecting it provides, where its source's catalog says; absent\nwhen it doesn't."
+              }
+            ]
           }
         }
+      },
+      "CatalogAvailability": {
+        "type": "string",
+        "description": "Whether a catalog app can be connected now.",
+        "enum": ["available", "unavailable"]
+      },
+      "CatalogNotice": {
+        "type": "object",
+        "description": "A notice on a catalog app. Its text never names a source.",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CatalogNoticeKind",
+            "description": "What it says."
+          },
+          "message": {
+            "type": ["string", "null"],
+            "description": "The catalog's text for it; absent means the client's default text for\nthe kind."
+          }
+        }
+      },
+      "CatalogNoticeKind": {
+        "type": "string",
+        "description": "What a notice on a catalog app says.",
+        "enum": ["outage", "unavailable"]
       },
       "CatalogPage": {
         "type": "object",
         "description": "A page of the catalog, most popular first.",
-        "required": ["apps"],
+        "required": ["apps", "incomplete"],
         "properties": {
           "apps": {
             "type": "array",
@@ -4452,9 +5063,28 @@
             },
             "description": "The apps, in display order."
           },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Whether some apps are left out because part of the catalog can't be\nread right now; browsing again later may list them."
+          },
           "nextCursor": {
             "type": ["string", "null"],
             "description": "The cursor for the next page; absent on the last."
+          }
+        }
+      },
+      "CatalogSurfaces": {
+        "type": "object",
+        "description": "What connecting a catalog app provides.",
+        "required": ["mcp", "api"],
+        "properties": {
+          "api": {
+            "type": "boolean",
+            "description": "The app's REST API."
+          },
+          "mcp": {
+            "type": "boolean",
+            "description": "MCP tools agents call."
           }
         }
       },
@@ -4968,6 +5598,30 @@
           }
         }
       },
+      "ConnectErrorCode": {
+        "type": "string",
+        "description": "What a failed connect means for the user, for clients that branch on it.\nA provider outage is an `UpstreamErrorResponse` instead.",
+        "enum": [
+          "connect_misconfigured",
+          "reconnect_required",
+          "oauth_not_supported"
+        ]
+      },
+      "ConnectErrorResponse": {
+        "type": "object",
+        "description": "The body of a connect that failed for a reason the client can explain.",
+        "required": ["message", "code"],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ConnectErrorCode",
+            "description": "What it means for the user."
+          },
+          "message": {
+            "type": "string",
+            "description": "What went wrong, in plain words."
+          }
+        }
+      },
       "ConnectStep": {
         "oneOf": [
           {
@@ -5007,9 +5661,32 @@
                 "enum": ["embeddedDialog"]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Open Nango's Connect UI with this short-lived connect-session token\n(the web: `@nangohq/frontend`; native: `link` in the system\nbrowser). When it reports a connection, or closes, call\n`POST /connectors/{kind}/{id}/complete`; it answers 404 until the\nconnection exists.",
+            "required": ["token", "expiresAt", "link", "type"],
+            "properties": {
+              "expiresAt": {
+                "type": "string",
+                "description": "RFC 3339 expiry of the token."
+              },
+              "link": {
+                "type": "string",
+                "description": "Nango's hosted page that opens the same flow in a browser tab."
+              },
+              "token": {
+                "type": "string",
+                "description": "The connect-session token the Connect UI opens with."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["nangoConnect"]
+              }
+            }
           }
         ],
-        "description": "What the user must do next to connect. It never says whose flow it is."
+        "description": "What the user must do next to connect. It names the dialog the web opens,\nnever which source counts."
       },
       "ConnectedServer": {
         "type": "object",
@@ -5032,7 +5709,7 @@
       },
       "Connector": {
         "type": "object",
-        "description": "One app or server and where the user stands with it. It never says\nwhich provider holds the connection.",
+        "description": "One app or server and where the user stands with it, and who serves it.",
         "required": [
           "key",
           "target",
@@ -5041,16 +5718,32 @@
           "connectable",
           "mcp",
           "api",
-          "importAvailable"
+          "importAvailable",
+          "source"
         ],
         "properties": {
           "api": {
             "type": "boolean",
             "description": "Whether its connection provides the app's REST API."
           },
+          "auth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServerAuth",
+                "description": "Authentication method configured for a custom MCP server (non-secret\nmetadata only; absent for catalog apps)."
+              }
+            ]
+          },
           "connectable": {
             "type": "boolean",
             "description": "Whether the user can connect it from here."
+          },
+          "iconUrl": {
+            "type": ["string", "null"],
+            "description": "Its icon, an absolute `https:` or `data:image/` URL; absent for a\nserver added by URL or an app whose source has none."
           },
           "importAvailable": {
             "type": "boolean",
@@ -5072,6 +5765,17 @@
             "type": "boolean",
             "description": "Set when a call was refused for a scope the connection's grant lacks:\nconnecting it again grants that access (a step-up merged into the\nsame grant). It stays usable meanwhile. Absent when false."
           },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorNotice"
+            },
+            "description": "What the catalog tells the user about this connection: an outage, a\nnudge to reconnect, or a forced reconnect. Absent when there is none."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectorSource",
+            "description": "Who serves the connection: who keeps its credentials and handles its\ncalls. For one not connected, who connecting it would go through."
+          },
           "status": {
             "$ref": "#/components/schemas/ConnectorStatus",
             "description": "Where the user stands with it."
@@ -5086,6 +5790,31 @@
         "type": "string",
         "description": "Which kind of connector a key names.",
         "enum": ["app", "server"]
+      },
+      "ConnectorNotice": {
+        "type": "object",
+        "description": "A notice on a connection. Its text never names a source.",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorNoticeKind",
+            "description": "What it says."
+          },
+          "message": {
+            "type": ["string", "null"],
+            "description": "The catalog's text for it; absent means the client's default text for\nthe kind."
+          }
+        }
+      },
+      "ConnectorNoticeKind": {
+        "type": "string",
+        "description": "What a notice on a connection says.",
+        "enum": ["outage", "upgradeAvailable", "mustReconnect"]
+      },
+      "ConnectorSource": {
+        "type": "string",
+        "description": "Who provides a connection, for display: Macro (anything Macro runs the\nsign-in for: its own integrations, its built-in directory of vendors' MCP\nservers, and Macro Connect), a third party (Nango, Pipedream, Composio),\nwhich settings tells the user about, or a custom server the user added by\nURL. Stable on the wire.",
+        "enum": ["macro", "nango", "pipedream", "composio", "custom"]
       },
       "ConnectorStatus": {
         "type": "string",
@@ -5126,6 +5855,11 @@
           }
         ],
         "description": "What a key names, for display."
+      },
+      "ContentFormat": {
+        "type": "string",
+        "description": "The stored representation a message is translated from and rendered as.",
+        "enum": ["markdown", "html"]
       },
       "ConversationRecord": {
         "type": "object",
@@ -5755,6 +6489,7 @@
           "md",
           "spreadsheet",
           "canvas",
+          "artifact",
           "coffee",
           "cson",
           "iced",
@@ -7789,6 +8524,29 @@
           }
         }
       },
+      "PreviousApp": {
+        "type": "object",
+        "description": "An app the user connected through a setup Macro no longer runs, to\nconnect again; it never says which source held it.",
+        "required": ["slug", "name", "connectable"],
+        "properties": {
+          "connectable": {
+            "type": "boolean",
+            "description": "Whether connecting it goes anywhere now; false when Macro no longer\noffers the app."
+          },
+          "iconUrl": {
+            "type": ["string", "null"],
+            "description": "Its icon, if any."
+          },
+          "name": {
+            "type": "string",
+            "description": "What users call it."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The integration to connect (`google` for Google Drive), keyed\n`app/{slug}` as a connector."
+          }
+        }
+      },
       "Price": {
         "type": "object",
         "description": "Rates applied to an invocation and its resolved dollar cost.",
@@ -8037,6 +8795,72 @@
             "description": "The stream ID that will receive the response chunks (same as message_id)"
           }
         }
+      },
+      "ServerAuth": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "OAuth 2.1 (or anonymous when the server requires no auth).",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["oauth"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Static API key / Bearer token.",
+            "required": ["type"],
+            "properties": {
+              "headerName": {
+                "type": ["string", "null"],
+                "description": "Custom HTTP header name when not using `Authorization: Bearer`."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["apiKey"]
+              }
+            }
+          }
+        ],
+        "description": "Non-secret authentication metadata for a custom MCP server."
+      },
+      "ServerAuthInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "OAuth 2.1 (default).",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["oauth"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Static API key / Bearer token.",
+            "required": ["apiKey", "type"],
+            "properties": {
+              "apiKey": {
+                "type": "string",
+                "description": "API key or bearer token (encrypted at rest, never returned)."
+              },
+              "headerName": {
+                "type": ["string", "null"],
+                "description": "Optional custom HTTP header name (e.g. `X-API-Key`). Omit to send\n`Authorization: Bearer <apiKey>`."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["apiKey"]
+              }
+            }
+          }
+        ],
+        "description": "Authentication configuration supplied when adding or updating a custom MCP\nserver."
       },
       "SetPricingRequest": {
         "type": "object",
@@ -8838,6 +9662,89 @@
         "description": "Whether a tracked item is a candidate or an import already made.",
         "enum": ["staged", "imported"]
       },
+      "TranslateRequest": {
+        "type": "object",
+        "description": "Translate one stored message; the client sends no content.",
+        "required": ["message", "targetLanguage"],
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/TranslationMessage",
+            "description": "Source message, authorized afresh even when cached."
+          },
+          "targetLanguage": {
+            "type": "string",
+            "description": "App locale code, such as `fr` or `zh-Hant`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TranslateResponse": {
+        "type": "object",
+        "description": "The translated message, in the format it is stored and rendered in.",
+        "required": ["alreadyInTarget", "format"],
+        "properties": {
+          "alreadyInTarget": {
+            "type": "boolean",
+            "description": "True when nothing needed translating; `content` is then null."
+          },
+          "content": {
+            "type": ["string", "null"],
+            "description": "The translated Markdown or sanitized HTML."
+          },
+          "format": {
+            "$ref": "#/components/schemas/ContentFormat",
+            "description": "The format of `content`."
+          }
+        }
+      },
+      "TranslationErrorBody": {
+        "type": "object",
+        "description": "Stable error code with no input or model response content.",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error."
+          }
+        }
+      },
+      "TranslationMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A channel message, including a channel thread reply.",
+            "required": ["id", "type"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Persisted message identifier."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["channel"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One email, not an entire thread.",
+            "required": ["id", "type"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Persisted email identifier."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["email"]
+              }
+            }
+          }
+        ],
+        "description": "The message whose currently accessible content is being translated."
+      },
       "UpdateChannelSharePermission": {
         "type": "object",
         "required": ["operation", "channelId"],
@@ -8867,6 +9774,17 @@
         "type": "object",
         "description": "Changing a connection. Each field present is applied.",
         "properties": {
+          "auth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServerAuthInput",
+                "description": "Set, rotate, or clear static API-key authentication on a custom server."
+              }
+            ]
+          },
           "enabled": {
             "type": ["boolean", "null"],
             "description": "Turn it on or off."
@@ -8979,6 +9897,30 @@
           }
         }
       },
+      "UpstreamErrorCode": {
+        "type": "string",
+        "description": "What kind of upstream failure a 502 or 503 reports, for clients that\nbranch on it.",
+        "enum": [
+          "upstream_unavailable",
+          "upstream_rate_limited",
+          "upstream_invalid_response"
+        ]
+      },
+      "UpstreamErrorResponse": {
+        "type": "object",
+        "description": "The body of a 502 or 503 caused by a third-party service.",
+        "required": ["message", "code"],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/UpstreamErrorCode",
+            "description": "The kind of failure."
+          },
+          "message": {
+            "type": "string",
+            "description": "What failed and what to do about it, written for the user."
+          }
+        }
+      },
       "Usage": {
         "type": "object",
         "description": "Measured usage for one invocation.",
@@ -9045,6 +9987,178 @@
             "format": "int64",
             "description": "Vendor credits consumed, absent for token and audio billing.",
             "minimum": 0
+          }
+        }
+      },
+      "UsageEntityType": {
+        "type": "string",
+        "description": "Unambiguous kind of entity referenced by [`UsageLedgerEntry::entity`].",
+        "enum": [
+          "document",
+          "chat",
+          "email_thread",
+          "agent_session",
+          "scheduled_action"
+        ]
+      },
+      "UsageLedgerEntry": {
+        "type": "object",
+        "description": "One row from the caller's AI usage ledger, with attribution and cost.",
+        "required": [
+          "id",
+          "created_at",
+          "feature",
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_input_tokens",
+          "cache_write_input_tokens",
+          "count_usage",
+          "paid_by_agent_api_key"
+        ],
+        "properties": {
+          "agent_session_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Agent session whose work made the invocation, if any."
+          },
+          "agent_user_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MacroUserIdStr",
+                "description": "Agent teammate that made the invocation when billed to the caller, if any."
+              }
+            ]
+          },
+          "audio_seconds": {
+            "type": ["number", "null"],
+            "format": "double",
+            "description": "Audio duration in seconds, absent for token and credit billing."
+          },
+          "cache_read_input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Input tokens read from a prompt cache; zero for audio and credit billing.",
+            "minimum": 0
+          },
+          "cache_write_input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Input tokens written to a prompt cache; zero for audio and credit billing.",
+            "minimum": 0
+          },
+          "count_usage": {
+            "type": "boolean",
+            "description": "Whether this invocation counted toward quota."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Recording timestamp."
+          },
+          "entity_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Related entity id, if any."
+          },
+          "entity_type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageEntityType",
+                "description": "Unambiguous kind of the related entity, if known."
+              }
+            ]
+          },
+          "feature": {
+            "$ref": "#/components/schemas/AiFeature",
+            "description": "Feature that performed the invocation."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique row identifier."
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Uncached input tokens; zero for audio and credit billing.",
+            "minimum": 0
+          },
+          "model": {
+            "type": "string",
+            "description": "Provider model identifier."
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Output tokens; zero for audio and credit billing.",
+            "minimum": 0
+          },
+          "paid_by_agent_api_key": {
+            "type": "boolean",
+            "description": "Whether this row currently references an agent's own API key (cleared if\nthe key is later deleted)."
+          },
+          "price": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Stored metered analytics pricing, if known (can change if the usage row\nis repriced; distinct from settled billing charges)."
+              }
+            ]
+          },
+          "provider_credits": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Vendor credits consumed, absent for token and audio billing.",
+            "minimum": 0
+          },
+          "routine_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Routine that made the invocation, if any."
+          },
+          "routine_root_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Top-level routine the invocation rolls up to, if any."
+          },
+          "routine_run_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Routine run that made the invocation, if any."
+          },
+          "routine_step": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Program step index within the routine run, if any.",
+            "minimum": 0
+          }
+        }
+      },
+      "UsageLedgerResponse": {
+        "type": "object",
+        "description": "Paginated response for the caller's AI usage ledger.",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageLedgerEntry"
+            },
+            "description": "Ledger rows ordered newest first."
+          },
+          "next_cursor": {
+            "type": ["string", "null"],
+            "description": "Opaque cursor for fetching the next older page, or null when exhausted."
           }
         }
       },

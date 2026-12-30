@@ -18,7 +18,7 @@ Watch a 1:57 walkthrough of Macro Tasks.
 
 ### Task Statuses
 
-Tasks come with a small set of properties: **Status**, **Priority**, and **Assignees**. Add your own with **Add property**. If you can use [Customers](/product/crm), every task also has **Companies** and **Contacts**, so you can link it to the companies and people it's for. Without access to Customers, you don't see them, even on a task that has them.
+Tasks come with a small set of properties: **Status**, **Priority**, and **Assignees**. Add your own with **Add property**. If you can use [Customers](/product/crm), every task also has **Companies** and **Contacts**, so you can link it to the companies and people it's for. Without access to Customers, you don't see them, even on a task that has them. Ask your agent to link a task to a company or person and it sets these too. With the SDK, pass `customer` to `macro.tasks.create`, or call `task.setCustomer(record)`.
 
 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', paddingLeft: '1.625rem', margin: '1rem 0' }}>
   <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}><svg width="14" height="14" viewBox="0 0 12 12" fill="#9ca3af" xmlns="http://www.w3.org/2000/svg"><path fillRule="evenodd" clipRule="evenodd" d="M6 0C9.31 0 12 2.69 12 6C12 9.31 9.31 12 6 12C2.69 12 0 9.31 0 6C0 2.69 2.69 0 6 0ZM6 1.8C8.32 1.8 10.2 3.68 10.2 6C10.2 8.32 8.32 10.2 6 10.2C3.68 10.2 1.8 8.32 1.8 6C1.8 3.68 3.68 1.8 6 1.8Z" /></svg> <span><strong>Not Started</strong> — the task hasn't been picked up yet</span></div>
@@ -42,7 +42,7 @@ The **Assignees** picker lists you, your teammates, your agents and anyone alrea
 
 To assign someone else outside your team, type their whole email address: if they have a Macro account, they appear and you can assign them. They then stay checked under **Outside your team** while the picker is open. Part of an address or a name only searches the people the picker lists.
 
-If the address has no Macro account yet, they can't be assigned. On a task, the picker offers **Invite** instead, which opens **Share** with their address filled in; sending it emails them an invitation with the task. Assign them once they've joined.
+If the address has no Macro account yet, the picker on a task offers **Invite**, which opens **Share** with their address filled in. Sending it emails them an invitation with the task and assigns them: the task lists them as **Invited** until they sign up with that address, and then they're an assignee like anyone else, with edit access and the assignment waiting in their inbox. Remove them from **Assignees** to cancel the assignment. Inviting someone from **Share** itself only shares the task. New tasks and projects can't assign someone without an account.
 
 ### Assigning agents
 
@@ -87,6 +87,8 @@ Plan when you'll work on a task. With a task selected in a list, or open, press 
 
 On a computer, drag a task from the calendar sidebar onto a time and choose **Plan time** to plan an hour, or **Due date** to set its deadline. Press <kbd>Enter</kbd> to confirm or <kbd>Escape</kbd> to cancel. Dropping on the all-day row or a day in Month sets a whole-day due date immediately. See [Your tasks in Calendar](/product/calendar#your-tasks).
 
+Click a task's due flag in Calendar to open its **Due date** card. For an editable task assigned to you, choose **Plan time** there to schedule work. A task assigned only to someone else is view-only.
+
 You can also ask an agent, like "block 2 to 3 tomorrow for the launch checklist". When one of your tasks has that name, the agent plans the time on it; when none does, it drafts a calendar event, and when several might, it asks which you mean.
 
 On a phone, tap **Plan time…** in the **Time** sheet to type a time or pick a day, start and length. Swipe a planned session left to remove it, or right to log it once it has started.
@@ -103,7 +105,7 @@ Projects are shared with your team by default. You can still keep one private: o
 
 ## Projects tab
 
-Open **Tasks** and select **Projects**. Press <kbd>cmd</kbd>\+<kbd>f</kbd> to search. Group by status, priority, or assignee. Sort by updated or created date. Filter by status, priority, due date, or **Assigned to me**.
+Open **Tasks** and select **Projects**, or press <kbd>g</kbd> \+ <kbd>p</kbd> (or **Go to Projects** in the command menu) to open **My projects**. Press <kbd>cmd</kbd>\+<kbd>f</kbd> to search. Group by status, priority, or assignee. Sort by updated or created date. Filter by status, priority, due date, or **Assigned to me**.
 
 Right-click a project to rename, set status or priority, share, or delete it.
 

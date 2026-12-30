@@ -223,12 +223,14 @@ const service = new AgentHarnessService(
       sessionChangesBucket.arn,
       githubPullRequestPatchBucketArn,
     ],
+    mcpEventSecretDecryptorRoleArn: cloudStorageServiceStack.requireOutput(
+      'cloudStorageServiceRoleArn'
+    ),
     teammateRuntimeBucket: TEAMMATE_RUNTIME_BUCKET,
     operatorExec: config.getBoolean('operator_exec') ?? false,
     connectorClientJwksKmsKeyArns:
       config.getObject<string[]>('connector_client_jwks_kms_key_arns') ?? [],
     containerEnvVars: [
-      { name: 'DENO_BINARY', value: '/usr/local/bin/deno' },
       {
         name: 'CODEX_OAUTH_KMS_KEY_ID',
         value: CODEX_OAUTH_KMS_ALIAS,
@@ -273,31 +275,36 @@ new aws.iam.RolePolicyAttachment('harness-connection-table', {
 // ── Connector client ─────────────────────────────────────────────────────────
 // Macro as an OAuth client of the connector service: its signing and grant
 // keys, and PrivateLink to its private API. Only where stack config
-// `connector_client` is set (dev); prod declares nothing until it is.
+// `connector_client` is set (dev and prod).
 const connectorClientSettings = parseConnectorClientSettings(
   config.getObject('connector_client')
 );
 const connectorClient = connectorClientSettings
-  ? new ConnectorClient(`connector-client-${stack}`, {
-      settings: connectorClientSettings,
-      stack,
-      apiHost: new URL(getServiceUrl(ServiceUrl.CONNECTOR_API_URL)).hostname,
-      vpcId: vpc.vpcId,
-      subnetIds: vpc.privateSubnetIds,
-      harness: {
-        role: service.role,
-        securityGroupId: service.serviceSg.id,
+  ? new ConnectorClient(
+      `connector-client-${stack}`,
+      {
+        settings: connectorClientSettings,
+        stack,
+        apiHost: new URL(getServiceUrl(ServiceUrl.CONNECTOR_API_URL)).hostname,
+        vpcId: vpc.vpcId,
+        subnetIds: vpc.privateSubnetIds,
+        harness: {
+          role: service.role,
+          securityGroupId: service.serviceSg.id,
+        },
+        documentStorage: {
+          roleArn: cloudStorageServiceStack.requireOutput(
+            'cloudStorageServiceRoleArn'
+          ),
+          securityGroupId: cloudStorageServiceStack.requireOutput(
+            'cloudStorageServiceSgId'
+          ),
+        },
+        tags,
       },
-      documentStorage: {
-        roleArn: cloudStorageServiceStack.requireOutput(
-          'cloudStorageServiceRoleArn'
-        ),
-        securityGroupId: cloudStorageServiceStack.requireOutput(
-          'cloudStorageServiceSgId'
-        ),
-      },
-      tags,
-    })
+      // The component too, so nothing in it goes when a deploy omits it.
+      { protect: true }
+    )
   : undefined;
 
 export const connectorHarnessSigningKeyArn =

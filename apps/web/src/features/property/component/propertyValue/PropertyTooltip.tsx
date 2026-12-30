@@ -1,4 +1,7 @@
+import { t } from '@app/lib/i18n';
+import { ProxiedImage } from '@core/component/ProxiedImage';
 import { useUnfurl } from '@core/signal/unfurl';
+import { hasNoAccount, tryMacroId } from '@core/user';
 import ProjectIcon from '@icon/system/regular/cube.svg';
 import LinkIcon from '@icon/system/regular/link.svg';
 import { usePropertyEntityDisplay } from '@property/hooks';
@@ -19,7 +22,6 @@ import {
   hasValue as propertyHasValue,
 } from '@property/utils';
 import type { EntityReference } from '@service-properties/generated/schemas/entityReference';
-import { proxyResource } from '@service-unfurl/client';
 import {
   children,
   createSignal,
@@ -32,6 +34,10 @@ import {
 } from 'solid-js';
 import { AssigneeAvatar } from '../../agent-assignee/AgentPortrait';
 import type { DependencyMember } from '../../core/task-dependencies';
+import {
+  propertyDisplayName,
+  propertyNameInSentence,
+} from '../../utils/system-labels';
 import { EntityDisplayName } from '../EntityDisplayName';
 import { TaskReference } from '../TaskReference';
 import { PropertyValueIcon } from './PropertyValueIcon';
@@ -108,7 +114,11 @@ const TooltipWrapper = (props: PropertyTooltipProps) => {
       when={hasValue()}
       fallback={
         <div class="flex min-w-0 items-center gap-4">
-          <div class="text-xs">No {props.property.displayName} set</div>
+          <div class="text-xs">
+            {t('taskProperties.noValueSet', {
+              property: propertyNameInSentence(props.property),
+            })}
+          </div>
           {trailingAction()}
         </div>
       }
@@ -144,7 +154,9 @@ const TooltipWrapper = (props: PropertyTooltipProps) => {
             >
               {props.icon}
             </Show>
-            <span class="min-w-0 text-xs">{props.property.displayName}</span>
+            <span class="min-w-0 text-xs">
+              {propertyDisplayName(props.property)}
+            </span>
           </div>
           <Show when={stacked() && trailingAction.toArray().length > 0}>
             <div class="ml-auto shrink-0">{trailingAction()}</div>
@@ -344,6 +356,9 @@ const UserEntityItem = (props: { entity: EntityReference }) => {
         />
       </div>
       <span class="min-w-0 truncate max-w-37.5">{name()}</span>
+      <Show when={hasNoAccount(tryMacroId(props.entity.entity_id))}>
+        <span class="shrink-0 text-ink-muted">{t('viewMenus.invited')}</span>
+      </Show>
     </ValueContainer>
   );
 };
@@ -375,7 +390,7 @@ const LinkValuePill = (props: { url: string }) => {
   const faviconUrl = () => {
     const data = unfurlData();
     if (data?.type === 'success' && data.data.favicon_url) {
-      return proxyResource(data.data.favicon_url);
+      return data.data.favicon_url;
     }
     return null;
   };
@@ -392,10 +407,9 @@ const LinkValuePill = (props: { url: string }) => {
         when={faviconUrl() && !imageError()}
         fallback={<LinkIcon class="size-4 text-ink-muted" />}
       >
-        <img
+        <ProxiedImage
           src={faviconUrl()!}
           class="size-4 object-cover rounded"
-          crossorigin="anonymous"
           alt=""
           onError={() => setImageError(true)}
         />

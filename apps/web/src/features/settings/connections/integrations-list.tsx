@@ -1,88 +1,79 @@
-import { rowPillClasses } from '@app/features/entity/components/row-pill';
-import { TAG_COLORS } from '@app/features/property/tags/tagColors';
 import { t } from '@app/lib/i18n';
-import { Badge, cn, TagDot } from '@ui';
+import type { ConnectorSource } from '@queries/connectors';
+import { t } from '@app/lib/i18n';
+import { Badge, cn, Tooltip } from '@ui';
 import { type Component, For, type JSX, Show } from 'solid-js';
 import { match } from 'ts-pattern';
 import { settingsTarget } from '../core/settings-target';
 import { type ConnectionState, StatusDot } from '../integration-ui';
+import {
+  type ConnectionSource,
+  SourceBadge,
+  type SourceSubject,
+} from './connection-source';
 
 /** Whether an integration is in use; connected rows sort to the top. */
 export type IntegrationStatus = ConnectionState | 'available';
 
 /**
- * How an integration reaches Macro: built into Macro (`native`), or as tools
- * agents call through an MCP server (`mcp`).
+ * How agents reach an integration: as tools through an MCP server (`mcp`),
+ * or through the app's REST API (`api`). These are the only chips beside a
+ * row's name; who provides it is the Provider column's job.
  */
-export type IntegrationKind = 'native' | 'mcp';
+export type IntegrationKind = 'mcp' | 'api';
+
+/**
+ * The badges for what a connection provides: `mcp`, `api`, or both. A
+ * provider offering neither gets no badge rather than a wrong one.
+ */
+export function surfaceKinds(surfaces: {
+  mcp: boolean;
+  api: boolean;
+}): IntegrationKind[] {
+  const kinds: IntegrationKind[] = [];
+  if (surfaces.mcp) kinds.push('mcp');
+  if (surfaces.api) kinds.push('api');
+  return kinds;
+}
+
+// MCP and API are proper nouns; only the tooltips are translated.
+const KIND_CHIPS: Record<IntegrationKind, { label: string; title: string }> = {
+  mcp: {
+    label: 'MCP',
+    get title() {
+      return t('settingsIntegrations.kindMcpTitle');
+    },
+  },
+  api: {
+    label: 'API',
+    get title() {
+      return t('settingsIntegrations.kindApiTitle');
+    },
+  },
+};
 
 /** One row of the Integrations list. */
 export type IntegrationItem = {
   id: string;
   name: string;
   target?: string;
-  /** Shown right after the name, e.g. a Beta badge. */
-  badge?: JSX.Element;
-  kind: IntegrationKind;
+  /** One chip per kind, in order; none for Macro's built-in features. */
+  kind?: IntegrationKind | readonly IntegrationKind[];
   icon: JSX.Element;
   /** What it does in Macro, or which accounts are connected. */
   description: string;
-  categories: string[];
   status: IntegrationStatus;
   /** Overrides the status word, e.g. "Reconnect required". */
   statusLabel?: string;
+  /** Lines under the description (an outage, a nudge to reconnect). */
+  notices?: JSX.Element;
+  /** Who serves it, when it is a connection; a third party gets a badge. */
+  source?: ConnectorSource;
+  /** Greyed, as an app that can't be connected now. Off rows are always. */
+  muted?: boolean;
   /** Rendered in the row's trailing cell; reads its own reactive state. */
   Actions: Component;
 };
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Email: TAG_COLORS[0],
-  Calendar: TAG_COLORS[7],
-  Chat: TAG_COLORS[9],
-  Tasks: TAG_COLORS[8],
-  Docs: TAG_COLORS[6],
-  Code: TAG_COLORS[11],
-  Meetings: TAG_COLORS[5],
-  'AI apps': TAG_COLORS[3],
-  'Agent tools': TAG_COLORS[2],
-  'Custom MCP': TAG_COLORS[11],
-};
-
-/** Known categories keep their color; catalog categories get a stable one. */
-function categoryColor(category: string): string {
-  const known = CATEGORY_COLORS[category];
-  if (known) return known;
-  let hash = 0;
-  for (const char of category) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return TAG_COLORS[hash % TAG_COLORS.length];
-}
-
-function categoryLabel(category: string): string {
-  switch (category) {
-    case 'Email':
-      return t('settingsNav.tabEmail');
-    case 'Calendar':
-      return t('settingsNav.tabCalendar');
-    case 'Chat':
-      return t('settingsIntegrations.categoryChat');
-    case 'Tasks':
-      return t('settingsIntegrations.categoryTasks');
-    case 'Code':
-      return t('settingsIntegrations.categoryCode');
-    case 'Docs':
-      return t('settingsIntegrations.categoryDocs');
-    case 'Meetings':
-      return t('settingsIntegrations.categoryMeetings');
-    case 'AI apps':
-      return t('settingsIntegrations.categoryAi');
-    case 'Agent tools':
-      return t('settingsIntegrations.categoryTools');
-    case 'Custom MCP':
-      return t('settingsIntegrations.categoryCustomMcp');
-    default:
-      return category;
-  }
-}
 
 function statusWord(
   status: IntegrationStatus,
@@ -90,52 +81,26 @@ function statusWord(
 ): string | undefined {
   if (label) return label;
   return match(status)
-    .with('connected', () => t('settingsIntegrations.connected'))
-    .with('attention', () => t('settingsIntegrations.needsAttention'))
-    .with('disconnected', () => t('settingsIntegrations.off'))
+    .with('connected', () => t('settingsIntegrations.statusConnected'))
+    .with('attention', () => t('settingsIntegrations.statusNeedsAttention'))
+    .with('disconnected', () => t('settingsIntegrations.statusOff'))
     .with('available', () => undefined)
     .exhaustive();
 }
 
-/** Matches the name, description and categories, ignoring case. */
+/** Matches the name and description, ignoring case. */
 export function matchesIntegration(
-  item: Pick<IntegrationItem, 'name' | 'description' | 'categories'>,
+  item: Pick<IntegrationItem, 'name' | 'description'>,
   query: string
 ): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [
-    item.name,
-    item.description,
-    ...item.categories,
-    ...item.categories.map(categoryLabel),
-  ]
-    .join(' ')
-    .toLowerCase()
-    .includes(needle);
-}
-
-export function CategoryTags(props: { categories: string[] }) {
-  return (
-    <div class="flex min-w-0 items-center gap-1 overflow-hidden">
-      <For each={props.categories}>
-        {(category) => (
-          <span
-            title={categoryLabel(category)}
-            class={rowPillClasses('max-w-full shrink')}
-          >
-            <TagDot fill={categoryColor(category)} size="sm" />
-            <span class="min-w-0 truncate">{categoryLabel(category)}</span>
-          </span>
-        )}
-      </For>
-    </div>
-  );
+  return [item.name, item.description].join(' ').toLowerCase().includes(needle);
 }
 
 /**
- * The list's columns. As the list narrows, category drops out first, so the
- * name keeps room in a split; then status, whose dot moves beside the name.
+ * The list's columns. As the list narrows, provider and status drop out, and
+ * their pill and dot move beside the name.
  */
 function Columns(props: {
   class?: string;
@@ -150,8 +115,7 @@ function Columns(props: {
       data-settings-target={settingsTarget(props.target)}
       class={cn(
         'grid items-center gap-3 grid-cols-[minmax(0,1fr)_auto]',
-        '@[640px]/integrations:grid-cols-[minmax(0,1fr)_7rem_12.5rem]',
-        '@[860px]/integrations:grid-cols-[minmax(0,1fr)_15rem_7rem_12.5rem]',
+        '@[640px]/integrations:grid-cols-[minmax(0,1fr)_7rem_7rem_12.5rem]',
         props.class
       )}
     >
@@ -190,8 +154,8 @@ function IntegrationsListHeader() {
       class="h-8 border-b border-ink/5 px-3 text-xs font-medium text-ink-extra-muted"
     >
       <span role="columnheader">{t('settingsCredentials.name')}</span>
-      <span role="columnheader" class="hidden @[860px]/integrations:block">
-        {t('settingsIntegrations.category')}
+      <span role="columnheader" class="hidden @[640px]/integrations:block">
+        Provider
       </span>
       <span role="columnheader" class="hidden @[640px]/integrations:block">
         {t('settingsIntegrations.status')}
@@ -207,20 +171,28 @@ export function IntegrationListRow(props: {
   icon: JSX.Element;
   name: string;
   target?: string;
-  /** Shown right after the name, e.g. a Beta badge. */
-  badge?: JSX.Element;
-  kind: IntegrationKind;
+  /** One chip per kind, in order; none for Macro's built-in features. */
+  kind?: IntegrationKind | readonly IntegrationKind[];
   description: string;
-  categories: string[];
   status: IntegrationStatus;
   statusLabel?: string;
+  /** Who serves it, in the Provider column (beside the name when narrow). */
+  provider?: { source: ConnectionSource | undefined; subject: SourceSubject };
   /** Soften the row when the integration is paused. */
   muted?: boolean;
+  /**
+   * Lines under the description (an outage, a nudge to reconnect). They wrap
+   * within the name cell, leaving the other cells as they are.
+   */
+  notices?: JSX.Element;
   children?: JSX.Element;
 }) {
   const word = () => statusWord(props.status, props.statusLabel);
+  const kinds = (): readonly IntegrationKind[] =>
+    typeof props.kind === 'string' ? [props.kind] : (props.kind ?? []);
   const dotState = () =>
     props.status === 'available' ? undefined : props.status;
+  let description!: HTMLSpanElement;
   return (
     <Columns
       role="row"
@@ -250,19 +222,29 @@ export function IntegrationListRow(props: {
             >
               {props.name}
             </span>
-            {props.badge}
-            <Badge
-              variant="outline"
-              size="xs"
-              class="shrink-0 text-ink-muted"
-              title={
-                props.kind === 'mcp'
-                  ? t('settingsIntegrations.viaMcp')
-                  : t('settingsIntegrations.builtIn')
-              }
-            >
-              {props.kind === 'mcp' ? 'MCP' : t('settingsIntegrations.native')}
-            </Badge>
+            <For each={kinds()}>
+              {(kind) => (
+                <Badge
+                  variant="outline"
+                  size="xs"
+                  class="shrink-0 text-ink-muted"
+                  title={KIND_CHIPS[kind].title}
+                  data-kind={kind}
+                >
+                  {KIND_CHIPS[kind].label}
+                </Badge>
+              )}
+            </For>
+            <Show when={props.provider}>
+              {(provider) => (
+                <span class="flex min-w-0 @[640px]/integrations:hidden">
+                  <SourceBadge
+                    source={provider().source}
+                    subject={provider().subject}
+                  />
+                </span>
+              )}
+            </Show>
             <Show when={dotState()}>
               {(state) => (
                 <span class="flex @[640px]/integrations:hidden">
@@ -271,16 +253,35 @@ export function IntegrationListRow(props: {
               )}
             </Show>
           </div>
-          <span
-            class="ph-no-capture min-w-0 truncate text-xs text-ink-extra-muted"
-            title={props.description}
-          >
-            {props.description}
-          </span>
+          <Tooltip.Root measureTarget={() => description}>
+            <Tooltip.Trigger
+              as="span"
+              ref={description}
+              class="ph-no-capture min-w-0 truncate text-xs text-ink-extra-muted"
+            >
+              {props.description}
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Content class="ph-no-capture">
+                <span class="min-w-0 wrap-anywhere">{props.description}</span>
+              </Tooltip.Content>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+          {props.notices}
         </div>
       </div>
-      <div role="cell" class="hidden min-w-0 @[860px]/integrations:block">
-        <CategoryTags categories={props.categories} />
+      <div role="cell" class="hidden min-w-0 @[640px]/integrations:flex">
+        <Show
+          when={props.provider}
+          fallback={<span class="text-xs text-ink-muted">—</span>}
+        >
+          {(provider) => (
+            <SourceBadge
+              source={provider().source}
+              subject={provider().subject}
+            />
+          )}
+        </Show>
       </div>
       <div
         role="cell"
@@ -304,14 +305,16 @@ export function IntegrationItemRow(props: { item: IntegrationItem }) {
     <IntegrationListRow
       icon={props.item.icon}
       name={props.item.name}
-      target={props.item.target}
-      badge={props.item.badge}
       kind={props.item.kind}
       description={props.item.description}
-      categories={props.item.categories}
       status={props.item.status}
       statusLabel={props.item.statusLabel}
-      muted={props.item.status === 'disconnected'}
+      notices={props.item.notices}
+      provider={{
+        source: props.item.source,
+        subject: { app: props.item.name },
+      }}
+      muted={props.item.muted || props.item.status === 'disconnected'}
     >
       <props.item.Actions />
     </IntegrationListRow>

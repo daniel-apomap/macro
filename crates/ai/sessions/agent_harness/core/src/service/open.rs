@@ -3,6 +3,10 @@
 //! where there is a sandbox to give it to, and attaches the runtime.
 
 use crate::model::{ReplyPlacement, is_coding_agent, with_coding_preferences};
+use crate::telemetry::{
+    ErrorCategory, HarnessMetrics, HarnessVariant, RuntimeRpcOutcome, SessionBridgeKind,
+    SessionEventKind, TransportKind,
+};
 use agent_session_core::model::session_owner_user;
 use agent_session_core::repository_branch::RepositoryBranch;
 use model_owner::Owner;
@@ -49,11 +53,63 @@ where
     Lifecycle: AgentSessionLifecyclePublisher,
     Notifier: AgentSessionNotifier,
 {
+    #[tracing::instrument(
+        name = "agent.session.open_external",
+        skip_all,
+        fields(
+            agent.session.id = tracing::field::Empty,
+            agent.harness.variant = tracing::field::Empty,
+            agent.session.bridge_kind = tracing::field::Empty,
+            agent.runtime.transport = tracing::field::Empty,
+            agent.runtime.rpc_outcome = tracing::field::Empty,
+            agent.runtime.error_category = tracing::field::Empty,
+        )
+    )]
     async fn open_external_session(
         &self,
         request: agent_session_core::ports::OpenExternalAgentSession,
     ) -> agent_session_core::error::Result<AgentSession> {
+        let span = tracing::Span::current();
+        let defaults = self.inner.defaults.for_bot(request.bot_id);
+        let initial_harness = request
+            .profile
+            .as_ref()
+            .map_or(defaults.harness.as_str(), |profile| {
+                profile.harness.as_str()
+            });
+        let kind =
+            AgentKind::for_session(request.bot_id, initial_harness).unwrap_or(AgentKind::External);
+        let harness_variant = HarnessVariant::from_agent_kind(kind, initial_harness);
+        let bridge_kind = if kind != AgentKind::External {
+            SessionBridgeKind::Managed
+        } else if request.acp_session_id.is_some() {
+            SessionBridgeKind::Adopted
+        } else {
+            SessionBridgeKind::Primary
+        };
+        // External sessions are not bound to a runtime connection at open time
+        // unless adoption attaches them locally below; do not query Postgres
+        // (`bound_harness`) solely for telemetry.
+        let transport = match kind {
+            AgentKind::InMemory => TransportKind::InProcess,
+            AgentKind::SandboxedCoder | AgentKind::Cursor | AgentKind::CodexCloud => {
+                TransportKind::Container
+            }
+            AgentKind::External => TransportKind::Unknown,
+        };
+        span.record("agent.harness.variant", harness_variant.as_str());
+        span.record("agent.session.bridge_kind", bridge_kind.as_str());
+
+        let result: agent_session_core::error::Result<AgentSession> = async {
         let owner_user = session_owner_user(&request.owner)?;
+        let initial_name = request
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(agent_session_core::model::validate_agent_session_name)
+            .transpose()?
+            .map(str::to_owned);
         // The thread linkage is the caller's claim: it is honoured only when
         // the owner can write to that parent and the message sits in it.
         if let Some(thread) = &request.thread {
@@ -73,13 +129,13 @@ where
                 .map_err(|error| {
                     tracing::warn!(
                         error = ?error,
-                        owner = %request.owner,
+                        bot_id = %request.bot_id,
+                        owner.kind = ?request.owner.owner_type(),
                         "rejecting an external session whose claimed thread its owner may not post in"
                     );
                     AgentSessionError::Forbidden
                 })?;
         }
-        let defaults = self.inner.defaults.for_bot(request.bot_id);
         let (model, harness, profile_instructions, mcp_servers) = match request.profile {
             Some(profile) => (
                 profile.model,
@@ -130,7 +186,7 @@ where
                 // mention; it must not grant the channel anything.
             })
             .await;
-        let (session, existing) = match created {
+        let (mut session, existing) = match created {
             Ok(session) => (session, false),
             Err(AgentSessionError::SessionIdTaken(id))
                 if self.inner.external_replies.is_some() && request.thread.is_some() =>
@@ -168,6 +224,44 @@ where
             Err(error) => return Err(error),
         };
         if !existing {
+            if let Some(acp_session_id) = request.acp_session_id.as_ref() {
+                if let Err(error) = self
+                    .inner
+                    .sessions
+                    .set_acp_session_id(session.id, acp_session_id.clone())
+                    .await
+                {
+                    let _ = self.inner.sessions.delete_session(session.id).await;
+                    return Err(error);
+                }
+                session.acp_session_id = Some(acp_session_id.clone());
+            }
+            if let Some(name) = initial_name.as_deref() {
+                if let Err(error) = self.inner.sessions.set_initial_name(session.id, name).await {
+                    let _ = self.inner.sessions.delete_session(session.id).await;
+                    return Err(error);
+                }
+                session.name = name.to_owned();
+            }
+            if request.acp_session_id.is_some() {
+                if let Err(error) = self
+                    .execute(session.id, HarnessCommand::AttachAdopted)
+                    .await
+                {
+                    let _ = self.inner.sessions.close_session(session.id).await;
+                    let _ = self.inner.sessions.delete_session(session.id).await;
+                    return Err(match error {
+                        HarnessError::Disconnected(_)
+                        | HarnessError::Session(AgentSessionError::Disconnected(_)) => {
+                            AgentSessionError::RuntimeUnavailable(
+                                "the agent's runtime is not connected",
+                            )
+                        }
+                        other => into_session_error(other),
+                    });
+                }
+                session = self.inner.sessions.get_session(session.id).await?;
+            }
             self.inner.publish_opened(&session).await;
         }
 
@@ -234,6 +328,41 @@ where
             return Err(AgentSessionError::ThreadSessionExists);
         }
         Ok(session)
+        }
+        .await;
+        match &result {
+            Ok(session) => {
+                let final_transport = self.inner.live_session_transport(kind, session.id);
+                span.record("agent.session.id", tracing::field::display(session.id));
+                span.record("agent.runtime.transport", final_transport.as_str());
+                span.record("agent.runtime.rpc_outcome", RuntimeRpcOutcome::Ok.as_str());
+                span.record("agent.runtime.error_category", ErrorCategory::None.as_str());
+                HarnessMetrics::global().record_session_event(
+                    SessionEventKind::Opened,
+                    harness_variant,
+                    final_transport,
+                    bridge_kind,
+                    RuntimeRpcOutcome::Ok,
+                    ErrorCategory::None,
+                );
+            }
+            Err(error) => {
+                let category = ErrorCategory::from_agent_session_error(error);
+                let outcome = RuntimeRpcOutcome::from_error_category(category);
+                span.record("agent.runtime.transport", transport.as_str());
+                span.record("agent.runtime.rpc_outcome", outcome.as_str());
+                span.record("agent.runtime.error_category", category.as_str());
+                HarnessMetrics::global().record_session_event(
+                    SessionEventKind::Opened,
+                    harness_variant,
+                    transport,
+                    bridge_kind,
+                    outcome,
+                    category,
+                );
+            }
+        }
+        result
     }
 
     /// Provision the selected managed persona's runtime, open a session on it,
@@ -396,12 +525,10 @@ where
             runtime
         };
 
-        self.admit_open(
-            bot_id,
-            runtime.kind.harness_slug().unwrap_or(&runtime.harness),
-            &actor,
-        )
-        .await?;
+        // Gate on the runtime this open spawns below, not on the bot id: a
+        // deployment's configured coder bot is a sandboxed coder whatever its
+        // id, and must not open one without the staff and quota checks.
+        self.admit_open(runtime.kind, bot_id, &actor).await?;
 
         // Asked before anything exists for the session: a row whose spawn is
         // bound to fail would be marked disconnected and leave the thread
@@ -410,7 +537,6 @@ where
         if let Some(blocker) = self.containers.preflight(runtime.kind, &actor).await? {
             tracing::info!(
                 bot_id = %bot_id,
-                sender = %actor,
                 ?blocker,
                 "declining a session its owner is not set up for"
             );
@@ -534,6 +660,7 @@ where
                     kind: runtime.kind,
                     size: sandbox_size,
                     egress: egress.sandbox,
+                    reasoning_effort: None,
                 })
                 .await
             {

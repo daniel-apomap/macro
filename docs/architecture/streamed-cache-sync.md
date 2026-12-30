@@ -182,9 +182,12 @@ Pages run like this:
     not once per page. A lane's first statement fetches one page; each
     statement that took under 2 s lets the next fetch four times as many, up
     to 16,384 items for an ID-only lane (`items` selects only `__typename` and
-    `id`) and 5,000 for any other (500 when the email or CRM-contact leg is
-    active, as those legs cap their pages), so a lane whose statements are
-    slow keeps making progress a page at a time. The ID cap is a trade-off:
+    `id`) and 5,000 for any other (500 when the email leg is active, as it
+    caps its pages; a lane statement reads up to 5,000 CRM contacts where a
+    page reads 500), so a lane whose statements are slow keeps making
+    progress a page at a time. A lane whose items select only `__typename`,
+    `id` and `metadata`, as the membership listings do, reads CRM contacts
+    without their company name, emails and phones. The ID cap is a trade-off:
     against a higher cap it takes about half the DSS memory and keeps each
     statement's sort in memory, but a 250,000-document ID lane needs about
     16 statements instead of 4 (16.3 to 17.3 s against 13.8 to 14.0 s per
@@ -363,6 +366,28 @@ Lane kinds:
   deleted as a server cache deletion and removed from those lanes' members.
   Membership lanes always start fresh, never save a resume point, and take no
   `maxItems`.
+- Unrecorded records: only a scope lane's page records a member, so a record
+  cached before its listing existed (or by another read) and lost before a
+  whole pass recorded it is never a member, and the server never names it
+  again. The first `complete` run of a listing on a cache also has the host
+  judge every cached record of the listing's types that is not a member
+  (`SyncHooks::judge_unrecorded`), once (`judgedUnrecorded` in the listing's
+  saved state); a listing cut short or failed judges nothing. The Soup host
+  judges the CRM listings by their own filter over the local index
+  (`crm::judge_unrecorded` in `soup_filter_cache_adapter`): it keeps a record
+  the listing names, one whose cached facts the filter excludes (an archived
+  company), one with a queued write, one whose cached `updatedAt` (a
+  company's last interaction, a contact's last change) is within the
+  catch-up overlap of the pass's start or missing (the listing may have
+  missed it: created or changed after the scan passed its place, or read
+  from a lagging replica), and a contact that shares a cached email with a listed
+  one or has none cached; the engine also keeps what a confirmed edit
+  fenced (the web fences records whose archive or restore it confirms), and
+  deletes the rest like unlisted members. The counts are the lane summary's
+  `judgment`, recorded on the stream span as `cache.sync_judged*`. A record
+  judged wrongly comes back on its next read. Other listings are not judged:
+  a document cached before the streamed sync and lost before its first whole
+  pass stays.
 - Catch-up refetch: a catch-up pass returns only records changed since the
   lane's watermark, so a record newly shared with the viewer (unchanged
   itself) never arrives through it. When a `complete` membership listing names
@@ -527,11 +552,14 @@ First pass (one stream, no `maxPages`): `channels`, `task-projects`,
 `email-shared`, `email-recent` (60 days, no bodies), `calendar-near-*`
 (2 months each way), `documents-recent` (1,000 most recently viewed or
 updated), `tasks` (every task, minimal rows), then the membership lanes
-`tasks-ids`, `task-projects-ids`, `channels-ids`, `documents-ids` and
-`email-shared-ids`, which list complete scopes.
+`tasks-ids`, `task-projects-ids`, `channels-ids`, `documents-ids`,
+`crm-companies-ids`, `crm-contacts-ids` and `email-shared-ids`, which list
+complete scopes. CRM listings sort by a record's first interaction, which only
+moves earlier, so a newest-first scan misses no record either.
 
 Second pass (repeated streams, each resuming from saved state, 2 s apart):
-`core-rest`, `documents-rest`, `calendar-far-*` (12 months each way),
+`core-rest`, `crm-companies` (the current team's visible companies),
+`documents-rest`, `calendar-far-*` (12 months each way),
 `email-older` (back to 1 year, at most 10,000 threads), `crm-contacts`, then
 full details for tasks and documents and email message pages
 (`email-content`). The first stream asks for 20 pages; each later one for as

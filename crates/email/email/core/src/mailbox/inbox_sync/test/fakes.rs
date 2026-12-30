@@ -38,6 +38,7 @@ pub(super) enum Call {
 
 pub(super) struct State {
     pub import: super::import_fakes::ImportState,
+    pub label_refresh: Option<(crate::mailbox::label_rename::LabelRefreshLease, bool)>,
     pub calls: Vec<Call>,
     pub failures: Vec<(&'static str, usize)>,
     counts: HashMap<&'static str, usize>,
@@ -71,6 +72,7 @@ impl Fake {
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(State {
             import: Default::default(),
+            label_refresh: None,
             calls: vec![],
             failures: vec![],
             counts: HashMap::new(),
@@ -447,6 +449,15 @@ impl MacroEventBroker for Fake {
 
 impl InboxSyncRefresher for Fake {
     async fn refresh(&self, owner: &str, event: InboxSyncRefresh) {
+        if let InboxSyncRefresh::LabelCatalog(link) = event {
+            assert_eq!(link, LINK);
+            self.step(
+                "refresh",
+                Call::Import("refresh_catalog", serde_json::json!(owner)),
+            )
+            .unwrap();
+            return;
+        }
         assert_eq!(
             owner,
             self.0
@@ -465,6 +476,7 @@ impl InboxSyncRefresher for Fake {
                     .unwrap();
                 return;
             }
+            InboxSyncRefresh::LabelCatalog(_) => unreachable!(),
             InboxSyncRefresh::DeleteMessage(link) => {
                 assert_eq!(link, LINK);
                 true

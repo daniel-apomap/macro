@@ -13,7 +13,6 @@ use ai_toolset::schema::{FrontendSchemas, ToolSchemaGenerator, frontend_schemas_
 mod test;
 
 mod build_context;
-pub mod connectors_config;
 pub mod crm_csv_files;
 mod crm_import;
 mod deferred;
@@ -331,7 +330,8 @@ fn tools_for_inner(host: AiHost, code_mode_direct: bool) -> ToolSetWithPrompt {
     // Only Macro's own agents connect servers for the user.
     let toolset = match host {
         AiHost::Chat | AiHost::AgentSession => toolset
-            .add_tool::<connectors_inbound::toolset::ConnectMcpServer, ToolConnectorToolContext>(),
+            .add_tool::<integrations_inbound::toolset::ConnectMcpServer, ToolConnectorToolContext>(
+        ),
         AiHost::ChannelBot | AiHost::Mcp => toolset,
     };
     let toolset = match host {
@@ -359,7 +359,7 @@ fn tools_for_inner(host: AiHost, code_mode_direct: bool) -> ToolSetWithPrompt {
     // the permitted connector list before the next turn after authorization.
     let toolset = match host {
         AiHost::AgentSession => toolset
-            .add_tool::<connectors_inbound::toolset::DiscoverConnectors, ToolConnectorToolContext>(
+            .add_tool::<integrations_inbound::toolset::DiscoverConnectors, ToolConnectorToolContext>(
             ),
         AiHost::Chat | AiHost::ChannelBot | AiHost::Mcp => toolset,
     };
@@ -437,12 +437,17 @@ pub fn all_tool_frontend_schemas() -> FrontendSchemas {
     frontend_schemas_builder()
         .merge(&tools_for(AiHost::AgentSession))
         .merge(&agent_code_mode_inbound::toolset::toolset())
+        // Listed only on turns whose code-mode kind is Permissions.
+        .merge(&agent_code_mode_inbound::permission_tools::permission_toolset())
         // Persisted legacy calls still render, but are never executable or advertised.
         .merge(&ai_chat_inbound::toolset::chat_toolset::<
             ToolChatService,
             ToolEntityAccessService,
         >())
         .merge(&read::read_thread())
+        // The delegating agent's tools, offered only by the in-process
+        // runtime's delegating sessions.
+        .merge(&agent_session_inbound::toolset::subagent_toolset())
         .merge(&schemas::subagent::subagent())
         .merge(&schemas::anthropic_tools::bash_code_execution())
         .merge(&schemas::anthropic_tools::text_editor_code_execution())

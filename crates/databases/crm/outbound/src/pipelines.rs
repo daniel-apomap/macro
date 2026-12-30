@@ -5,19 +5,20 @@ use crm_core::import_requests::{ImportMark, ImportReceipt, ImportRecordKind, Imp
 use crm_core::pipeline_commercial::CommercialFields;
 use crm_core::pipelines::requirements::StageRequirement;
 use crm_core::pipelines::{
-    ImportRefusal, ImportWriteLock, LockedImportRequest, LockedMember, Pipeline, PipelineBlueprint,
-    PipelineCreated, PipelineLock, PipelineRecordType, PipelineReference, PipelineRepo,
-    PipelineRowMatch, PipelineSharing, Reservation, records::PipelineRecord,
+    ImportRefusal, ImportWriteLock, LockedImportRequest, LockedMember, NamedRecords, Pipeline,
+    PipelineBlueprint, PipelineCreated, PipelineLock, PipelineRecordType, PipelineReference,
+    PipelineRepo, PipelineRowMatch, PipelineSharing, Reservation,
+    records::{PipelineRecord, RankedPipelineRecords},
 };
 use databases_core::provisioning::DatabaseStorageProvisioner;
 use databases_types::OptionId;
-use databases_types::{ColumnId, DatabaseId, RowId, TableId};
+use databases_types::{ColumnId, DatabaseId, RowId, TableId, TableVersion};
 use entity_access_core::telemetry::span_count;
 use entity_access_db_utils::{AccessLevel, EntityAccessSourceType, EntityType};
 use permissions_types::share_permission::channel_share_permission::{
     ChannelSharePermission, UpdateChannelSharePermission,
 };
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 /// Pipeline persistence errors.
@@ -45,6 +46,7 @@ struct PipelineRow {
     primary_column_id: Uuid,
     last_activity_column_id: Option<Uuid>,
     commercial_fields: sqlx::types::Json<CommercialFields>,
+    default_currency: String,
     team_shared: bool,
 }
 
@@ -62,6 +64,7 @@ impl TryFrom<PipelineRow> for Pipeline {
         };
         Ok(Pipeline {
             commercial_fields: row.commercial_fields.0,
+            default_currency: row.default_currency,
             last_activity_column_id: row.last_activity_column_id.map(ColumnId::from_uuid),
             id: row.id,
             team_id: row.team_id,
@@ -92,6 +95,188 @@ impl<Database> PgPipelineRepo<Database> {
     /// Construct at the application's composition root.
     pub fn new(pool: PgPool, database: Database) -> Self {
         Self { pool, database }
+    }
+
+    async fn record_names_in(
+        &self,
+        tx: &mut Transaction<'static, Postgres>,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> Result<Vec<PipelineRecord>, PipelineRepoError> {
+        if records.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query!("SET LOCAL statement_timeout = '5s'")
+            .execute(&mut **tx)
+            .await?;
+        // Team records keep the pipeline naming exception for members denied
+        // CRM access. Private records (including a contact's private parent)
+        // still require their owner and effective CRM access. Each id is read
+        // by primary key behind an `OFFSET 0` fence before the team is checked.
+        let named = match record_type {
+            PipelineRecordType::Company => sqlx::query!(
+                r#"
+                SELECT
+                    requested.id AS "id!",
+                    COALESCE(
+                        NULLIF(BTRIM(c.custom_name), ''),
+                        NULLIF(BTRIM(dd.name), '')
+                    ) AS "name?",
+                    NULLIF(BTRIM(primary_domain.domain), '') AS "domain?"
+                FROM (
+                    SELECT
+                        ids.id,
+                        (
+                            SELECT a.company_id
+                            FROM crm_company_aliases a
+                            WHERE a.retired_id = ids.id
+                        ) AS merged_into
+                    FROM (SELECT DISTINCT id FROM unnest($2::uuid[]) AS ids (id)) ids
+                    OFFSET 0
+                ) requested
+                CROSS JOIN LATERAL (
+                    SELECT id, team_id, user_id, visibility, custom_name, hidden
+                    FROM crm_companies
+                    WHERE id = COALESCE(requested.merged_into, requested.id)
+                    OFFSET 0
+                ) c
+                JOIN (
+                    SELECT team_id, team_role, crm_access
+                    FROM team_user
+                    WHERE user_id = $1
+                    OFFSET 0
+                ) tu
+                    ON tu.team_id = c.team_id
+                LEFT JOIN LATERAL (
+                    SELECT d.domain
+                    FROM crm_domains d
+                    WHERE d.company_id = c.id
+                    ORDER BY d.created_at, d.id
+                    LIMIT 1
+                ) primary_domain ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT directory.name
+                    FROM crm_domain_directory directory
+                    WHERE NULLIF(BTRIM(c.custom_name), '') IS NULL
+                      AND LOWER(directory.domain) = LOWER(primary_domain.domain)
+                    LIMIT 1
+                ) dd ON TRUE
+                WHERE (NOT c.hidden OR tu.team_role <> 'member')
+                  AND (c.visibility = 'team' OR c.user_id = $1)
+                  AND (c.visibility = 'team' OR tu.crm_access OR tu.team_role <> 'member')
+                "#,
+                viewer,
+                records,
+            )
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .map(|row| PipelineRecord {
+                id: row.id,
+                name: row.name.or_else(|| row.domain.clone()),
+                detail: row.domain,
+            })
+            .collect(),
+            PipelineRecordType::Contact => sqlx::query!(
+                r#"
+                SELECT
+                    requested.id AS "id!",
+                    ct.name,
+                    ct.email
+                FROM (
+                    SELECT
+                        ids.id,
+                        (
+                            SELECT a.contact_id
+                            FROM crm_contact_aliases a
+                            WHERE a.retired_id = ids.id
+                        ) AS merged_into
+                    FROM (SELECT DISTINCT id FROM unnest($2::uuid[]) AS ids (id)) ids
+                    OFFSET 0
+                ) requested
+                CROSS JOIN LATERAL (
+                    SELECT id, team_id, company_id, user_id, visibility, name, email, hidden
+                    FROM crm_contacts
+                    WHERE id = COALESCE(requested.merged_into, requested.id)
+                    OFFSET 0
+                ) ct
+                JOIN (
+                    SELECT team_id, team_role, crm_access
+                    FROM team_user
+                    WHERE user_id = $1
+                    OFFSET 0
+                ) tu
+                    ON tu.team_id = ct.team_id
+                LEFT JOIN LATERAL (
+                    SELECT id, user_id, visibility, hidden
+                    FROM crm_companies
+                    WHERE id = ct.company_id
+                    OFFSET 0
+                ) co ON ct.company_id IS NOT NULL
+                WHERE (NOT (ct.hidden OR co.hidden IS TRUE) OR tu.team_role <> 'member')
+                  AND (ct.visibility = 'team' OR ct.user_id = $1)
+                  AND (co.id IS NULL OR co.visibility = 'team' OR co.user_id = $1)
+                  AND (
+                      (ct.visibility = 'team' AND (co.id IS NULL OR co.visibility = 'team'))
+                      OR tu.crm_access OR tu.team_role <> 'member'
+                  )
+                "#,
+                viewer,
+                records,
+            )
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let email = row.email.filter(|email| !email.trim().is_empty());
+                PipelineRecord {
+                    id: row.id,
+                    name: row
+                        .name
+                        .filter(|name| !name.trim().is_empty())
+                        .or_else(|| email.clone()),
+                    detail: email,
+                }
+            })
+            .collect(),
+        };
+        Ok(named)
+    }
+
+    #[tracing::instrument(name = "crm.pipeline.record_sort_ranks_in", skip_all, err, fields(record_type = record_type.as_str(), records = span_count(records.len())))]
+    async fn record_sort_ranks_in(
+        &self,
+        guard: &mut Transaction<'static, Postgres>,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, u64>, PipelineRepoError> {
+        if records.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        sqlx::query!("SET LOCAL statement_timeout = '5s'")
+            .execute(&mut **guard)
+            .await?;
+        let ranks = match record_type {
+            PipelineRecordType::Company => {
+                sqlx::query_file!("src/pipelines/company_sort_ranks.sql", viewer, records)
+                    .fetch_all(&mut **guard)
+                    .await?
+                    .into_iter()
+                    .map(|row| (row.id, u64::try_from(row.rank).unwrap_or(1)))
+                    .collect()
+            }
+            PipelineRecordType::Contact => {
+                sqlx::query_file!("src/pipelines/contact_sort_ranks.sql", viewer, records)
+                    .fetch_all(&mut **guard)
+                    .await?
+                    .into_iter()
+                    .map(|row| (row.id, u64::try_from(row.rank).unwrap_or(1)))
+                    .collect()
+            }
+        };
+        Ok(ranks)
     }
 }
 
@@ -246,6 +431,7 @@ where
             r#"SELECT p.id, p.team_id, p.record_type, p.database_id, p.table_id,
                       p.name, p.user_id, p.created_at, p.trashed_at, p.primary_column_id, p.last_activity_column_id,
                       p.commercial_fields AS "commercial_fields!: sqlx::types::Json<CommercialFields>",
+                      COALESCE((SELECT s.default_currency FROM team_crm_settings s WHERE s.team_id = p.team_id), 'USD') AS "default_currency!",
                       EXISTS (SELECT 1 FROM entity_access ea WHERE ea.entity_id = p.id
                         AND ea.entity_type = 'crm_pipeline' AND ea.source_type = 'team'
                         AND ea.source_id = p.team_id::text) AS "team_shared!"
@@ -430,83 +616,65 @@ where
         if records.is_empty() {
             return Ok(Vec::new());
         }
-        // The visibility of `companies_repo/previews.rs` without its CRM
-        // access flag: membership of the record's team, and no hidden record
-        // for a member. Each id is read by primary key behind an `OFFSET 0`
-        // fence before the team is checked, as the previews read does.
-        match record_type {
-            PipelineRecordType::Company => Ok(sqlx::query!(
-                r#"
-                SELECT
-                    c.id AS "id!",
-                    COALESCE(c.custom_name, dd.name) AS "name?",
-                    primary_domain.domain AS "domain?"
-                FROM (SELECT DISTINCT id FROM unnest($2::uuid[]) AS ids (id) OFFSET 0) requested
-                CROSS JOIN LATERAL (
-                    SELECT id, team_id, custom_name, hidden
-                    FROM crm_companies
-                    WHERE id = requested.id
-                    OFFSET 0
-                ) c
-                JOIN team_user tu
-                    ON tu.team_id = c.team_id
-                   AND tu.user_id = $1
-                LEFT JOIN LATERAL (
-                    SELECT d.domain
-                    FROM crm_domains d
-                    WHERE d.company_id = c.id
-                    ORDER BY d.created_at, d.id
-                    LIMIT 1
-                ) primary_domain ON TRUE
-                LEFT JOIN crm_domain_directory dd
-                    ON LOWER(dd.domain) = LOWER(primary_domain.domain)
-                WHERE NOT c.hidden OR tu.team_role <> 'member'
-                "#,
-                viewer,
-                records,
-            )
-            .fetch_all(&self.pool)
-            .await?
-            .into_iter()
-            .map(|row| PipelineRecord {
-                id: row.id,
-                name: row.name.or_else(|| row.domain.clone()),
-                detail: row.domain,
-            })
-            .collect()),
-            PipelineRecordType::Contact => Ok(sqlx::query!(
-                r#"
-                SELECT ct.id AS "id!", ct.name, ct.email
-                FROM (SELECT DISTINCT id FROM unnest($2::uuid[]) AS ids (id) OFFSET 0) requested
-                CROSS JOIN LATERAL (
-                    SELECT id, team_id, company_id, name, email, hidden
-                    FROM crm_contacts
-                    WHERE id = requested.id
-                    OFFSET 0
-                ) ct
-                JOIN team_user tu
-                    ON tu.team_id = ct.team_id
-                   AND tu.user_id = $1
-                LEFT JOIN crm_companies co
-                    ON co.id = ct.company_id
-                WHERE NOT (ct.hidden OR co.hidden IS TRUE) OR tu.team_role <> 'member'
-                "#,
-                viewer,
-                records,
-            )
-            .fetch_all(&self.pool)
-            .await?
-            .into_iter()
-            .map(|row| PipelineRecord {
-                id: row.id,
-                name: row
-                    .name
-                    .filter(|name| !name.trim().is_empty())
-                    .or_else(|| row.email.clone()),
-                detail: row.email,
-            })
-            .collect()),
+        let mut tx = self.pool.begin().await?;
+        let named = self
+            .record_names_in(&mut tx, record_type, viewer, records)
+            .await?;
+        tx.commit().await?;
+        Ok(named)
+    }
+
+    #[tracing::instrument(name = "crm.pipeline.ranked_record_names", skip_all, err, fields(record_type = record_type.as_str(), records = span_count(records.len())))]
+    async fn ranked_record_names(
+        &self,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> Result<RankedPipelineRecords, Self::Error> {
+        if records.is_empty() {
+            return Ok(RankedPipelineRecords::default());
         }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let named = self
+            .record_names_in(&mut tx, record_type, viewer, records)
+            .await?;
+        let named_ids: Vec<Uuid> = named
+            .iter()
+            .filter(|record| record.name.is_some())
+            .map(|record| record.id)
+            .collect();
+        let ranks = if named_ids.len() <= 1 {
+            std::collections::HashMap::new()
+        } else {
+            self.record_sort_ranks_in(&mut tx, record_type, viewer, &named_ids)
+                .await?
+        };
+        tx.commit().await?;
+        Ok(RankedPipelineRecords {
+            records: named,
+            ranks,
+        })
+    }
+
+    #[tracing::instrument(name = "crm.pipeline.record_sort_ranks", skip_all, err, fields(record_type = record_type.as_str(), records = span_count(records.len())))]
+    async fn record_sort_ranks(
+        &self,
+        record_type: PipelineRecordType,
+        viewer: &str,
+        records: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, u64>, Self::Error> {
+        if records.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let mut tx = self.pool.begin().await?;
+        let ranks = self
+            .record_sort_ranks_in(&mut tx, record_type, viewer, records)
+            .await?;
+        tx.commit().await?;
+        Ok(ranks)
     }
 
     type Guard = Transaction<'static, Postgres>;
@@ -527,6 +695,7 @@ where
             r#"SELECT p.id, p.team_id, p.record_type, p.database_id, p.table_id,
                       p.name, p.user_id, p.created_at, p.trashed_at, p.primary_column_id, p.last_activity_column_id,
                       p.commercial_fields AS "commercial_fields!: sqlx::types::Json<CommercialFields>",
+                      COALESCE((SELECT s.default_currency FROM team_crm_settings s WHERE s.team_id = p.team_id), 'USD') AS "default_currency!",
                       EXISTS (SELECT 1 FROM entity_access ea WHERE ea.entity_id = p.id
                         AND ea.entity_type = 'crm_pipeline' AND ea.source_type = 'team'
                         AND ea.source_id = p.team_id::text) AS "team_shared!"
@@ -542,6 +711,32 @@ where
         .map(Pipeline::try_from)
         .collect::<Result<_, _>>()?;
         Ok((tx, pipelines))
+    }
+
+    async fn table_version(&self, table: TableId) -> Result<Option<TableVersion>, Self::Error> {
+        Ok(sqlx::query_scalar!(
+            "SELECT version FROM database_tables WHERE id = $1",
+            table.into_uuid()
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .map(TableVersion))
+    }
+
+    async fn table_versions(
+        &self,
+        tables: &[TableId],
+    ) -> Result<std::collections::HashMap<TableId, TableVersion>, Self::Error> {
+        let ids: Vec<Uuid> = tables.iter().map(|table| table.into_uuid()).collect();
+        Ok(sqlx::query!(
+            "SELECT id, version FROM database_tables WHERE id = ANY($1)",
+            &ids
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| (TableId::from_uuid(row.id), TableVersion(row.version)))
+        .collect())
     }
 
     async fn lock_live(&self, id: Uuid) -> Result<Option<Self::Guard>, Self::Error> {
@@ -585,6 +780,7 @@ where
         &self,
         id: Uuid,
         team: Uuid,
+        records: Option<NamedRecords<'_>>,
     ) -> Result<ImportWriteLock<Self::Guard>, Self::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query!("SET LOCAL lock_timeout = '5s'")
@@ -604,6 +800,12 @@ where
         if team.is_none() {
             return Ok(ImportWriteLock::TeamGone);
         }
+        match lock_named_records(&mut tx, records).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(ImportWriteLock::RecordGone),
+            Err(error) if is_lock_contention(&error) => return Ok(ImportWriteLock::Contended),
+            Err(error) => return Err(error.into()),
+        }
         let row = match sqlx::query!("SELECT id FROM crm_pipeline_entities WHERE id = $1 AND trashed_at IS NULL FOR NO KEY UPDATE", id).fetch_optional(&mut *tx).await {
             Ok(row) => row,
             Err(error) if is_lock_contention(&error) => return Ok(ImportWriteLock::Contended),
@@ -616,18 +818,29 @@ where
     }
 
     #[tracing::instrument(name = "crm.pipeline.lock_write", skip_all, fields(pipeline_id = %id, contended = tracing::field::Empty))]
-    async fn lock_write(&self, id: Uuid) -> Result<PipelineLock<Self::Guard>, Self::Error> {
+    async fn lock_write(
+        &self,
+        id: Uuid,
+        records: Option<NamedRecords<'_>>,
+    ) -> Result<PipelineLock<Self::Guard>, Self::Error> {
         let mut tx = self.pool.begin().await?;
         // Queued writers must release connections so the holder can use storage.
         sqlx::query!("SET LOCAL lock_timeout = '5s'")
             .execute(&mut *tx)
             .await?;
-        // Allows foreign-key checks from the storage transaction while serializing
-        // all pipeline writers and holding the pipeline against trash/deletion.
-        let row = sqlx::query!("SELECT id FROM crm_pipeline_entities WHERE id = $1 AND trashed_at IS NULL FOR NO KEY UPDATE", id).fetch_optional(&mut *tx).await;
-        let lock = match row {
-            Ok(Some(_)) => PipelineLock::Locked(tx),
-            Ok(None) => PipelineLock::Gone,
+        let lock = match lock_named_records(&mut tx, records).await {
+            Ok(true) => {
+                // Allows foreign-key checks from the storage transaction while serializing
+                // all pipeline writers and holding the pipeline against trash/deletion.
+                let row = sqlx::query!("SELECT id FROM crm_pipeline_entities WHERE id = $1 AND trashed_at IS NULL FOR NO KEY UPDATE", id).fetch_optional(&mut *tx).await;
+                match row {
+                    Ok(Some(_)) => PipelineLock::Locked(tx),
+                    Ok(None) => PipelineLock::Gone,
+                    Err(error) if is_lock_contention(&error) => PipelineLock::Contended,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(false) => PipelineLock::RecordGone,
             Err(error) if is_lock_contention(&error) => PipelineLock::Contended,
             Err(error) => return Err(error.into()),
         };
@@ -851,6 +1064,42 @@ impl<Database: Send + Sync> crm_core::auth::CrmMemberAccess for PgPipelineRepo<D
 /// `lock_timeout` (SQLSTATE 55P03).
 fn is_lock_timeout(error: &sqlx::Error) -> bool {
     error.as_database_error().and_then(|e| e.code()).as_deref() == Some("55P03")
+}
+
+/// Lock `records` against deletion (key share, in id order), answering
+/// whether every one of them is still there.
+async fn lock_named_records(
+    conn: &mut PgConnection,
+    records: Option<NamedRecords<'_>>,
+) -> Result<bool, sqlx::Error> {
+    let Some(records) = records else {
+        return Ok(true);
+    };
+    let mut ids = records.ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(true);
+    }
+    let locked = match records.record_type {
+        PipelineRecordType::Company => {
+            sqlx::query_scalar!(
+                "SELECT id FROM crm_companies WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+                &ids,
+            )
+            .fetch_all(&mut *conn)
+            .await?
+        }
+        PipelineRecordType::Contact => {
+            sqlx::query_scalar!(
+                "SELECT id FROM crm_contacts WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+                &ids,
+            )
+            .fetch_all(&mut *conn)
+            .await?
+        }
+    };
+    Ok(locked.len() == ids.len())
 }
 
 /// [`is_lock_timeout`], or a deadlock victim (40P01): a safety net behind

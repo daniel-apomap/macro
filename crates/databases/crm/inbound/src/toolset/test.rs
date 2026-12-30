@@ -1,7 +1,27 @@
 use ai_toolset::schema::generate_validated_input_schema;
 
-use super::{AddCompanyDomain, CreateCompany, CreateContact, RemoveCompanyDomain, crm_error};
+use super::{
+    AddCompanyDomain, CreateCompany, CreateContact, GetCompany, RemoveCompanyDomain, crm_error,
+};
 use crm_core::model::{CompanyDomainHolder, CrmError};
+
+#[test]
+fn get_company_schema_describes_omitted_frozen_deal_fields() {
+    let validated = generate_validated_input_schema::<GetCompany>().expect("valid schema");
+    assert_eq!(validated.name, "GetCompany");
+    assert!(
+        validated
+            .description
+            .contains("system Stage, Owner, Revenue and team single-select Deal Stage"),
+        "expected GetCompany description to name the exact frozen deal-field set: {}",
+        validated.description
+    );
+    assert!(
+        validated.description.contains("do not try to set them"),
+        "expected GetCompany description to retain write-freeze warning: {}",
+        validated.description
+    );
+}
 
 #[test]
 fn create_tools_have_valid_schemas() {
@@ -26,10 +46,28 @@ fn a_domain_conflict_names_the_company_holding_it() {
         company_id: holder,
         name: Some("Example".into()),
         hidden: false,
+        private_owner: None,
     })))
     .description;
     assert!(description.contains("Example"), "{description}");
     assert!(description.contains(&holder.to_string()), "{description}");
+    assert!(
+        !description.to_lowercase().contains("remove"),
+        "{description}"
+    );
+}
+
+#[test]
+fn a_domain_held_out_of_sight_promises_no_restore() {
+    for error in [
+        CrmError::CompanyDomainTaken(None),
+        CrmError::CompanyAlreadyExistsForTeam,
+    ] {
+        let description = crm_error(error).description.to_lowercase();
+        for promise in ["archived", "restore"] {
+            assert!(!description.contains(promise), "{description}");
+        }
+    }
 }
 
 #[test]
@@ -70,6 +108,7 @@ fn company(id: u128, name: &str, domain: &str) -> crm_core::model::CrmCompanyFor
         icon_url: None,
         custom_logo_file_id: None,
         viewed_at: None,
+        private: false,
     }
 }
 
@@ -128,6 +167,21 @@ fn company_logo_request_schema_and_parser_reject_extra_fields() {
     }
 }
 
+#[tokio::test]
+async fn an_archived_company_refusal_says_who_can_restore() {
+    use axum::{body::to_bytes, http::StatusCode, response::IntoResponse};
+
+    // A member can't restore their own archived private company and no other
+    // admin sees it, so the refusal states the rule instead of asking for a restore.
+    let response = crate::axum_router::CrmHttpError::from(CrmError::CompanyHidden).into_response();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(message.contains("only by its owner"), "{message}");
+    assert_eq!(message, crm_error(CrmError::CompanyHidden).description);
+}
+
 #[test]
 fn upstream_errors_map_to_gateway_status_and_preserve_retry_after() {
     use axum::{http::StatusCode, response::IntoResponse};
@@ -165,4 +219,34 @@ fn upstream_errors_map_to_gateway_status_and_preserve_retry_after() {
         failure: UpstreamFailure::Unavailable,
     }));
     assert!(tool_err.description.contains("unavailable"));
+}
+
+#[tokio::test]
+async fn phone_rollout_refusals_carry_a_code_the_app_can_tell_from_lost_access() {
+    use crate::axum_router::contact_phones::ContactPhonesHttpError;
+    use axum::{http::StatusCode, response::IntoResponse};
+
+    async fn answer(error: CrmError) -> (StatusCode, serde_json::Value) {
+        let response = ContactPhonesHttpError::from(error).into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        (status, serde_json::from_slice(&body).expect("json body"))
+    }
+
+    let (status, body) = answer(CrmError::ContactPhonesAvailabilityUnknown).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "contact_phones_availability_unknown");
+
+    let (status, body) = answer(CrmError::ContactPhonesUnavailable).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["code"], "contact_phones_unavailable");
+
+    let (status, body) = answer(CrmError::AccessDenied).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.get("code").is_none());
+
+    let tool_err = crm_error(CrmError::ContactPhonesAvailabilityUnknown);
+    assert!(tool_err.description.contains("try again"));
 }

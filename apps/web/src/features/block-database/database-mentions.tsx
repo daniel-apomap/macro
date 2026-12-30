@@ -11,32 +11,40 @@ import { theme } from '@core/component/LexicalMarkdown/theme';
 import type { MentionItem } from '@core/component/LexicalMarkdown/utils/mentionsUtils';
 import { toast } from '@core/component/Toast/Toast';
 import { UserIcon } from '@core/component/UserIcon';
+import type { IUser } from '@core/user';
 import { normalizeLinkUrl } from '@macro-inc/lexical-core/utils/auto-link';
 import { encodeCellMention } from '@macro-inc/spreadsheet/cell-mentions';
 import { usePropertyEntityDisplay } from '@property/hooks/usePropertyEntityDisplay';
 import { Skeleton } from '@ui/components/Skeleton';
 import { ErrorBoundary, Show, Suspense } from 'solid-js';
 import { match } from 'ts-pattern';
-import {
-  DatabaseMentionLabel,
-  DatabaseMentionPlaceholder,
-} from '../database/components/database-mention-label';
+import type {
+  DatabaseEntityType,
+  DatabaseMention,
+} from '../database/core/column-inference';
 import type {
   DatabaseMentionPickerProps,
   DatabaseTextEditorProps,
-} from '../database/components/grid-cell';
-import type { DatabaseEntityType } from '../database/core/column-inference';
+} from '../database-shared/cell-editors';
+import {
+  DatabaseMentionLabel,
+  DatabaseMentionPlaceholder,
+} from '../database-shared/database-mention-label';
 import {
   databaseMentionFromItem,
   databaseMentionScope,
 } from './core/native-mentions';
 import { DatabaseProjectPicker } from './database-project-picker';
 
+export type DatabaseMentionPickerOptions = DatabaseMentionPickerProps & {
+  transformUsers?: (users: readonly IUser[]) => IUser[];
+};
+
 /**
  * The same menu used by documents, constrained at its native query source.
  * A Projects column picks with the task Project field's picker instead.
  */
-export function DatabaseMentionPicker(props: DatabaseMentionPickerProps) {
+export function DatabaseMentionPicker(props: DatabaseMentionPickerOptions) {
   return (
     <Show
       when={props.specificEntityType === 'INITIATIVE'}
@@ -47,7 +55,13 @@ export function DatabaseMentionPicker(props: DatabaseMentionPickerProps) {
   );
 }
 
-function DatabaseMentionsMenu(props: DatabaseMentionPickerProps) {
+function DatabaseMentionsMenu(props: DatabaseMentionPickerOptions) {
+  const fits = (mention: DatabaseMention | undefined) =>
+    mention &&
+    (!props.specificEntityType ||
+      mention.entityType === props.specificEntityType)
+      ? mention
+      : undefined;
   const menu = createMenuOperations();
   menu.openMenu();
   const operations: MenuOperations = {
@@ -69,18 +83,24 @@ function DatabaseMentionsMenu(props: DatabaseMentionPickerProps) {
           menu={operations}
           anchor={anchor()}
           portalMount={props.mount}
+          transformUsers={props.transformUsers}
           {...databaseMentionScope(props.specificEntityType)}
           includeContacts={false}
           showOpenTabs={false}
           includeGroups={false}
+          onTab={
+            props.onLeave &&
+            ((direction, item) => {
+              const mention = item && fits(databaseMentionFromItem(item));
+              if (mention) props.onSelect(mention, direction);
+              else props.onLeave?.(direction);
+            })
+          }
           onPick={(item) => {
             const mention = databaseMentionFromItem(item);
-            if (
-              mention &&
-              (!props.specificEntityType ||
-                mention.entityType === props.specificEntityType)
-            ) {
-              props.onSelect(mention);
+            const fitting = fits(mention);
+            if (fitting) {
+              props.onSelect(fitting);
               return;
             }
             toast.failure(
@@ -114,6 +134,15 @@ function encodedMention(item: MentionItem): string | undefined {
         blockName: getBlockNameFromEntity(entity),
       })
     )
+    .with({ kind: 'databaseRow' }, ({ data }) =>
+      encodeCellMention({
+        type: 'document',
+        documentId: data.id,
+        documentName: data.title || 'Untitled row',
+        blockName: 'database_row',
+        blockParams: { databaseId: data.databaseId, tableId: data.tableId },
+      })
+    )
     .otherwise(() => undefined);
 }
 
@@ -126,7 +155,14 @@ export function DatabaseTextEditor(props: DatabaseTextEditorProps) {
         <MentionsMenu
           menu={menu}
           anchor={anchor}
-          sources={['users', 'documents', 'channels', 'emails', 'crm']}
+          sources={[
+            'users',
+            'documents',
+            'databaseRows',
+            'channels',
+            'emails',
+            'crm',
+          ]}
           searchContactsOnly
           includeGroups={false}
           showOpenTabs={false}

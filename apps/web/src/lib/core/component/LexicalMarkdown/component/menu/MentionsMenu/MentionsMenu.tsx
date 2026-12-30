@@ -1,3 +1,4 @@
+import { usePipelineMentionSource } from '@app/features/crm/pipeline-mentions';
 import { useCrmContactMentionSource } from '@app/features/crm/record-adapter';
 import { externalChatApi } from '@app/features/external-chat/queries/production-api';
 import { useRoutineMentionSource } from '@app/features/routines/routine-mentions';
@@ -9,6 +10,7 @@ import type { BlockName } from '@core/block';
 import { useMaybeBlockId, useMaybeBlockName } from '@core/block';
 import { SUPPORTED_CHAT_ATTACHMENT_BLOCKS } from '@core/component/AI/constant/fileType';
 import { type PortalScope, ScopedPortal } from '@core/component/ScopedPortal';
+import { MenuScrollArea } from '@core/component/ScrollArea';
 import {
   disableCrmContactSearch,
   enableWhatsappLinked,
@@ -73,6 +75,7 @@ import { MentionsMenuItem } from './components/MentionsMenuItem';
 import { createMentionPageLoader } from './hooks/createMentionPageLoader';
 import { useBookingLinkMention } from './hooks/useBookingLinkMention';
 import { useCalendarEventMention } from './hooks/useCalendarEventMention';
+import { useDatabaseRowMention } from './hooks/useDatabaseRowMention';
 import { useEmailSearchMention } from './hooks/useEmailSearchMention';
 import {
   useEntityMention,
@@ -101,6 +104,9 @@ const DEFAULT_DOCUMENT_BUCKETS: EntityBucket[] = [
   'form',
   'initiative',
 ];
+// Sources a menu lists only when its `sources` name them. A database row is
+// still mentionable anywhere by pasting its link; only database cells list rows.
+const OPT_IN_SOURCES: ReadonlySet<MentionBucketId> = new Set(['databaseRows']);
 
 type MentionsMenuProps = {
   menu: MenuOperations;
@@ -127,7 +133,7 @@ type MentionsMenuProps = {
   sourceDocumentId?: string;
   /** whether to show open tabs as a bucket in the menu */
   showOpenTabs?: boolean;
-  /** restrict which mention source buckets to show (e.g. ['users'] for user-only mentions) */
+  /** restrict which mention source buckets to show (e.g. ['users'] for user-only mentions); database rows show only when listed here */
   sources?: MentionBucketId[];
   /** Restrict the document bucket at the query source (e.g. task-only reference fields). */
   documentBuckets?: EntityBucket[];
@@ -139,6 +145,12 @@ type MentionsMenuProps = {
   searchContactsOnly?: boolean;
   /** Repeated cell editing opens immediately instead of animating each picker. */
   animate?: boolean;
+  /**
+   * Tab and Shift+Tab leave the menu instead of moving its highlight, with the
+   * item they choose: the highlighted one once a search is typed or the
+   * highlight has moved, as a select field's Tab chooses.
+   */
+  onTab?: (direction: 1 | -1, item: MentionItem | undefined) => void;
 } & (
   | { editor: LexicalEditor; onPick?: never }
   | { editor?: never; anchor: HTMLElement; onPick: (item: MentionItem) => void }
@@ -249,7 +261,9 @@ function MentionsMenuInner(props: MentionsMenuProps) {
       enabled: () => props.menu.isOpen() && companiesEnabled(),
     });
   const sourceEnabled = (source: MentionBucketId) =>
-    !props.sources || props.sources.includes(source);
+    props.sources
+      ? props.sources.includes(source)
+      : !OPT_IN_SOURCES.has(source);
   const contactSearchDisabled = useFeatureFlag(disableCrmContactSearch);
   const contactsEnabled = () =>
     props.includeContacts !== false &&
@@ -362,6 +376,16 @@ function MentionsMenuInner(props: MentionsMenuProps) {
       (!props.sources || props.sources.includes('routines'))
   );
 
+  // Mentioning a pipeline links to it and shares nothing.
+  const pipelineMention = usePipelineMentionSource(
+    searchTerm,
+    () =>
+      !hasCustomEntities() && props.menu.isOpen() && sourceEnabled('pipelines')
+  );
+  const pipelines = createLazyMemo(() =>
+    rankMentions(pipelineMention.items(), searchTerm(), true)
+  );
+
   const dateOptions = useDateSearch({ query: searchTerm });
   const dates = createLazyMemo((): DateMentionItem[] => {
     return dateOptions().map(
@@ -389,6 +413,15 @@ function MentionsMenuInner(props: MentionsMenuProps) {
       (!props.sources || props.sources.includes('calendarEvents')),
     searchTerm,
   });
+
+  const databaseRowMention = useDatabaseRowMention({
+    enabled: () =>
+      props.menu.isOpen() &&
+      !hasCustomEntities() &&
+      sourceEnabled('databaseRows'),
+    searchTerm: activeSearchTerm,
+  });
+  const databaseRows = databaseRowMention.rows;
 
   const openTabs = createLazyMemo(() => {
     const splitManager = globalSplitManager();
@@ -426,8 +459,12 @@ function MentionsMenuInner(props: MentionsMenuProps) {
 
   const [menuOpen, setMenuOpen] = [props.menu.isOpen, props.menu.setIsOpen];
 
+  // Whether the person moved the highlight since the last search, which makes
+  // the highlighted item Tab's choice.
+  let highlightMoved = false;
   const setSelectedIndexFromMouse = (index: number) => {
     if (isKeypressActive()) return;
+    highlightMoved = true;
     controller.selectItem(index);
     selectionAnchor.hold();
   };
@@ -448,9 +485,13 @@ function MentionsMenuInner(props: MentionsMenuProps) {
     searchTerm() !== props.menu.searchTerm() ||
     (sourceEnabled('users') && userMention.isLoading()) ||
     (sourceEnabled('emails') && isLoadingMoreEmails()) ||
+    (sourceEnabled('databaseRows') &&
+      !hasCustomEntities() &&
+      databaseRowMention.isLoading()) ||
     (contactsEnabled() &&
       'isLoading' in contactMention &&
-      contactMention.isLoading());
+      contactMention.isLoading()) ||
+    pipelineMention.isLoading();
   const waitingForPeople = () =>
     sourceEnabled('users') && userMention.waitingForPeople();
   // A conversation mentions only its own people: a name none of them has
@@ -482,11 +523,13 @@ function MentionsMenuInner(props: MentionsMenuProps) {
       ...(sourceEnabled('bookingLinks') ? bookingLinks() : []),
       ...users,
       ...(sourceEnabled('documents') ? (docs() ?? []) : []),
+      ...(sourceEnabled('databaseRows') ? databaseRows() : []),
       ...(sourceEnabled('channels') ? (channels() ?? []) : []),
       ...externalChats(),
       ...routines(),
       ...(sourceEnabled('agentSessions') ? agentSessions() : []),
       ...(sourceEnabled('crm') ? crmMention.entities() : []),
+      ...pipelines(),
       ...(sourceEnabled('emails') ? (emails() ?? []) : []),
       ...(sourceEnabled('calendarEvents') ? calendarEvents() : []),
       ...(sourceEnabled('dates') ? (dates() ?? []) : []),
@@ -515,11 +558,13 @@ function MentionsMenuInner(props: MentionsMenuProps) {
             (sourceEnabled('bookingLinks') ? bookingLinks().length : 0) +
             (sourceEnabled('users') ? mentionUsers().length : 0) +
             (sourceEnabled('documents') ? docsMention.totalCount() : 0) +
+            (sourceEnabled('databaseRows') ? databaseRows().length : 0) +
             (sourceEnabled('agentSessions') ? agentSessions().length : 0) +
             (sourceEnabled('channels') ? channelsMention.totalCount() : 0) +
             externalChats().length +
             routines().length +
             (sourceEnabled('crm') ? crmMention.totalCount() : 0) +
+            pipelines().length +
             (sourceEnabled('emails') ? totalEmailCount() : 0) +
             (sourceEnabled('calendarEvents') ? calendarEvents().length : 0) +
             (sourceEnabled('dates') ? (dates()?.length ?? 0) : 0),
@@ -587,6 +632,12 @@ function MentionsMenuInner(props: MentionsMenuProps) {
         loadMore: docsMention.loadMore,
       },
       {
+        id: 'databaseRows',
+        label: 'Database rows',
+        getData: databaseRows,
+        getFullCount: () => databaseRows().length,
+      },
+      {
         id: 'channels',
         label: 'Channels',
         getData: () => channels() ?? [],
@@ -623,6 +674,12 @@ function MentionsMenuInner(props: MentionsMenuProps) {
         hasMore: crmMention.hasMore,
         isLoadingMore: crmMention.isLoadingMore,
         loadMore: crmMention.loadMore,
+      },
+      {
+        id: 'pipelines',
+        label: t('crm.pipelines'),
+        getData: pipelines,
+        getFullCount: () => pipelines().length,
       },
       {
         id: 'emails',
@@ -700,7 +757,14 @@ function MentionsMenuInner(props: MentionsMenuProps) {
   });
   createEffect(
     // Set the index itself: the list is often still empty at this moment.
-    on(activeSearchTerm, () => controller.setSelectedIndex(0), { defer: true })
+    on(
+      activeSearchTerm,
+      () => {
+        highlightMoved = false;
+        controller.setSelectedIndex(0);
+      },
+      { defer: true }
+    )
   );
   // While People keeps rows for people still loading, the highlighted row is
   // held by identity, so the people landing above it don't change what Enter
@@ -769,16 +833,32 @@ function MentionsMenuInner(props: MentionsMenuProps) {
   // Phones only show the full list, so there is no grouped view to go back to.
   const canExitViewAll = () => controller.isViewAllMode() && !isMobile();
 
+  const onTab = props.onTab;
   useMenuKeyboardNavigation({
     isActive: menuOpen,
     onUp: () => {
+      highlightMoved = true;
       controller.selectPrev();
       selectionAnchor.hold();
     },
     onDown: () => {
+      highlightMoved = true;
       controller.selectNext();
       selectionAnchor.hold();
     },
+    onTab:
+      onTab &&
+      ((event) => {
+        flushSearchTerm();
+        const highlighted =
+          highlightMoved || props.menu.searchTerm().trim()
+            ? controller.selectedItem()
+            : undefined;
+        const item =
+          highlighted && !isOffline(highlighted) ? highlighted : undefined;
+        if (item) analytics.track('mentions_menu_use', { itemType: item.kind });
+        onTab(event.shiftKey ? -1 : 1, item);
+      }),
     onLeft: () => {
       if (canExitViewAll()) {
         controller.exitViewAll();
@@ -986,7 +1066,7 @@ function MentionsMenuInner(props: MentionsMenuProps) {
       <ScopedPortal scope={props.portalScope} mount={props.portalMount}>
         <div
           data-holds-prompts
-          class="w-96 max-w-[calc(100cqw-1rem-2px)] cursor-default select-none z-modal-content"
+          class="flex flex-col w-96 max-w-[calc(100cqw-1rem-2px)] cursor-default select-none z-modal-content"
           classList={{ 'menu-open-animation': props.animate !== false }}
           on:touchstart={(e) => e.stopPropagation()}
           onPointerDown={(event) => {
@@ -1001,10 +1081,13 @@ function MentionsMenuInner(props: MentionsMenuProps) {
             clickOutside(el, () => clickOutsideHandler);
           }}
         >
+          {/* floatWithSelection caps this element at the room beside the
+              caret. The column lets the list shrink and scroll to fit that
+              room, so a tall menu never spills over the text being typed. */}
           <Surface
             depth={2}
             hideBorder
-            class="menu-surface rounded-xl pt-2 pb-1.5"
+            class="menu-surface flex flex-col rounded-xl pt-2 pb-1.5"
           >
             <Show
               when={controller.viewAllMode()}
@@ -1015,7 +1098,7 @@ function MentionsMenuInner(props: MentionsMenuProps) {
                     <div class="px-2 text-ink-extra-muted">{emptyLabel()}</div>
                   }
                 >
-                  <div>
+                  <MenuScrollArea>
                     <Key
                       each={visibleBuckets()}
                       by={(bucket) => bucket.config.id}
@@ -1077,7 +1160,7 @@ function MentionsMenuInner(props: MentionsMenuProps) {
                         </>
                       )}
                     </Key>
-                  </div>
+                  </MenuScrollArea>
                 </Show>
               }
             >
@@ -1244,10 +1327,9 @@ function VirtualizedItemList(props: {
   );
 
   return (
-    <div
+    <MenuScrollArea
       ref={scrollContainerRef}
       onScroll={loadNearEnd}
-      class="overflow-y-auto scrollbar-hidden"
       style={{
         'max-height':
           props.maxHeight !== undefined ? `${props.maxHeight}px` : '16rem',
@@ -1294,6 +1376,6 @@ function VirtualizedItemList(props: {
           }}
         </For>
       </div>
-    </div>
+    </MenuScrollArea>
   );
 }

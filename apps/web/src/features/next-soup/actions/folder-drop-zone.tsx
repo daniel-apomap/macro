@@ -10,27 +10,25 @@ import { FileDropOverlay } from '@core/component/FileDropOverlay';
 import { toast } from '@core/component/Toast/Toast';
 import { useUserId } from '@core/context/user';
 import { fireAndForget } from '@core/util/fireAndForget';
-import { type EntityData, isEntityDragData } from '@entity';
+import {
+  createEntityDropTargets,
+  draggedSelectionClearer,
+  type EntityData,
+  type EntityDragData,
+  type EntityDropTarget,
+} from '@entity';
 import { createFolderList } from '@queries/storage/folder-list';
-import { createDroppable, useDragDropContext } from '@thisbeyond/solid-dnd';
+import { useDragDropContext } from '@thisbeyond/solid-dnd';
 import {
   type Accessor,
   createContext,
   createMemo,
-  createUniqueId,
-  onCleanup,
   type ParentProps,
   Show,
   useContext,
 } from 'solid-js';
 import { makeMoveToProjectAction } from './make-move-to-project-action';
 import { makeRemoveFromProjectAction } from './make-remove-from-project-action';
-
-type FolderDropTarget = {
-  ref: (element: HTMLElement) => void;
-  count: Accessor<number>;
-  isOver: Accessor<boolean>;
-};
 
 type FolderDropOptions = {
   ownSplitId?: Accessor<string | undefined>;
@@ -39,10 +37,16 @@ type FolderDropOptions = {
 /** A folder's id, null for Drive's root, undefined where nothing can land. */
 type FolderDropId = string | null | undefined;
 
+/** One drop target: its folder, and the split that shows that folder's contents. */
+type FolderDropPlace = {
+  folderId: FolderDropId;
+  ownSplitId: string | undefined;
+};
+
 export type CreateFolderDropTarget = (
   folderId: Accessor<FolderDropId>,
   options?: FolderDropOptions
-) => FolderDropTarget;
+) => EntityDropTarget;
 
 export type FolderDropMoveHandler = (
   entities: EntityData[],
@@ -70,24 +74,18 @@ export function createFolderDropTargets(
 ): CreateFolderDropTarget | undefined {
   const context = useDragDropContext();
   if (!context) return undefined;
-  const [state, { onDragEnd }] = context;
 
   const folderList = createFolderList();
   const moveEntities = createMoveEntitiesToFolder('folder_drop');
   const moveToProjectAction = makeMoveToProjectAction({ userId: useUserId() });
   const removeFromProjectAction = makeRemoveFromProjectAction();
   const folders = createMemo(() => indexFolders(folderList.folders()));
-  const targets = new Map<
-    string | number,
-    FolderDropOptions & { folderId: Accessor<FolderDropId> }
-  >();
 
   const droppableEntities = (
-    data: unknown,
-    folderId: FolderDropId,
-    ownSplitId: string | undefined
+    data: EntityDragData,
+    { folderId, ownSplitId }: FolderDropPlace
   ): EntityData[] => {
-    if (folderId === undefined || !isEntityDragData(data)) return [];
+    if (folderId === undefined) return [];
     if (data.operation() !== 'move') return [];
     if (ownSplitId && data.splitId === ownSplitId) return [];
     const dragged = data.selection?.entities() ?? [data];
@@ -122,45 +120,23 @@ export function createFolderDropTargets(
     }
   };
 
-  onDragEnd(({ draggable, droppable }) => {
-    const data = draggable.data;
-    const target = droppable && targets.get(droppable.id);
-    const folderId = target?.folderId();
-    if (folderId === undefined || !isEntityDragData(data)) return;
-    const entities = droppableEntities(data, folderId, target?.ownSplitId?.());
-    if (entities.length === 0) return;
-
-    // Read now: the moved rows can leave the list before the server answers.
-    const held = new Set(data.selection?.selected().map(({ id }) => id));
-    const clearSelection = () => {
-      const rowsAdded = data.selection
-        ?.selected()
-        .some(({ id }) => !held.has(id));
-      if (held.has(data.id) && !rowsAdded) data.selection?.clear();
-    };
-    fireAndForget(move(entities, folderId, clearSelection), 'folder-drop');
+  const createTarget = createEntityDropTargets(context, 'folder-drop', {
+    accepted: droppableEntities,
+    onDrop: (entities, { folderId }, data) => {
+      // `droppableEntities` is empty where nothing can land.
+      if (folderId === undefined) return;
+      fireAndForget(
+        move(entities, folderId, draggedSelectionClearer(data)),
+        'folder-drop'
+      );
+    },
   });
 
-  return (folderId, targetOptions) => {
-    const count = () =>
-      droppableEntities(
-        state.active.draggable?.data,
-        folderId(),
-        targetOptions?.ownSplitId?.()
-      ).length;
-    const droppableId = `folder-drop:${createUniqueId()}`;
-    const droppable = createDroppable(droppableId, {
-      isDropTargetDisabled: () => count() === 0,
-    });
-    targets.set(droppableId, { ...targetOptions, folderId });
-    onCleanup(() => targets.delete(droppableId));
-
-    return {
-      ref: droppable.ref,
-      count,
-      isOver: () => droppable.isActiveDroppable && count() > 0,
-    };
-  };
+  return (folderId, targetOptions) =>
+    createTarget(() => ({
+      folderId: folderId(),
+      ownSplitId: targetOptions?.ownSplitId?.(),
+    }));
 }
 
 const FolderRowDropTargets = createContext<CreateFolderDropTarget>();
@@ -171,7 +147,7 @@ const FolderRowDropTargets = createContext<CreateFolderDropTarget>();
  */
 export function createFolderRowDropTarget(
   entity: Accessor<EntityData>
-): FolderDropTarget | undefined {
+): EntityDropTarget | undefined {
   const createTarget = useContext(FolderRowDropTargets);
   if (!createTarget || entity().type !== 'project') return undefined;
   return createTarget(() => entity().id);

@@ -1,13 +1,18 @@
+import { inEnglish } from '@app/lib/i18n';
 import { markdownToPlainText } from '@macro-inc/lexical-core/utils/parsers';
 import {
   formatBoolean,
   formatDate,
   formatNumber,
   formatTimeRange,
+  UNTRANSLATED_LOCALE,
 } from '@property/utils/formatting';
 import { fromCellDate } from './cell-date';
 import { cellTimeRange } from './cell-date-range';
-import type { DatabaseColumnType } from './column-inference';
+import type {
+  DatabaseColumnType,
+  DatabaseEntityType,
+} from './column-inference';
 import { relatedRowIds } from './database-relations';
 import {
   type DatabaseCellValue,
@@ -23,6 +28,33 @@ export type DatabaseRow = {
   rowId: string;
   cells: Record<string, DatabaseCellValue>;
 };
+
+export const TABLE_PREVIEW_ROW_HEIGHT = 36;
+
+/** Keep the new-row draft and any in-progress edit reachable in a record preview. */
+export function tablePreviewRows(
+  rows: DatabaseRow[],
+  maxRecords: number,
+  isUnsaved: (rowId: string) => boolean,
+  editingRowId: string | undefined
+): DatabaseRow[] {
+  const visible: DatabaseRow[] = [];
+  let records = 0;
+  let lastRecord = -1;
+  for (const row of rows) {
+    if (isUnsaved(row.rowId)) {
+      visible.push(row);
+    } else if (records < maxRecords) {
+      lastRecord = visible.length;
+      visible.push(row);
+      records++;
+    } else if (row.rowId === editingRowId && lastRecord >= 0) {
+      visible.splice(lastRecord, 1);
+      visible.push(row);
+    }
+  }
+  return visible;
+}
 
 export type DatabaseRowMutation =
   | { kind: 'clear'; rowIds: string[]; columnIds: string[] }
@@ -62,6 +94,23 @@ export function cellTitle(
   if (value === null || value === '') return 'Unnamed';
   if (column.dataType === 'ENTITY' && !column.relation) return 'Linked record';
   return formatCellValue(column, value, row.cells) || 'Unnamed';
+}
+
+/** The one entity `column` names the row by, which only its host can name. */
+export function cellMention(
+  row: DatabaseRow,
+  column: DatabaseViewColumn | undefined
+): { id: string; entityType: DatabaseEntityType } | undefined {
+  if (
+    !column?.specificEntityType ||
+    column.dataType !== 'ENTITY' ||
+    column.isMultiSelect
+  )
+    return undefined;
+
+  const value = rowValue(row, column.id);
+  if (value === null || value === '') return undefined;
+  return { id: String(value), entityType: column.specificEntityType };
 }
 
 export function rowTitle(
@@ -114,7 +163,8 @@ export function formatCellValue(
     return relatedRowIds(value)
       .map((id) => column.relation?.labels?.[id] ?? 'Unavailable record')
       .join(', ');
-  if (column.dataType === 'BOOLEAN') return formatBoolean(Boolean(value));
+  if (column.dataType === 'BOOLEAN')
+    return inEnglish(() => formatBoolean(Boolean(value)));
   if (column.isMultiSelect) {
     try {
       const values: unknown = JSON.parse(String(value));
@@ -126,11 +176,11 @@ export function formatCellValue(
   if (column.dataType === 'STRING') return markdownToPlainText(String(value));
   if (column.dataType === 'DATE') {
     const date = fromCellDate(value);
-    if (date) return formatDate(date);
+    if (date) return formatDate(date, UNTRANSLATED_LOCALE);
   }
   if (column.dataType === 'DATE_RANGE') {
     const range = cellTimeRange(value);
-    if (range) return formatTimeRange(range);
+    if (range) return formatTimeRange(range, UNTRANSLATED_LOCALE);
   }
   if (column.dataType === 'NUMBER' && typeof value === 'number') {
     if (column.percentage) return `${formatNumber(value * 100)}%`;

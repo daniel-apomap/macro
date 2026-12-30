@@ -4,6 +4,12 @@
  * still fills exactly one day's width.
  */
 
+import {
+  type ClockFormat,
+  dateTimeSeparator,
+  formatClockTime,
+} from '@app/components/date-time-range/clock-format';
+import { formatLocale } from '@app/lib/i18n';
 import { addDays } from 'date-fns';
 import {
   type GanttBarGeometry,
@@ -222,7 +228,9 @@ export type GanttHourTick = { position: number; label: string };
 export function ganttHourTicks(
   range: GanttRange,
   pixelsPerDay: number,
-  visible: GanttRange = range
+  visible: GanttRange = range,
+  locale = formatLocale(),
+  clock?: ClockFormat
 ): GanttHourTick[] {
   const step = ganttHourStep(pixelsPerDay);
   const first = Math.max(range.start, Math.floor(visible.start));
@@ -237,24 +245,35 @@ export function ganttHourTicks(
       if (instant.getHours() !== hour) continue;
       ticks.push({
         position: ganttPosition(instant),
-        label: formatGanttTime(instant),
+        label: formatGanttTime(instant, locale, clock),
       });
     }
   }
   return ticks;
 }
 
-/** `9 AM`, or `9:30 AM` off the hour. */
-export function formatGanttTime(instant: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
+/**
+ * `9 AM`, or `9:30 AM` off the hour; on a `clock` set for the account, as the
+ * task list writes it (`9am`, `09:00`).
+ */
+export function formatGanttTime(
+  instant: Date,
+  locale = formatLocale(),
+  clock?: ClockFormat
+): string {
+  if (clock) return formatClockTime(instant, clock, { compact: true, locale });
+  return new Intl.DateTimeFormat(locale, {
     hour: 'numeric',
     ...(instant.getMinutes() ? { minute: '2-digit' as const } : {}),
   }).format(instant);
 }
 
 /** `Fri, Oct 9`: a calendar day as the hours header names it. */
-export function formatGanttWeekday(day: number): string {
-  return new Intl.DateTimeFormat('en-US', {
+export function formatGanttWeekday(
+  day: number,
+  locale = formatLocale()
+): string {
+  return new Intl.DateTimeFormat(locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -262,8 +281,8 @@ export function formatGanttWeekday(day: number): string {
   }).format(new Date(day * 86_400_000));
 }
 
-function formatDate(instant: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
+function formatDate(instant: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
     month: 'short',
     day: 'numeric',
     ...(instant.getFullYear() === new Date().getFullYear()
@@ -279,16 +298,18 @@ function formatDate(instant: Date): string {
  */
 export function formatGanttTimeRange(
   times: GanttTimes,
-  wholeDay?: GanttTimedEnd
+  wholeDay?: GanttTimedEnd,
+  locale = formatLocale(),
+  clock?: ClockFormat
 ): string {
   const at = (end: GanttTimedEnd, instant: Date) =>
     wholeDay === end
-      ? formatDate(instant)
-      : `${formatDate(instant)}, ${formatGanttTime(instant)}`;
+      ? formatDate(instant, locale)
+      : `${formatDate(instant, locale)}${dateTimeSeparator(locale)}${formatGanttTime(instant, locale, clock)}`;
   if (toGanttDay(times.start) === toGanttDay(times.end)) {
     if (wholeDay === 'start') return at('end', times.end);
     if (!wholeDay)
-      return `${at('start', times.start)} – ${formatGanttTime(times.end)}`;
+      return `${at('start', times.start)} – ${formatGanttTime(times.end, locale, clock)}`;
   }
   return `${at('start', times.start)} → ${at('end', times.end)}`;
 }
@@ -297,11 +318,17 @@ export function formatGanttTimeRange(
  * `Fri, Oct 9, 9:00 AM`: an end as a drag shows it, to the minute, or `Fri,
  * Oct 9` for an end saved without a time.
  */
-export function formatGanttInstant(instant: Date, wholeDay = false): string {
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
+export function formatGanttInstant(
+  instant: Date,
+  wholeDay = false,
+  locale = formatLocale(),
+  clock?: ClockFormat
+): string {
+  const day = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+  if (clock && !wholeDay)
+    return `${new Intl.DateTimeFormat(locale, day).format(instant)}${dateTimeSeparator(locale)}${formatClockTime(instant, clock, { locale })}`;
+  return new Intl.DateTimeFormat(locale, {
+    ...day,
     ...(wholeDay
       ? {}
       : { hour: 'numeric' as const, minute: '2-digit' as const }),

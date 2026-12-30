@@ -45,9 +45,14 @@ the right side of a bar at one height: detail headers use `sm`/`icon-sm` segment
 (32px). New and Search retain `md` sizing. Inside an `@container/split-header`
 600px or narrower (the `@max-[600px]/split-header` rule header actions share),
 New drops its label and keeps its icon, its caret when it opens a menu, its name
-and its tooltip. A fully visible New label has no default label-only hint;
-explicit contextual hints and shortcuts remain. Breadcrumb name tooltips appear
-only when their text is truncated. The open Search field narrows, down
+and its tooltip. A fully visible New or header action label has no
+label-only hint (a header action shows its label as a tooltip only once the
+header hides it); explicit contextual hints and shortcuts remain. Breadcrumb
+names, channel activity lines and other truncating text show their tooltip
+only when cut off (`TruncatedText`, or `measureTarget` on a control whose
+text is measured; board card fields and gantt rows use `TruncatedCellText`,
+a native title with no tooltip root per cell), and an empty property in the side panel has no hover card
+repeating its empty state. The open Search field narrows, down
 to its 96px minimum, before the header's actions would push its end and its
 close button out of view; check a narrowed pane (Customers or Tasks at 760px,
 or beside a docked sidebar) with the field open. A block whose split header is
@@ -128,7 +133,7 @@ icon or More menu to edit appearance.
 Editing requires `enable-entity-appearance`; disabled or loading flags hide all
 entry points, and disabling closes an open picker. Saved appearance remains
 visible, including public/read-only views; API/SDK access and permissions do not
-change. Development defaults on; `VITE_ENABLE_ENTITY_APPEARANCE` overrides it.
+change. Locally, set it in the stack's flagPig dashboard.
 
 Desktop header icons use a compact 344px anchored popover; desktop menu entries
 use the same picker inside a submenu, with a matching skeleton while its code
@@ -212,8 +217,9 @@ Reuse `Button`, `Input`, `InputGroup`, `Tabs`, `ComposerSurface`, `menu-surface`
 `elevated-surface` instead of introducing one-off surface styling. Every menu,
 popover, floating toolbar, and editor panel (including the Figma, PowerPoint,
 and Photoshop editors) floats on `menu-surface`; dialogs open through `Dialog`.
-Loading states use the shared shimmer, and each view's skeleton shows the same
-one-row header as the loaded view, with its tabs and controls as placeholders.
+Loading states use the shared Skeleton, with content aligned to the loaded
+view. List view skeletons show the same one-row header, with tabs and controls
+as placeholders.
 Settings
 cards inherit `ComposerSurface` through `SettingsSurface`. Use the shared surface; do not
 add diagonal reflections, dark inset shading, or custom shadows.
@@ -273,7 +279,10 @@ Explicit participant/agent/thread choices remain scoped extras. Matching address
 are deduplicated while keeping the caller's selected representation. Picking a
 selected row again removes it, except where the picker sets
 `markAlreadyAdded` (the email composers): there it is dimmed with its check and
-can't be picked; its chip's X or Backspace removes it. Other recipient surfaces
+can't be picked; its chip's X or Backspace removes it. The composers also pass
+the other fields' recipients as `addedElsewhere`, so a person already in To, Cc
+or Bcc is dimmed the same way in every field, matched by address, and their
+address typed again is cleared instead of added. Other recipient surfaces
 are migrating separately; these controls do not change the AI planner's people pool.
 
 ## Property people pickers
@@ -456,7 +465,7 @@ This applies across Markdown/tasks,
 snippets, email, calls, agents, pull requests, projects, and all file blocks
 including PDFs, images, code, video, canvas, and unknown file types.
 CRM company and contact views (inside the CRM workspace and in standalone
-blocks) are the exception: a pane at least 960px wide opens the bubble beside
+blocks) are the exception: a pane at least 900px wide opens the bubble beside
 the record and pads the overview, and clicks on the record do not dismiss it.
 Narrower CRM panes keep the closed overlay described above. See the
 [CRM guide](crm.md).

@@ -132,7 +132,10 @@ then checking that the document is in neither **Email attachments** nor
 Drive search leaves email attachments out of its results in **My Files**,
 **Shared with me** and **Recent**, and searching **Email attachments** finds
 only them; verify by searching an opened attachment's name in **My Files**
-and in **Email attachments**.
+and in **Email attachments**. A folder lists, and its search finds, every file
+filed in it, email attachments included; there **Email attachments** narrows
+the folder to them and the other two Source options list everything. Verify
+by moving an opened attachment into a folder and opening the folder.
 
 Above 720px of pane width on touch, Drive keeps its list on the left and opens
 selected files in the right preview. Before selection, that preview is empty.
@@ -466,6 +469,12 @@ segment saves the attachment under its original name, without filing a Drive
 copy, in the browser and in the desktop, iOS and Android apps. It hands off
 like the action below but shows no progress, Cancel or Retry.
 
+Right-click a single file row or card in Drive (long-press on touch) for
+**Download** without opening the file. It covers uploaded files, Word
+documents and PDFs; a PDF saves with its saved markup and comments, or as
+stored when that export fails. Notes, canvases and spreadsheets download only
+from their open editor.
+
 - Click Download once. The control shows preparation progress when the server
   provides a length, disables repeat clicks, and offers Cancel. Browser users
   proceed directly to browser downloads. Android and iOS binaries with the
@@ -547,12 +556,18 @@ written beside the upload at `{bom}.upgraded[.{trace_id}].docx`: its
 object-created event brings it back to the unzip step, which continues as for
 any `.docx` upload when it is a Word document, so it opens in the Word editor
 and downloads as a `.docx`, and marks it `damaged` otherwise (never another
-upgrade). It stays `pending` meanwhile, and stays so if the conversion itself
-fails: nothing marks a failed conversion yet. Any other upload without Word parts (a legacy `.xls` or `.ppt`,
-a zip without a Word main part, or a PDF, RTF, HTML or text file renamed
-`.docx`) converts as before, since the conversion opens files by their
-content, and stays `pending` until its PDF lands. Every upload without parts,
-legacy Word files included, is kept at
+upgrade). It stays `pending` meanwhile; if the upgrade or PDF conversion fails
+in `convert_service` on its final queue receive (`maxReceiveCount = 2`), the
+worker best-effort marks the pending `.docx` `failed` as `damaged` (leaving
+`ready`, already-failed, and non-`.docx` documents unchanged, and skipping
+timeouts and S3, LOK-init, full-disk, OOM, and stop errors; a DB write error
+leaves the row `pending` while the message still moves to the DLQ). Any other
+upload without Word parts (a legacy `.xls` or `.ppt`, a zip without a Word main
+part, or a PDF, RTF, HTML or text file renamed `.docx`) converts as before,
+since the conversion opens files by their content, and stays `pending` until
+its PDF lands or the worker marks it `damaged` after a qualifying final
+conversion failure. Every upload without parts, legacy Word files included, is
+kept at
 `{owner}/{document_id}/original.docx` in document storage (the upload bucket
 expires objects after a day), and **Download** (`/documents/{id}/export`)
 serves that copy whenever the document has no parts. Nothing writes

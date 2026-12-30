@@ -20,7 +20,7 @@ use axum::{
     routing::{get, post},
 };
 use crm_core::{email_policy_api::*, service::CrmServiceImpl};
-use crm_inbound::axum_router::{CrmRouterState, email_policy};
+use crm_inbound::axum_router::{CrmRouterState, email_policy, email_privacy};
 use crm_outbound::no_op_resolver::NoOpCompanyMetadataResolver;
 use entity_access_core::service::EntityAccessServiceImpl;
 use entity_access_outbound::PgAccessRepository;
@@ -52,6 +52,7 @@ impl SelectiveEmailGate for Rollout {
         self.0.load(Ordering::SeqCst)
     }
 }
+const REHOMED: &str = "macro|rehomed@example.com";
 #[derive(Clone)]
 struct Credential;
 impl JwtValidator for Credential {
@@ -59,11 +60,15 @@ impl JwtValidator for Credential {
         &self,
         token: &str,
     ) -> Result<ValidatedCredential, rootcause::Report<MacroAuthorizationError>> {
-        if !matches!(token, "owner" | "agent") {
-            return Err(rootcause::Report::new(
-                MacroAuthorizationError::InvalidCredentials,
-            ));
-        }
+        let user_id = match token {
+            "owner" | "agent" => OWNER,
+            "rehomed" => REHOMED,
+            _ => {
+                return Err(rootcause::Report::new(
+                    MacroAuthorizationError::InvalidCredentials,
+                ));
+            }
+        };
         Ok(ValidatedCredential {
             origin: if token == "agent" {
                 CredentialOrigin::MacroApiJwt
@@ -71,7 +76,7 @@ impl JwtValidator for Credential {
                 CredentialOrigin::Session
             },
             identity: ValidatedIdentity {
-                user_id: OWNER.into(),
+                user_id: user_id.into(),
                 fusion_user_id: "fixture".into(),
                 organization_id: None,
                 permissions: None,
@@ -129,6 +134,10 @@ fn policy_app(
             get(email_policy::history_handler::<_, (), _, _>),
         )
         .route(
+            "/correspondents",
+            get(email_policy::correspondents_handler::<_, (), _, _>),
+        )
+        .route(
             "/revisions/{revision}",
             get(email_policy::revision_handler::<_, (), _, _>),
         )
@@ -136,6 +145,11 @@ fn policy_app(
             "/preview",
             get(email_policy::preview_handler::<_, (), _, _>)
                 .post(email_policy::start_preview_handler::<_, (), _, _>),
+        )
+        .route(
+            "/crm/email-privacy",
+            get(email_privacy::get_handler::<_, (), _, _>)
+                .put(email_privacy::update_handler::<_, (), _, _>),
         )
         .with_state(state)
 }
@@ -305,13 +319,13 @@ async fn direct_agent_activation_validation_flag_refusal_and_private_withdrawal(
     let rollout = Arc::new(AtomicBool::new(true));
     let app = app(&pool, rollout.clone());
     let token = request(&app, "owner", "/policy", None).await.1["token"].clone();
-    let command = json!({"if_policy":token,"request_id":Uuid::now_v7(),"change":{"action":"replace_rules","rules":{"schema_version":1,"include":[{"kind":"address","address":"Person+tag@Example.com"},{"kind":"address","address":" person+tag@example.com "}]}}});
+    let command = json!({"if_policy":token,"request_id":Uuid::now_v7(),"change":{"action":"replace_rules","rules":{"schema_version":1,"include":[{"kind":"address","address":"Person+tag@Example.net"},{"kind":"address","address":" person+tag@example.net "}]}}});
     let (status, outcome) = request(&app, "agent", "/policy", Some(command.clone())).await;
     assert_eq!(status, StatusCode::OK, "{outcome}");
     let view = request(&app, "owner", "/policy", None).await.1;
     assert_eq!(
         view["rules"]["include"],
-        json!([{"kind":"address","address":"person+tag@example.com"}])
+        json!([{"kind":"address","address":"person+tag@example.net"}])
     );
     assert_eq!(view["enabled"], true);
     assert_eq!(view["mode"], "selected");
@@ -355,7 +369,7 @@ async fn direct_agent_activation_validation_flag_refusal_and_private_withdrawal(
     assert_eq!(replayed["replayed"], true);
     assert!(!repo.inspect_email_policy(team, OWNER).await?.enabled);
     assert_eq!(
-        repo.email_consent(team, OWNER).await?.mailbox_link_id,
+        repo.email_consent(team, OWNER, None).await?.mailbox_link_id,
         Some(link)
     );
     Ok(())
@@ -514,6 +528,16 @@ async fn invalid_rules_and_scoped_credentials_never_initialize_or_share(
         assert_eq!(status, StatusCode::BAD_REQUEST, "{result}");
         assert_eq!(metadata(&pool, team).await?, before);
     }
+    let missing_kind = json!({"schema_version":1,"include":[{"domain":"example.com"}]});
+    let (status, validation) = request(&app, "owner", "/validate", Some(missing_kind)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{validation}");
+    assert!(
+        validation["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("missing field `kind`")),
+        "missing kind should return a readable JSON validation message: {validation}"
+    );
+    assert_eq!(metadata(&pool, team).await?, before);
     let command = json!({"if_policy":token,"request_id":Uuid::now_v7(),"change":{"action":"replace_rules","rules":{"schema_version":1,"include":[]}}});
     for scope in [
         agent_attribution::scope::SessionScope::NoSend,
@@ -656,5 +680,202 @@ async fn deleted_recreated_consent_and_membership_do_not_accept_an_old_legacy_ob
     let (status, rejoined) = request(&app, "agent", "/policy", Some(command)).await;
     assert_eq!(status, StatusCode::OK, "{rejoined}");
     assert_ne!(rejoined["token"]["consent_incarnation"], prior_incarnation);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn selected_and_all_primary_reconnect_opt_in_succeeds_over_both_http_endpoints(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    // 1. Selected-mode disconnect -> reconnect -> PUT /crm/email-privacy (SetConsent)
+    let (team, l1, _) = setup(&pool).await?;
+    let app = app(&pool, Arc::new(AtomicBool::new(true)));
+    let token = request(&app, "owner", "/policy", None).await.1["token"].clone();
+    let set_rules = json!({
+        "if_policy": token,
+        "request_id": Uuid::now_v7(),
+        "change": {
+            "action": "replace_rules",
+            "rules": {"schema_version": 1, "include": [{"kind": "address", "address": "vip@client.example"}]}
+        }
+    });
+    let (status, _) = request(&app, "owner", "/policy", Some(set_rules)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    sqlx::query!(
+        "UPDATE email_links SET is_sync_active = FALSE, disconnect_requested_at = now() WHERE id = $1",
+        l1
+    )
+    .execute(&pool)
+    .await?;
+    let l2 = Uuid::now_v7();
+    sqlx::query!(
+        r#"INSERT INTO email_links (id, macro_id, fusionauth_user_id, email_address, provider)
+           VALUES ($1, $2, 'fa-http-l2', 'owner@example.com', 'OUTLOOK')"#,
+        l2,
+        OWNER
+    )
+    .execute(&pool)
+    .await?;
+
+    let (status, privacy) = request(
+        &app,
+        "owner",
+        "/crm/email-privacy",
+        Some(json!({"action": "set_consent", "enabled": true, "link_id": l2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{privacy}");
+    assert_eq!(privacy["enabled"], true);
+    assert_eq!(privacy["mailbox_link_id"], l2.to_string());
+
+    // 2. Selected-mode on L2 -> disconnect L2 -> connect L3 -> PUT /policy (ReplaceRules & EnableAll)
+    let token = request(&app, "owner", "/policy", None).await.1["token"].clone();
+    let set_rules_l2 = json!({
+        "if_policy": token,
+        "request_id": Uuid::now_v7(),
+        "change": {
+            "action": "replace_rules",
+            "rules": {"schema_version": 1, "include": [{"kind": "domain", "domain": "client.example"}]}
+        }
+    });
+    let (status, l2_policy) = request(&app, "owner", "/policy", Some(set_rules_l2)).await;
+    assert_eq!(status, StatusCode::OK, "{l2_policy}");
+    let l2_incarnation = l2_policy["token"]["consent_incarnation"].clone();
+
+    sqlx::query!(
+        "UPDATE email_links SET is_sync_active = FALSE, disconnect_requested_at = now() WHERE id = $1",
+        l2
+    )
+    .execute(&pool)
+    .await?;
+    let l3 = Uuid::now_v7();
+    sqlx::query!(
+        r#"INSERT INTO email_links (id, macro_id, fusionauth_user_id, email_address, provider)
+           VALUES ($1, $2, 'fa-http-l3', 'owner@example.com', 'IMAP')"#,
+        l3,
+        OWNER
+    )
+    .execute(&pool)
+    .await?;
+
+    let (status, l3_view) = request(&app, "owner", "/policy", None).await;
+    assert_eq!(status, StatusCode::OK, "{l3_view}");
+    assert_eq!(l3_view["link_id"], l3.to_string());
+    assert_eq!(l3_view["enabled"], false);
+    assert_eq!(l3_view["mode"], "all");
+    assert!(l3_view["rules"].is_null());
+
+    let enable_l3 = json!({
+        "if_policy": l3_view["token"],
+        "request_id": Uuid::now_v7(),
+        "change": {"action": "enable_all"}
+    });
+    let (status, l3_policy) = request(&app, "owner", "/policy", Some(enable_l3)).await;
+    assert_eq!(status, StatusCode::OK, "{l3_policy}");
+    let l3_incarnation = l3_policy["token"]["consent_incarnation"].clone();
+    assert_ne!(l3_incarnation, l2_incarnation);
+
+    // 3. All-mode on L3 -> disconnect L3 -> connect L4 -> SetConsent keeps incarnation/audit separate
+    sqlx::query!(
+        "UPDATE email_links SET is_sync_active = FALSE, disconnect_requested_at = now() WHERE id = $1",
+        l3
+    )
+    .execute(&pool)
+    .await?;
+    let l4 = Uuid::now_v7();
+    sqlx::query!(
+        r#"INSERT INTO email_links (id, macro_id, fusionauth_user_id, email_address, provider)
+           VALUES ($1, $2, 'fa-http-l4', 'owner@example.com', 'GMAIL')"#,
+        l4,
+        OWNER
+    )
+    .execute(&pool)
+    .await?;
+    let (status, _) = request(
+        &app,
+        "owner",
+        "/crm/email-privacy",
+        Some(json!({"action": "set_consent", "enabled": true, "link_id": l4})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let l4_incarnation = sqlx::query_scalar!(
+        "SELECT consent_incarnation FROM crm_email_consent WHERE team_id = $1 AND user_id = $2",
+        team,
+        OWNER
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(l4_incarnation.is_none());
+    Ok(())
+}
+
+#[sqlx::test(migrator = "MACRO_DB_MIGRATIONS")]
+async fn correspondents_follow_the_authoring_flag_and_group_by_domain(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    let (_, link, _) = setup(&pool).await?;
+    let now = chrono::Utc::now();
+    crate::company_test_fixtures::insert_interaction(&pool, link, "pat@example.org", now, true)
+        .await?;
+    crate::company_test_fixtures::insert_interaction(&pool, link, "lee@example.org", now, true)
+        .await?;
+    let inbound = crate::company_test_fixtures::insert_interaction(
+        &pool,
+        link,
+        "lee@example.org",
+        now,
+        false,
+    )
+    .await?;
+    sqlx::query!(
+        "UPDATE email_threads SET latest_non_spam_message_ts = $2 WHERE id = $1",
+        inbound,
+        now
+    )
+    .execute(&pool)
+    .await?;
+    let personal = format!("ana@{}", "gmail.com");
+    crate::company_test_fixtures::insert_interaction(&pool, link, &personal, now, true).await?;
+    crate::company_test_fixtures::insert_interaction(
+        &pool,
+        link,
+        "kim@team.example.com",
+        now,
+        true,
+    )
+    .await?;
+    let rollout = Arc::new(AtomicBool::new(false));
+    let app = app(&pool, rollout.clone());
+    assert_eq!(
+        request(&app, "owner", "/correspondents", None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    rollout.store(true, Ordering::SeqCst);
+    let (status, view) = request(&app, "owner", "/correspondents", None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["link_id"], link.to_string());
+    assert_eq!(
+        view["total_domains"], 1,
+        "personal and own-team domains stay out"
+    );
+    let acme = &view["domains"][0];
+    assert_eq!(acme["domain"], "example.org");
+    assert_eq!(acme["group"], "two_way");
+    assert_eq!(acme["total_people"], 2);
+    let people: Vec<&str> = acme["people"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|person| person["email"].as_str())
+        .collect();
+    assert_eq!(people.len(), 2);
+    assert!(people.contains(&"pat@example.org") && people.contains(&"lee@example.org"));
+    let foreign = format!("/correspondents?link_id={}", Uuid::now_v7());
+    assert_ne!(
+        request(&app, "owner", &foreign, None).await.0,
+        StatusCode::OK
+    );
     Ok(())
 }

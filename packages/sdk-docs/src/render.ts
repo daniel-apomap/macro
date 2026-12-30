@@ -23,10 +23,12 @@ export interface AgentNotes {
 
 const AGENT_TAGS: readonly `@${string}`[] = ['@routing', '@agent'];
 
+const FLAG_KEY_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
 /**
  * The hint tags `packages/sdk-mcp` turns methods into MCP operations with,
- * also omitted from the public reference. `@readonly` is a TSDoc standard
- * tag, so it is only removed from methods.
+ * also omitted from the public reference. `@readonly` is one of them too,
+ * but TypeDoc consumes it itself (see `keepSourceReadonly`).
  */
 const MCP_MODIFIER_TAGS: readonly `@${string}`[] = [
   '@write',
@@ -35,7 +37,14 @@ const MCP_MODIFIER_TAGS: readonly `@${string}`[] = [
   '@openworld',
   '@idempotent',
 ];
-const MCP_BLOCK_TAGS: readonly `@${string}`[] = ['@mcp-exclude'];
+/**
+ * `@mcp-exclude` keeps a member off the MCP tool surface, `@agent-exclude` out
+ * of agent permissions' kind table (`packages/sdk-mcp`); neither is public.
+ */
+const MCP_BLOCK_TAGS: readonly `@${string}`[] = [
+  '@mcp-exclude',
+  '@agent-exclude',
+];
 
 export async function renderSdkDocs(
   root: string,
@@ -46,8 +55,16 @@ export async function renderSdkDocs(
   const plugin = createRequire(import.meta.url).resolve(
     'typedoc-plugin-markdown'
   );
-  const { Application, Comment, OptionDefaults, ReflectionKind } =
-    (await import(createRequire(plugin).resolve('typedoc'))) as typeof TypeDoc;
+  const {
+    Application,
+    Comment,
+    Converter,
+    OptionDefaults,
+    ReflectionFlag,
+    ReflectionKind,
+  } = (await import(
+    createRequire(plugin).resolve('typedoc')
+  )) as typeof TypeDoc;
 
   const sdk = join(root, 'packages/sdk');
   const entryPoints = [
@@ -74,8 +91,16 @@ export async function renderSdkDocs(
     basePath: sdk,
     tsconfig: join(sdk, 'tsconfig.json'),
     plugin: ['typedoc-plugin-markdown'],
-    blockTags: [...OptionDefaults.blockTags, ...AGENT_TAGS, ...MCP_BLOCK_TAGS],
-    modifierTags: [...OptionDefaults.modifierTags, ...MCP_MODIFIER_TAGS],
+    blockTags: [
+      ...OptionDefaults.blockTags,
+      '@experimental',
+      ...AGENT_TAGS,
+      ...MCP_BLOCK_TAGS,
+    ],
+    modifierTags: [
+      ...OptionDefaults.modifierTags.filter((tag) => tag !== '@experimental'),
+      ...MCP_MODIFIER_TAGS,
+    ],
     name: 'Macro SDK',
     readme: join(root, 'packages/sdk-docs/pages/home.md'),
     exclude: ['**/*.test.ts', '**/*.spec.ts', '**/__tests__/**'],
@@ -102,10 +127,13 @@ export async function renderSdkDocs(
     ],
   } satisfies TypeDoc.TypeDocOptions & Partial<PluginOptions>;
   const app = await Application.bootstrapWithPlugins(options);
+  const readonlyInSource = recordSourceReadonly(app, Converter);
   const project = await app.convert();
   if (!project) throw new Error('TypeDoc could not convert the public SDK.');
   const notes = takeAgentNotes(project, Comment, ReflectionKind);
-  removeMcpTags(project, ReflectionKind);
+  removeMcpTags(project);
+  formatExperimentalTags(project, Comment);
+  keepSourceReadonly(project, readonlyInSource, ReflectionFlag);
   // TypeDoc only warns when it cannot clear old output. Fail here so callers
   // never consume stale files left behind by a failed render.
   await rm(output, { recursive: true, force: true });
@@ -115,19 +143,115 @@ export async function renderSdkDocs(
 }
 
 /** Remove the MCP hint tags from every comment. */
-function removeMcpTags(
-  project: TypeDoc.ProjectReflection,
-  kinds: typeof TypeDoc.ReflectionKind
-) {
+function removeMcpTags(project: TypeDoc.ProjectReflection) {
   for (const reflection of Object.values(project.reflections)) {
     const own = reflection.comment;
     if (!own) continue;
     for (const tag of MCP_MODIFIER_TAGS) own.modifierTags.delete(tag);
-    if (reflection.kindOf(kinds.CallSignature | kinds.Method))
-      own.modifierTags.delete('@readonly');
     own.blockTags = own.blockTags.filter(
       (block) => !MCP_BLOCK_TAGS.includes(block.tag)
     );
+  }
+}
+
+/**
+ * Validate and format `@experimental <feature-flag-name>` block tags so both
+ * the public reference and code-mode documentation surface the flag key and
+ * availability warning clearly.
+ */
+function formatExperimentalTags(
+  project: TypeDoc.ProjectReflection,
+  comment: typeof TypeDoc.Comment
+) {
+  for (const reflection of Object.values(project.reflections)) {
+    const own = reflection.comment;
+    if (!own) continue;
+    const experimental = own.blockTags.filter(
+      (block) => block.tag === '@experimental'
+    );
+    if (!experimental.length) continue;
+
+    const flags: string[] = [];
+    for (const block of experimental) {
+      const raw = comment.combineDisplayParts(block.content).trim();
+      if (!raw) {
+        throw new Error(
+          `${reflection.getFullName()}: @experimental tag requires a feature flag name`
+        );
+      }
+      if (!FLAG_KEY_RE.test(raw)) {
+        throw new Error(
+          `${reflection.getFullName()}: @experimental tag must name a single kebab-case feature flag key, got ${JSON.stringify(raw)}`
+        );
+      }
+      if (flags.includes(raw)) {
+        throw new Error(
+          `${reflection.getFullName()}: duplicate @experimental flag ${JSON.stringify(raw)}`
+        );
+      }
+      flags.push(raw);
+    }
+
+    const parts: TypeDoc.CommentDisplayPart[] = [
+      {
+        kind: 'text',
+        text:
+          flags.length === 1
+            ? 'Gated behind feature flag '
+            : 'Gated behind feature flags ',
+      },
+    ];
+    flags.forEach((flag, index) => {
+      if (index > 0) parts.push({ kind: 'text', text: ', ' });
+      parts.push({ kind: 'code', text: `\`${flag}\`` });
+    });
+    parts.push({
+      kind: 'text',
+      text: '. May not appear in the frontend or be generally available yet; use with caution.',
+    });
+
+    const first = experimental[0];
+    if (!first) continue;
+    first.content = parts;
+    own.blockTags = own.blockTags.filter(
+      (block) => block.tag !== '@experimental' || block === first
+    );
+  }
+}
+
+/**
+ * Remember the declarations readonly in their source, before TypeDoc reads
+ * comments: it turns a `@readonly` tag into the readonly flag, and the SDK
+ * writes that tag only as agent permissions' read hint.
+ */
+function recordSourceReadonly(
+  app: TypeDoc.Application,
+  converter: typeof TypeDoc.Converter
+): WeakSet<TypeDoc.Reflection> {
+  const readonly = new WeakSet<TypeDoc.Reflection>();
+  app.converter.on(
+    converter.EVENT_CREATE_DECLARATION,
+    (_context, reflection) => {
+      if (reflection.flags.isReadonly) readonly.add(reflection);
+    },
+    // Before TypeDoc's comment plugin applies `@readonly`.
+    Number.MAX_SAFE_INTEGER
+  );
+  return readonly;
+}
+
+/**
+ * Clear the readonly flag a `@readonly` hint set, so methods, accessors and
+ * function-valued properties read as their source declares them.
+ */
+function keepSourceReadonly(
+  project: TypeDoc.ProjectReflection,
+  readonlyInSource: WeakSet<TypeDoc.Reflection>,
+  flags: typeof TypeDoc.ReflectionFlag
+) {
+  for (const reflection of Object.values(project.reflections)) {
+    if (reflection.flags.isReadonly && !readonlyInSource.has(reflection))
+      reflection.setFlag(flags.Readonly, false);
   }
 }
 

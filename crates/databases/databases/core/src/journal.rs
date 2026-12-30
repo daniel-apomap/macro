@@ -110,6 +110,9 @@ pub struct Restoration {
     pub rows: BTreeMap<usize, Vec<RestoredRow>>,
     /// The definition each type change binds back.
     pub rebinds: BTreeMap<usize, PropertyDefinitionId>,
+    /// Whether the batch undoes a change: its cells go back to what the table
+    /// held, so they add no CRM reference anew.
+    pub undo: bool,
 }
 
 impl ChangeInverse {
@@ -121,6 +124,7 @@ impl ChangeInverse {
             unused_options: BTreeSet::new(),
             rows: self.restored_rows.clone(),
             rebinds: self.rebinds.clone(),
+            undo: true,
         }
     }
 }
@@ -138,6 +142,9 @@ pub struct RestoredColumn {
     /// A derived column's formula.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<databases_types::Formula>,
+    /// An entity-property column's source column and target property.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_property: Option<(ColumnId, databases_types::EntityPropertyTarget)>,
 }
 
 /// A row a delete removed: its id and place.
@@ -197,6 +204,8 @@ pub enum ColumnChangeKind {
     ChangeType,
     /// Its formula changed.
     SetFormula,
+    /// Its entity-property target changed.
+    SetEntityProperty,
     /// It was removed.
     Delete,
     /// It gained options.
@@ -395,6 +404,8 @@ pub struct ColumnImage {
     pub options: Vec<OptionImage>,
     /// A derived column's formula.
     pub formula: Option<databases_types::Formula>,
+    /// An entity-property column's source column and target property.
+    pub entity_property: Option<(ColumnId, databases_types::EntityPropertyTarget)>,
 }
 
 /// An option as the planner read it.
@@ -508,7 +519,7 @@ pub fn row_cells(
         .filter_map(|(definition, value)| {
             let column = schema
                 .column_for(table, *definition)
-                .filter(|column| column.formula.is_none())?;
+                .filter(|column| column.formula.is_none() && column.entity_property.is_none())?;
             Some((column.id, cell_value(value)?))
         })
         .collect()

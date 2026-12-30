@@ -4,14 +4,17 @@
  * PowerPoint.
  */
 
-import { type TranslationKey, t } from '@app/lib/i18n';
+import {
+  PopoverItem,
+  PopoverLabel,
+  RibbonPopover,
+} from '@core/component/OfficeRibbon/controls';
 import type { MergeMode, ShapeOutline } from '@core/pptx-engine/types';
 import { fireAndForget } from '@core/util/fireAndForget';
 import PencilSimple from '@icon/system/regular/pencil-simple.svg';
 import ShapesIcon from '@icon/system/regular/shapes.svg';
 import { createSignal, For, type JSX, Show } from 'solid-js';
 import { canEditPoints as pointsOf } from '../../primitives/create-edit-points';
-import { PopoverItem, PopoverLabel, RibbonPopover } from './controls';
 import { useRibbon } from './ribbon';
 import { CLOSED_SHAPE_CATEGORIES, ShapeGallery } from './shape-gallery';
 

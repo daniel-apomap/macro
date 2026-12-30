@@ -17,6 +17,8 @@ use secretsmanager_client::LocalOrRemoteSecret;
 pub(crate) mod test;
 
 macro_env_var::env_vars!(
+    /// PostHog project token for feature flags and public MCP analytics.
+    pub struct PosthogApiKey;
     /// Local static file bucket, read only when using local AWS.
     pub struct StaticStorageBucket;
     /// Comma-separated Kafka bootstrap servers.
@@ -68,13 +70,8 @@ macro_env_var::env_vars!(
 );
 
 macro_env_var::maybe_env_vars!(
-    /// PostHog project token for feature flags and public MCP analytics. When
-    /// unset, both are off.
-    pub struct PosthogApiKey;
     /// PKCS#8 Ed25519 PEM for macrod operational log assertions.
     pub struct MacrodTelemetrySigningKey;
-    /// Regional PostHog ingestion origin; defaults to the US origin.
-    pub struct PosthogHost;
     /// Dedicated KMS key for encrypted per-owner Codex OAuth state.
     pub struct CodexOauthKmsKeyId;
     /// Rollout gate for sessions owned by a bot.
@@ -142,9 +139,18 @@ pub struct Config {
     pub agent_session_idle_timeout_secs: u64,
     /// Backend feature flags, evaluated using the authenticated session owner.
     pub posthog_api_key: PosthogApiKey,
-    /// Same regional origin as the frontend's PostHog project.
-    pub posthog_host: PosthogHost,
-    /// Pinned Deno executable. Unset hosts do not advertise code execution.
+    /// Where feature flags come from (`FEATURE_FLAGS_SOURCE`): `posthog`
+    /// (unset, every deployed config) or `flagpig` (local stacks only).
+    #[macro_config_default(feature_flags_outbound::FlagsSource::PostHog)]
+    pub feature_flags_source: feature_flags_outbound::FlagsSource,
+    /// Seconds between re-reads of polled and cached flags
+    /// (`FEATURE_FLAGS_REFRESH_SECS`); unset keeps each reader's own interval.
+    pub feature_flags_refresh_secs: Option<std::num::NonZeroU64>,
+    /// Where code-mode programs run (`CODE_EXECUTION_RUNNER`): `remote`, the
+    /// code-execution service (the default when unset), or `in_process`,
+    /// Deno in this process, which only a local stack may choose.
+    pub code_execution_runner: Option<CodeExecutionRunnerKind>,
+    /// Pinned Deno executable, read only for `CODE_EXECUTION_RUNNER=in_process`.
     pub deno_binary: Option<String>,
     /// Default-off quota admission and prospective usage counting.
     #[macro_config_default(ai_usage_core::AiUsageEnforcement::Disabled)]
@@ -208,10 +214,8 @@ pub struct Config {
     /// refuses every gateway call.
     #[macro_config_default(String::new())]
     pub anthropic_api_key: String,
-    /// Opt-in for the Gemini 4 catalog, pending replay and billing readiness.
-    #[macro_config_default(false)]
-    pub enable_gemini_4_models: bool,
-    /// Key for the catalog's dedicated Google Gemini client.
+    /// Key for the Gemini 4 catalog's dedicated Google Gemini client; the
+    /// catalog is on wherever it is set, outside local.
     pub google_gemini_frontier_api_key: GoogleGeminiFrontierApiKey,
     /// Run sandboxes on the local Docker daemon instead of Daytona.
     ///
@@ -269,6 +273,13 @@ pub struct Config {
     /// Port the control routes are served on.
     #[macro_config_default(8101)]
     pub port: u16,
+    /// Port the replica-to-replica mTLS gRPC command-forwarding server binds to.
+    #[macro_config_default(agent_harness_rpc::DEFAULT_INTERNAL_RPC_PORT)]
+    pub agent_harness_internal_rpc_port: u16,
+    /// Optional explicit peer-reachable mTLS gRPC URL (`https://<ip>:<port>`)
+    /// advertised in `harness_replica.address` instead of discovering the local
+    /// private IP via UDP connect to `DATABASE_URL`. Used by local stacks and tests.
+    pub agent_harness_internal_rpc_advertise_addr: Option<String>,
     /// Directory holding agent teammates' bare repos: the EFS volume every
     /// replica mounts in AWS, a compose volume locally. Must exist.
     pub repo_storage_root: std::path::PathBuf,
@@ -312,9 +323,9 @@ pub struct Config {
 }
 
 impl Config {
-    /// Require an explicit opt-in and key in each deployed environment.
+    /// The Gemini 4 catalog's key: set and non-blank in a deployed environment.
     pub(crate) fn gemini_4_api_key(&self) -> Option<&str> {
-        if matches!(self.environment, Environment::Local) || !self.enable_gemini_4_models {
+        if matches!(self.environment, Environment::Local) {
             return None;
         }
         self.google_gemini_frontier_api_key
@@ -382,23 +393,12 @@ impl Config {
     /// while `ENABLE_AI_USAGE_BILLING` is true; nowhere otherwise.
     pub fn settlement_route(
         &self,
-    ) -> anyhow::Result<ai_billing_outbound::composition::SettlementRoute> {
-        Ok(
-            ai_billing_outbound::composition::SettlementRoute::from_policy(
-                self.enable_ai_usage_billing,
-                Some(std::sync::Arc::new(self.auth_service_client()?)),
-            )?,
+        auth_client: authentication_service_rpc::client::AuthRpcClient,
+    ) -> ai_billing_outbound::composition::SettlementRoute {
+        ai_billing_outbound::composition::SettlementRoute::from_policy(
+            self.enable_ai_usage_billing,
+            auth_client,
         )
-    }
-
-    /// The authentication service client, using the required resolved key.
-    pub fn auth_service_client(
-        &self,
-    ) -> anyhow::Result<authentication_service_client::AuthServiceClient> {
-        Ok(authentication_service_client::AuthServiceClient::new(
-            self.authentication_service_secret_key.as_ref().to_owned(),
-            service_urls::AuthServiceUrl::new()?.to_string(),
-        ))
     }
 
     /// Load the configuration from the environment.
@@ -437,6 +437,28 @@ macro_env_var::maybe_env_vars! {
     pub struct FusionauthPublicUrl;
     /// Optional public MCP OAuth configuration.
     pub struct McpAllowedRedirectHosts;
+}
+
+/// `CODE_EXECUTION_RUNNER`: where code-mode programs run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeExecutionRunnerKind {
+    /// The code-execution service, each program in its own sandbox.
+    Remote,
+    /// Deno in this process; local stacks only.
+    InProcess,
+}
+
+/// Where code-mode programs run, resolved from the configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Runner {
+    /// The code-execution service. Never falls back to running here.
+    Remote,
+    /// Deno in this process, at this pinned binary.
+    InProcess {
+        /// The pinned Deno executable.
+        deno: std::path::PathBuf,
+    },
 }
 
 /// Explicit selection shared by startup and Doppler validation.
@@ -539,6 +561,31 @@ impl HostedBrainKeys {
 }
 
 impl Config {
+    /// Where code-mode programs run. Unset is `remote`, so a missing or
+    /// forgotten setting never runs attacker code in this process;
+    /// `in_process` needs `DENO_BINARY` and is refused outside a local stack.
+    pub fn code_execution_runner(&self) -> macro_config::MacroConfigResult<Runner> {
+        match self.code_execution_runner {
+            None | Some(CodeExecutionRunnerKind::Remote) => Ok(Runner::Remote),
+            Some(CodeExecutionRunnerKind::InProcess) => {
+                if !matches!(self.environment, Environment::Local) {
+                    return Err(macro_config::MacroConfigError::Deserialize(
+                        "CODE_EXECUTION_RUNNER=in_process is only available in local environments"
+                            .to_owned(),
+                    ));
+                }
+                let deno = self
+                    .deno_binary
+                    .as_deref()
+                    .filter(|binary| !binary.trim().is_empty())
+                    .ok_or(macro_config::MacroConfigError::MissingRequiredValue(
+                        "DENO_BINARY",
+                    ))?;
+                Ok(Runner::InProcess { deno: deno.into() })
+            }
+        }
+    }
+
     /// Docker fleets are local infrastructure, never a deployed fallback.
     pub fn validate_fleet_selection(&self) -> macro_config::MacroConfigResult<()> {
         if matches!(self.computers_fleet, Some(ComputerFleetKind::Docker))

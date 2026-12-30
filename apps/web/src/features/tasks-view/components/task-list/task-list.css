@@ -6,27 +6,50 @@
   --task-col-created-by: 7rem;
   --task-col-timestamp: 5rem;
   --task-col-initiative: 8rem;
+  --task-col-tags: 11rem;
 }
 
-/* Include spacing inside visible tracks so hidden columns leave no grid gaps. */
-.task-grid-row.task-grid-icon-creator {
+/* Tree layout: one indent step. */
+.task-grid-row,
+.task-tree-content-hits {
+  --task-tree-step: 1.25rem;
+}
+
+/* A task row's minimum height. The Stub mark under a collapsed branch
+   (task-tree-lines.tsx) takes its length from it. */
+:root {
+  --task-row-height: 2.5rem;
+}
+
+/* Include spacing inside visible tracks so hidden columns leave no grid gaps.
+   A task list in table mode has the same widths on its root: they are its
+   columns' reference widths, which set the title's width
+   (`taskColumnWidthVariables`). */
+.task-grid-row.task-grid-icon-creator,
+.task-list-table {
   --task-col-assignees: 9.5rem;
   --task-col-due-date: 9rem;
   --task-col-created-by: 2rem;
-  --task-col-timestamp: calc(max(3.5rem, var(--task-updated-header-width, 4rem)) + 0.5rem);
+  /* The header's label, its gap from the column before (0.5rem) and its
+     room before the resize line or the list's end (0.75rem). */
+  --task-col-timestamp: calc(max(3.5rem, var(--task-updated-header-width, 4rem)) + 1.25rem);
   --task-col-initiative: 8.5rem;
+}
+
+.task-grid-row.task-grid-icon-creator {
   column-gap: 0;
   transition: grid-template-columns 160ms ease;
 }
 
 /* With start dates the Due date cell can hold a range. */
-.task-grid-row.task-grid-icon-creator.task-grid-dates {
+.task-grid-row.task-grid-icon-creator.task-grid-dates,
+.task-list-table.task-grid-dates {
   --task-col-due-date: 10.5rem;
 }
 
 /* Project metadata uses task tracks but keeps Updated through 600px. */
 .task-grid-row.task-grid-icon-creator.project-grid-row {
-  --task-col-timestamp: 4.5rem;
+  --task-col-timestamp: calc(max(4rem, var(--task-updated-header-width, 4rem)) + 1.25rem);
 }
 
 .task-grid-icon-creator .task-updated-cell {
@@ -38,10 +61,254 @@
     visibility 160ms;
 }
 
-/* Tree layout: one step is the caret's width plus the gap after it, so a
-   subtask's caret sits under its parent's Priority. */
-.task-grid-row .task-tree-lead {
-  padding-inline-start: calc(var(--task-tree-depth, 0) * 1.5rem);
+/* Tree layout: a row's content, from its Priority on, is indented by the
+   row's steps. */
+.task-grid-row .task-tree-indented {
+  margin-inline-start: calc(var(--task-tree-indent, 0) * var(--task-tree-step));
+}
+
+/* Tree layout: a row's search matches start under its name, so the thread
+   lines pass on their left. The name starts after the indent, Priority and
+   its gap (2rem), and the status icon and its gap (1.75rem). */
+.task-tree-content-hits {
+  padding-inline-start: calc(
+    3.75rem + var(--task-tree-indent, 0) * var(--task-tree-step)
+  );
+}
+
+/* Tree layout: the ghost of a dragged task is faded, but its drop line keeps
+   its full color. So the fade is on the row's cells, and inside the content
+   cell on everything but the drop line's box. The checkbox and the content
+   cell are in `.task-pinned-cells`, which is not faded itself: it has no box
+   in most lists, and in a sideways-scrolling list its fill must stay opaque. */
+.task-drop-ghost .task-grid-row > :not(.task-pinned-cells),
+.task-drop-ghost .task-pinned-cells > :not(.task-tree-content),
+.task-drop-ghost .task-tree-content > :not(.task-tree-drop-column) {
+  opacity: 0.5;
+}
+
+/* Table mode: a person chose the columns, so each keeps the width the list
+   root sets in `--task-column-<id>`, however narrow the list is. The root
+   stops being the `u-list` container, so no narrow-list rule applies: not the
+   icon collapse at 840px or the hiding at 600px below, and not the cells' own
+   `u-list` classes. */
+.task-list-table {
+  container-name: task-list-table;
+}
+
+/* Table mode: a column of people too narrow for names (`PropertySlot`'s
+   `avatarsOnly`) draws its value as a narrow list does. The cell takes the
+   list's container name too, so the value's own narrow-list rules
+   (`@max-[840px]/u-list:`) apply inside it: avatars, no text, no caret. */
+.task-list-table .task-avatars-only {
+  container-name: slot u-list;
+}
+
+/* A resize must follow the pointer, not ease after it. */
+.task-list-table .task-grid-row.task-grid-icon-creator {
+  transition: none;
+}
+
+/* A row is wider than the list by as much as its columns are wider than
+   their reference widths (`--task-table-overflow`, from the list root), so
+   the title keeps its width and the columns after a wider one move right.
+   Past the list's edge they are cut off, until the list scrolls sideways. */
+.task-list-table:not(.task-list-sideways) .task-grid-row {
+  min-width: calc(100% + var(--task-table-overflow));
+}
+
+/* A list with a stored layout scrolls sideways once its row no longer fits:
+   everything in the list's scroller is as wide as a row grown by its
+   columns' overflow, and at least as wide as its tracks with the title at
+   16rem (`--task-table-tracks-width`), plus 1.5rem, the padding at both ends
+   of a row and of the header. The header is in the scroller too, so one
+   scroll moves it with the rows. */
+.task-list-sideways [data-list-viewport] > * {
+  min-width: max(
+    calc(var(--task-table-tracks-width) + 1.5rem),
+    calc(100% + var(--task-table-overflow))
+  );
+}
+
+/* A cell that spans its row (a group header, a section label, a group's
+   continuation, what a host puts above the rows) keeps the pane's width and
+   stays in view. The pane is the
+   list less its side padding: `px-2`, and `px-3` from 640px. */
+.task-list-sideways .task-list-pane-cell {
+  position: sticky;
+  left: 0;
+  width: calc(100cqw - 1rem);
+}
+
+@container task-list-table (min-width: 640px) {
+  .task-list-sideways .task-list-pane-cell {
+    width: calc(100cqw - 1.5rem);
+  }
+}
+
+/* The checkbox and the title stay at the left edge, over the columns that
+   scroll under them, on the opaque panel behind the list. A row's fill is
+   translucent, so a row's pinned box paints it again over the panel.
+
+   A task row pins one box that holds both cells, `.task-pinned-cells`, and
+   not each cell: Chrome gives every sticky element a compositor layer, and
+   the time of its layer pass in a scroll down grows with their number. The
+   header is one row, so its two cells stick on their own.
+
+   Each pinned box starts at the scroller's left edge, so it is already in
+   its pinned place at rest and a sideways scroll never moves it. */
+.task-list-sideways .task-pinned-cells,
+.task-list-sideways .task-grid-row > [data-column='indicator'],
+.task-list-sideways .task-grid-row > [data-column='content'] {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  /* The row's height, so no scrolled cell shows above or below. */
+  align-self: stretch;
+  background-color: var(--color-panel);
+}
+
+/* The fill a row's state gives it (`data-fill`), for its pinned box. It is
+   registered so that it does not inherit: a variable that inherits restyles
+   every cell in the row at each hover, and so does a rule with the row's
+   `:hover` in front of the box. The grid and the box ask for it by name. */
+@property --task-row-fill {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+.task-list-sideways [data-fill='hover']:hover {
+  --task-row-fill: var(--color-list-hover);
+}
+
+.task-list-sideways [data-fill='highlighted'] {
+  --task-row-fill: var(--color-list-highlighted);
+}
+
+.task-list-sideways [data-fill='selected'] {
+  --task-row-fill: var(--color-list-selected);
+}
+
+.task-list-sideways [data-fill='selected-highlighted'] {
+  --task-row-fill: var(--color-list-selected-highlighted);
+}
+
+.task-list-sideways [data-fill] > .task-grid-row,
+.task-list-sideways [data-fill] > .task-grid-row > .task-pinned-cells {
+  --task-row-fill: inherit;
+}
+
+/* The fill is drawn as the row draws it, from the row's left edge with its
+   rounded corners, over the box's square panel. */
+.task-list-sideways .task-pinned-cells::before {
+  --task-row-fill: inherit;
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline: 0.25rem 0;
+  border-start-start-radius: var(--radius-xl);
+  border-end-start-radius: var(--radius-xl);
+  background-color: var(--task-row-fill);
+  content: '';
+}
+
+/* The box takes the two cells' tracks and lays them out as the grid did:
+   the checkbox 1rem wide, the title in the rest. */
+.task-list-sideways .task-pinned-cells {
+  display: flex;
+  grid-column: 1 / content-end;
+}
+
+/* A row's pinned box reaches back over the row's padding (0.5rem) and its
+   margin (0.25rem) to the scroller's edge, so it rests where it sticks and
+   never moves on a sideways scroll. It also covers the row's 0.125rem above
+   and below, so the edges of rows that touch join. The header's checkbox
+   cell reaches back over the header's 0.75rem of padding, so its title stays
+   over the rows' titles. */
+.task-list-sideways .task-pinned-cells,
+.task-list-sideways .task-grid-row > [data-column='indicator'] {
+  margin-inline-start: -0.75rem;
+  padding-inline-start: 0.75rem;
+}
+
+.task-list-sideways .task-pinned-cells {
+  margin-block: -0.125rem;
+  padding-block: 0.125rem;
+}
+
+.task-list-sideways .task-pinned-cells > [data-column='indicator'] {
+  flex: none;
+  width: 1rem;
+  height: auto;
+}
+
+.task-list-sideways .task-pinned-cells > [data-column='content'] {
+  flex: 1;
+}
+
+.task-list-sideways .task-pinned-cells > [data-column='content'],
+.task-list-sideways .task-grid-row > [data-column='content'] {
+  display: flex;
+  align-items: center;
+}
+
+/* In the header the title sticks past the checkbox cell's 0.75rem of
+   padding and 1rem. Its resize handle makes its 0.5rem gap from the
+   checkbox padding (`ListColumnHeader`), so its box covers the gap. */
+.task-list-sideways
+  .task-grid-row
+  > [data-column='indicator']
+  + [data-column='content'] {
+  left: 1.75rem;
+}
+
+/* One line and a soft shadow at the pinned title's right edge while the
+   list is scrolled sideways, from the header down through every row.
+   `TaskList` sets the classes. A list that can scroll sideways always has
+   them, hidden, so they fade in and out together. A row's part runs on below
+   the row, through what the row holds under it (search matches), and is cut
+   at the row's edge; the header's reaches over the gap above the first row. */
+.task-list-sideways .task-pinned-cells::after,
+.task-list-sideways .task-grid-row > [data-column='content']::after {
+  position: absolute;
+  top: 0;
+  bottom: -100vh;
+  left: 100%;
+  width: 1px;
+  background-color: var(--color-edge);
+  box-shadow: 3px 0 8px -2px oklch(0 0 0 / 28%);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.task-list-sideways .task-grid-row > [data-column='content']::after {
+  bottom: -0.25rem;
+}
+
+.task-list-scrolled .task-pinned-cells::after,
+.task-list-scrolled .task-grid-row > [data-column='content']::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-list-sideways .task-pinned-cells::after,
+  .task-list-sideways .task-grid-row > [data-column='content']::after {
+    transition: none;
+  }
+}
+
+/* A pinned title is positioned, so its thread lines and its drop line
+   measure from it and not from the row. The box spans the row, so they do
+   too: the thread lines run on below it, cut at the row's edge. */
+.task-list-sideways .soup-list-entity {
+  overflow-y: clip;
+}
+
+.task-list-sideways .task-tree-rails {
+  bottom: -100vh;
 }
 
 /* Other grid hosts hide Created By in medium containers. */
@@ -54,6 +321,7 @@
 /* Narrow containers: collapse property values to icons. */
 @container u-list (max-width: 840px) {
   .task-grid-row {
+    --task-col-tags: 0rem;
     --task-col-status: 2rem;
     --task-col-priority: 2rem;
     --task-col-assignees: 3rem;
@@ -100,9 +368,43 @@
   }
 }
 
+/* Tags: while the Tags column shows, the title's own tags give way to it.
+   A narrow container collapses the column, and the title's tags return. */
+.task-tags-in-column {
+  display: none;
+}
+
+@container u-list (max-width: 840px) {
+  .task-grid-icon-creator .task-tags-cell {
+    display: none;
+  }
+
+  .task-tags-in-column {
+    display: flex;
+  }
+
+  /* A list with chosen columns never narrows its columns. */
+  .task-list-table .task-tags-cell {
+    display: flex;
+  }
+
+  .task-list-table .task-tags-in-column {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .task-grid-row.task-grid-icon-creator,
   .task-grid-icon-creator .task-updated-cell {
     transition: none;
+  }
+}
+
+/* Tree layout: rows that glide pass over each other. A background hides the
+   row underneath, so two rows' text never shows at once. The layer is under
+   the utilities, so a row keeps its hover or selected color. */
+@layer components {
+  .soup-list-entity[data-flip-gliding] {
+    background-color: var(--color-panel);
   }
 }

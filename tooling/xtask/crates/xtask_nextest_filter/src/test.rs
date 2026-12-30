@@ -98,6 +98,31 @@ fn family_root_files_select_the_family_layers() {
     );
 }
 
+/// Edits inside a vendored `[patch.crates-io]` crate (excluded from
+/// `workspace.members`) must still select its workspace dependents; non-Rust
+/// vendor directories (like `vendor/ironcalc`) stay unmapped.
+#[test]
+fn vendored_patch_change_selects_dependents() {
+    let graph = build_graph(false).expect("cargo metadata");
+    let selection = select_in_repo(&graph, &["vendor/sqlx-core/src/pool/inner.rs"]);
+    assert_ne!(
+        selection,
+        PackageSelection::None,
+        "vendored sqlx-core edit must select dependents"
+    );
+    if let PackageSelection::Packages(packages) = &selection {
+        assert!(
+            packages.contains("readonly_pool"),
+            "readonly_pool depends on sqlx-core: {selection:?}"
+        );
+    }
+    assert_eq!(
+        select_in_repo(&graph, &["vendor/ironcalc/README.md"]),
+        PackageSelection::None,
+        "non-Rust vendor directories must not select Rust packages"
+    );
+}
+
 /// Shared assets embedded into crates from outside their directories select
 /// their consumers (and those consumers' reverse deps).
 #[test]
@@ -434,8 +459,8 @@ fn graph_diff_scopes_a_workspace_dependency_change_to_inheritors() {
 /// The fast path agrees with determinator on what a build contains: a
 /// dev-dependency reaches only its declarer's tests (`b` dev-depends on `a`,
 /// `c` uses `b`'s library), normal dependencies are transitive (`e` → `d` →
-/// `a`), and an optional dependency nobody enables builds nothing (`g` uses
-/// `h` without the feature that pulls in `a`).
+/// `a`), and neither an inactive platform (`f`) nor a disabled optional
+/// dependency (`g` uses `h` without the feature that pulls in `a`) builds `a`.
 #[test]
 fn fast_path_matches_determinator_on_build_edges() {
     let workspace = SyntheticWorkspace::with_members(
@@ -445,7 +470,10 @@ fn fast_path_matches_determinator_on_build_edges() {
             ("c", "[dependencies]\nb = { path = \"../b\" }\n"),
             ("d", "[dependencies]\na = { path = \"../a\" }\n"),
             ("e", "[dependencies]\nd = { path = \"../d\" }\n"),
-            ("f", ""),
+            (
+                "f",
+                "[target.'cfg(any())'.dependencies]\na = { path = \"../a\" }\n",
+            ),
             ("g", "[dependencies]\nh = { path = \"../h\" }\n"),
             (
                 "h",

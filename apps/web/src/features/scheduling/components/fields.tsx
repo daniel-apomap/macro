@@ -6,6 +6,7 @@ import {
   Input,
   type InputProps,
   Select,
+  SelectFieldTrigger,
   TextField,
   type TextFieldTextAreaProps,
 } from '@ui';
@@ -86,6 +87,7 @@ export function TextInput(props: InputProps) {
   );
 }
 export function TextArea(props: TextFieldTextAreaProps<'textarea'>) {
+  const field = useContext(FieldErrorContext);
   const [local, rest] = splitProps(props, ['value', 'disabled', 'required']);
   return (
     <TextField
@@ -93,7 +95,17 @@ export function TextArea(props: TextFieldTextAreaProps<'textarea'>) {
       disabled={local.disabled}
       required={local.required}
     >
-      <TextField.TextArea<'textarea'> {...rest} />
+      <TextField.TextArea<'textarea'>
+        {...rest}
+        aria-invalid={
+          props['aria-invalid'] ?? (field?.error ? true : undefined)
+        }
+        aria-describedby={
+          [props['aria-describedby'], field?.error ? field.errorId : undefined]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+      />
     </TextField>
   );
 }
@@ -127,6 +139,7 @@ export function SelectInput(props: {
       >
         <Select.Label class="sr-only">{props.label}</Select.Label>
         <Select.Trigger
+          as={SelectFieldTrigger}
           aria-label={props.label}
           aria-invalid={message() ? true : undefined}
           aria-describedby={descriptionId()}

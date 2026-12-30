@@ -1,19 +1,23 @@
+import { fireAndForget } from '@core/util/fireAndForget';
 import type { ViewLayout } from '@service-storage/generated/schemas/viewLayout';
 import { until } from '@solid-primitives/promise';
 import { type Accessor, createSignal, onCleanup } from 'solid-js';
+import { match } from 'ts-pattern';
 import type {
   DatabaseRowsSource,
   DatabaseWriteResult,
 } from '../context/table-source';
+import { toCellTimeRange } from '../core/cell-date-range';
 import type {
   DatabaseCellValue,
   DatabaseViewColumn,
 } from '../core/database-view';
+import type { HiddenSavedRecord } from '../core/records-notices';
 import {
   canEditCell,
+  type DatabaseRow,
   type DatabaseRowMutation,
   isWritableText,
-  rowTitle,
   rowValue,
   titleColumn,
 } from '../core/table';
@@ -22,16 +26,6 @@ import type { createTableController } from './table-controller';
 
 /** How long a revealed row stays tinted. */
 const HIGHLIGHT_MS = 1_600;
-
-/** A saved record outside the currently loaded rows. */
-type HiddenSavedRecord = {
-  rowId: string;
-  created: boolean;
-  /** The record was created, but the view has no column to type its first value in. */
-  noEditableColumns?: boolean;
-  /** More pages remain, so absence does not prove a filter exclusion. */
-  unloaded?: boolean;
-};
 
 /** A new record: its first values, and whether to start editing it once saved. */
 export type RecordCreation = {
@@ -58,6 +52,8 @@ export function createRecordActions(options: {
   visibleColumns: Accessor<DatabaseViewColumn[]>;
   layout: Accessor<ViewLayout['kind']>;
   canEdit: Accessor<boolean>;
+  /** Whether new records may be started: created, duplicated or typed into the blank row. */
+  canAdd: Accessor<boolean>;
   /** The view filters, so a saved record can fall outside it. */
   constrained: Accessor<boolean>;
   /** Opens a table cell for typing. */
@@ -68,7 +64,7 @@ export function createRecordActions(options: {
   const [selectedId, setSelectedId] = createSignal<string>();
   const [deleteTarget, setDeleteTarget] = createSignal<{
     rowId: string;
-    name: string;
+    row: DatabaseRow;
   }>();
   const [hiddenSavedRecord, setHiddenSavedRecord] =
     createSignal<HiddenSavedRecord>();
@@ -173,7 +169,7 @@ export function createRecordActions(options: {
   function focusBlankRow() {
     const editable = options.visibleColumns().filter(canEditCell);
     const field = editable.find((column) => column.primary) ?? editable[0];
-    if (!options.canEdit() || !field) return false;
+    if (!options.canAdd() || !field) return false;
     options.editCell(draftRows.blankId(), field.id);
     return true;
   }
@@ -221,7 +217,7 @@ export function createRecordActions(options: {
   }
   async function duplicateRow(rowId: string) {
     const actualId = actualRowId(rowId);
-    if (!options.canEdit() || !actualId) return false;
+    if (!options.canAdd() || !actualId) return false;
     const row = controller.knownRows().find((row) => row.rowId === actualId);
     if (!row) return false;
     const intent =
@@ -250,10 +246,7 @@ export function createRecordActions(options: {
     if (!row) return;
     if (document.activeElement instanceof HTMLElement)
       deleteReturnFocus = document.activeElement;
-    setDeleteTarget({
-      rowId: actualId,
-      name: rowTitle(row, options.columns()),
-    });
+    setDeleteTarget({ rowId: actualId, row });
   }
   async function deleteRow(rowId: string) {
     if (!options.canEdit() || controller.pending()) return false;
@@ -267,7 +260,7 @@ export function createRecordActions(options: {
     if (row) setSelectedId(row.rowId);
   }
   async function createRow(creation: RecordCreation) {
-    if (!options.canEdit()) return false;
+    if (!options.canAdd()) return false;
     const titleField =
       creation.titleColumn === undefined
         ? titleColumn(options.columns())
@@ -290,8 +283,12 @@ export function createRecordActions(options: {
     if (rowId && creation.open) editCreatedRow(rowId);
     return true;
   }
-  /** Start typing in the first record, or the blank row; a board or timeline opens its first record. */
-  function focusFirstCell(): Promise<void> {
+  /**
+   * Start typing in the first record, or the blank row; a board or timeline
+   * opens its first record. `canFocus` is asked again once rows have loaded,
+   * so a slow load never pulls focus from where the person went meanwhile.
+   */
+  function focusFirstCell(canFocus: () => boolean = () => true): Promise<void> {
     if (firstCellRequest) return firstCellRequest;
     firstCellRequest = (async () => {
       if (options.source.loading()) {
@@ -302,6 +299,7 @@ export function createRecordActions(options: {
       }
       if (
         disposed ||
+        !canFocus() ||
         !options.canEdit() ||
         options.source.error() ||
         !options.source.snapshot()
@@ -310,7 +308,8 @@ export function createRecordActions(options: {
       const field = options.visibleColumns().find(canEditCell);
       if (!field) return;
       const table = options.layout() === 'table';
-      const row = table ? draftRows.project(rows())[0] : rows()[0];
+      const row =
+        table && options.canAdd() ? draftRows.project(rows())[0] : rows()[0];
       if (row) {
         if (table) options.editCell(row.rowId, field.id);
         else open(row.rowId);
@@ -352,5 +351,67 @@ export function createRecordActions(options: {
     deleteRow,
     createRow,
     dismissHiddenRecord: () => setHiddenSavedRecord(undefined),
+  };
+}
+
+/** What the toolbar and the block can ask of the records on screen. */
+export type DatabaseRecordsActions = {
+  createRecord: () => Promise<boolean>;
+  /** Saves a record with its values set; resolves whether it was saved. */
+  createRow: (creation: RecordCreation) => Promise<boolean>;
+  focusFirstCell: (canFocus?: () => boolean) => Promise<void>;
+  focusColumn: (columnId: string) => boolean;
+  openRecord: (rowId: string) => void;
+  pending: Accessor<boolean>;
+};
+
+/** The records' actions a host calls: New record starts one where the layout puts it. */
+export function createDatabaseRecordsActions(options: {
+  records: ReturnType<typeof createRecordActions>;
+  source: DatabaseRowsSource;
+  layout: Accessor<ViewLayout>;
+  columns: Accessor<DatabaseViewColumn[]>;
+  pending: Accessor<boolean>;
+  focusColumn: (columnId: string) => boolean;
+  /** Starts an inline card on the board on screen; false when none is mounted. */
+  addBoardCard: () => boolean;
+}): DatabaseRecordsActions {
+  const { records } = options;
+  /** A timeline's new record starts today, so its bar shows where it can be dragged. */
+  const timelineStart = (): Record<string, DatabaseCellValue> => {
+    const layout = options.layout();
+    if (layout.kind !== 'timeline') return {};
+    const range = options
+      .columns()
+      .find((column) => column.id === layout.range);
+    if (!range?.writable) return {};
+    const today = new Date();
+    return {
+      [range.id]: toCellTimeRange({ allDay: true, start: today, end: today }),
+    };
+  };
+  async function revealOnceLoaded(rowId: string) {
+    await until(() => options.source.snapshot());
+    records.reveal(rowId);
+  }
+  return {
+    createRecord: async () =>
+      match(options.layout().kind)
+        .with('table', () => records.focusBlankRow())
+        .with(
+          'board',
+          async () =>
+            options.addBoardCard() || records.createRow({ open: true })
+        )
+        .with('timeline', () =>
+          records.createRow({ values: timelineStart(), open: true })
+        )
+        .exhaustive(),
+    createRow: records.createRow,
+    focusFirstCell: records.focusFirstCell,
+    focusColumn: options.focusColumn,
+    // A grid just mounted for a record from elsewhere has no rows to find it in yet.
+    openRecord: (rowId) => fireAndForget(revealOnceLoaded(rowId), 'database'),
+    pending: options.pending,
   };
 }

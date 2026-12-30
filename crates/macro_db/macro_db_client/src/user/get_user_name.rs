@@ -85,6 +85,7 @@ pub async fn get_user_names(
 }
 
 /// gets macro user names for passed user profile ids, falling back to the user's email contacts if they have any
+/// Every requested id gets a name; one with no account reads as [`AccountStatus::NoAccount`].
 #[tracing::instrument(skip_all, err)]
 pub async fn get_user_names_with_email(
     db: &sqlx::PgPool,
@@ -92,6 +93,11 @@ pub async fn get_user_names_with_email(
     user_profile_ids: NonEmpty<Vec<MacroUserId<Lowercase<'_>>>>,
 ) -> anyhow::Result<Vec<UserName>> {
     let user_profile_ids_str: Vec<&str> = user_profile_ids.iter().map(|id| id.as_ref()).collect();
+
+    let mut tx = db.begin().await?;
+    sqlx::query!("SET LOCAL statement_timeout = '5s'")
+        .execute(&mut *tx)
+        .await?;
 
     let user_names = sqlx::query_file!(
         "src/user/get_user_name/names_with_email.sql",
@@ -103,11 +109,17 @@ pub async fn get_user_names_with_email(
         first_name: row.first_name,
         last_name: row.last_name,
         is_agent: row.is_agent,
-        status: AccountStatus::from_deactivated(row.deactivated),
+        status: if row.has_account {
+            AccountStatus::from_deactivated(row.deactivated)
+        } else {
+            AccountStatus::NoAccount
+        },
         email: None,
     })
-    .fetch_all(db)
+    .fetch_all(&mut *tx)
     .await?;
+
+    tx.commit().await?;
 
     Ok(user_names)
 }

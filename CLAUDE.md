@@ -8,8 +8,8 @@ frontend). `AGENTS.md` symlinks to `CLAUDE.md`; edit `CLAUDE.md` only.
 1. Read [CODING.md](CODING.md), then the affected subtree's `AGENTS.md` (if it
    has one) and only the task-relevant guides below.
 2. Explore the code and callers you will change before editing.
-3. Rules in `.agents/rules/` load automatically for matching paths; prefer them
-   over older code patterns. Real files live in `.agents/` (tool dirs symlink).
+3. Rules in `.agents/rules/` load by path; prefer them over older code. Real
+   files live in `.agents/` (tool dirs symlink).
 
 ## Repository map
 
@@ -29,9 +29,10 @@ root. `python3 checks/run.py` verifies placement and boundaries.
 
 ## Read when relevant
 
-- **Backend & DB:** [Rust dev](docs/development/rust.md) · [Database dev](docs/development/database.md) · [New service](docs/guides/new-service.md) · [Rust CLI](docs/development/cli.md) · Skills: `database-core`, `collab-surface-core`, `review`, `feature-flags`, `instrumentation`
+- **Backend & DB:** [Rust dev](docs/development/rust.md) · [Database dev](docs/development/database.md) · [New service](docs/guides/new-service.md) · [Rust CLI](docs/development/cli.md) · Skills: `database-core`, `collab-surface-core`, `review`, `instrumentation`
 - **Frontend & Mobile:** [Web guide](apps/web/AGENTS.md) · [Web testing rule](.agents/rules/web/testing.md) · [iOS releases](apps/web/docs/ios-releases.md) · [Android dev](docs/development/android.md) · [Email renderer](packages/email-renderer/README.md) · Skills: `writing-typescript-unit-tests`, `perf-investigation`
 - **Local, Cloud & Browser:** [Running locally](docs/development/running-locally.md) · [Cursor Cloud](docs/development/cursor-cloud.md) · [App agent guide](docs/agent-guide/README.md) · [MCP servers](docs/development/mcp-servers.md) · Skills: `local-preview`, `agent-session-analysis`
+- **Feature flags:** add to `feature-flags.json` and PostHog; PostHog may have more (`feature-flags` skill)
 - **CI, SDK & Infra:** [PR CI](docs/development/ci.md) (`run-ci` skill) · [SDK rule](.agents/rules/sdk.md) (`add-sdk-endpoint` skill) · [SDK release](packages/sdk/RELEASING.md) (`release-sdk` skill) · [Infrastructure](docs/development/infrastructure.md)
 
 ## Rules
@@ -61,9 +62,10 @@ root. `python3 checks/run.py` verifies placement and boundaries.
   review replies, comments, and docs describe only code — never name people,
   customers, companies, products, places, or support channels/tickets (`git`
   skill Privacy section; enforced by `PR Privacy Check`).
-- Never `git stash` (shared across sessions). Use `\cd` instead of `cd`. Treat
-  hosted dev data as real; `.cursor/*.sh` is Cursor Cloud only. Verify memory
-  against code.
+- Never `git stash`; use `\cd` not `cd`; verify memory against code. Treat
+  hosted dev data as real (`.cursor/*.sh` is Cursor Cloud only). Build/check/test
+  only via `just` recipes (`just rust-test -p <pkg>`, [all](docs/development/rust.md#build-check-and-test)),
+  never raw `cargo`/`bun`.
 
 ## Before handing off
 
@@ -71,10 +73,9 @@ root. `python3 checks/run.py` verifies placement and boundaries.
   test plan). Open PRs ready for review (not draft).
 - Run `review` before every push (DB/cache reviews when touching SQL, migrations,
   or cache queries) and `audit` (via `auditor`) before saying work is done.
-- Test affected packages/services locally (no root `just test`; PR CI skips web,
-  workspace Rust, functional, and browser suites — those run on `main`, see
-  [Main tests](docs/development/ci.md#main-tests)). Run `just check` (`just
-  check full` adds tsc/clippy; `just rust-check` checks workspace Rust).
+- Test affected packages/services locally (PR CI skips web, workspace Rust,
+  functional, and browser suites; [`main` runs them](docs/development/ci.md#main-tests)). Run `just check` (`full`
+  adds tsc/clippy).
 - Add the `run-ci` label deliberately (`run-ci` skill) at checkpoints or when
   done — never after every push. A PR is done only when `CI gate` passes on its
   latest commit.
@@ -99,8 +100,8 @@ stale, or the user gives reusable feedback (tell the user in one line):
 - Create a subdirectory `AGENTS.md` (with `ln -s AGENTS.md CLAUDE.md`) only when
   that directory has non-obvious invariants, boundaries, or gotchas — never
   boilerplate directory listings, PR logs, pixel specs, or runbooks.
-  `checks/checks/python/agents_md_guardrails.py` enforces symlink parity, links,
-  and size budgets across `CLAUDE.md`, `AGENTS.md`, and `.agents/rules/`.
+  `agents_md_guardrails.py` (in `checks/`) enforces their links, symlinks
+  and size budgets.
 
 ## Self-hosted profile
 

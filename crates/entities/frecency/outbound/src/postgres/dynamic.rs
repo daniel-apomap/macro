@@ -68,7 +68,6 @@ static SUFFIX: &str = r#"
 
 const ASSIGNEES_PROPERTY_ID: &str = "00000001-0000-0000-0000-000000000001";
 const STATUS_PROPERTY_ID: &str = "00000001-0000-0000-0000-000000000002";
-const COMPLETED_STATUS_OPTION_ID: &str = "00000001-0000-0000-0002-000000000004";
 
 fn build_notification_exists_clause(
     entity_id_sql: &str,
@@ -127,7 +126,7 @@ fn build_task_include_cbm_atm_nc_clause(entity_id_sql: &str) -> String {
               AND dt.sub_type = 'task'
               AND d.owner = $1
               AND ep_assignees.values->'value' @> jsonb_build_array(jsonb_build_object('entity_id', $1))
-              AND NOT COALESCE(ep_status.values->'value' ? '{COMPLETED_STATUS_OPTION_ID}', false)
+              AND ep_status.status_option_group IS DISTINCT FROM 'completed'
         )"#
     )
 }
@@ -302,30 +301,79 @@ fn property_literal_predicate(literal: &PropertiesLiteral) -> String {
     } = literal;
     let value_predicate = match value {
         PropertyMatchValue::DateRange(_) => return "FALSE".to_owned(),
+        // A built-in Status option also matches its catalog copies, and a
+        // copy the built-in its catalog's tasks still hold (Soup's
+        // `status_option_matches`, which says why it reads options by key).
+        PropertyMatchValue::SelectOption(option_id)
+            if property_definition_id.to_string() == STATUS_PROPERTY_ID =>
+        {
+            format!(
+                "(ep_prop.values->'value' ? '{option_id}' \
+                 OR ep_prop.status_source_option_id = '{option_id}' \
+                 OR (ep_prop.status_source_option_id IS NULL \
+                     AND ep_prop.values->'value' ?| ARRAY( \
+                         SELECT gate.source_option_id::text FROM ( \
+                             SELECT named.source_option_id FROM property_options named \
+                             WHERE named.id = '{option_id}' OFFSET 0) gate \
+                         WHERE gate.source_option_id IS NOT NULL) \
+                     AND EXISTS ( \
+                         SELECT 1 FROM ( \
+                             SELECT own.source_option_id, own.owner_user_id, own.owner_team_id \
+                             FROM property_options own \
+                             WHERE own.id = '{option_id}' \
+                             OFFSET 0) copy \
+                         JOIN task_catalog_bindings binding ON binding.document_id = ep_prop.entity_id \
+                         WHERE ep_prop.values->'value' ? copy.source_option_id::text \
+                             AND COALESCE(copy.owner_user_id, '') = CASE WHEN binding.scope_kind = 'personal' \
+                                 THEN COALESCE(binding.user_id, '') ELSE '' END \
+                             AND COALESCE(copy.owner_team_id, '00000000-0000-0000-0000-000000000000'::uuid) \
+                                 = CASE WHEN binding.scope_kind = 'team' \
+                                 THEN COALESCE(binding.team_id, '00000000-0000-0000-0000-000000000000'::uuid) \
+                                 ELSE '00000000-0000-0000-0000-000000000000'::uuid END)))"
+            )
+        }
         PropertyMatchValue::SelectOption(option_id) => {
             format!("ep_prop.values->'value' ? '{option_id}'")
         }
         PropertyMatchValue::EntityRef(entity_id) => format!(
             "ep_prop.values->'value' @> jsonb_build_array(jsonb_build_object('entity_id', '{entity_id}'))"
         ),
+        // Only Status options have a group, stored with each Status value.
+        PropertyMatchValue::OptionGroup(group)
+            if property_definition_id.to_string() == STATUS_PROPERTY_ID =>
+        {
+            format!("ep_prop.status_option_group = '{group}'")
+        }
+        PropertyMatchValue::OptionGroup(_) => return "FALSE".to_owned(),
     };
     let entity_type_clause = match entity_type {
         Some(et) => format!("AND ep_prop.entity_type = '{et}'"),
         None => String::new(),
     };
+    // Fenced so the probe stays per candidate: the Status predicate's OR on
+    // an unindexed column could otherwise plan as a semi-join over every
+    // Status row (see Soup's `per_candidate_property_exists`).
     format!(
         r#"EXISTS (
-            SELECT 1 FROM entity_properties ep_prop
-            WHERE ep_prop.entity_id = fa.entity_id
-            {entity_type_clause}
-            AND ep_prop.property_definition_id = '{property_definition_id}'
-            AND {value_predicate}
+            SELECT 1 FROM (
+                SELECT ep_prop.entity_id, ep_prop.values, ep_prop.status_source_option_id,
+                    ep_prop.status_option_group
+                FROM entity_properties ep_prop
+                WHERE ep_prop.entity_id = fa.entity_id
+                {entity_type_clause}
+                AND ep_prop.property_definition_id = '{property_definition_id}'
+                OFFSET 0
+            ) ep_prop
+            WHERE {value_predicate}
         )"#
     )
 }
 
 /// Matches documents uploaded from an email attachment whose message was sent
-/// by, or addressed to, an address matching `email`.
+/// by, or addressed to, an address matching `email`, through an attachment the
+/// message does not show inline (an inline signature image is not a file the
+/// people exchanged). An attachment whose fact is not computed yet counts as
+/// not inline.
 fn email_attachment_participant_predicate(email: &Email) -> String {
     let address_predicate = match email {
         Email::Complete(address) => format!(
@@ -346,6 +394,7 @@ fn email_attachment_participant_predicate(email: &Email) -> String {
             SELECT 1
             FROM document_email de
             JOIN email_attachments ea ON ea.id = de.email_attachment_id
+                AND ea.shown_inline IS NOT TRUE
             JOIN email_messages m ON m.id = ea.message_id
             JOIN LATERAL (
                 SELECT m.from_contact_id AS contact_id

@@ -27,7 +27,7 @@
 
 ## Checks
 
-- `cargo test -p email_api_client_outbound --all-features`. The Outlook
+- `just rust-test -p email_api_client_outbound --all-features`. The Outlook
   calendar mutation tests in `src/outlook/calendar/test/mutations.rs` drive
   the calendar domain service against Postgres through `#[sqlx::test]`, so
   they need the local test database from
@@ -53,8 +53,9 @@
   through `request`/`conditional_request` rather than the raw client. A GET
   whose 404 means "there is none" (a contact without a photo) uses
   `optional_request`, so the 404 is not a span error. Use
-  `graph_request` only when a caller must branch on the Graph status, error
-  code, or request id; the others drop them.
+  `graph_request` when a caller needs the Graph status, error code or
+  request id. Calendar sync saves the status and bounded code for failed
+  reads. Keep response bodies out of logs and stored errors.
 - `outlook.graph_request` is the Graph telemetry contract the Outlook sync
   monitors in `infra/stacks/monitoring` read. Every attempt records
   `outlook.throttle_origin` (`gate`, `graph` or `none`), and a request Graph
@@ -64,7 +65,9 @@
   a span error and logs at DEBUG. The span sets `operation.name` because
   Datadog files a client span with an HTTP method as `http.client.request`,
   and its `url.template` comes from `outlook/route.rs`, which keeps only
-  known Graph path words so ids and user-chosen names never reach it. Record
+  known Graph path words so ids and user-chosen names never reach it.
+  Requests to an attachment upload session's preauthorized URL record
+  `/{upload_session}`: that URL names the user and carries a credential. Record
   numeric fields as `i64`; unsigned values reach the collector as strings.
 - Graph reads `$top` on a delta request as a cap on the whole round, not a
   page size: it stops at that many items and returns the deltaLink, so the

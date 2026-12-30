@@ -32,6 +32,10 @@ const mocks = vi.hoisted(() => ({
   loadMoreContacts: vi.fn(async () => {}),
   calendarEvents:
     [] as import('../../../utils/mentionsUtils').CalendarEventMentionItem[],
+  pipelines: [] as import('../../../utils/mentionsUtils').PipelineMentionItem[],
+  databaseRows:
+    [] as import('../../../utils/mentionsUtils').DatabaseRowMentionItem[],
+  databaseRowSearchEnabled: undefined as (() => boolean) | undefined,
 }));
 
 vi.mock('@app/features/crm/record-adapter', () => ({
@@ -64,6 +68,16 @@ vi.mock('@app/features/routines/routine-mentions', () => ({
             },
           ]
         : [],
+}));
+
+vi.mock('@app/features/crm/pipeline-mentions', () => ({
+  usePipelineMentionSource: (
+    _searchTerm: () => string,
+    enabled: () => boolean
+  ) => ({
+    items: () => (enabled() ? mocks.pipelines : []),
+    isLoading: () => false,
+  }),
 }));
 
 vi.mock('@app/lib/analytics/analytics-context', () => ({
@@ -202,6 +216,17 @@ vi.mock('./hooks/useBookingLinkMention', () => ({
 vi.mock('./hooks/useCalendarEventMention', () => ({
   useCalendarEventMention: () => ({ events: () => mocks.calendarEvents }),
 }));
+vi.mock('./hooks/useDatabaseRowMention', () => ({
+  useDatabaseRowMention: (options: { enabled: () => boolean }) => {
+    mocks.databaseRowSearchEnabled = options.enabled;
+    return {
+      rows: () => (options.enabled() ? mocks.databaseRows : []),
+      isLoading: () => false,
+      error: () => undefined,
+      retry: () => {},
+    };
+  },
+}));
 vi.mock('@core/component/EntityIcon', () => ({ EntityIcon: () => null }));
 vi.mock('@core/component/UserIcon', () => ({ UserIcon: () => null }));
 vi.mock('@ui', () => ({
@@ -252,10 +277,108 @@ afterEach(() => {
   mocks.loadMoreContacts.mockReset();
   mocks.loadMoreContacts.mockImplementation(async () => {});
   mocks.calendarEvents = [];
+  mocks.pipelines = [];
+  mocks.databaseRows = [];
+  mocks.databaseRowSearchEnabled = undefined;
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
   Element.prototype.scrollIntoView = originalScrollIntoView;
+});
+
+const tabPeople: IUser[] = [
+  {
+    id: 'macro|ada@example.com',
+    name: 'Ada Lovelace',
+    email: 'ada@example.com',
+  },
+  {
+    id: 'macro|grace@example.com',
+    name: 'Grace Hopper',
+    email: 'grace@example.com',
+  },
+];
+
+function openTabMenu(search: string, onTab?: (...args: unknown[]) => void) {
+  Element.prototype.scrollIntoView = vi.fn();
+  const menu = createMenuOperations();
+  menu.setSearchTerm(search);
+  menu.openMenu();
+  const onPick = vi.fn();
+  render(() => (
+    <MentionsMenu
+      menu={menu}
+      entities={() => []}
+      users={() => tabPeople}
+      sources={['users']}
+      anchor={document.createElement('div')}
+      onPick={onPick}
+      onTab={onTab}
+    />
+  ));
+  return { menu, onPick };
+}
+
+const person = (name: string) =>
+  expect.objectContaining({
+    kind: 'user',
+    data: expect.objectContaining({ name }),
+  });
+
+it.each([
+  { search: 'grace', keys: [], shift: false, chosen: 'Grace Hopper' },
+  { search: '', keys: ['ArrowDown'], shift: false, chosen: 'Grace Hopper' },
+  { search: '', keys: [], shift: true, chosen: undefined },
+])(
+  'leaves on Tab with the item it chooses instead of moving the highlight (search $search, keys $keys)',
+  ({ search, keys, shift, chosen }) => {
+    const onTab = vi.fn();
+    const { onPick } = openTabMenu(search, onTab);
+    for (const key of keys) fireEvent.keyDown(document, { key });
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: shift });
+    expect(onTab).toHaveBeenCalledExactlyOnceWith(
+      shift ? -1 : 1,
+      chosen === undefined ? undefined : person(chosen)
+    );
+    expect(onPick).not.toHaveBeenCalled();
+  }
+);
+
+it('chooses the row the pointer highlighted on Tab', () => {
+  const onTab = vi.fn();
+  openTabMenu('', onTab);
+  // The menu ignores the pointer while a key is down.
+  fireEvent.keyUp(document, { key: 'Shift' });
+  fireEvent.mouseMove(screen.getByTitle('Grace Hopper grace@example.com'));
+  fireEvent.keyDown(document, { key: 'Tab' });
+  expect(onTab).toHaveBeenCalledExactlyOnceWith(1, person('Grace Hopper'));
+});
+
+it('chooses nothing on Tab once a search that moved the highlight is cleared', async () => {
+  vi.useFakeTimers();
+  const onTab = vi.fn();
+  const { menu } = openTabMenu('', onTab);
+  fireEvent.keyDown(document, { key: 'ArrowDown' });
+  menu.setSearchTerm('zz');
+  await vi.advanceTimersByTimeAsync(100);
+  menu.setSearchTerm('');
+  await vi.advanceTimersByTimeAsync(100);
+  fireEvent.keyDown(document, { key: 'Tab' });
+  expect(onTab).toHaveBeenCalledExactlyOnceWith(1, undefined);
+});
+
+it('leaves Tab to an input method while text is composing', () => {
+  const onTab = vi.fn();
+  openTabMenu('grace', onTab);
+  fireEvent.keyDown(document, { key: 'Tab', isComposing: true });
+  expect(onTab).not.toHaveBeenCalled();
+});
+
+it('moves the highlight on Tab where nothing takes Tab', () => {
+  const { onPick } = openTabMenu('');
+  fireEvent.keyDown(document, { key: 'Tab' });
+  fireEvent.keyDown(document, { key: 'Enter' });
+  expect(onPick).toHaveBeenCalledExactlyOnceWith(person('Grace Hopper'));
 });
 
 it('keeps matching category and row nodes mounted across typing and updated people', async () => {
@@ -612,6 +735,46 @@ it('offers calendar events and picks one', () => {
   expect(onPick).toHaveBeenCalledWith(mocks.calendarEvents[0]);
 });
 
+it.each([
+  { sources: undefined, listed: false },
+  { sources: ['users', 'databaseRows'] as MentionBucketId[], listed: true },
+])(
+  'lists database rows only where the menu asks for them (sources $sources)',
+  ({ sources, listed }) => {
+    Element.prototype.scrollIntoView = vi.fn();
+    mockNoEmails();
+    mocks.databaseRows = [
+      {
+        kind: 'databaseRow',
+        id: 'row-1',
+        data: {
+          id: 'row-1',
+          tableId: 'table-1',
+          databaseId: 'database-1',
+          title: 'Quarterly plan',
+          tableName: 'Table',
+          databaseName: 'Plans',
+          updatedAt: '2026-12-10T00:00:00Z',
+        },
+      },
+    ];
+    const menu = createMenuOperations();
+    menu.openMenu();
+    render(() => (
+      <MentionsMenu
+        menu={menu}
+        users={() => []}
+        sources={sources}
+        anchor={document.createElement('div')}
+        onPick={vi.fn()}
+      />
+    ));
+    expect(mocks.databaseRowSearchEnabled?.()).toBe(listed);
+    expect(screen.queryByText('Database rows') !== null).toBe(listed);
+    expect(screen.queryByText('Quarterly plan') !== null).toBe(listed);
+  }
+);
+
 it('opens cell pickers without replaying the menu entrance animation', () => {
   const menu = createMenuOperations();
   menu.openMenu();
@@ -729,6 +892,45 @@ it("offers the viewer's routines to share by mention, only in channel composers"
     />
   ));
   expect(screen.queryByText('Routines')).toBeNull();
+});
+
+it('offers pipelines wherever the menu lists every source, and picks one', () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  mockNoEmails();
+  mocks.pipelines = [
+    {
+      kind: 'pipeline',
+      id: 'pipeline-1',
+      data: { id: 'pipeline-1', name: 'Hiring' },
+    },
+  ];
+  const menu = createMenuOperations();
+  menu.openMenu();
+  const onPick = vi.fn();
+  render(() => (
+    <MentionsMenu
+      menu={menu}
+      users={() => []}
+      anchor={document.createElement('div')}
+      onPick={onPick}
+    />
+  ));
+  expect(screen.getByText('Pipelines')).toBeTruthy();
+  fireEvent.click(screen.getByText('Hiring'));
+  expect(onPick).toHaveBeenCalledExactlyOnceWith(mocks.pipelines[0]);
+  cleanup();
+
+  menu.openMenu();
+  render(() => (
+    <MentionsMenu
+      menu={menu}
+      users={() => []}
+      sources={['users', 'crm']}
+      anchor={document.createElement('div')}
+      onPick={vi.fn()}
+    />
+  ));
+  expect(screen.queryByText('Pipelines')).toBeNull();
 });
 
 it('marks an offline agent and refuses to mention it', () => {

@@ -18,7 +18,7 @@ use agent_mailbox_outbound::pg::{
 };
 use agent_mailbox_outbound::rollout::CreatorRollout;
 use anyhow::Context;
-use feature_flags_outbound::posthog::PostHogFeatureFlags;
+use feature_flags_outbound::FeatureFlagsClient;
 use hosted_runtimes_outbound::pg::PgComputerAgents;
 use macro_env::Environment;
 use service_urls::{DeadSimpleApiUrl, EmailServiceUrl};
@@ -33,7 +33,7 @@ pub(crate) type AgentMailboxSvc = AgentMailboxService<
     PgAgentMailboxRepository,
     DeadSimple,
     PgAgentDirectory,
-    CreatorRollout<PgAgentCreators, PostHogFeatureFlags>,
+    CreatorRollout<PgAgentCreators, FeatureFlagsClient>,
     BrokerMailEvents<EmailEventBroker>,
 >;
 
@@ -68,7 +68,7 @@ const WALKS_PER_ROUND: u8 = 10;
 pub(crate) fn agent_mailboxes(
     config: &Config,
     db: sqlx::PgPool,
-    flags: Option<PostHogFeatureFlags>,
+    flags: Option<FeatureFlagsClient>,
     broker: EmailEventBroker,
 ) -> anyhow::Result<AgentMailboxSvc> {
     let api_key = ApiKey::new(config.deadsimple_api_key.as_ref().to_owned());
@@ -110,8 +110,8 @@ pub(crate) fn mail_snapshots(
 }
 
 /// The operator's `mail` commands (the teammates control plane's `mail`
-/// area, `POST /internal/admin/mail`) over this environment's mailboxes and
-/// the provider account.
+/// area, served by the internal gRPC `MailAdmin`) over this environment's
+/// mailboxes and the provider account.
 pub(crate) type MailAdminSvc = MailboxAdmin<Arc<AgentMailboxSvc>, DeadSimple>;
 
 /// The mail admin over `mailboxes` and its own client of the provider.

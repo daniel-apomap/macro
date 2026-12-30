@@ -3,7 +3,7 @@
  * slide, and the in-place animation preview.
  */
 
-import { t } from '@app/lib/i18n';
+import { PaneShell } from '@core/component/OfficeSidePane/frame';
 import type {
   AnimationOutline,
   DeckOutline,
@@ -25,7 +25,6 @@ import {
   clickSteps,
   groupLength,
 } from '../core/animation-timeline';
-import { PaneShell } from './pane-controls';
 import { AnimationIcon, localizedEffectLabel } from './ribbon/animations-tab';
 import type { RibbonEnv } from './ribbon/ribbon';
 import { ShowCanvas } from './show-canvas';
