@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO imap_move_reservations (link_id, folder_id, message_id, fingerprint, reserved_at)\n            SELECT DISTINCT ON (l.folder_id, l.message_id)\n                l.link_id,\n                l.folder_id,\n                l.message_id,\n                l.fingerprint,\n                $3\n            FROM jsonb_to_recordset($2::jsonb) AS d (folder_id text, uid_validity bigint, uid bigint,\n                message_id text)\n            JOIN imap_message_locations l\n                ON l.link_id = $1\n                    AND l.folder_id = d.folder_id\n                    AND l.uid_validity = d.uid_validity\n                    AND l.uid = d.uid\n            WHERE l.vanished_at IS NOT NULL\n                AND l.message_id IS DISTINCT FROM d.message_id\n                AND NOT EXISTS (\n                    SELECT 1 FROM imap_message_locations other\n                    WHERE other.link_id = $1\n                        AND other.message_id = l.message_id\n                        AND other.vanished_at IS NULL)\n            ORDER BY l.folder_id, l.message_id, l.uid\n            ON CONFLICT (link_id, folder_id, message_id) DO UPDATE SET\n                fingerprint = EXCLUDED.fingerprint,\n                reserved_at = EXCLUDED.reserved_at\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea81e271c5b131b216cc3566b337c74e590dfd6c4ae9308e1e47c686479ac9ee"
+}

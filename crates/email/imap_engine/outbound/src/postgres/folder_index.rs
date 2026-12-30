@@ -227,6 +227,61 @@ pub(super) async fn upsert_locations(
     Ok(())
 }
 
+/// Keep the ids that `records` are about to overwrite. A folder that was missing from
+/// one listing returns with its epoch and UIDs, so its pending vanishes hold the very
+/// keys its rows are written to again, first without a message while their headers are
+/// fetched. Overwriting one would lose the only link between the message and its id: the
+/// arrival would take a fresh id and the old message could never be read or expire. The
+/// id moves to a reservation for the same folder instead, which the arrival claims by
+/// fingerprint and which expires if another message has the UID now. A message that is
+/// live elsewhere needs none.
+async fn reserve_overwritten_ids(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    link: Uuid,
+    records: &[LocationRecord<'_>],
+    now: DateTime<Utc>,
+) -> Result<(), Error> {
+    for chunk in records.chunks(RECORD_CHUNK) {
+        let data = serde_json::to_value(chunk).map_err(|_| Error::Invalid)?;
+        sqlx::query!(
+            r#"
+            INSERT INTO imap_move_reservations (link_id, folder_id, message_id, fingerprint, reserved_at)
+            SELECT DISTINCT ON (l.folder_id, l.message_id)
+                l.link_id,
+                l.folder_id,
+                l.message_id,
+                l.fingerprint,
+                $3
+            FROM jsonb_to_recordset($2::jsonb) AS d (folder_id text, uid_validity bigint, uid bigint,
+                message_id text)
+            JOIN imap_message_locations l
+                ON l.link_id = $1
+                    AND l.folder_id = d.folder_id
+                    AND l.uid_validity = d.uid_validity
+                    AND l.uid = d.uid
+            WHERE l.vanished_at IS NOT NULL
+                AND l.message_id IS DISTINCT FROM d.message_id
+                AND NOT EXISTS (
+                    SELECT 1 FROM imap_message_locations other
+                    WHERE other.link_id = $1
+                        AND other.message_id = l.message_id
+                        AND other.vanished_at IS NULL)
+            ORDER BY l.folder_id, l.message_id, l.uid
+            ON CONFLICT (link_id, folder_id, message_id) DO UPDATE SET
+                fingerprint = EXCLUDED.fingerprint,
+                reserved_at = EXCLUDED.reserved_at
+            "#,
+            link,
+            data,
+            now,
+        )
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    }
+    Ok(())
+}
+
 pub(super) async fn delete_locations(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     link: Uuid,
@@ -1289,6 +1344,7 @@ impl FolderIndex for PgRepository {
                 .iter()
                 .map(|(key, uid, reason)| LocationRecord::unreadable(key, *uid, reason)),
         );
+        reserve_overwritten_ids(&mut tx, link, &records, now).await?;
         upsert_locations(&mut tx, link, &records).await?;
         let stale = commit
             .stale

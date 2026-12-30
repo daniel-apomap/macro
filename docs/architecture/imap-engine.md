@@ -93,7 +93,10 @@ identical independent delivery takes its own id. Macro's own
 MOVE with COPYUID writes the destination location directly, so it is never an
 arrival. A vanished location stays matchable for ten minutes (`VANISHED_WINDOW`);
 the folder journal records the removal at once, and the message row is deleted
-only when the window passes without a live location. When a vanish is seen after
+only when the window passes without a live location. A folder left out of one LIST
+returns with the same epoch and UIDs, so its arrivals are written over its own
+pending vanishes: the id moves to a reservation for that folder first, and the
+arrival claims it by fingerprint once its header is read. When a vanish is seen after
 its destination (for example, an Inbox IDLE pass sees the arrival before the
 five-minute STATUS pass sees the source), the fresh-id arrival is relinked to the
 older id: its location takes the old id, the fresh message row goes, and both
