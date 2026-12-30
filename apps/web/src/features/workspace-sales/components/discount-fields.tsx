@@ -1,8 +1,8 @@
 import { t } from '@app/lib/i18n';
-import { Input, NumberUnitInput, Tabs } from '@ui';
+import { Input, Tabs } from '@ui';
 import { createSignal, Show } from 'solid-js';
 import type { Discount } from '../core/pricing';
-import { Field, FieldGroup, PriceInput } from './fields';
+import { Field, FieldGroup, NumberInput, PriceInput } from './fields';
 
 /** A reduction in percent or euros. Zero means there is none. */
 function DiscountField(props: {
@@ -27,6 +27,7 @@ function DiscountField(props: {
             <PriceInput
               label={props.label}
               value={amount()}
+              isDisabled={props.disabled}
               onChange={(next) => {
                 if ((next ?? 0) !== amount())
                   props.onChange(
@@ -36,27 +37,21 @@ function DiscountField(props: {
             />
           }
         >
-          <NumberUnitInput
-            rawValue={percent()}
-            onRawValueChange={(next) => {
-              if (!Number.isFinite(next) || next === percent()) return;
-              props.onChange(
-                next > 0 ? { kind: 'percent', percent: next } : null
-              );
+          <NumberInput
+            label={props.label}
+            value={percent()}
+            onChange={(next) => {
+              if ((next ?? 0) !== percent())
+                props.onChange(
+                  next ? { kind: 'percent', percent: next } : null
+                );
             }}
-            minValue={0}
-            maxValue={100}
-            formatOptions={{ maximumFractionDigits: 1 }}
-            disabled={props.disabled}
-          >
-            <NumberUnitInput.Frame size="md">
-              <NumberUnitInput.Input
-                aria-label={props.label}
-                class="w-[7ch] text-right"
-              />
-              <NumberUnitInput.Unit>%</NumberUnitInput.Unit>
-            </NumberUnitInput.Frame>
-          </NumberUnitInput>
+            unit="%"
+            min={0}
+            max={100}
+            maxDecimals={1}
+            isDisabled={props.disabled}
+          />
         </Show>
         <Tabs
           aria-label={t('sales.discountUnit', { name: props.label })}

@@ -198,16 +198,17 @@ export function StockProducts(props: {
           }}
         />
       </Show>
-      <Show when={counting()}>
+      {/* Keyed: the closing dialog still reads its product. */}
+      <Show when={counting()} keyed>
         {(product) => (
           <CountDialog
-            product={product()}
+            product={product}
             isPending={change.isPending}
             onClose={() => setCounting(undefined)}
             onSave={(body) =>
               save(
-                { path: `products/${product().id}/count`, body },
-                product().name,
+                { path: `products/${product.id}/count`, body },
+                product.name,
                 () => setCounting(undefined)
               )
             }

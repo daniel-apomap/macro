@@ -13,9 +13,10 @@ import {
   defaultSettings,
   type Settings,
 } from '../../../../../services/workspace-sales/shared/settings';
-import type {
-  OrderDetails,
-  Stock,
+import {
+  countSchema,
+  type OrderDetails,
+  type Stock,
 } from '../../../../../services/workspace-sales/shared/stock';
 import { type Answer, all, none, OWNER, serve, startCatalog } from './service';
 
@@ -329,7 +330,7 @@ function stockService() {
     isSample: false,
     serials: [],
   };
-  const stock: Stock = {
+  let stock: Stock = {
     products: [
       product(readerId, 'Card reader', 2),
       product(coverId, 'Cover', 3),
@@ -357,6 +358,16 @@ function stockService() {
         return { json: stock };
       case `GET /sales/orders/${orderId}`:
         return { json: order };
+      case `POST /sales/products/${coverId}/count`: {
+        const { counted } = countSchema.parse(body);
+        stock = {
+          ...stock,
+          products: stock.products.map((entry) =>
+            entry.id === coverId ? { ...entry, onHand: counted } : entry
+          ),
+        };
+        return { json: stock };
+      }
       case `POST /sales/orders/${orderId}/ship`:
         shipped.push(body);
         Object.assign(order, {
@@ -405,6 +416,27 @@ test('a parcel takes the scanned device and what is in stock', async ({
       carrier: { kind: 'other', name: 'Courier' },
     },
   ]);
+});
+
+test('a counted product shows the new stock and closes its dialog', async ({
+  page,
+  baseURL,
+}) => {
+  const { answer } = stockService();
+  await serve(page, baseURL ?? '', { answer });
+  await page.goto(`${FIXTURE}?page=stock&tab=products`);
+  await page.getByRole('button', { name: 'Actions for Cover' }).click(visible);
+  await page.getByRole('menuitem', { name: 'Correct count' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('spinbutton', { name: 'Counted' }).fill('12');
+  await dialog.getByLabel('Reason').fill('Count');
+  await dialog.getByRole('button', { name: 'Book' }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Cover saved')).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: '12', exact: true })
+  ).toBeVisible();
 });
 
 test('the forecast follows an assumption, and sample data stays apart', async ({

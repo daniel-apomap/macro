@@ -56,6 +56,7 @@ export function NumberInput(props: {
   min: number;
   max: number;
   maxDecimals: number;
+  isDisabled?: boolean;
   /** Take the focus when it appears, with the value selected. */
   isFocused?: boolean;
 }) {
@@ -84,6 +85,7 @@ export function NumberInput(props: {
         }
         minValue={props.min}
         maxValue={props.max}
+        disabled={props.isDisabled}
         formatOptions={{ maximumFractionDigits: props.maxDecimals }}
       >
         <NumberUnitInput.Frame size="md">
@@ -93,7 +95,10 @@ export function NumberInput(props: {
             class="w-[10ch] text-right"
           />
           <Show when={props.unit}>
-            <NumberUnitInput.Unit>{props.unit}</NumberUnitInput.Unit>
+            {/* As wide for % as for €, so switching moves nothing. */}
+            <NumberUnitInput.Unit class="min-w-8">
+              {props.unit}
+            </NumberUnitInput.Unit>
           </Show>
         </NumberUnitInput.Frame>
       </NumberUnitInput>
@@ -108,6 +113,7 @@ export function PriceInput(props: {
   label: string;
   value: number | null;
   onChange: (cents: number | null) => void;
+  isDisabled?: boolean;
   isFocused?: boolean;
 }) {
   return (
@@ -121,6 +127,7 @@ export function PriceInput(props: {
       min={0}
       max={highestEuros}
       maxDecimals={2}
+      isDisabled={props.isDisabled}
       isFocused={props.isFocused}
     />
   );
