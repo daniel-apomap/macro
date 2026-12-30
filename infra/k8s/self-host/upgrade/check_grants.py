@@ -37,6 +37,8 @@ SERVICES = {
     "document_storage_service": ("storage_role", True, [
         "storage-api/route-all/grants.sql", "storage-api/route-all/release-grants.sql",
         "storage-api/queue/grants.sql", "storage-api/drive-files/grants.sql",
+        "storage-api/drive-files/processing/search-grants.sql",
+        "storage-api/data-workflows/crm-merge/gate-grants.sql",
         "../../../crates/search/search_service/self_host_search_grants.sql"]),
     "agent_harness_service": ("agents_role", True, [
         "agents/grants.sql", "agents/mail/grants.sql", "agents/calendar/grants.sql"]),
@@ -45,7 +47,9 @@ SERVICES = {
     "notification_service": ("notification_role", False, ["notifications/rest-grants.sql"]),
     "connection_gateway": ("gateway_role", False, ["connections/gateway-grants.sql"]),
     "static_file_service": ("static_files_role", False, ["static-files/grants.sql"]),
-    "workspace_documents": ("documents_role", False, ["web/documents-grants.sql"]),
+    "workspace_documents": ("documents_role", False, [
+        "web/documents-grants.sql", "storage-api/data-workflows/form-layout/grants.sql",
+        "storage-api/tasks-projects/descriptions/grants.sql"]),
 }
 TEST_PATH = re.compile(r"(^|/)(tests?|test_[a-z_]*|[a-z_]*_tests?|testing|fixtures?|benches|examples)(/|\.rs$)")
 LITERAL = re.compile(r'r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"', re.S)
