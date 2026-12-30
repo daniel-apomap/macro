@@ -109,6 +109,7 @@ spec:
             # declares stops startup.
             - {name: FEATURE_FLAGS_SOURCE, value: selfhost}
             - {name: FEATURE_FLAGS_ENABLED, value: "enable-event-routines,enable-routine-suggestions"}
+            - {name: POSTHOG_API_KEY, value: unused}
             # These values are filenames in the Secret volume, not credentials.
             - {name: JWT_SECRET_KEY, value: JWT_SECRET_KEY}
             - {name: MACRO_API_TOKEN_PUBLIC_KEY, value: MACRO_API_TOKEN_PUBLIC_KEY}

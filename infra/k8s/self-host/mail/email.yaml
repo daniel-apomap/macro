@@ -45,6 +45,7 @@ data:
   # declares stops startup. The workers read list-aware contact messages.
   FEATURE_FLAGS_SOURCE: selfhost
   FEATURE_FLAGS_ENABLED: contacts-list-writes
+  POSTHOG_API_KEY: unused
   # These values are filenames in the Secret volume, not credentials.
   JWT_SECRET_KEY: JWT_SECRET_KEY
   MACRO_API_TOKEN_PUBLIC_KEY: MACRO_API_TOKEN_PUBLIC_KEY

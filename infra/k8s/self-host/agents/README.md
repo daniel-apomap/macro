@@ -190,9 +190,9 @@ on the harness so that only plain sends work.
 Placeholders are safe because egress allows only the peers and Mistral and
 every AWS client points at a closed port (`AWS_ENDPOINT_URL=http://127.0.0.1:1`).
 Leave provider keys such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-`DAYTONA_API_KEY` and `TAVILY_API_KEY` unset. Do not set `TYPESAFE_API_KEY`,
-`POSTHOG_API_KEY` or the Cloudflare pair to an empty string: empty fails
-startup, unset turns the feature off. Do not set `APP_SECRETS_JSON`; it
+`DAYTONA_API_KEY` and `TAVILY_API_KEY` unset. Do not set `TYPESAFE_API_KEY`
+or the Cloudflare pair to an empty string: empty fails startup, unset turns
+the feature off. `POSTHOG_API_KEY` must exist but is never used. Do not set `APP_SECRETS_JSON`; it
 replaces every individual setting. If `MISTRAL_API_BASE_URL` changes, change
 [`mistral-egress.yaml`](mistral-egress.yaml) too.
 
