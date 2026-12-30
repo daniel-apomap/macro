@@ -5,6 +5,7 @@ import { getIconConfig } from '@core/component/EntityIcon';
 import { isTouchDevice } from '@core/mobile/isTouchDevice';
 import CaretDownIcon from '@icon/system/regular/caret-down.svg';
 import CheckIcon from '@icon/system/regular/check.svg';
+import FileTextIcon from '@icon/system/regular/file-text.svg';
 import SquaresFourIcon from '@icon/system/regular/squares-four.svg';
 import UsersIcon from '@icon/system/regular/users.svg';
 import { Button, Tabs } from '@ui';
@@ -23,6 +24,7 @@ const SECTION_ICONS: Record<
   tasks: getIconConfig('task').icon,
   projects: getIconConfig('initiative').icon,
   calls: getIconConfig('call').icon,
+  sales: FileTextIcon,
 };
 
 const STEPS: Record<string, (index: number, count: number) => number> = {

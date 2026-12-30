@@ -232,6 +232,11 @@ function CompanyContent(props: CompanyProps) {
                 <Match when={section() === 'calls'}>
                   <RecordCallsSection scope={scope()} onFailure={readRecord} />
                 </Match>
+                <Match when={section() === 'sales'}>
+                  <RecordOverview>
+                    <CompanySales companyId={props.companyId} isPage />
+                  </RecordOverview>
+                </Match>
               </Switch>
             </div>
           </div>

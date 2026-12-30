@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'solid-js';
+import { useSeesCompanySales } from '../workspace-sales/company-sales';
 import { RecordTabs } from './components/record-tabs';
 import { CrmProvider } from './context/crm-context';
-import { COMPANY_SECTIONS, type CompanySection } from './core/record';
+import { type CompanySection, companySections } from './core/record';
 import { createAppCrmContext } from './crm-adapter';
 import { Company as View } from './views/company-detail';
 import { CompanyRecordActions as RecordActions } from './views/record-actions';
@@ -23,14 +24,14 @@ export function CompanyTabs(props: {
   onChange: (section: CompanySection) => void;
   compact?: boolean;
 }) {
+  const seesSales = useSeesCompanySales();
+  const sections = () => companySections(seesSales());
   const tabsRef = useRecordTabKeys({
-    sections: () => COMPANY_SECTIONS,
+    sections,
     value: () => props.value,
     onChange: (section) => props.onChange(section),
   });
-  return (
-    <RecordTabs sections={COMPANY_SECTIONS} tabsRef={tabsRef} {...props} />
-  );
+  return <RecordTabs sections={sections()} tabsRef={tabsRef} {...props} />;
 }
 
 /** The record's actions and Share, for a host's top bar. */

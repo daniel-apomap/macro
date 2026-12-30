@@ -7,6 +7,7 @@ import { queryReadyGate } from '@queries/gate';
 import { Button } from '@ui';
 import { createSignal, For, type JSX, Show } from 'solid-js';
 import { DeviceDialog } from '../components/device-dialog';
+import type { CompanySales } from '../core/quote';
 import type { Device } from '../core/stock';
 import { useSalesPermissions } from '../queries/access';
 import { useCompanySalesQuery } from '../queries/stock';
@@ -14,17 +15,21 @@ import { QuoteRow, useNewQuote } from './quote-list';
 import { DeviceRow } from './stock-devices';
 import { OrderRow } from './stock-orders';
 
-/** Rows shown before someone asks for all of them. */
+/** Rows the overview shows before someone asks for all of them. */
 const previewCount = 5;
 
 function Group<T>(props: {
   title: string;
   entries: T[];
+  /** Shows only the first rows, with a button for the rest. */
+  isPreview?: boolean;
   children: (entry: T) => JSX.Element;
 }) {
   const [showsAll, setShowsAll] = createSignal(false);
   const shown = () =>
-    showsAll() ? props.entries : props.entries.slice(0, previewCount);
+    showsAll() || !props.isPreview
+      ? props.entries
+      : props.entries.slice(0, previewCount);
   return (
     <Show when={props.entries.length > 0}>
       <div class="grid gap-1">
@@ -47,21 +52,102 @@ function Group<T>(props: {
   );
 }
 
-/** What a company was offered, has ordered and has in use. */
-export function CompanySalesView(props: { companyId: string }) {
+function NewQuoteButton(props: { companyId: string }) {
+  const permissions = useSalesPermissions();
+  const newQuote = useNewQuote();
+  return (
+    <Show when={permissions()?.quotes}>
+      <Button
+        variant="secondary"
+        size="sm"
+        loading={newQuote.isPending()}
+        onClick={() =>
+          fireAndForget(
+            newQuote.start({ id: props.companyId }),
+            'sales-company'
+          )
+        }
+      >
+        <PlusIcon class="size-3.5" />
+        {t('sales.newQuote')}
+      </Button>
+    </Show>
+  );
+}
+
+/** A company's quotes, orders and devices, or that there are none. */
+function CompanySalesLists(props: { companyId: string; isPreview?: boolean }) {
   const permissions = useSalesPermissions();
   const query = useCompanySalesQuery(() => props.companyId);
-  const newQuote = useNewQuote();
-  const [isOpen, setIsOpen] = createSignal(true);
   const [device, setDevice] = createSignal<Device>();
   const known = () => (queryReadyGate(query) ? query.data : undefined);
-  const isEmpty = () => {
-    const data = known();
-    return (
-      data !== undefined &&
-      data.quotes.length + data.orders.length + data.devices.length === 0
-    );
-  };
+  const isEmpty = (data: CompanySales) =>
+    data.quotes.length + data.orders.length + data.devices.length === 0;
+  return (
+    <>
+      <Show when={query.isError && !known()}>
+        <p class="text-xs text-ink/60">{t('sales.companyFailed')}</p>
+      </Show>
+      <Show when={known()}>
+        {(data) => (
+          <Show
+            when={!isEmpty(data())}
+            fallback={
+              <p class="text-xs text-ink/60">{t('sales.companyEmpty')}</p>
+            }
+          >
+            <div class="@container/quotes grid gap-4">
+              <Group
+                title={t('sales.quotes')}
+                entries={data().quotes}
+                isPreview={props.isPreview}
+              >
+                {(quote) => (
+                  <QuoteRow quote={quote} today={data().today} hidesCompany />
+                )}
+              </Group>
+              <div class="@container/stock grid gap-4">
+                <Group
+                  title={t('stock.orders')}
+                  entries={data().orders}
+                  isPreview={props.isPreview}
+                >
+                  {(order) => <OrderRow order={order} hidesName />}
+                </Group>
+                <Group
+                  title={t('stock.devices')}
+                  entries={data().devices}
+                  isPreview={props.isPreview}
+                >
+                  {(entry) => (
+                    <DeviceRow
+                      device={entry}
+                      hidesCompany
+                      onOpen={() => setDevice(entry)}
+                    />
+                  )}
+                </Group>
+              </div>
+            </div>
+          </Show>
+        )}
+      </Show>
+      <Show when={device()} keyed>
+        {(open) => (
+          <DeviceDialog
+            device={open}
+            canMove={permissions()?.stock ?? false}
+            onClose={() => setDevice(undefined)}
+          />
+        )}
+      </Show>
+    </>
+  );
+}
+
+/** What a company was offered, has ordered and has in use, in its overview. */
+export function CompanySalesView(props: { companyId: string }) {
+  const [isOpen, setIsOpen] = createSignal(true);
   return (
     <section class="flex flex-col gap-2" aria-label={t('sales.title')}>
       <div class="flex items-center justify-between gap-3">
@@ -76,65 +162,24 @@ export function CompanySalesView(props: { companyId: string }) {
           </Show>
           <span class="text-xs">{t('sales.title')}</span>
         </button>
-        <Show when={permissions()?.quotes}>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={newQuote.isPending()}
-            onClick={() =>
-              fireAndForget(
-                newQuote.start({ id: props.companyId }),
-                'sales-company'
-              )
-            }
-          >
-            <PlusIcon class="size-3.5" />
-            {t('sales.newQuote')}
-          </Button>
-        </Show>
+        <NewQuoteButton companyId={props.companyId} />
       </div>
       <Show when={isOpen()}>
-        <Show when={query.isError && !known()}>
-          <p class="text-xs text-ink/60">{t('sales.companyFailed')}</p>
-        </Show>
-        <Show when={isEmpty()}>
-          <p class="text-xs text-ink/60">{t('sales.companyEmpty')}</p>
-        </Show>
-        <Show when={known()}>
-          {(data) => (
-            <div class="@container/quotes grid gap-4">
-              <Group title={t('sales.quotes')} entries={data().quotes}>
-                {(quote) => (
-                  <QuoteRow quote={quote} today={data().today} hidesCompany />
-                )}
-              </Group>
-              <div class="@container/stock grid gap-4">
-                <Group title={t('stock.orders')} entries={data().orders}>
-                  {(order) => <OrderRow order={order} hidesName />}
-                </Group>
-                <Group title={t('stock.devices')} entries={data().devices}>
-                  {(entry) => (
-                    <DeviceRow
-                      device={entry}
-                      hidesCompany
-                      onOpen={() => setDevice(entry)}
-                    />
-                  )}
-                </Group>
-              </div>
-            </div>
-          )}
-        </Show>
+        <CompanySalesLists companyId={props.companyId} isPreview />
       </Show>
-      <Show when={device()} keyed>
-        {(open) => (
-          <DeviceDialog
-            device={open}
-            canMove={permissions()?.stock ?? false}
-            onClose={() => setDevice(undefined)}
-          />
-        )}
-      </Show>
+    </section>
+  );
+}
+
+/** The same on the company's own Sales tab, every row at once. */
+export function CompanySalesPage(props: { companyId: string }) {
+  return (
+    <section class="flex flex-col gap-4" aria-label={t('sales.title')}>
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-sm font-medium">{t('sales.title')}</h2>
+        <NewQuoteButton companyId={props.companyId} />
+      </div>
+      <CompanySalesLists companyId={props.companyId} />
     </section>
   );
 }

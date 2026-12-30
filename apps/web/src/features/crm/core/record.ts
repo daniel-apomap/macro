@@ -75,6 +75,7 @@ export const COMPANY_SECTIONS = [
   'tasks',
   'projects',
   'calls',
+  'sales',
 ] as const;
 export const CONTACT_SECTIONS = [
   'overview',
@@ -84,6 +85,14 @@ export const CONTACT_SECTIONS = [
   'projects',
   'calls',
 ] as const;
+
+/** The company tabs for someone who does not work with sales. */
+const COMPANY_SECTIONS_WITHOUT_SALES = COMPANY_SECTIONS.filter(
+  (section) => section !== 'sales'
+);
+export function companySections(seesSales: boolean): readonly CompanySection[] {
+  return seesSales ? COMPANY_SECTIONS : COMPANY_SECTIONS_WITHOUT_SALES;
+}
 
 export type CompanySection = (typeof COMPANY_SECTIONS)[number];
 export type ContactSection = (typeof CONTACT_SECTIONS)[number];

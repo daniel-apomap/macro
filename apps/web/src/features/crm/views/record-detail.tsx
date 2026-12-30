@@ -24,19 +24,20 @@ import {
   Suspense,
   untrack,
 } from 'solid-js';
+import { useSeesCompanySales } from '../../workspace-sales/company-sales';
 import { RecordDetailError } from '../components/record-error';
 import { CrmRecordSkeleton } from '../components/record-skeleton';
 import { RecordTabs } from '../components/record-tabs';
 import { useCrmContext } from '../context/crm-context';
 import type { CrmCommentTarget } from '../context/workspace-context';
 import {
-  COMPANY_SECTIONS,
   CONTACT_SECTIONS,
   type CompanySection,
   type ContactSection,
   type CrmMergeSurvivor,
   type CrmRecordRef,
   type CrmRecordSection,
+  companySections,
   recordTrailName,
 } from '../core/record';
 import { Company } from './company-detail';
@@ -101,13 +102,15 @@ export function CrmRecordDetail(props: CrmRecordDetailProps) {
   });
   // Keep the selected identity available even if the detail body shows an error.
   onCleanup(useCrmContext().registerTaskComposerRecord(current));
+  const seesSales = useSeesCompanySales();
+  const shownCompanySections = () => companySections(seesSales());
   const companySection = (): CompanySection =>
-    sectionOf(COMPANY_SECTIONS, props.section);
+    sectionOf(shownCompanySections(), props.section);
   const contactSection = (): ContactSection =>
     sectionOf(CONTACT_SECTIONS, props.section);
   const recordTabsRef = useRecordTabKeys<CrmRecordSection>({
     sections: () =>
-      current().type === 'contact' ? CONTACT_SECTIONS : COMPANY_SECTIONS,
+      current().type === 'contact' ? CONTACT_SECTIONS : shownCompanySections(),
     value: () =>
       current().type === 'contact' ? contactSection() : companySection(),
     onChange: (section) => props.onSectionChange(section),
@@ -209,7 +212,7 @@ export function CrmRecordDetail(props: CrmRecordDetailProps) {
                 when={current().type === 'contact'}
                 fallback={
                   <RecordTabs
-                    sections={COMPANY_SECTIONS}
+                    sections={shownCompanySections()}
                     compact={compactTabs()}
                     value={companySection()}
                     onChange={props.onSectionChange}
