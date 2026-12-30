@@ -68,7 +68,6 @@ pub(crate) fn config_values() -> serde_json::Value {
         "DATABASE_URL": "postgres://user:password@localhost:5432/macrodb",
         "REDIS_URI": "redis://localhost:6379",
         "MCP_OAUTH_KMS_KEY_ID": "test-kms-id",
-        "AGENT_BROWSER_PROXY_KMS_KEY_ID": "test-kms-id",
         "HARNESS_BOT_ID": "00000000-0000-0000-0000-000000000001",
         "INTERNAL_API_KEY": "test-key",
         "POSTHOG_API_KEY": "phc_test",
@@ -82,7 +81,15 @@ pub(crate) fn config_values() -> serde_json::Value {
         "GITHUB_SYNC_APP_PEM_SECRET_KEY": "github-secret-name",
         "REPO_STORAGE_ROOT": "/data/agent-git",
         "MAX_REPO_SIZE_BYTES": 524288000,
-        "PUSHES_PER_MINUTE": 30,
+        "PUSHES_PER_MINUTE": 30
+    })
+}
+
+/// The keys only a hosted deployment has; [`Config`] refuses names it doesn't
+/// declare, and a self-hosted harness never loads these.
+fn hosted_brain_values() -> serde_json::Value {
+    serde_json::json!({
+        "AGENT_BROWSER_PROXY_KMS_KEY_ID": "test-kms-id",
         "LIVEKIT_API_KEY": "livekit-key",
         "LIVEKIT_API_SECRET": "livekit-secret",
         "OPENAI_API_KEY": "openai-key",
@@ -188,14 +195,7 @@ fn values() -> serde_json::Value {
         "AI_USAGE_OVERAGE_MARKUP_PERCENT": 25,
         "REPO_STORAGE_ROOT": "/data/agent-git",
         "MAX_REPO_SIZE_BYTES": 524288000,
-        "PUSHES_PER_MINUTE": 30,
-        "LIVEKIT_API_KEY": "livekit-key",
-        "LIVEKIT_API_SECRET": "livekit-secret",
-        "OPENAI_API_KEY": "openai-key",
-        "GOOGLE_GENERATIVE_AI_API_KEY": "gemini-key",
-        "FIREWORK_API_KEY": "firework-key",
-        "CAPSOLVER_API_KEY": "capsolver-key",
-        "TEAMMATES_OPERATOR_KEY": "operator-key"
+        "PUSHES_PER_MINUTE": 30
     });
     for key in [
         "FUSIONAUTH_BASE_URL",
@@ -209,7 +209,6 @@ fn values() -> serde_json::Value {
         "DATABASE_URL",
         "REDIS_URI",
         "MCP_OAUTH_KMS_KEY_ID",
-        "AGENT_BROWSER_PROXY_KMS_KEY_ID",
         "INTERNAL_API_KEY",
         "DOCUMENT_STORAGE_SERVICE_AUTH_KEY",
         "PIPEDREAM_CLIENT_ID",
@@ -385,28 +384,30 @@ fn agent_repo_storage_limits_and_provider_credentials_are_required() {
 
 #[test]
 fn private_harness_needs_no_hosted_brain_keys() {
-    let mut private = config_values();
     for key in [
         "OPENAI_API_KEY",
         "GOOGLE_GENERATIVE_AI_API_KEY",
         "FIREWORK_API_KEY",
         "CAPSOLVER_API_KEY",
     ] {
-        let mut hosted = config_values();
+        let mut hosted = hosted_brain_values();
         hosted.as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<HostedBrainKeys>(hosted).is_err());
-        private.as_object_mut().unwrap().remove(key);
+        let error = serde_json::from_value::<HostedBrainKeys>(hosted)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains(key), "{error}");
+        assert!(config_values().get(key).is_none());
     }
-    assert!(serde_json::from_value::<Config>(private).is_ok());
+    assert!(serde_json::from_value::<Config>(config_values()).is_ok());
 }
 
 #[test]
 fn a_blank_captcha_key_fails_validation() {
-    let config: HostedBrainKeys = serde_json::from_value(config_values()).unwrap();
+    let config: HostedBrainKeys = serde_json::from_value(hosted_brain_values()).unwrap();
     assert!(config.validate_captcha_keys().is_ok());
 
     for key in ["CAPSOLVER_API_KEY", "FIREWORK_API_KEY"] {
-        let mut blank = config_values();
+        let mut blank = hosted_brain_values();
         blank[key] = serde_json::json!("  ");
         let config: HostedBrainKeys = serde_json::from_value(blank).unwrap();
         let error = config.validate_captcha_keys().unwrap_err();
