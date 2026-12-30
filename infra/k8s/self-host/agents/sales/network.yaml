@@ -1,0 +1,20 @@
+# Code mode calls the sales service as the acting person.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-agents-sales-egress}
+spec:
+  podSelector: {matchLabels: {app: workspace-agents}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: workspace-sales}}}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: workspace-sales-agents-ingress}
+spec:
+  podSelector: {matchLabels: {app: workspace-sales}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: workspace-agents}}}]
+      ports: [{protocol: TCP, port: 8080}]

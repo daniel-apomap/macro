@@ -1,0 +1,22 @@
+# Agents with quotes, prices and stock: code mode's `macro.sales` calls the
+# sales service with the per-run token of the person an agent acts for. The
+# service lets agents read, calculate and draft; sending, shipping and
+# settings need a person. List it after agents and sales in the same overlay.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: workspace-agents}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: harness
+                env:
+                  # Code mode's `sales` SDK host. Unset, `macro.sales` says
+                  # that the workspace has no sales service.
+                  - {name: OVERRIDE_SALES_SERVICE_URL, value: "http://workspace-sales:8080"}
