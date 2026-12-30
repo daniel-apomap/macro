@@ -12,6 +12,7 @@ COPY apps/web/patches/ ./apps/web/patches/
 COPY packages/code-mode-sdk/ ./packages/code-mode-sdk/
 COPY packages/sdk/ ./packages/sdk/
 COPY packages/sdk-docs/ ./packages/sdk-docs/
+COPY packages/sdk-mcp/ ./packages/sdk-mcp/
 RUN bun install --frozen-lockfile && cd packages/sdk && bun install --frozen-lockfile
 # The service embeds these generated files; its build script would otherwise
 # need Bun and the JavaScript workspace inside the Rust stage.
