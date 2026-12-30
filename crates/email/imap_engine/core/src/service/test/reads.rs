@@ -217,11 +217,11 @@ async fn recent_inbox_stops_before_fetching_a_body_past_its_response_budget() {
         mut observed,
         binding,
         message_id,
-    } = read_fixture(vec![b'x'; 14 * 1024 * 1024], BTreeMap::new(), None);
+    } = read_fixture(vec![b'x'; 20 * 1024 * 1024], BTreeMap::new(), None);
     {
         let mut state = repository.state.lock().unwrap();
         let newest = state.messages.get_mut(&message_id).unwrap();
-        newest.size = 14 * 1024 * 1024;
+        newest.size = 20 * 1024 * 1024;
         let older = Message {
             id: "m:2".into(),
             received_at: newest.received_at - Duration::seconds(1),
