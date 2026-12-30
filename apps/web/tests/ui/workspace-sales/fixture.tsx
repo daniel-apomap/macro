@@ -26,7 +26,10 @@ import type {
   StockTab,
 } from '../../../src/features/workspace-sales/core/areas';
 import { SalesSidebar } from '../../../src/features/workspace-sales/crm-sales';
-import { CompanySalesView } from '../../../src/features/workspace-sales/views/company-sales';
+import {
+  CompanySalesPage,
+  CompanySalesView,
+} from '../../../src/features/workspace-sales/views/company-sales';
 import { DealQuoteButton } from '../../../src/features/workspace-sales/views/deal-quote';
 import { SalesAccess } from '../../../src/features/workspace-sales/views/sales-access';
 import { SalesCatalog } from '../../../src/features/workspace-sales/views/sales-catalog';
@@ -106,6 +109,11 @@ function Fixture() {
             <Match when={page() === 'company'}>
               <div class="mx-auto w-full max-w-3xl p-6">
                 <CompanySalesView companyId={id() ?? ''} />
+              </div>
+            </Match>
+            <Match when={page() === 'company-tab'}>
+              <div class="mx-auto w-full max-w-3xl p-6">
+                <CompanySalesPage companyId={id() ?? ''} />
               </div>
             </Match>
             <Match when={page() === 'setup'}>

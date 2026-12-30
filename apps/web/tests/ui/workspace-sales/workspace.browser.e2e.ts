@@ -192,6 +192,49 @@ test('a quote is drafted by typing, saves itself and is sent as a link', async (
   });
 });
 
+test('a company shows its latest quotes in the overview and all of them on its tab', async ({
+  page,
+  baseURL,
+}) => {
+  const { state, answer, details } = quoteService();
+  answer('POST /sales/quotes', {
+    draft: {
+      recipient,
+      selection: { ...emptySelection, planId: 'basic' },
+      note: '',
+      discountReason: '',
+    },
+  });
+  const quotes = [1, 2, 3, 4, 5, 6, 7].map((number) => ({
+    ...details(),
+    id: id(100 + number),
+    number: `A-000${number}`,
+  }));
+  await serve(page, baseURL ?? '', {
+    answer: (route, body) =>
+      route === `GET /sales/companies/${id(1)}`
+        ? { json: { today, quotes, orders: [], devices: [] } }
+        : answer(route, body),
+  });
+  const rows = page.getByRole('button', { name: /Basic/ });
+
+  await page.goto(`${FIXTURE}?page=company&id=${id(1)}`);
+  await expect(rows).toHaveCount(5, visible);
+  await page.getByRole('button', { name: 'Show all 7' }).click();
+  await expect(rows).toHaveCount(7);
+
+  await page.goto(`${FIXTURE}?page=company-tab&id=${id(1)}`);
+  await expect(rows).toHaveCount(7, visible);
+  await expect(page.getByRole('button', { name: /Show all/ })).toHaveCount(0);
+  const drafted = state.calls.length;
+  await page.getByRole('button', { name: 'New quote' }).click();
+  await expect.poll(() => state.calls.length).toBe(drafted + 1);
+  expect(state.calls.at(-1)).toMatchObject({
+    route: 'POST /sales/quotes',
+    body: { companyId: id(1) },
+  });
+});
+
 test('email stages the reviewed PDF in the selected inbox only on Send', async ({
   page,
   baseURL,

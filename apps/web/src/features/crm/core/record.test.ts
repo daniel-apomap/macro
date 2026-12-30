@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { recordTrailName, sameRecordScope } from './record';
+import { companySections, recordTrailName, sameRecordScope } from './record';
+
+describe('companySections', () => {
+  it('adds Sales after the other tabs, for people who work with sales', () => {
+    const others = companySections(false);
+    expect(others).not.toContain('sales');
+    expect(companySections(true)).toEqual([...others, 'sales']);
+  });
+});
 
 describe('sameRecordScope', () => {
   const acme = { type: 'company' as const, id: 'c1', domains: ['acme.com'] };

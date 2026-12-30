@@ -948,7 +948,7 @@ it('explains a refused review', async () => {
   fireEvent.click(screen.getByRole('radio', { name: /Kept Co/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Review merge' }));
 
-  await screen.findByText('Only team admins and owners can merge companies.');
+  await screen.findByText('Only team admins can merge companies.');
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
 });
