@@ -103,6 +103,9 @@ def pilot_flags(objects):
         errors.append("pilot-database-egress must select workspace-offboard")
     for app, container, name, value in [
         ("workspace-agents", "harness", "MODEL_PROVIDERS", "mistral"),
+        # Upstream refuses live connections from any address but its own.
+        ("workspace-storage", "api", "ALLOWED_ORIGINS", "$(ISSUER)"),
+        ("workspace-connection-gateway", "connection-gateway", "ALLOWED_ORIGINS", "$(ISSUER)"),
         ("workspace-agents", "harness", "OVERRIDE_AUTH_SERVICE_URL",
          "http://workspace-agent-directory:8082"),
         ("workspace-agents", "harness", "OVERRIDE_CONTACTS_SERVICE_URL",

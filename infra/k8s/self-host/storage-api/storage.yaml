@@ -43,6 +43,9 @@ spec:
               valueFrom: {secretKeyRef: {name: workspace-storage-config, key: DATABASE_URL_READONLY}}
             - name: ISSUER
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            # The browser address live connections may come from; without it the
+            # service accepts only Macro's hosted ones.
+            - {name: ALLOWED_ORIGINS, value: "$(ISSUER)"}
             - name: AUDIENCE
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
             - name: MACRO_API_TOKEN_ISSUER

@@ -69,6 +69,9 @@ spec:
             # Identity: the same issuer, audience and signing key as workspace-auth.
             - name: ISSUER
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: BETTER_AUTH_URL}}
+            # The browser address live connections may come from; without it the
+            # service accepts only Macro's hosted ones.
+            - {name: ALLOWED_ORIGINS, value: "$(ISSUER)"}
             - name: AUDIENCE
               valueFrom: {secretKeyRef: {name: workspace-auth-config, key: WORKSPACE_JWT_AUDIENCE}}
             # Browser links and the preview origin check; a canonical https origin.
