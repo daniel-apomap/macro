@@ -16,6 +16,8 @@ proxy_read_timeout 120s;
 proxy_pass_request_headers off;
 proxy_set_header Accept $http_accept;
 proxy_set_header Content-Type $http_content_type;
+# Selects an inbox, not an identity. Mail verifies the session's access to it.
+proxy_set_header X-Email-Link-Id $http_x_email_link_id;
 proxy_set_header Origin $http_origin;
 proxy_set_header Cookie "macro-access-token=$workspace_session_token";
 proxy_set_header traceparent $http_traceparent;

@@ -288,6 +288,7 @@ class Gateway(unittest.TestCase):
             method="POST",
             headers={
                 "Content-Type": "application/json",
+                "X-Email-Link-Id": UUID,
                 "Authorization": "Bearer other.token.value",
                 "X-Internal-Auth-Key": "k",
                 "X-Internal-Macro-User-Id": "macro|someone@example.test",
@@ -301,6 +302,7 @@ class Gateway(unittest.TestCase):
             self.assertNotIn(name, headers)
         self.assertEqual(headers["cookie"], f"macro-access-token={TOKEN}")
         self.assertEqual(headers["traceparent"], "00-abc-def-01")
+        self.assertEqual(headers["x-email-link-id"], UUID)
         self.assertEqual(body, b"{}")
 
     def test_query_credentials_are_refused(self):
