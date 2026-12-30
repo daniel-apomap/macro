@@ -934,6 +934,8 @@ export function CrmWorkspaceView(props: {
         {(place) => (
           <ViewShell.Main class="flex min-h-0 flex-col">
             <CrmSalesPages place={place()} />
+            {/* These pages have their own New button, so none floats here. */}
+            <CrmMobileCreatePill />
           </ViewShell.Main>
         )}
       </Show>
