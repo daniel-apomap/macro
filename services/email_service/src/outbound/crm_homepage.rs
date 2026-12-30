@@ -14,10 +14,10 @@ use unfurl_core::{
 };
 use unfurl_outbound::ReqwestUnfurlFetcher;
 
-/// Whom the preview service sees asking: population runs for no one person,
-/// and it admits an internal caller only for a user. The same identity DSS
-/// gives its own background calls.
-const BACKGROUND_USER_ID: &str = "macro|INTERNAL@macro.com";
+/// Whom the preview service sees asking. It admits an internal caller only for
+/// a user, and population runs for no one person, so this names nobody: the
+/// `.invalid` domain can never hold an account.
+const BACKGROUND_USER_ID: &str = "macro|crm-homepage@workspace.invalid";
 
 /// One fetch path for live population, backfill, and retry work.
 pub enum CrmHomepage {

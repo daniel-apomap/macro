@@ -313,7 +313,7 @@ mod test {
         assert_eq!(requests[0].headers["x-internal-auth-key"], "internal-key");
         assert_eq!(
             requests[0].headers["x-internal-macro-user-id"],
-            "macro|INTERNAL@macro.com"
+            "macro|crm-homepage@workspace.invalid"
         );
         assert!(requests[0].body.is_empty());
         Ok(())
