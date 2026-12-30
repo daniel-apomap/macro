@@ -428,7 +428,8 @@ test('a quote started from a free-form deal asks for the company and names the d
   await page.getByRole('button', { name: 'New quote' }).click(visible);
   await page.getByRole('dialog').getByText('Example Shop').click();
 
-  await expect(page.getByText('A-0001').first()).toBeVisible();
+  // The quote opens; on a phone its number is not in the top bar.
+  await expect(page.getByLabel('Note on the document')).toBeVisible();
   expect(state.calls[0]).toMatchObject({
     route: 'POST /sales/quotes',
     body: {
