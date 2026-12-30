@@ -1,3 +1,4 @@
+import { createConnectedElement } from '@core/util/createConnectedElement';
 import {
   createVirtualizer,
   defaultRangeExtractor,
@@ -5,14 +6,7 @@ import {
   type VirtualItem,
 } from '@tanstack/solid-virtual';
 import { useDragDropContext } from '@thisbeyond/solid-dnd';
-import {
-  type Accessor,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  onMount,
-} from 'solid-js';
+import { type Accessor, createEffect, on } from 'solid-js';
 
 export type KanbanScrollSnapshot = {
   offset: number;
@@ -43,28 +37,7 @@ export function createKanbanVirtualizer(options: KanbanVirtualizerOptions) {
   }
 
   const [state, actions] = context;
-  const [scrollElement, setScrollElement] = createSignal<HTMLDivElement>();
-
-  onMount(() => {
-    // Suspense can create the viewport in an inert document before attaching it.
-    // Binding there leaves the virtualizer without a window or resize observer.
-    const observer = new MutationObserver(connect);
-
-    function connect() {
-      const element = options.getScrollElement();
-
-      if (!element?.isConnected) {
-        return;
-      }
-
-      observer.disconnect();
-      setScrollElement(element);
-    }
-
-    observer.observe(document, { childList: true, subtree: true });
-    connect();
-    onCleanup(() => observer.disconnect());
-  });
+  const scrollElement = createConnectedElement(options.getScrollElement);
 
   const pinnedIndex = () => {
     const source = state.active.draggable?.data;

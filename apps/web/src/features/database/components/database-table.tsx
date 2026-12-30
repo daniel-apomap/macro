@@ -1,4 +1,5 @@
 import { t } from '@app/lib/i18n';
+import { createConnectedElement } from '@core/util/createConnectedElement';
 import { debounce } from '@core/util/debounce';
 import { fireAndForget } from '@core/util/fireAndForget';
 import ArrowSquareOutIcon from '@icon/system/regular/arrow-square-out.svg';
@@ -195,6 +196,7 @@ export function DatabaseTable(props: DatabaseTableProps) {
     rows().filter((row) => !props.isUnsavedRow?.(row.rowId))
   );
   let scrollContainer!: HTMLDivElement;
+  const viewport = createConnectedElement(() => scrollContainer);
   let gridElement!: HTMLDivElement;
   const [header, setHeader] = createSignal<HTMLDivElement>();
   const headerSize = createElementSize(header);
@@ -489,7 +491,7 @@ export function DatabaseTable(props: DatabaseTableProps) {
       const ids = rowIds();
       return (index: number) => ids[index] ?? index;
     },
-    getScrollElement: () => scrollContainer,
+    getScrollElement: () => viewport() ?? null,
     get scrollMargin() {
       return headerSize.height ?? 40;
     },

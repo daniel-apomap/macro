@@ -8,7 +8,7 @@ import {
 } from '@solidjs/testing-library';
 import userEvent from '@testing-library/user-event';
 import { okAsync } from 'neverthrow';
-import { createMemo, createSignal } from 'solid-js';
+import { createMemo, createResource, createSignal, Suspense } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatabaseViewColumn } from '../core/database-view';
 import type { DatabaseRow } from '../core/table';
@@ -186,6 +186,42 @@ describe('spreadsheet interactions', () => {
     expect(
       screen.getByRole('row', { name: 'Table summary' }).textContent
     ).toContain('2 records in view');
+  });
+
+  it('shows records that arrive while the page around the grid is loading', async () => {
+    const [records, setRecords] = createSignal<DatabaseRow[]>([]);
+    let finishLoading!: (text: string) => void;
+    const [page] = createResource(
+      () => new Promise<string>((resolve) => (finishLoading = resolve))
+    );
+    render(() => (
+      <Suspense fallback="Loading">
+        {page()}
+        {/* The grid's own boundary is ready, so it mounts outside the document. */}
+        <Suspense>
+          <DatabaseTable
+            name="Tasks"
+            rows={records()}
+            columns={[name, notes]}
+            sort={[]}
+            widths={{}}
+            canEdit={false}
+            pending={false}
+            addColumn={null}
+            getRowTitle={(row) => String(row.cells.name)}
+            onOpen={() => {}}
+            onSort={() => {}}
+            renderCell={(row, column) => (
+              <span>{String(row().cells[column().id])}</span>
+            )}
+          />
+        </Suspense>
+      </Suspense>
+    ));
+    setRecords(rows);
+    finishLoading('Loaded');
+
+    expect(await screen.findByText('First note')).toBeTruthy();
   });
 
   it('shows placeholder rows past the loaded records while pages remain', () => {
