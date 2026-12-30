@@ -14,6 +14,7 @@
 use crate::flagpig::FlagPigFeatureFlags;
 use crate::posthog::PostHogFeatureFlags;
 use crate::posthog_local::PostHogLocalFeatureFlags;
+use crate::selfhost::{ENABLED_FLAGS_VAR, SelfHostedFeatureFlags};
 use feature_flags_core::{
     FeatureFlags, Flag, FlagRefresh, FlagSnapshot, ServiceContext, ServiceFeatureFlags,
 };
@@ -50,6 +51,9 @@ pub enum FlagsSource {
     /// The local stack's flagPig at [`FlagPigUrl`]: the same on/off answer
     /// for everyone, for exactly the declared flags.
     FlagPig,
+    /// A self-hosted installation's own list, `FEATURE_FLAGS_ENABLED`: the
+    /// declared flags it names are on for everyone, every other one is off.
+    SelfHost,
 }
 
 /// What a composition root reads once at startup to build its flag readers:
@@ -61,6 +65,7 @@ pub struct FlagSettings {
     refresh: FlagRefresh,
     posthog: String,
     flagpig: String,
+    selfhost: SelfHostedFeatureFlags,
     environment: Environment,
 }
 
@@ -78,13 +83,19 @@ impl FlagSettings {
     ) -> Result<Self, Report> {
         let posthog = PosthogUrl::new().map_err(|error| rootcause::report!("{error}"))?;
         let flagpig = FlagPigUrl::new().map_err(|error| rootcause::report!("{error}"))?;
-        Self::with_origins(
+        let mut settings = Self::with_origins(
             source,
             refresh_secs,
             posthog.as_ref().to_owned(),
             flagpig.as_ref().to_owned(),
             environment,
-        )
+        )?;
+        if source == FlagsSource::SelfHost {
+            settings.selfhost = SelfHostedFeatureFlags::parse(
+                &macro_env_var::maybe_read_env(ENABLED_FLAGS_VAR).unwrap_or_default(),
+            )?;
+        }
+        Ok(settings)
     }
 
     /// [`Self::new`] with explicit origins.
@@ -105,6 +116,7 @@ impl FlagSettings {
             refresh: refresh_secs.map(FlagRefresh::every).unwrap_or_default(),
             posthog,
             flagpig,
+            selfhost: SelfHostedFeatureFlags::default(),
             environment,
         })
     }
@@ -122,6 +134,8 @@ pub enum Reader {
     PostHog(PostHogFeatureFlags),
     /// The local stack's flagPig.
     FlagPig(FlagPigFeatureFlags),
+    /// A self-hosted installation's own list.
+    SelfHost(SelfHostedFeatureFlags),
 }
 
 /// The flag reader a composition root builds: one type whatever the source,
@@ -150,7 +164,7 @@ impl FeatureFlagsClient {
     /// [`Self::new`] for a host whose PostHog key is optional (a shared
     /// library built into hosts without one): `None` when the source is
     /// PostHog and there is no nonblank key, so its flags read off. flagPig
-    /// needs no key.
+    /// and a self-hosted list need no key.
     pub fn optional(
         settings: &FlagSettings,
         posthog_api_key: Option<&str>,
@@ -161,6 +175,7 @@ impl FeatureFlagsClient {
             (FlagsSource::FlagPig, _) => {
                 Reader::FlagPig(FlagPigFeatureFlags::new(&settings.flagpig, timeout)?)
             }
+            (FlagsSource::SelfHost, _) => Reader::SelfHost(settings.selfhost.clone()),
             (FlagsSource::PostHog, Some(key)) => Reader::PostHog(PostHogFeatureFlags::new(
                 &settings.posthog,
                 key.to_owned(),
@@ -190,6 +205,7 @@ impl FeatureFlagsClient {
         match self.reader {
             Reader::PostHog(_) => "posthog",
             Reader::FlagPig(_) => "flagpig",
+            Reader::SelfHost(_) => "selfhost",
         }
     }
 }
@@ -205,6 +221,7 @@ impl FeatureFlags for FeatureFlagsClient {
         let snapshot = match &self.reader {
             Reader::PostHog(flags) => flags.load(user_id).await?,
             Reader::FlagPig(flags) => flags.load(user_id).await?,
+            Reader::SelfHost(flags) => flags.load(user_id).await?,
         };
         tracing::Span::current().record("flags", snapshot.len());
         Ok(apply(self.hosted_dev, snapshot))
@@ -222,6 +239,7 @@ impl ServiceFeatureFlags for FeatureFlagsClient {
         let snapshot = match &self.reader {
             Reader::PostHog(flags) => flags.load_service(context).await?,
             Reader::FlagPig(flags) => flags.load_service(context).await?,
+            Reader::SelfHost(flags) => flags.load_service(context).await?,
         };
         tracing::Span::current().record("flags", snapshot.len());
         Ok(apply(self.hosted_dev, snapshot))
@@ -235,6 +253,8 @@ pub enum LocalReader {
     PostHog(PostHogLocalFeatureFlags),
     /// The local stack's flagPig.
     FlagPig(FlagPigFeatureFlags),
+    /// A self-hosted installation's own list.
+    SelfHost(SelfHostedFeatureFlags),
 }
 
 /// A per-user reader evaluated in memory, for a service that reads a flag too
@@ -263,6 +283,7 @@ impl LocalFeatureFlags {
             FlagsSource::FlagPig => {
                 LocalReader::FlagPig(FlagPigFeatureFlags::new(&settings.flagpig, timeout)?)
             }
+            FlagsSource::SelfHost => LocalReader::SelfHost(settings.selfhost.clone()),
             FlagsSource::PostHog => LocalReader::PostHog(PostHogLocalFeatureFlags::new(
                 &settings.posthog,
                 project_key,
@@ -297,6 +318,7 @@ impl FeatureFlags for LocalFeatureFlags {
         let snapshot = match &self.reader {
             LocalReader::PostHog(flags) => flags.load(user_id).await?,
             LocalReader::FlagPig(flags) => flags.load(user_id).await?,
+            LocalReader::SelfHost(flags) => flags.load(user_id).await?,
         };
         tracing::Span::current().record("flags", snapshot.len());
         Ok(apply(self.hosted_dev, snapshot))

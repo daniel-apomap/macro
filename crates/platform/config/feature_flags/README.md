@@ -81,9 +81,12 @@ rest of its config:
 
 - `FEATURE_FLAGS_SOURCE` (`feature_flags_outbound::FlagsSource`, with
   `#[macro_config_default(FlagsSource::PostHog)]`): `posthog` (unset, every
-  deployed config; origin `service_urls::PosthogUrl`) or `flagpig` (local
-  stacks; origin `service_urls::FlagPigUrl`). flagPig is refused in every
-  environment but `local`.
+  deployed config; origin `service_urls::PosthogUrl`), `flagpig` (local
+  stacks; origin `service_urls::FlagPigUrl`) or `selfhost`. flagPig is refused
+  in every environment but `local`.
+- `FEATURE_FLAGS_ENABLED`, read with the `selfhost` source only: the declared
+  keys a self-hosted installation switches on for everyone, separated by
+  commas. Every other flag is off; an undeclared key stops the service.
 - `FEATURE_FLAGS_REFRESH_SECS` (`Option<NonZeroU64>`): how often polled and
   cached flags are re-read. Unset, as in every deployed environment, each
   reader keeps its own interval (`FlagRefresh::or(default)`); local stacks set

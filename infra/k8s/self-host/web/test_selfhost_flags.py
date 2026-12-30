@@ -11,12 +11,17 @@ PINS = flags["PINS"]
 class SelfHostFlagPolicy(unittest.TestCase):
     def test_flag_declarations_are_never_silently_lost(self):
         parse = flags["parse_flags"]
-        self.assertEqual(parse('defineFlag({key: "enabled", env: "ENABLE_TEST"})'),
-                         [("enabled", "ENABLE_TEST", None)])
-        for call in ("defineFlag(config)", "defineFlag({key: name, env: 'X'})",
-                     "defineFlag({key: 'x', env: computed})", "defineFlag({...flags})"):
+        self.assertEqual(
+            parse('defineFlag({key: "enable-b"}) defineFlag({env: "LOCAL"}) defineFlag({key: "enable-a"})'),
+            ["enable-a", "enable-b"],
+        )
+        for call in ("defineFlag(config)", "defineFlag({key: name})",
+                     "defineFlag({env: computed})", "defineFlag({...flags})"):
             with self.subTest(call=call), self.assertRaises(SystemExit):
                 parse("defineFlag({key: 'ok'})\n" + call)
+
+    def test_a_flag_names_its_build_variable_as_the_web_app_does(self):
+        self.assertEqual(flags["variable"]("enable-passwords-v1"), "VITE_ENABLE_PASSWORDS_V1")
 
     def test_pins_can_supply_flags_and_keep_installation_options(self):
         content = f"""VITE_ENABLE_GANTT=true

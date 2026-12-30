@@ -1,3 +1,5 @@
+import type { FlagKey } from '@app/lib/feature-flags/declared';
+import { setSelfhostWorkspaceValues } from '@app/lib/feature-flags/selfhost-source';
 import { getWorkspaceFeatures } from '@service-auth/workspace-features';
 import { WORKSPACE_FEATURES, workspaceFeatureAvailable } from './catalog';
 
@@ -13,9 +15,11 @@ let generation = 0;
  */
 export async function applyWorkspaceFeatures(): Promise<void> {
   const current = ++generation;
+  const applied = new Map<FlagKey, boolean>();
   for (const feature of WORKSPACE_FEATURES) {
-    feature.flag.override = feature.profile ? false : feature.buildDefault;
+    applied.set(feature.key, feature.profile ? false : feature.buildDefault);
   }
+  setSelfhostWorkspaceValues(new Map(applied));
   try {
     const values = await getWorkspaceFeatures(
       AbortSignal.timeout(STARTUP_TIMEOUT_MS)
@@ -25,9 +29,9 @@ export async function applyWorkspaceFeatures(): Promise<void> {
     for (const feature of WORKSPACE_FEATURES) {
       if (!workspaceFeatureAvailable(feature, values.value.available)) continue;
       const value = values.value.flags[feature.key];
-      if (value !== undefined) feature.flag.override = value;
-      else if (feature.profile) feature.flag.override = feature.buildDefault;
+      applied.set(feature.key, value ?? feature.buildDefault);
     }
+    setSelfhostWorkspaceValues(applied);
   } catch {
     // Keep the build's values; start-up must not fail on optional settings.
   }

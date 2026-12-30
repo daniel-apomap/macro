@@ -6,6 +6,7 @@
 pub mod flagpig;
 pub mod posthog;
 pub mod posthog_local;
+pub mod selfhost;
 pub mod source;
 
 pub use source::{

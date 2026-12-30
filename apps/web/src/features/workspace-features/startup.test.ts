@@ -1,24 +1,16 @@
+import type { FlagKey } from '@app/lib/feature-flags/declared';
 import {
-  enableEmailFocus,
-  enableGantt,
-  enableHistoryComponent,
-  enableRecentView,
-  enableTaskTemplates,
-  type RemoteFlag,
-} from '@core/constant/featureFlags';
+  createSelfhostFlagSource,
+  selfhostBuildValue,
+  setSelfhostWorkspaceValues,
+} from '@app/lib/feature-flags/selfhost-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKSPACE_FEATURES } from './catalog';
 import { applyWorkspaceFeatures } from './startup';
 
-const flags: RemoteFlag[] = [
-  enableGantt,
-  enableRecentView,
-  enableHistoryComponent,
-  enableEmailFocus,
-  enableTaskTemplates,
-];
-let built: (boolean | undefined)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
+const flags = createSelfhostFlagSource();
+const read = (key: FlagKey) => flags.read(key);
 
 function answer(status: number, body: unknown) {
   fetchMock.mockResolvedValue(
@@ -29,17 +21,20 @@ function answer(status: number, body: unknown) {
   );
 }
 
-beforeEach(() => {
-  built = flags.map((flag) => flag.override);
-  enableEmailFocus.override = false;
-  vi.stubGlobal('fetch', fetchMock);
-});
+function expectBuildValues() {
+  for (const feature of WORKSPACE_FEATURES) {
+    expect(read(feature.key)).toBe(
+      feature.profile ? false : feature.buildDefault
+    );
+  }
+}
+
+beforeEach(() => vi.stubGlobal('fetch', fetchMock));
 
 afterEach(() => {
-  flags.forEach((flag, index) => {
-    flag.override = built[index];
-  });
+  setSelfhostWorkspaceValues(new Map());
   fetchMock.mockReset();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -47,32 +42,31 @@ describe('applyWorkspaceFeatures', () => {
   it('loads settings after sign-in and does not carry them to the next session', async () => {
     answer(401, {});
     await applyWorkspaceFeatures();
-    const initial = enableRecentView.override;
+    const initial = read('enable-recent-view');
     answer(200, { flags: { 'enable-recent-view': !initial } });
     await applyWorkspaceFeatures();
-    expect(enableRecentView.override).toBe(!initial);
+    expect(read('enable-recent-view')).toBe(!initial);
 
     answer(200, { flags: {} });
     await applyWorkspaceFeatures();
-    expect(enableRecentView.override).toBe(initial);
+    expect(read('enable-recent-view')).toBe(initial);
   });
 
   it('only enables optional flags named by an installed profile', async () => {
-    answer(200, {
-      flags: { 'enable-task-templates': true },
-    });
+    answer(200, { flags: { 'enable-task-templates': true } });
     await applyWorkspaceFeatures();
-    expect(enableTaskTemplates.override).toBe(false);
+    expect(read('enable-task-templates')).toBe(false);
 
     answer(200, {
       flags: { 'enable-task-templates': true },
       available: ['enable-task-templates'],
     });
     await applyWorkspaceFeatures();
-    expect(enableTaskTemplates.override).toBe(true);
+    expect(read('enable-task-templates')).toBe(true);
   });
 
   it('applies the workspace values to catalog flags only', async () => {
+    vi.stubEnv('VITE_ENABLE_GANTT', 'true');
     answer(200, {
       flags: {
         'enable-gantt': false,
@@ -87,13 +81,16 @@ describe('applyWorkspaceFeatures', () => {
       /\/auth\/workspace\/features$/
     );
     expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('include');
-    expect(enableGantt.override).toBe(false);
-    expect(enableRecentView.override).toBe(true);
-    expect(enableHistoryComponent.override).toBe(
-      WORKSPACE_FEATURES.find((entry) => entry.flag === enableHistoryComponent)
-        ?.buildDefault
+    expect(read('enable-gantt')).toBe(false);
+    expect(read('enable-recent-view')).toBe(true);
+    expect(read('enable-history-component')).toBe(
+      WORKSPACE_FEATURES.find(
+        (entry) => entry.key === 'enable-history-component'
+      )?.buildDefault
     );
-    expect(enableEmailFocus.override).toBe(false);
+    expect(read('enable-email-focus')).toBe(
+      selfhostBuildValue('enable-email-focus')
+    );
   });
 
   it.each([
@@ -104,14 +101,8 @@ describe('applyWorkspaceFeatures', () => {
     'keeps the build values when the answer is %s',
     async (_, status, body) => {
       answer(status, body);
-
       await applyWorkspaceFeatures();
-
-      for (const feature of WORKSPACE_FEATURES) {
-        expect(feature.flag.override).toBe(
-          feature.profile ? false : feature.buildDefault
-        );
-      }
+      expectBuildValues();
     }
   );
 
@@ -120,13 +111,7 @@ describe('applyWorkspaceFeatures', () => {
     ['too slow', new DOMException('Signal timed out', 'TimeoutError')],
   ])('keeps the build values when the request is %s', async (_, error) => {
     fetchMock.mockRejectedValue(error);
-
     await expect(applyWorkspaceFeatures()).resolves.toBeUndefined();
-
-    for (const feature of WORKSPACE_FEATURES) {
-      expect(feature.flag.override).toBe(
-        feature.profile ? false : feature.buildDefault
-      );
-    }
+    expectBuildValues();
   });
 });

@@ -86,6 +86,11 @@ fn generate(json: &str) -> Result<String, String> {
             declaration.dev,
         );
     }
+    let keys: Vec<&str> = entries.iter().map(|(key, _)| key.as_str()).collect();
+    let _ = writeln!(
+        out,
+        "/// Every declared key, for a self-hosted installation's own list.\npub const DECLARED: &[&str] = &{keys:?};"
+    );
     Ok(out)
 }
 

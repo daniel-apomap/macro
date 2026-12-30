@@ -21,7 +21,7 @@ fn settings(source: FlagsSource) -> FlagSettings {
 }
 
 #[test]
-fn the_source_reads_posthog_or_flagpig_and_nothing_else() {
+fn the_source_reads_posthog_flagpig_or_an_installations_list_and_nothing_else() {
     assert_eq!(
         "posthog".parse::<FlagsSource>().unwrap(),
         FlagsSource::PostHog
@@ -29,6 +29,10 @@ fn the_source_reads_posthog_or_flagpig_and_nothing_else() {
     assert_eq!(
         "flagpig".parse::<FlagsSource>().unwrap(),
         FlagsSource::FlagPig
+    );
+    assert_eq!(
+        "selfhost".parse::<FlagsSource>().unwrap(),
+        FlagsSource::SelfHost
     );
     assert!("launchdarkly".parse::<FlagsSource>().is_err());
     assert_eq!(FlagsSource::default(), FlagsSource::PostHog);
@@ -74,6 +78,13 @@ fn the_source_picks_the_reader() {
     )
     .unwrap();
     assert!(matches!(flagpig, Some(client) if matches!(client.reader(), Reader::FlagPig(_))));
+}
+
+#[test]
+fn a_self_hosted_list_needs_no_posthog_key() {
+    let settings = settings_in(FlagsSource::SelfHost, None, Environment::Production).unwrap();
+    let client = FeatureFlagsClient::new(&settings, "", TIMEOUT).unwrap();
+    assert!(matches!(client.reader(), Reader::SelfHost(_)));
 }
 
 #[test]

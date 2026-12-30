@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Write apps/web/.env.selfhost from the feature flags a hosted session has on.
 
-The self-hosted bundle never starts PostHog, so every remote flag would fall
-back to its code default, which is usually off. Vite loads `.env.selfhost` for
-the `selfhost` mode, and each remote flag with an `env` name reads
-`VITE_<env>` before asking PostHog. This pins the hosted flag values into the
-bundle without changing upstream code.
+A self-hosted bundle reads its flags from the build, never from PostHog
+(`apps/web/src/lib/feature-flags/selfhost-source.ts`): Vite loads
+`.env.selfhost` for the `selfhost` mode, and the flag `enable-gantt` reads
+`VITE_ENABLE_GANTT`. A flag without a value would silently be off, so --check
+wants an explicit choice for every flag the web app reads.
 
 Export the enabled flags from a signed-in hosted tab's DevTools console:
 
@@ -18,9 +18,7 @@ Save the clipboard to a file and run, from the repository root:
     python3 infra/k8s/self-host/web/selfhost-flags.py hosted-flags.json
 
 The input is that object ({"flag-key": true | "variant"}) or a JSON list of
-enabled keys. Flags it does not list are written as off. A flag whose code
-default is a literal `true` or `false` never asks PostHog on hosted either, so
-it keeps that default. Lines below the `# Fork pins` marker in an existing
+enabled keys. Flags it does not list are written as off. Lines below the `# Fork pins` marker in an existing
 file are kept, and their variables are not generated.
 
 Run with --check instead of a JSON file to check the committed policy against
@@ -53,19 +51,24 @@ COMPONENT_FLAGS = {
 }
 
 
-def remote_flags() -> list[tuple[str, str | None, bool | None]]:
-    """(PostHog key, env name, literal code default) for each remote flag."""
+def variable(key: str) -> str:
+    """The build variable of a flag, as `flagVariable` names it in the web app."""
+    return "VITE_" + key.upper().replace("-", "_")
+
+
+def remote_flags() -> list[str]:
+    """The key of each remote flag the web app reads, sorted."""
     return parse_flags(FLAGS.read_text(encoding="utf-8"))
 
 
-def parse_flags(source: str) -> list[tuple[str, str | None, bool | None]]:
-    # This file uses a flat object literal per call. Don't silently turn
-    # unsupported declarations into env-only flags or drop their overrides.
+def parse_flags(source: str) -> list[str]:
+    # This file uses a flat object literal per call. Don't silently drop a
+    # declaration this can't read.
     calls = re.sub(r"export function defineFlag\(", "function declaration(", source)
     bodies = re.findall(r"\bdefineFlag\s*\(\s*\{([^{}]*)\}\s*,?\s*\)", calls)
     if not bodies or len(bodies) != len(re.findall(r"\bdefineFlag\s*\(", calls)):
         raise SystemExit("Unrecognized defineFlag call. Review the flag catalog before building.")
-    flags = []
+    keys = set()
     for body in bodies:
         fields = {}
         for field in ("key", "env"):
@@ -77,11 +80,9 @@ def parse_flags(source: str) -> list[tuple[str, str | None, bool | None]]:
                 fields[field] = value[2]
         if not fields:
             raise SystemExit(f"Missing key or env in defineFlag({body.strip()})")
-        literal = re.search(r"^\s*default:\s*(true|false)\s*,?\s*$", body, re.M)
         if "key" in fields:
-            fixed = None if literal is None else literal.group(1) == "true"
-            flags.append((fields["key"], fields.get("env"), fixed))
-    return flags
+            keys.add(fields["key"])
+    return sorted(keys)
 
 
 def split_policy(content: str) -> tuple[list[str], list[str]]:
@@ -142,16 +143,15 @@ def main() -> None:
         raise SystemExit(__doc__)
     flags = remote_flags()
     if sys.argv[1] == "--check":
-        expected = {f"VITE_{env}" for _, env, _ in flags if env}
+        expected = {variable(key) for key in flags}
         errors = policy_errors(OUT.read_text(encoding="utf-8"), expected)
         errors += retired_component_flags(ENV_TYPES.read_text(encoding="utf-8"))
         if errors:
             raise SystemExit("Self-host flag policy needs review:\n  " + "\n  ".join(errors))
-        print(f"Self-host policy covers all {len(expected)} named remote flags.")
+        print(f"Self-host policy covers all {len(expected)} remote flags.")
         return
 
     enabled = enabled_keys(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
-    known = {key for key, _, _ in flags}
     try:
         _, pins = split_policy(OUT.read_text(encoding="utf-8")) if OUT.exists() else ([], [])
     except ValueError as error:
@@ -163,22 +163,15 @@ def main() -> None:
         "# Hosted PostHog flag values for the self-hosted bundle (MODE=selfhost).",
         "# Regenerate after an upstream merge adds or retires a flag.",
     ]
-    missing = []
-    for key, env, fixed in sorted(flags):
-        value = key in enabled if fixed is None else fixed
-        if env is None:
-            if value:
-                missing.append(key)
-            continue
-        if f"VITE_{env}" not in pinned:
-            lines.append(f"VITE_{env}={'true' if value else 'false'}")
+    lines += [
+        f"{variable(key)}={'true' if key in enabled else 'false'}"
+        for key in flags if variable(key) not in pinned
+    ]
     lines += ["", PINS, *pins]
     OUT.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8", newline="\n")
-    on = sum(1 for key, env, fixed in flags if env and (key in enabled if fixed is None else fixed))
+    on = sum(1 for key in flags if key in enabled)
     print(f"Wrote {OUT.relative_to(ROOT)}: {on} of {len(flags)} remote flags on, {len(pinned)} pinned.")
-    if missing:
-        print("On in hosted but without an env name (stay off):", ", ".join(missing))
-    unknown = sorted(enabled - known)
+    unknown = sorted(enabled - set(flags))
     if unknown:
         print(f"Ignored {len(unknown)} hosted flags this build does not define.")
 

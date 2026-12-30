@@ -3,6 +3,7 @@ import { SERVER_HOSTS } from '@core/constant/servers';
 import { declaredDevValue, type FlagKey } from './declared';
 import { createFlagPigFlagSource } from './flagpig-source';
 import { createPostHogFlagSource } from './posthog-source';
+import { createSelfhostFlagSource } from './selfhost-source';
 
 /**
  * Where remote feature flags come from: PostHog in deployed builds, the local
@@ -39,7 +40,7 @@ export type FeatureFlagSource = {
   subscribe(listener: () => void): () => void;
 };
 
-export type FeatureFlagSourceKind = 'posthog' | 'flagpig';
+export type FeatureFlagSourceKind = 'posthog' | 'flagpig' | 'selfhost';
 
 /** `VITE_FEATURE_FLAGS_SOURCE=flagpig` selects flagPig; anything else PostHog. */
 export function featureFlagSourceKind(
@@ -68,14 +69,17 @@ export function withDeclaredDevValues(
 
 /**
  * The build's flag source kind: flagPig on a local stack (where overrides
- * live), PostHog everywhere else.
+ * live), the installation's own choices in a self-hosted build, PostHog
+ * everywhere else.
  */
 export function configuredFlagSourceKind(): FeatureFlagSourceKind {
+  if (import.meta.env.MODE === 'selfhost') return 'selfhost';
   return featureFlagSourceKind(import.meta.env.VITE_FEATURE_FLAGS_SOURCE);
 }
 
 function createConfiguredSource(): FeatureFlagSource {
   const kind = configuredFlagSourceKind();
+  if (kind === 'selfhost') return createSelfhostFlagSource();
   if (kind === 'posthog') {
     const posthog = createPostHogFlagSource(analytics.posthog);
     return import.meta.env.MODE === 'development'

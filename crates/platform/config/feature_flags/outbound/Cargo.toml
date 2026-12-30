@@ -8,6 +8,7 @@ publish = false
 workspace-hack = { version = "0.1", path = "../../../../workspace_hack" }
 feature_flags_core = { workspace = true, default-features = false }
 macro_env = { workspace = true }
+macro_env_var = { workspace = true }
 macro_tower_layers = { workspace = true }
 macro_user_id = { workspace = true }
 reqwest = { workspace = true }

@@ -6,7 +6,7 @@ describe('workspace feature catalog', () => {
   // An upstream merge that renames or retires a flag drops it from the page
   // silently; fail here so the catalog is edited with it.
   it('names a remote flag for every key workspace-auth accepts', () => {
-    expect(WORKSPACE_FEATURES.map((feature) => feature.flag.key)).toEqual(
+    expect(WORKSPACE_FEATURES.map((feature) => feature.key)).toEqual(
       catalog.map((entry) => entry.key)
     );
   });
